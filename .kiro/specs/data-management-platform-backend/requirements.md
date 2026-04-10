@@ -23,6 +23,9 @@ This document defines the requirements for the Data Management Platform Backend 
 - **RuntimeEngineProvider**: The abstract interface for data processing engine backends (Polars, DuckDB, Pandas, Spark), supporting operations like `execute_query()`, `transform_data()`, `read_data()`, and `write_data()`.
 - **ConnectorManager**: The facade that resolves the appropriate ConnectorProvider based on the data source or destination type, enabling pluggable data connectors.
 - **ConnectorProvider**: The abstract interface for data source/destination connector backends (PostgreSQL, MySQL, S3, REST API), supporting `test_connection()`, `discover_schema()`, `read_data()`, and `write_data()` operations.
+- **SerializationEngine**: The backend service that converts UI-based ETL configurations into executable code (SQL, Python, YAML) and vice versa, using a plugin-based transformer architecture with an intermediate AST layer.
+- **TransformerRegistry**: A registry of transformation type plugins (filter, join, aggregate, etc.) that implement `to_code()` and `from_code()` methods for bi-directional serialization.
+- **CodeExecutionEngine**: The backend service that executes generated or custom code in sandboxed environments, supporting synchronous results, async job tracking, and real-time WebSocket streaming of logs and output.
 - **Workspace**: A multi-tenant isolation boundary; all resources belong to exactly one workspace and cross-workspace access is prohibited.
 - **WorkspaceMember**: A membership record linking a user to a workspace with a specific role (admin, editor, viewer).
 - **DataSource**: An external data source connection with encrypted credentials stored via ConfigManager.
@@ -476,3 +479,39 @@ This document defines the requirements for the Data Management Platform Backend 
 10. WHEN an ETL sync job reads from a DataSource, THE system SHALL use the resolved ConnectorProvider's `read_data()` method to stream data from the source.
 11. THE ConnectorManager SHALL support multiple active connector providers simultaneously (one per connector type), following the same pattern as RuntimeEngineManager.
 12. ALL ConnectorProvider implementations SHALL support a `health_check()` method inherited from BaseProvider to verify connectivity to the underlying system.
+
+### Requirement 31: ETL Configuration Serialization Engine
+
+**User Story:** As a user, I want to convert UI-based ETL pipeline configurations into executable code (SQL, Python, YAML) and vice versa, so that I can work in either visual or code mode and switch between them seamlessly.
+
+#### Acceptance Criteria
+
+1. THE system SHALL define a structured ETL configuration model where each pipeline consists of ordered stages, each stage having an `id`, `type` (e.g., filter, join, aggregate, source, sink, transform), `config` (parameters), and optional `dependencies`.
+2. THE system SHALL expose a `POST /api/v1/serializer/config-to-code` endpoint that accepts an ETL configuration (JSON) and a target language (`sql`, `python`, `yaml`) and returns the generated code string along with metadata (execution hints, dependencies, runtime engine).
+3. THE system SHALL expose a `POST /api/v1/serializer/code-to-config` endpoint that accepts code (SQL, Python, or YAML) and a language type, and returns the reconstructed ETL configuration as structured JSON.
+4. THE serialization engine SHALL use a plugin-based transformer architecture where each transformation type (filter, join, aggregate, source, sink, etc.) implements `to_code(config, language) -> str` and `from_code(code, language) -> config` methods.
+5. THE serialization engine SHALL maintain an intermediate AST (Abstract Syntax Tree) representation between UI config and code to ensure accurate and lossless round-trip conversion.
+6. THE round-trip property SHALL hold: for any valid ETL config C, `code_to_config(config_to_code(C, lang), lang)` SHALL produce a config semantically equivalent to C.
+7. THE plugin-based transformer architecture SHALL be extensible so that new transformation types can be added by implementing the transformer interface and registering with a TransformerRegistry, without modifying existing code.
+8. THE `config-to-code` endpoint SHALL support generating Python code targeting the RuntimeEngineManager's configured engine (e.g., Polars syntax, Pandas syntax, PySpark syntax) based on a `runtime_engine` parameter in the request.
+9. THE serialization engine SHALL validate the ETL configuration before code generation, rejecting invalid stage types, missing required config fields, or circular dependencies with appropriate error messages.
+10. BOTH serialization endpoints SHALL follow the standardized response envelope (`success`, `data`, `message`, `metadata`).
+
+### Requirement 32: Code Execution Engine
+
+**User Story:** As a user, I want to execute generated or custom code interactively and view results in real time, so that I can test and iterate on data transformations quickly.
+
+#### Acceptance Criteria
+
+1. THE system SHALL expose a `POST /api/v1/executor/run` endpoint that accepts code (SQL, Python, or other supported language), an execution context (data source connection reference, runtime engine, timeout, memory limits), and returns the execution result containing output data (JSON/tabular), logs, and errors.
+2. THE system SHALL expose a WebSocket endpoint `WS /api/v1/executor/stream` that streams execution logs and output in real time for long-running code executions.
+3. THE code execution engine SHALL execute code within sandboxed environments via ComputeManager (Docker containers in default LocalDockerProvider) with configurable resource limits (CPU, memory, timeout).
+4. THE code execution engine SHALL support executing code against the RuntimeEngineManager's configured engines — SQL queries via ConnectorManager against connected data sources, and Python code via the selected RuntimeEngineProvider (Polars, DuckDB, Pandas, Spark).
+5. THE system SHALL support partial execution — running a single stage or a subset of stages from a pipeline, not just the full pipeline.
+6. THE code execution engine SHALL run jobs asynchronously, returning a `job_id` immediately via HTTP 202, with results retrievable via polling or WebSocket streaming.
+7. THE system SHALL cache execution results for repeated identical executions (same code + same data source + same parameters) with a configurable cache TTL (default 15 minutes) via StorageManager.
+8. THE execution result SHALL include: output data (limited to a configurable max rows for preview, default 1000), execution duration, rows processed, runtime engine used, and any warnings or errors.
+9. THE code execution engine SHALL enforce per-user and per-workspace execution concurrency limits to prevent resource exhaustion.
+10. THE code execution engine SHALL log all execution attempts via AuditService, including the code executed (or a hash for large code blocks), execution context, result status, and duration.
+11. ALL execution endpoints SHALL follow the standardized response envelope (`success`, `data`, `message`, `metadata`) for HTTP responses, and the WebSocket stream SHALL send JSON frames with `type` (log, output, error, complete) and `payload` fields.
+12. THE system SHALL support a `POST /api/v1/executor/cancel/{job_id}` endpoint to cancel a running execution via WorkflowManager.
