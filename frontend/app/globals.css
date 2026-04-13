@@ -1,0 +1,179 @@
+@import "tailwindcss";
+@config "../tailwind.config.ts";
+
+/* ============================================================
+   DataAgentX — Stitch Brutalist Design System Tokens
+   Alabaster (light) :root + Obsidian (dark) .dark overrides
+   ============================================================ */
+
+:root {
+  /* ---- Layout tokens ---- */
+  --sidenav-width: 16rem;
+  --sidenav-collapsed-width: 4rem;
+  --topbar-height: 4rem;
+  --copilot-width: 20rem;
+  --content-padding: 3rem;
+
+  /* ---- Alabaster color tokens ---- */
+  --color-surface: #F8F9FA;
+  --color-surface-container-low: #F3F4F5;
+  --color-surface-container: #EDEEEF;
+  --color-surface-container-high: #E7E8E9;
+  --color-surface-container-highest: #E1E3E4;
+  --color-surface-container-lowest: #FFFFFF;
+  --color-surface-dim: #D9DADB;
+  --color-surface-bright: #F8F9FA;
+  --color-surface-variant: #E1E3E4;
+  --color-surface-tint: #254CE4;
+  --color-primary: #0038D1;
+  --color-primary-container: #2F54EB;
+  --color-on-primary: #FFFFFF;
+  --color-on-primary-container: #DEE1FF;
+  --color-on-surface: #191C1D;
+  --color-on-surface-variant: #444655;
+  --color-on-background: #191C1D;
+  --color-outline: #747687;
+  --color-outline-variant: #C4C5D8;
+  --color-error: #BA1A1A;
+  --color-error-container: #FFDAD6;
+  --color-on-error: #FFFFFF;
+  --color-on-error-container: #93000A;
+  --color-secondary: #4D5A9B;
+  --color-secondary-container: #ABB7FF;
+  --color-tertiary: #8B2D00;
+  --color-tertiary-container: #B33D00;
+  --color-inverse-surface: #2E3132;
+  --color-inverse-on-surface: #F0F1F2;
+  --color-inverse-primary: #B9C3FF;
+
+  /* ---- Shadow tokens — Alabaster ---- */
+  --shadow-brutalist: 8px 8px 0px 0px rgba(196, 197, 216, 0.4);
+  --shadow-brutalist-left: -8px 0px 0px 0px rgba(196, 197, 216, 0.2);
+  --shadow-ambient: none;
+  --shadow-error: 8px 8px 0px 0px #FFDAD6;
+
+  /* ---- Glassmorphism tokens — Alabaster ---- */
+  --glass-bg-opacity: 0.8;
+  --glass-blur: 20px;
+
+  /* ---- Font tokens ---- */
+  --font-headline: 'Space Grotesk', sans-serif;
+  --font-body: 'Manrope', sans-serif;
+  --font-label: 'Manrope', sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+
+  /* ---- Typography scale tokens ---- */
+  --text-display-lg: 3.5rem;
+  --text-headline-lg: 2.5rem;
+  --text-headline-md: 1.75rem;
+  --text-title-md: 1.125rem;
+  --text-body-lg: 1.125rem;
+  --text-body-md: 1rem;
+  --text-label-md: 0.75rem;
+  --text-label-sm: 0.625rem;
+}
+
+/* ============================================================
+   Obsidian (dark) theme overrides
+   ============================================================ */
+
+.dark {
+  /* ---- Obsidian color token overrides ---- */
+  --color-surface: #131316;
+  --color-surface-container-low: #1B1B1E;
+  --color-surface-container: #1F1F22;
+  --color-surface-container-high: #2A2A2D;
+  --color-surface-container-highest: #353538;
+  --color-surface-container-lowest: #0E0E11;
+  --color-surface-dim: #131316;
+  --color-surface-bright: #39393C;
+  --color-surface-variant: #444655;
+  --color-on-surface: #E4E1E6;
+  --color-on-background: #E4E1E6;
+  --color-primary: #C0C1FF;
+  --color-primary-container: #4848FB;
+  --color-outline-variant: #444655;
+
+  /* ---- Shadow tokens — Obsidian ---- */
+  --shadow-brutalist: 0px 0px 40px 0px rgba(228, 225, 230, 0.04);
+  --shadow-brutalist-left: -4px 0px 20px 0px rgba(228, 225, 230, 0.04);
+  --shadow-ambient: 0px 0px 40px 0px rgba(228, 225, 230, 0.04);
+  --shadow-error: 0px 0px 20px 0px rgba(186, 26, 26, 0.3);
+
+  /* ---- Glassmorphism tokens — Obsidian ---- */
+  --glass-bg-opacity: 0.6;
+}
+
+/* ============================================================
+   Canvas dot-grid utility
+   ============================================================ */
+
+.canvas-dot-grid {
+  background-image: radial-gradient(
+    circle,
+    var(--color-outline-variant) 1px,
+    transparent 1px
+  );
+  background-size: 24px 24px;
+}
+
+/* ============================================================
+   Material Symbols Outlined — base font-variation-settings
+   ============================================================ */
+
+.material-symbols-outlined {
+  font-variation-settings:
+    'FILL' 0,
+    'wght' 400,
+    'GRAD' 0,
+    'opsz' 24;
+}
+
+/* ============================================================
+   Body defaults
+   ============================================================ */
+
+body {
+  font-family: var(--font-body);
+  background-color: var(--color-surface);
+  color: var(--color-on-surface);
+}
+
+::selection {
+  background-color: var(--color-primary-container);
+  color: var(--color-on-primary);
+}
+
+/* ============================================================
+   Focus-visible — accessible keyboard focus indicator
+   ============================================================ */
+
+:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* Remove default focus ring for mouse users */
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* ============================================================
+   Reduced motion — disable animations for users who prefer it
+   ============================================================ */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .animate-pulse,
+  .animate-spin {
+    animation: none !important;
+  }
+}

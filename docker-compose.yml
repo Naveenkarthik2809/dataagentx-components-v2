@@ -79,11 +79,19 @@ services:
       - dataagentx-network
 
   frontend:
-    image: node:20-slim
+    build:
+      context: ./frontend
     ports:
       - "3000:3000"
-    working_dir: /app
-    command: sleep infinity
+    environment:
+      NEXT_PUBLIC_KEYCLOAK_URL: http://keycloak:8080
+      NEXT_PUBLIC_KEYCLOAK_REALM: dataagentx
+      NEXT_PUBLIC_KEYCLOAK_CLIENT_ID: dataagentx-frontend
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+      - /app/.next
     depends_on:
       django:
         condition: service_healthy
