@@ -1,0 +1,2 @@
+# Operations URL patterns
+urlpatterns = []

@@ -1,0 +1,2 @@
+# Rules URL patterns
+urlpatterns = []

@@ -1,0 +1,2 @@
+# Agents URL patterns
+urlpatterns = []
