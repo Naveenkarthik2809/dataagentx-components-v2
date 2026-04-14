@@ -38,6 +38,14 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // Skip RSC prefetch/segment requests
+  const isRSC = request.headers.get("rsc") === "1" ||
+    request.headers.get("next-router-prefetch") === "1" ||
+    request.headers.get("next-router-state-tree") !== null;
+  if (isRSC) {
+    return NextResponse.next();
+  }
+
   // Check for access token cookie
   const token = request.cookies.get("access_token")?.value;
   if (!token) {
