@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useSearchParams, useRouter } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { decodeJwt } from "jose";
 import { keycloakConfig } from "@/lib/auth/keycloak-config";
 
@@ -21,7 +21,6 @@ function oidcBaseUrl(): string {
  */
 export default function CallbackPage() {
   const searchParams = useSearchParams();
-  const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const exchangedRef = useRef(false);
 
@@ -91,9 +90,14 @@ export default function CallbackPage() {
       decodeJwt(data.access_token);
 
       // Redirect to the original returnUrl (passed via OIDC state) or dashboard
-      const returnUrl =
-        state && state !== "/" ? state : "/overview/dashboard";
-      router.replace(returnUrl);
+      // Prevent redirect loops: never go back to /login or /callback
+      // Use window.location.href (full navigation) so the proxy sees the fresh cookie
+      const isSafe =
+        state &&
+        state !== "/" &&
+        !state.startsWith("/login") &&
+        !state.startsWith("/callback");
+      window.location.href = isSafe ? state : "/overview/dashboard";
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Token exchange failed.",

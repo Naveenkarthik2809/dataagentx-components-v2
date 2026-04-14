@@ -15,6 +15,7 @@ services:
       POSTGRES_PASSWORD: dataagentx
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./docker/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U dataagentx"]
       interval: 10s
@@ -64,7 +65,7 @@ services:
       KEYCLOAK_SERVER_URL: http://keycloak:8080
       KEYCLOAK_REALM: dataagentx
       KEYCLOAK_CLIENT_ID: dataagentx-backend
-      KEYCLOAK_CLIENT_SECRET: ""
+      KEYCLOAK_CLIENT_SECRET: "qXWAbIEe3XC4JT7z9wbYyvyJOoTuIbbY"
       CORS_ALLOW_ALL_ORIGINS: "True"
     depends_on:
       keycloak:
@@ -84,10 +85,11 @@ services:
     ports:
       - "3000:3000"
     environment:
-      NEXT_PUBLIC_KEYCLOAK_URL: http://keycloak:8080
+      NEXT_PUBLIC_KEYCLOAK_URL: http://localhost:8080
       NEXT_PUBLIC_KEYCLOAK_REALM: dataagentx
       NEXT_PUBLIC_KEYCLOAK_CLIENT_ID: dataagentx-frontend
       NEXT_PUBLIC_APP_URL: http://localhost:3000
+      WATCHPACK_POLLING: "true"
     volumes:
       - ./frontend:/app
       - /app/node_modules

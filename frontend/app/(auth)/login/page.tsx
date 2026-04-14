@@ -1,23 +1,38 @@
 "use client";
 
 import { useEffect } from "react";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter } from "next/navigation";
 import { useAuth } from "@/components/providers/auth-provider";
 
 /**
- * Keycloak login redirect page.
+ * Login page.
  *
- * Reads `returnUrl` from query params and immediately redirects
- * to the Keycloak authorize endpoint via `useAuth().login()`.
+ * If already authenticated, redirects to dashboard.
+ * Otherwise auto-redirects to Keycloak authorize endpoint.
  */
 export default function LoginPage() {
   const searchParams = useSearchParams();
-  const { login, isLoading } = useAuth();
+  const router = useRouter();
+  const { login, isAuthenticated, isLoading } = useAuth();
 
   useEffect(() => {
+    if (isLoading) return;
+
+    // Already logged in — go to dashboard instead of looping
+    if (isAuthenticated) {
+      router.replace("/overview/dashboard");
+      return;
+    }
+
+    // Not authenticated — redirect to Keycloak
     const returnUrl = searchParams.get("returnUrl") ?? undefined;
-    login(returnUrl);
-  }, [searchParams, login]);
+    // Prevent loop: don't pass /login or /callback as returnUrl
+    const safeReturnUrl =
+      returnUrl && !returnUrl.startsWith("/login") && !returnUrl.startsWith("/callback")
+        ? returnUrl
+        : "/overview/dashboard";
+    login(safeReturnUrl);
+  }, [isLoading, isAuthenticated, searchParams, login, router]);
 
   return (
     <div className="flex h-screen items-center justify-center bg-surface">

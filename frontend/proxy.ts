@@ -4,12 +4,10 @@ import {
   checkPermission,
 } from "@/lib/rbac/check-permission";
 
-const PUBLIC_PATHS = ["/login", "/callback", "/_next", "/favicon.ico"];
+const PUBLIC_PATHS = ["/login", "/callback", "/_next", "/favicon.ico", "/api"];
 
 /**
  * Decode a JWT payload by base64-decoding the second segment.
- * This avoids async jose functions which are not available in the Edge runtime.
- * Sufficient for the POC — we read claims, not verify signatures.
  */
 function decodeJwtPayload(token: string): Record<string, unknown> | null {
   try {
@@ -23,11 +21,20 @@ function decodeJwtPayload(token: string): Record<string, unknown> | null {
   }
 }
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Allow public routes
+  // Allow public routes and static assets
   if (PUBLIC_PATHS.some((p) => pathname.startsWith(p))) {
+    return NextResponse.next();
+  }
+
+  // Skip non-page requests (HMR, RSC internal, static files)
+  if (
+    pathname.includes(".") ||
+    pathname.startsWith("/__nextjs") ||
+    pathname.startsWith("/_next")
+  ) {
     return NextResponse.next();
   }
 
@@ -41,6 +48,15 @@ export function middleware(request: NextRequest) {
 
   // Decode JWT — extract roles and permissions from Keycloak claims
   const payload = decodeJwtPayload(token);
+  if (!payload) {
+    // Malformed token — clear it and redirect to login
+    const loginUrl = new URL("/login", request.url);
+    loginUrl.searchParams.set("returnUrl", pathname);
+    const response = NextResponse.redirect(loginUrl);
+    response.cookies.delete("access_token");
+    return response;
+  }
+
   const roles: string[] =
     (payload?.realm_access as { roles?: string[] })?.roles ?? [];
   const clientId = process.env.NEXT_PUBLIC_KEYCLOAK_CLIENT_ID!;
@@ -51,14 +67,21 @@ export function middleware(request: NextRequest) {
       ]
     )?.roles ?? [];
 
-  // Granular RBAC: resolve resource from path, check "view" permission from JWT
-  const resource = getResourceFromPath(pathname);
-  if (resource) {
-    const hasViewPermission = checkPermission(permissions, resource, "view");
-    if (!hasViewPermission) {
-      return NextResponse.redirect(
-        new URL("/overview/dashboard", request.url)
-      );
+  // Granular RBAC: resolve resource from path, check "view" permission
+  // Skip RBAC if user has no permissions at all (avoids redirect loop for
+  // users whose Keycloak client roles aren't configured yet)
+  if (permissions.length > 0) {
+    const resource = getResourceFromPath(pathname);
+    if (resource) {
+      const hasViewPermission = checkPermission(permissions, resource, "view");
+      if (!hasViewPermission) {
+        // Only redirect if we're not already on the dashboard (prevent loop)
+        if (pathname !== "/overview/dashboard") {
+          return NextResponse.redirect(
+            new URL("/overview/dashboard", request.url)
+          );
+        }
+      }
     }
   }
 
@@ -71,5 +94,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\..*).*)"],
 };
