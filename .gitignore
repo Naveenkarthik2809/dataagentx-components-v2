@@ -1,1 +1,5 @@
 frontend/designs/
+
+# Environment files (keep *.example.env)
+env/*.env
+!env/*.example.env
