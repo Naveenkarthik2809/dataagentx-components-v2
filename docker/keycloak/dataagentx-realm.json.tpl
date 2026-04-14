@@ -6,6 +6,7 @@
   "loginWithEmailAllowed": true,
   "duplicateEmailsAllowed": false,
   "sslRequired": "none",
+  "loginTheme": "dataagentx",
   "roles": {
     "realm": [
       { "name": "admin", "description": "Superadmin realm role" },

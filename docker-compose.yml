@@ -29,6 +29,7 @@ services:
     volumes:
       - ./docker/keycloak/entrypoint.sh:/opt/keycloak/custom-entrypoint.sh
       - ./docker/keycloak/dataagentx-realm.json.tpl:/opt/keycloak/data/import-template/dataagentx-realm.json.tpl
+      - ./docker/keycloak/themes/dataagentx:/opt/keycloak/themes/dataagentx
     depends_on:
       postgres:
         condition: service_healthy

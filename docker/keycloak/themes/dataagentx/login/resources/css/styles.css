@@ -1,0 +1,323 @@
+/* ============================================================
+   DataAgentX — Stitch Brutalist Design System for Keycloak
+   Alabaster (light) theme
+   ============================================================ */
+
+/* ---- Google Fonts ---- */
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=Manrope:wght@200;300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap');
+
+/* ---- CSS Variables (matching frontend globals.css) ---- */
+:root {
+  --color-surface: #F8F9FA;
+  --color-surface-container-low: #F3F4F5;
+  --color-surface-container: #EDEEEF;
+  --color-surface-container-high: #E7E8E9;
+  --color-surface-container-highest: #E1E3E4;
+  --color-surface-container-lowest: #FFFFFF;
+  --color-surface-dim: #D9DADB;
+  --color-primary: #0038D1;
+  --color-primary-container: #2F54EB;
+  --color-on-primary: #FFFFFF;
+  --color-on-primary-container: #DEE1FF;
+  --color-on-surface: #191C1D;
+  --color-on-surface-variant: #444655;
+  --color-outline: #747687;
+  --color-outline-variant: #C4C5D8;
+  --color-error: #BA1A1A;
+  --color-error-container: #FFDAD6;
+  --color-on-error: #FFFFFF;
+  --color-on-error-container: #93000A;
+  --color-secondary: #4D5A9B;
+
+  --shadow-brutalist: 8px 8px 0px 0px rgba(196, 197, 216, 0.4);
+
+  --font-headline: 'Space Grotesk', sans-serif;
+  --font-body: 'Manrope', sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+}
+
+/* ---- Reset & Base ---- */
+* {
+  border-radius: 0 !important;
+}
+
+body {
+  font-family: var(--font-body);
+  background-color: var(--color-surface);
+  color: var(--color-on-surface);
+  margin: 0;
+  padding: 0;
+}
+
+::selection {
+  background-color: var(--color-primary-container);
+  color: var(--color-on-primary);
+}
+
+/* ---- Hide default Keycloak header/branding ---- */
+#kc-header-wrapper {
+  display: none;
+}
+
+#kc-header {
+  display: none;
+}
+
+/* ---- Login container ---- */
+.login-pf body,
+body.login-pf {
+  background-color: var(--color-surface);
+}
+
+#kc-login {
+  background-color: var(--color-surface);
+}
+
+/* ---- Card ---- */
+#kc-form-wrapper,
+.card-pf,
+#kc-content-wrapper {
+  background-color: var(--color-surface-container-lowest);
+  border: 2px solid var(--color-outline-variant);
+  box-shadow: var(--shadow-brutalist);
+  padding: 2.5rem;
+  max-width: 420px;
+  margin: 0 auto;
+}
+
+/* ---- Page title ---- */
+#kc-page-title {
+  font-family: var(--font-headline);
+  font-size: 1.75rem;
+  font-weight: 600;
+  color: var(--color-on-surface);
+  text-align: center;
+  margin-bottom: 1.5rem;
+  letter-spacing: -0.02em;
+}
+
+/* ---- Form labels ---- */
+label,
+.control-label {
+  font-family: var(--font-body);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-on-surface-variant);
+  margin-bottom: 0.375rem;
+}
+
+/* ---- Form inputs ---- */
+input[type="text"],
+input[type="password"],
+input[type="email"],
+input[type="tel"],
+input[type="url"],
+input[type="number"],
+select,
+textarea {
+  font-family: var(--font-body);
+  font-size: 1rem;
+  color: var(--color-on-surface);
+  background-color: var(--color-surface-container-low);
+  border: 2px solid var(--color-outline-variant);
+  padding: 0.75rem 1rem;
+  width: 100%;
+  box-sizing: border-box;
+  transition: border-color 0.15s ease;
+}
+
+input[type="text"]:focus,
+input[type="password"]:focus,
+input[type="email"]:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--color-primary);
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+  background-color: var(--color-surface-container-lowest);
+}
+
+input::placeholder {
+  color: var(--color-outline);
+  font-size: 0.875rem;
+}
+
+/* ---- Primary button (Login / Register) ---- */
+input[type="submit"],
+button[type="submit"],
+.btn-primary,
+#kc-login,
+#kc-register-form input[type="submit"] {
+  font-family: var(--font-body) !important;
+  font-size: 0.875rem !important;
+  font-weight: 700 !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.1em !important;
+  color: var(--color-on-primary) !important;
+  background-color: var(--color-primary) !important;
+  border: 2px solid var(--color-primary) !important;
+  padding: 0.875rem 1.5rem !important;
+  width: 100% !important;
+  cursor: pointer !important;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease !important;
+  box-shadow: 4px 4px 0px 0px var(--color-outline-variant) !important;
+}
+
+input[type="submit"]:hover,
+button[type="submit"]:hover,
+.btn-primary:hover,
+#kc-login:hover,
+#kc-register-form input[type="submit"]:hover {
+  background-color: var(--color-primary-container) !important;
+  border-color: var(--color-primary-container) !important;
+  box-shadow: 2px 2px 0px 0px var(--color-outline-variant) !important;
+}
+
+input[type="submit"]:active,
+button[type="submit"]:active,
+.btn-primary:active,
+#kc-login:active,
+#kc-register-form input[type="submit"]:active {
+  box-shadow: none !important;
+  transform: translate(2px, 2px) !important;
+}
+
+/* ---- Secondary / link buttons ---- */
+.btn-default,
+a.btn {
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-primary);
+  background-color: transparent;
+  border: 2px solid var(--color-outline-variant);
+  padding: 0.75rem 1.5rem;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.btn-default:hover,
+a.btn:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+/* ---- Links ---- */
+a {
+  color: var(--color-primary);
+  text-decoration: none;
+  font-weight: 600;
+  transition: color 0.15s ease;
+}
+
+a:hover {
+  color: var(--color-primary-container);
+  text-decoration: underline;
+}
+
+/* ---- Error / alert messages ---- */
+.alert-error,
+.kc-feedback-text,
+.pf-m-danger {
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+  color: var(--color-on-error-container);
+  background-color: var(--color-error-container);
+  border: 2px solid var(--color-error);
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.alert-warning {
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+  color: var(--color-on-surface);
+  background-color: var(--color-surface-container-high);
+  border: 2px solid var(--color-outline);
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.alert-success {
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+  color: var(--color-on-primary);
+  background-color: var(--color-primary);
+  border: 2px solid var(--color-primary);
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
+}
+
+/* ---- Checkbox ---- */
+input[type="checkbox"] {
+  accent-color: var(--color-primary);
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+/* ---- "Remember me" / form options row ---- */
+#kc-form-options,
+.checkbox {
+  font-family: var(--font-body);
+  font-size: 0.8125rem;
+  color: var(--color-on-surface-variant);
+}
+
+/* ---- Social / identity provider buttons ---- */
+#kc-social-providers .zocial {
+  font-family: var(--font-body);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border: 2px solid var(--color-outline-variant);
+  background-color: var(--color-surface-container-low);
+  color: var(--color-on-surface);
+  padding: 0.75rem 1rem;
+  margin-bottom: 0.5rem;
+  transition: border-color 0.15s ease;
+}
+
+#kc-social-providers .zocial:hover {
+  border-color: var(--color-primary);
+}
+
+/* ---- Footer / info text ---- */
+#kc-info,
+#kc-info-wrapper {
+  font-family: var(--font-body);
+  font-size: 0.8125rem;
+  color: var(--color-on-surface-variant);
+  text-align: center;
+  margin-top: 1.5rem;
+}
+
+/* ---- Separator ---- */
+hr {
+  border: none;
+  border-top: 2px solid var(--color-outline-variant);
+  margin: 1.5rem 0;
+}
+
+/* ---- Form group spacing ---- */
+.form-group {
+  margin-bottom: 1.25rem;
+}
+
+/* ---- Locale dropdown ---- */
+#kc-locale ul {
+  background-color: var(--color-surface-container-lowest);
+  border: 2px solid var(--color-outline-variant);
+  box-shadow: var(--shadow-brutalist);
+}
+
+#kc-locale a {
+  color: var(--color-on-surface);
+  font-family: var(--font-body);
+  font-size: 0.8125rem;
+}
+
+#kc-locale a:hover {
+  background-color: var(--color-surface-container-high);
+}
