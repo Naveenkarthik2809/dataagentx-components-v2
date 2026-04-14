@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { z } from "zod";
 import { Icon } from "@/components/ui/icon";
-import { getStorageItem, setStorageItem } from "@/lib/storage";
+import { setStorageItem } from "@/lib/storage";
+import { useCopilotState } from "@/components/layout/app-shell";
 import {
   suggestedQueries,
   historicalContexts,
@@ -14,25 +15,20 @@ const STORAGE_KEY = "dataagentx-copilot-collapsed";
 type Tab = "copilot" | "history" | "settings";
 
 export function AICopilotDrawer() {
-  const [collapsed, setCollapsed] = useState(() =>
-    getStorageItem(STORAGE_KEY, z.boolean(), false),
-  );
+  const { collapsed, toggle } = useCopilotState();
   const [activeTab, setActiveTab] = useState<Tab>("copilot");
   const [chatInput, setChatInput] = useState("");
 
-  const toggle = useCallback(() => {
-    setCollapsed((prev) => {
-      const next = !prev;
-      setStorageItem(STORAGE_KEY, next);
-      return next;
-    });
-  }, []);
+  const handleToggle = () => {
+    toggle();
+    setStorageItem(STORAGE_KEY, !collapsed);
+  };
 
   if (collapsed) {
     return (
       <aside className="fixed top-[var(--topbar-height)] right-0 bottom-0 w-12 z-20 flex flex-col items-center pt-3 bg-surface-container border-l border-outline-variant">
         <button
-          onClick={toggle}
+          onClick={handleToggle}
           className="p-1.5 hover:bg-surface-dim transition-colors"
           aria-label="Open AI Copilot"
         >
@@ -58,7 +54,7 @@ export function AICopilotDrawer() {
           </span>
         </div>
         <button
-          onClick={toggle}
+          onClick={handleToggle}
           className="p-1 hover:bg-surface-dim transition-colors"
           aria-label="Close AI Copilot"
         >
