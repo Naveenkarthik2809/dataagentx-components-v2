@@ -15,9 +15,30 @@ This is the fastest way to get the full stack running locally.
 # 1. Clone the repo
 git clone <repo-url> && cd dataagentx
 
-# 2. Start all services
+# 2. Create environment files from examples
+cp env/postgres.example.env env/postgres.env
+cp env/keycloak.example.env env/keycloak.env
+cp env/django.example.env env/django.env
+cp env/frontend.example.env env/frontend.env
+
+# 3. Review and update the env files (see Environment Files below)
+
+# 4. Start all services
 docker compose up --build
 ```
+
+### Environment Files
+
+Docker Compose expects four `env/` files. Example templates are provided — copy them and update the placeholder values before starting.
+
+| File                  | Example Template              | Key Variables                                                  |
+|-----------------------|-------------------------------|----------------------------------------------------------------|
+| `env/postgres.env`    | `env/postgres.example.env`    | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`            |
+| `env/keycloak.env`    | `env/keycloak.example.env`    | `KEYCLOAK_ADMIN_PASSWORD`, `KC_DB_PASSWORD`, secrets           |
+| `env/django.env`      | `env/django.example.env`      | `DJANGO_SECRET_KEY`, `DB_PASSWORD`, `KEYCLOAK_CLIENT_SECRET`   |
+| `env/frontend.env`    | `env/frontend.example.env`    | `NEXT_PUBLIC_KEYCLOAK_URL`, `NEXT_PUBLIC_APP_URL`              |
+
+At minimum, replace every `change-me` value in the copied files. Make sure `DB_PASSWORD` / `POSTGRES_PASSWORD` and `KEYCLOAK_CLIENT_SECRET` / `KC_BACKEND_CLIENT_SECRET` are consistent across files.
 
 This spins up four services:
 
