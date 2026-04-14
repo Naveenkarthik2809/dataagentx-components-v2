@@ -195,9 +195,6 @@
       "redirectUris": [
         "${KC_FRONTEND_URL}/*"
       ],
-      "postLogoutRedirectUris": [
-        "${KC_FRONTEND_URL}/*"
-      ],
       "webOrigins": [
         "${KC_FRONTEND_URL}"
       ],
@@ -236,9 +233,6 @@
       "redirectUris": [
         "${KC_BACKEND_URL}/*",
         "${KC_BACKEND_INTERNAL_URL}/*"
-      ],
-      "postLogoutRedirectUris": [
-        "${KC_BACKEND_URL}/*"
       ],
       "webOrigins": [
         "${KC_BACKEND_URL}",
