@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { decodeJwt } from "jose";
 import { keycloakConfig } from "@/lib/auth/keycloak-config";
@@ -10,22 +10,12 @@ function oidcBaseUrl(): string {
   return `${keycloakConfig.serverUrl}/realms/${keycloakConfig.realm}/protocol/openid-connect`;
 }
 
-/**
- * OIDC callback handler.
- *
- * Exchanges the authorization code from Keycloak for tokens,
- * stores them in cookies (document.cookie for POC — httpOnly
- * requires server actions), extracts user context from the JWT,
- * and redirects to the returnUrl (from the `state` param) or
- * `/overview/dashboard`.
- */
-export default function CallbackPage() {
+function CallbackHandler() {
   const searchParams = useSearchParams();
   const [error, setError] = useState<string | null>(null);
   const exchangedRef = useRef(false);
 
   useEffect(() => {
-    // Prevent double-exchange in React strict mode
     if (exchangedRef.current) return;
     exchangedRef.current = true;
 
@@ -74,8 +64,6 @@ export default function CallbackPage() {
         id_token?: string;
       };
 
-      // Store tokens in cookies (POC uses document.cookie;
-      // httpOnly cookies would require a server action)
       document.cookie = `access_token=${data.access_token}; path=/`;
       if (data.refresh_token) {
         document.cookie = `refresh_token=${data.refresh_token}; path=/`;
@@ -84,14 +72,8 @@ export default function CallbackPage() {
         document.cookie = `id_token=${data.id_token}; path=/`;
       }
 
-      // Validate the access token is decodable and contains expected claims.
-      // The AuthProvider will extract UserContext (including permissions from
-      // resource_access.{clientId}.roles) when it reads the cookie on next load.
       decodeJwt(data.access_token);
 
-      // Redirect to the original returnUrl (passed via OIDC state) or dashboard
-      // Prevent redirect loops: never go back to /login or /callback
-      // Use window.location.href (full navigation) so the proxy sees the fresh cookie
       const isSafe =
         state &&
         state !== "/" &&
@@ -127,8 +109,24 @@ export default function CallbackPage() {
   return (
     <div className="flex h-screen items-center justify-center bg-surface">
       <p className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface-variant">
-        Completing authentication…
+        Completing authentication...
       </p>
     </div>
+  );
+}
+
+export default function CallbackPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex h-screen items-center justify-center bg-surface">
+          <p className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface-variant">
+            Loading...
+          </p>
+        </div>
+      }
+    >
+      <CallbackHandler />
+    </Suspense>
   );
 }

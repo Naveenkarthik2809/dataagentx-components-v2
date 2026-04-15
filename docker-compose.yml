@@ -7,7 +7,7 @@ services:
     image: postgres:16
     ports:
       - "5432:5432"
-    env_file: ./env/postgres.env
+    env_file: ./env/local.env
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./docker/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh
@@ -25,7 +25,7 @@ services:
     command: start-dev --import-realm
     ports:
       - "8080:8080"
-    env_file: ./env/keycloak.env
+    env_file: ./env/local.env
     volumes:
       - ./docker/keycloak/entrypoint.sh:/opt/keycloak/custom-entrypoint.sh
       - ./docker/keycloak/dataagentx-realm.json.tpl:/opt/keycloak/data/import-template/dataagentx-realm.json.tpl
@@ -47,7 +47,7 @@ services:
       context: ./backend
     ports:
       - "8000:8000"
-    env_file: ./env/django.env
+    env_file: ./env/local.env
     depends_on:
       keycloak:
         condition: service_healthy
@@ -65,7 +65,7 @@ services:
       context: ./frontend
     ports:
       - "3000:3000"
-    env_file: ./env/frontend.env
+    env_file: ./env/local.env
     volumes:
       - ./frontend:/app
       - /app/node_modules

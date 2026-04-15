@@ -1,0 +1,148 @@
+name: Deploy DataAgentX Frontend
+
+on:
+  push:
+    branches:
+      - dev
+      - stage
+      - main
+    paths:
+      - "frontend/**"
+      - ".github/workflows/deploy-frontend.yml"
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    env:
+      ENVIRONMENT: ${{ github.ref_name }}
+
+    steps:
+      # ── Checkout ──
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # ── Login to Docker Registry ──
+      - name: Log in to Docker Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ secrets.DOCKER_REGISTRY }}
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      # ── Set environment-specific variables ──
+      - name: Set environment variables
+        run: |
+          if [ "${ENVIRONMENT}" = "dev" ]; then
+            echo "NEXT_PUBLIC_KEYCLOAK_URL=${{ secrets.KEYCLOAK_URL_DEV }}" >> $GITHUB_ENV
+            echo "NEXT_PUBLIC_KEYCLOAK_REALM=${{ secrets.KEYCLOAK_REALM_DEV }}" >> $GITHUB_ENV
+            echo "NEXT_PUBLIC_KEYCLOAK_CLIENT_ID=${{ secrets.KEYCLOAK_CLIENT_ID_DEV }}" >> $GITHUB_ENV
+            echo "NEXT_PUBLIC_APP_URL=${{ secrets.APP_URL_DEV }}" >> $GITHUB_ENV
+            echo "NAMESPACE=dataagentx-dev" >> $GITHUB_ENV
+            echo "TAG=dev" >> $GITHUB_ENV
+          elif [ "${ENVIRONMENT}" = "stage" ]; then
+            echo "NEXT_PUBLIC_KEYCLOAK_URL=${{ secrets.KEYCLOAK_URL_STAGE }}" >> $GITHUB_ENV
+            echo "NEXT_PUBLIC_KEYCLOAK_REALM=${{ secrets.KEYCLOAK_REALM_STAGE }}" >> $GITHUB_ENV
+            echo "NEXT_PUBLIC_KEYCLOAK_CLIENT_ID=${{ secrets.KEYCLOAK_CLIENT_ID_STAGE }}" >> $GITHUB_ENV
+            echo "NEXT_PUBLIC_APP_URL=${{ secrets.APP_URL_STAGE }}" >> $GITHUB_ENV
+            echo "NAMESPACE=dataagentx-stage" >> $GITHUB_ENV
+            echo "TAG=stage" >> $GITHUB_ENV
+          else
+            echo "NEXT_PUBLIC_KEYCLOAK_URL=${{ secrets.KEYCLOAK_URL_PROD }}" >> $GITHUB_ENV
+            echo "NEXT_PUBLIC_KEYCLOAK_REALM=${{ secrets.KEYCLOAK_REALM_PROD }}" >> $GITHUB_ENV
+            echo "NEXT_PUBLIC_KEYCLOAK_CLIENT_ID=${{ secrets.KEYCLOAK_CLIENT_ID_PROD }}" >> $GITHUB_ENV
+            echo "NEXT_PUBLIC_APP_URL=${{ secrets.APP_URL_PROD }}" >> $GITHUB_ENV
+            echo "NAMESPACE=dataagentx" >> $GITHUB_ENV
+            echo "TAG=latest" >> $GITHUB_ENV
+          fi
+
+      # ── Build & Push Docker Image ──
+      - name: Build and push frontend image
+        run: |
+          IMAGE_SHA=${{ secrets.DOCKER_REGISTRY }}/dataagentx-frontend:${{ github.sha }}
+          IMAGE_ENV_TAG=${{ secrets.DOCKER_REGISTRY }}/dataagentx-frontend:${TAG}
+
+          echo "IMAGE_SHA=$IMAGE_SHA" >> $GITHUB_ENV
+          echo "IMAGE_ENV_TAG=$IMAGE_ENV_TAG" >> $GITHUB_ENV
+
+          docker build \
+            -f ./frontend/Dockerfile.prod \
+            --build-arg NEXT_PUBLIC_KEYCLOAK_URL=${{ env.NEXT_PUBLIC_KEYCLOAK_URL }} \
+            --build-arg NEXT_PUBLIC_KEYCLOAK_REALM=${{ env.NEXT_PUBLIC_KEYCLOAK_REALM }} \
+            --build-arg NEXT_PUBLIC_KEYCLOAK_CLIENT_ID=${{ env.NEXT_PUBLIC_KEYCLOAK_CLIENT_ID }} \
+            --build-arg NEXT_PUBLIC_APP_URL=${{ env.NEXT_PUBLIC_APP_URL }} \
+            -t $IMAGE_SHA \
+            -t $IMAGE_ENV_TAG \
+            ./frontend
+
+          docker push $IMAGE_SHA
+          docker push $IMAGE_ENV_TAG
+
+      # ── Install doctl (DigitalOcean) ──
+      - name: Install doctl
+        uses: digitalocean/action-doctl@v2
+        with:
+          token: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
+
+      # ── Save kubeconfig ──
+      - name: Save kubeconfig
+        run: doctl kubernetes cluster kubeconfig save --expiry-seconds 600 ${{ secrets.K8S_CLUSTER_NAME }}
+
+      # ── Setup kubectl ──
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v3
+        with:
+          version: v1.29.0
+
+      # ── Deploy ──
+      - name: Deploy to Kubernetes
+        run: |
+          kubectl set image deployment/frontend-deployment \
+            frontend-app=${{ env.IMAGE_SHA }} \
+            -n ${{ env.NAMESPACE }}
+
+          kubectl rollout status deployment/frontend-deployment \
+            -n ${{ env.NAMESPACE }} \
+            --timeout=300s
+
+      # ── Verify deployment health ──
+      - name: Verify deployment
+        run: |
+          kubectl get pods -l app.kubernetes.io/name=frontend \
+            -n ${{ env.NAMESPACE }} \
+            -o wide
+
+      # ── Cleanup old images (keep last 5 SHA tags) ──
+      - name: Cleanup old images
+        if: success()
+        continue-on-error: true
+        run: |
+          REPO="dataagentx-frontend"
+          RETAIN=5
+
+          echo "Fetching image list..."
+          IMAGES=$(doctl registry repository list-tags $REPO --format Tag --no-header 2>/dev/null || true)
+
+          if [ -z "$IMAGES" ]; then
+            echo "No images found or registry not configured. Skipping cleanup."
+            exit 0
+          fi
+
+          echo "Filtering SHA images..."
+          SHA_IMAGES=$(echo "$IMAGES" | grep -E '^[a-f0-9]{40}$' | sort)
+          COUNT=$(echo "$SHA_IMAGES" | grep -c . || true)
+
+          if [ "$COUNT" -le "$RETAIN" ]; then
+            echo "Only $COUNT SHA images found. No cleanup needed."
+            exit 0
+          fi
+
+          DELETE_COUNT=$((COUNT - RETAIN))
+          echo "Keeping last $RETAIN SHA images, deleting $DELETE_COUNT old ones..."
+
+          OLD_IMAGES=$(echo "$SHA_IMAGES" | head -n $DELETE_COUNT)
+          for IMG in $OLD_IMAGES; do
+            echo "Deleting old SHA image: $IMG"
+            doctl registry repository delete-tag --force $REPO $IMG
+          done
+
+          echo "Cleanup complete!"

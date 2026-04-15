@@ -7,10 +7,13 @@
  * to defaults for missing/invalid values. `setState` updates the URL
  * via `router.replace` (no history entry), debounced at 150ms.
  * Responds to `popstate` events for back/forward navigation.
+ *
+ * Uses window.location.search instead of useSearchParams() to avoid
+ * requiring a Suspense boundary on every page that uses this hook.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { z } from "zod";
 
 export function useUrlState<T extends z.ZodObject<z.ZodRawShape>>(
@@ -18,11 +21,10 @@ export function useUrlState<T extends z.ZodObject<z.ZodRawShape>>(
 ): [z.infer<T>, (updates: Partial<z.infer<T>>) => void] {
   type State = z.infer<T>;
 
-  const searchParams = useSearchParams();
   const router = useRouter();
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  /** Parse current URL params through the schema. */
+  /** Parse URL params through the schema. */
   const parseParams = useCallback(
     (params: URLSearchParams): State => {
       const raw: Record<string, string> = {};
@@ -35,15 +37,16 @@ export function useUrlState<T extends z.ZodObject<z.ZodRawShape>>(
     [schema],
   );
 
-  const [state, setStateInternal] = useState<State>(() => parseParams(searchParams));
+  const [state, setStateInternal] = useState<State>(() => {
+    if (typeof window === "undefined") return schema.parse({}) as State;
+    return parseParams(new URLSearchParams(window.location.search));
+  });
 
-  /** Sync state when searchParams change (e.g. from Next.js navigation). */
+  /** Sync on mount and on popstate (back/forward). */
   useEffect(() => {
-    setStateInternal(parseParams(searchParams));
-  }, [searchParams, parseParams]);
+    // Sync on mount in case SSR defaults differ from URL
+    setStateInternal(parseParams(new URLSearchParams(window.location.search)));
 
-  /** Listen for popstate (back/forward) to re-read URL. */
-  useEffect(() => {
     const onPopState = () => {
       const params = new URLSearchParams(window.location.search);
       setStateInternal(parseParams(params));
@@ -58,14 +61,12 @@ export function useUrlState<T extends z.ZodObject<z.ZodRawShape>>(
       setStateInternal((prev) => {
         const next = { ...prev, ...updates } as State;
 
-        // Debounce URL update
         if (debounceRef.current) clearTimeout(debounceRef.current);
         debounceRef.current = setTimeout(() => {
           const params = new URLSearchParams();
           const defaults = schema.parse({}) as Record<string, unknown>;
 
           for (const [key, value] of Object.entries(next as Record<string, unknown>)) {
-            // Only write non-default values to keep URLs clean
             if (value !== undefined && value !== null && String(value) !== String(defaults[key])) {
               params.set(key, String(value));
             }

@@ -1,7 +1,11 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // Enable file polling for Docker volume mounts on Windows
+  // Standalone output for production Docker builds
+  output: "standalone",
+  // Turbopack is default in Next.js 16
+  turbopack: {},
+  // Enable file polling for Docker volume mounts on Windows (dev only)
   webpack: (config) => {
     config.watchOptions = {
       poll: 1000,
