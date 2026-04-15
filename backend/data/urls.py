@@ -1,0 +1,2 @@
+# Data URL patterns
+urlpatterns = []

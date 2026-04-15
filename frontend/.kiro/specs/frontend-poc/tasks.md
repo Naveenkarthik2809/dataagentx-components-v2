@@ -1,0 +1,633 @@
+# Implementation Plan: Frontend POC (DataAgentX)
+
+## Overview
+
+Incremental implementation of the Next.js frontend POC with the Stitch Brutalist design system. Tasks are ordered foundation-first: project scaffolding → design system tokens → auth infrastructure → mock data layer → app shell & layout → shared UI components → section pages (10 sections, 65 pages) → Docker containerization. Each task builds on the previous and references specific requirements.
+
+## Tasks
+
+- [x] 1. Scaffold Next.js project and install dependencies
+  - [x] 1.1 Initialize Next.js 16 project with App Router and TypeScript 5.9
+    - Run `npx create-next-app@latest` with `--app`, `--typescript`, `--tailwind`, `--src-dir=false`, `--turbopack`
+    - Create `frontend/package.json`, `frontend/tsconfig.json`, `frontend/next.config.ts`
+    - _Requirements: Introduction (tech stack)_
+  - [x] 1.2 Install all runtime and dev dependencies
+    - Runtime: `zustand`, `@tanstack/react-table`, `react-hook-form`, `@hookform/resolvers`, `zod`, `next-themes`, `sonner`, `@monaco-editor/react`, `jose` (JWT decode)
+    - Dev: `@types/node`, `@types/react`, `tailwindcss`, `postcss`, `autoprefixer`
+    - _Requirements: Introduction (tech stack)_
+  - [x] 1.3 Create the base directory structure
+    - Create directories: `app/`, `app/(auth)/`, `app/(authenticated)/`, `components/layout/`, `components/providers/`, `components/ui/`, `hooks/`, `lib/api/`, `lib/auth/`, `lib/mock/`, `lib/mock/generators/`, `lib/rbac/`, `lib/schemas/`, `stores/`
+    - _Requirements: Design (Project Structure)_
+  - [x] 1.4 Create `.env.local` and `.env.example` with Keycloak environment variables
+    - Define: `NEXT_PUBLIC_KEYCLOAK_URL`, `NEXT_PUBLIC_KEYCLOAK_REALM`, `NEXT_PUBLIC_KEYCLOAK_CLIENT_ID`, `NEXT_PUBLIC_APP_URL`
+    - _Requirements: 25.3, 25.5, 25.6_
+
+- [x] 2. Implement design system tokens and Tailwind configuration
+  - [x] 2.1 Create `app/globals.css` with all CSS custom properties
+    - Define `:root` block with all Alabaster color tokens, layout tokens (`--sidenav-width`, `--topbar-height`, `--copilot-width`, etc.), shadow tokens (`--shadow-brutalist`, `--shadow-brutalist-left`, `--shadow-error`), glassmorphism tokens (`--glass-bg-opacity`, `--glass-blur`), font tokens (`--font-headline`, `--font-body`, `--font-label`, `--font-mono`), and typography scale tokens (`--text-display-lg` through `--text-label-sm`)
+    - Define `.dark` block with all Obsidian color token overrides and Obsidian shadow/glassmorphism overrides
+    - Define `.canvas-dot-grid` utility class using `outline-variant` token color
+    - Define Material Symbols Outlined font-variation-settings base style
+    - Set body defaults: `font-body`, selection colors using `primary-container`/`on-primary` tokens
+    - Values extracted from Stitch HTML `tailwind.config` objects and DESIGN.md files
+    - _Requirements: 1.1, 1.2, 1.7, 1.8, 1.9, 1.10, 1.12_
+  - [x] 2.2 Create `tailwind.config.ts` with token-based theme extensions
+    - Set `darkMode: "class"`
+    - Extend `colors` mapping every token name to `var(--color-*)` CSS custom properties
+    - Extend `fontFamily` with `headline`, `body`, `label`, `mono` referencing `var(--font-*)` tokens
+    - Set `borderRadius` to `0px` for all sizes except `full: "9999px"`
+    - Extend `boxShadow` with `brutalist`, `brutalist-left`, `ambient`, `brutalist-error` referencing `var(--shadow-*)` tokens
+    - Extend `spacing` with `sidenav`, `sidenav-collapsed`, `topbar`, `copilot` referencing layout tokens
+    - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.6, 1.7, 1.8_
+  - [x] 2.3 Configure font loading via `next/font` or Google Fonts link
+    - Load Space Grotesk (300-900), Manrope (200-800), JetBrains Mono (400-500)
+    - Load Material Symbols Outlined with variable font settings
+    - _Requirements: 1.4, 1.5, 1.11_
+  - [x] 2.4 Create `components/ui/icon.tsx` — Material Symbols Outlined wrapper
+    - Render `<span className="material-symbols-outlined">` with configurable `aria-hidden` for decorative icons
+    - Support filled variant via `font-variation-settings: 'FILL' 1`
+    - _Requirements: 1.11, 21.6_
+
+- [x] 3. Implement authentication infrastructure
+  - [x] 3.1 Create `lib/auth/types.ts` with UserContext, AuthState, Action, Resource types
+    - `UserContext`: userId, email, name, roles (from `realm_access.roles`), permissions (from `resource_access.{clientId}.roles`), workspaceId
+    - `AuthState`: user, isAuthenticated, isLoading
+    - `Action`: "view" | "create" | "edit" | "delete" | "execute" | "export"
+    - _Requirements: 2.2, 2.3, 3.2_
+  - [x] 3.2 Create `lib/auth/keycloak-config.ts` with Keycloak environment config
+    - Export `keycloakConfig` object reading from `NEXT_PUBLIC_KEYCLOAK_*` env vars
+    - _Requirements: 25.3, 25.6_
+  - [x] 3.3 Create `lib/rbac/check-permission.ts` with permission utilities
+    - Implement `checkPermission(permissions, resource, action)` — matches exact, section wildcard (`data.*:view`), and superadmin (`*:*`). Deny-by-default
+    - Implement `hasSectionAccess(permissions, section)` — checks if any `view` permission exists for the section
+    - Implement `getResourceFromPath(pathname)` — resolves URL path to `{section}.{page}` resource identifier
+    - No hardcoded permission matrix — pure string matching against JWT permissions array
+    - _Requirements: 3.1, 3.5, 3.6, 3.16_
+  - [x] 3.4 Create `components/providers/auth-provider.tsx` with Keycloak OIDC context
+    - On mount: check for existing session via `access_token` cookie
+    - Expose via `useAuth()`: user, isAuthenticated, isLoading, login(), logout(), hasRole(), hasPermission()
+    - `hasPermission()` delegates to `checkPermission()` using `user.permissions` from JWT
+    - Token refresh: attempt refresh_token exchange before redirecting to login
+    - Re-evaluate permissions on token refresh
+    - Logout: call Keycloak `end_session_endpoint`, clear cookies, redirect to `/login`
+    - _Requirements: 2.1, 2.2, 2.4, 2.5, 2.6, 3.2, 3.4, 3.5, 3.15_
+  - [x] 3.5 Create `app/(auth)/login/page.tsx` — Keycloak login redirect page
+    - Read `returnUrl` from query params, redirect to Keycloak authorize endpoint
+    - _Requirements: 2.1_
+  - [x] 3.6 Create `app/(auth)/callback/page.tsx` — OIDC callback handler
+    - Exchange authorization code for tokens via Keycloak token endpoint
+    - Store tokens in httpOnly cookies via server action
+    - Extract UserContext from JWT claims including `resource_access.{clientId}.roles` for permissions
+    - Redirect to `returnUrl` or `/overview/dashboard`
+    - _Requirements: 2.2, 3.2_
+  - [x] 3.7 Create `middleware.ts` — Auth + granular RBAC middleware
+    - Allow public paths: `/login`, `/callback`, `/_next`, `/favicon.ico`
+    - Redirect to `/login?returnUrl={path}` if no `access_token` cookie
+    - Decode JWT, extract permissions from `resource_access.{clientId}.roles`
+    - Resolve resource from path via `getResourceFromPath()`, check `{resource}:view` permission
+    - Redirect to `/overview/dashboard` if permission denied
+    - Inject `x-user-id`, `x-user-roles`, `x-user-permissions` headers
+    - _Requirements: 2.1, 2.3, 2.7, 3.6_
+  - [x] 3.8 Create `hooks/use-permission.ts` and `components/ui/permission-gate.tsx`
+    - `usePermission(resource, action)` hook — returns boolean from `useAuth().hasPermission()`
+    - `<PermissionGate resource action fallback?>` — conditionally renders children or fallback
+    - _Requirements: 3.11, 3.12_
+
+- [x] 4. Implement mock data layer
+  - [x] 4.1 Create `lib/api/types.ts` with ApiEnvelope, PaginationMeta, ApiClient interface
+    - `ApiEnvelope<T>`: success, data, message, meta?
+    - `PaginationMeta`: totalCount, totalPages, currentPage, pageSize
+    - `ApiClient` interface: get, post, put, delete methods
+    - _Requirements: 4.1, 4.5_
+  - [x] 4.2 Create `lib/api/mock-client.ts` implementing MockApiClient
+    - Implement `ApiClient` interface with simulated latency (200-500ms)
+    - Route-based resolution to `MockDataService`
+    - Include Bearer token in Authorization header
+    - Set Content-Type for POST/PUT, include `/api/v1/` prefix
+    - Simulate 400/403/404/500 errors for specific payloads
+    - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 3.9, 3.10_
+  - [x] 4.3 Create `lib/mock/data-service.ts` with MockDataService
+    - Route-based resolver matching `/api/v1/*` patterns
+    - Pagination support: slice data by page/pageSize, return correct meta
+    - _Requirements: 22.1, 22.6_
+  - [x] 4.4 Create mock data generators in `lib/mock/generators/`
+    - `sources.ts`: 20+ sources with UUIDs, ISO timestamps, status enums, names like "Warehouse_Main"
+    - `destinations.ts`: 20+ destinations
+    - `connectors.ts`: 20+ connectors with icons and categories
+    - `data-objects.ts`: 20+ data objects with field counts
+    - `relationships.ts`: 20+ relationships with cardinality
+    - `schemas.ts`: mock schema trees with version history
+    - `contracts.ts`: 20+ contracts with SLA compliance
+    - `pipelines.ts`: 20+ pipelines, 20+ runs, graph data (nodes + edges)
+    - `agents.ts`: 20+ agents, 20+ prompts, 20+ tools, RAG contexts
+    - `ai-models.ts`: 20+ AI models with providers and versions
+    - `reports.ts`: 20+ reports, 20+ dashboards, chart data arrays
+    - `rules.ts`: 20+ rules, 20+ policies
+    - `operations.ts`: 20+ alerts, metric values, health status data
+    - `admin.ts`: 20+ users, 20+ workspaces, 20+ audit logs, billing records
+    - `copilot.ts`: suggested queries and historical context entries
+    - _Requirements: 22.1, 22.2, 22.3, 22.4, 22.5, 22.7, 22.8_
+  - [x] 4.5 Create `lib/mock/mock-jwt-profiles.ts` with mock Keycloak JWT payloads
+    - Define superadmin, editor, viewer profiles with realistic `realm_access.roles` and `resource_access.{clientId}.roles` arrays
+    - _Requirements: 3.14_
+
+- [x] 5. Implement Zustand stores
+  - [x] 5.1 Create `stores/types.ts` with BaseStoreState and BaseStoreActions interfaces
+    - `BaseStoreState<T>`: data, loading, error, selectedItem, meta
+    - `BaseStoreActions<T>`: fetch, create, update, remove, setSelected, reset
+    - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.5_
+  - [x] 5.2 Create `stores/auth-store.ts` — global auth/workspace store
+    - Manage auth state, workspace context
+    - _Requirements: 5.6_
+  - [x] 5.3 Create per-section Zustand stores
+    - `data-sources-store.ts`, `models-store.ts`, `pipelines-store.ts`, `agents-store.ts`, `ai-models-store.ts`, `reports-store.ts`, `rules-store.ts`, `operations-store.ts`, `admin-store.ts`
+    - Each follows BaseStoreState/Actions pattern, calls MockApiClient, stores pagination meta
+    - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.5, 5.6_
+
+- [x] 6. Implement utility hooks and helpers
+  - [x] 6.1 Create `hooks/use-url-state.ts` — URL state synchronization hook
+    - Read URL search params, validate against Zod schema, fall back to defaults
+    - `setState()` updates URL via `router.replace` (no history entry), debounced at 150ms
+    - Respond to `popstate` events for back/forward navigation
+    - _Requirements: 8.1, 8.2, 8.3, 8.4, 8.5, 8.6_
+  - [x] 6.2 Create `lib/storage.ts` — SSR-safe storage utility
+    - `getStorageItem(key, schema, defaultValue)` — no-op on server, Zod validation on read
+    - `setStorageItem(key, value)` — no-op on server, silent fail on quota exceeded
+    - _Requirements: 23.1, 23.2_
+  - [x] 6.3 Create `lib/schemas/source.ts`, `pipeline.ts`, `agent.ts`, `rule.ts` — Zod validation schemas
+    - `createSourceSchema`: name (1-100 chars), connectorType, config object
+    - `pipelineSchema`: name (1-200 chars), description (optional, max 1000)
+    - `agentSchema`: name, modelId (UUID), temperature (0-2), maxTokens (1-128000), topP (0-1)
+    - `ruleSchema`: name, type enum, priority (0-1000), conditions (min 1), actions (min 1)
+    - _Requirements: 6.6, 6.7, 6.8, 6.9_
+
+- [x] 7. Implement providers and theme support
+  - [x] 7.1 Create `components/providers/theme-provider.tsx`
+    - Wrap `next-themes` ThemeProvider with `attribute="class"`, `storageKey="dataagentx-theme"`, `themes=["light","dark"]`, `defaultTheme="system"`
+    - _Requirements: 7.1, 7.2, 7.3, 7.4_
+  - [x] 7.2 Create `components/providers/toast-provider.tsx`
+    - Wrap Sonner Toaster with brutalist styling (token-based radius, `--shadow-brutalist`)
+    - Support success, error, warning, info, loading toast types
+    - _Requirements: 10.7 (renumbered from shared UI), 6.4_
+  - [x] 7.3 Create `app/layout.tsx` — root layout with provider composition
+    - Compose providers in order: ThemeProvider → AuthProvider → ToastProvider → children
+    - Load fonts, set `<html lang="en">` with class strategy
+    - _Requirements: 9.16, 7.4_
+
+- [x] 8. Implement App Shell layout components
+  - [x] 8.1 Create `components/layout/app-shell.tsx` — three-column layout
+    - Fixed viewport: SideNav (left, `--sidenav-width`), main content (fluid center), AI Copilot Drawer (right, `--copilot-width`)
+    - TopBar fixed at top (`--topbar-height`)
+    - Main content area with `overflow-y-auto`, `id="main-content"` for skip nav target
+    - _Requirements: 9.1_
+  - [x] 8.2 Create `components/layout/side-nav.tsx` — sidebar navigation
+    - DataAgentX brand with `font-headline` at `headline-md` scale
+    - 10 section nav items with Material Symbols icons from `lib/navigation.ts`
+    - Active state: `bg-surface-dim text-primary` with left border in `primary`
+    - "System" divider label between main sections and Operations/Admin
+    - User profile card at bottom with square initials avatar
+    - Filter sections/pages by RBAC: use `hasSectionAccess()` for sections, `checkPermission()` for sub-pages
+    - Collapsible: persist state to localStorage via Storage_Utility
+    - Collapsed on mobile (below `md` breakpoint)
+    - _Requirements: 9.2, 9.3, 9.4, 9.5, 9.6, 9.7, 9.8, 9.15, 3.7, 3.13_
+  - [x] 8.3 Create `components/layout/top-bar.tsx` — fixed header
+    - Glassmorphism background using `--glass-bg-opacity` and `--glass-blur` tokens
+    - Workspace name in `font-headline` bold
+    - Section sub-tabs with active tab in `primary` color + bottom border
+    - Search input with Stitch bottom-border pattern
+    - Action icons: notifications, help, user avatar dropdown (profile, settings, logout)
+    - Theme toggle
+    - _Requirements: 9.9, 9.10_
+  - [x] 8.4 Create `components/layout/ai-copilot-drawer.tsx` — right panel
+    - Fixed right panel with `--shadow-brutalist-left`
+    - "AI Copilot" header with `auto_awesome` icon in `primary`
+    - Suggested queries section, historical context section
+    - Chat input at bottom
+    - Tab nav: Copilot | History | Settings
+    - Glassmorphism in Obsidian mode
+    - Collapsible, persist state to localStorage
+    - _Requirements: 9.11, 9.12, 9.13_
+  - [x] 8.5 Create `components/layout/breadcrumb-nav.tsx` — breadcrumb navigation
+    - Reflect current route hierarchy (section > page)
+    - `font-label` at `label-sm` scale, uppercase, wide tracking
+    - _Requirements: 9.14_
+  - [x] 8.6 Create `components/ui/skip-nav.tsx` — accessibility skip link
+    - First focusable element on every page
+    - Visually hidden until focused, jumps to `#main-content`
+    - _Requirements: 21.1_
+  - [x] 8.7 Create `lib/navigation.ts` — navigation configuration
+    - Define `NavItem` and `NavSubItem` interfaces with `resource` field for RBAC
+    - Define all 10 sections with sub-pages, icons, hrefs, and resource identifiers
+    - _Requirements: 9.3, 3.7_
+  - [x] 8.8 Create `app/(authenticated)/layout.tsx` — authenticated layout wrapper
+    - Wrap children in `AppShell` component
+    - This layout applies to all authenticated routes
+    - _Requirements: 9.1_
+
+- [x] 9. Implement shared UI components
+  - [x] 9.1 Create `components/ui/pagination.tsx` — reusable pagination controls
+    - "Page X of Y" display, total record count
+    - Page size selector dropdown (10, 20, 50, 100)
+    - First/prev/next/last navigation buttons with disabled states
+    - Sync with `useUrlState` for deep linking (page, pageSize in URL)
+    - Persist selected page size to localStorage
+    - _Requirements: 10.2, 10.3, 10.15_
+  - [x] 9.2 Create `components/ui/data-table.tsx` — paginated data table
+    - Wrap TanStack Table with Stitch brutalist styling
+    - Section header: `font-headline`, `headline-md`, uppercase, `border-l` in `primary`
+    - Row background: `surface-container-lowest`
+    - Semantic markup: `<thead>`, `<th scope="col">`
+    - Integrate `Pagination` component below table
+    - Pass page/pageSize to store fetch → MockApiClient → returns correct slice + meta
+    - Sorting, column filtering, row selection, row actions
+    - Loading: skeleton pulse blocks in `surface-container-low`
+    - Empty state: centered icon + uppercase label
+    - Filter change resets to page 1
+    - _Requirements: 10.1, 10.2, 10.3, 10.4, 10.6, 21.7_
+  - [x] 9.3 Create `components/ui/search-filter.tsx` — search and filter bar
+    - Bottom-border-only input using `outline` token, `surface-container-low` background
+    - Focus: border transitions to `primary`
+    - Debounced text input (300ms)
+    - Select, multi-select, date-range filter variants
+    - _Requirements: 10.5_
+  - [x] 9.4 Create `components/ui/metric-card.tsx` — dashboard metric card
+    - `surface-container-lowest` background with `--shadow-brutalist`
+    - Value: `font-headline` at `title-md` scale
+    - Label: `font-label` at `label-sm` scale, uppercase, `on-surface-variant`
+    - Trend indicator: up/down/neutral icon + color
+    - Optional sparkline chart
+    - _Requirements: 10.11_
+  - [x] 9.5 Create `components/ui/status-badge.tsx` — status indicator
+    - `surface-container-high` background, `font-label` at `label-sm`, uppercase
+    - Healthy: `check_circle` (filled) + `tertiary`; Syncing: `sync` (spinning) + `primary`; Failed: `error` (filled) + `error` token
+    - Animated pulse for running states
+    - _Requirements: 10.10_
+  - [x] 9.6 Create `components/ui/code-editor.tsx` — Monaco editor wrapper
+    - Font: `var(--font-mono)`, background: `surface-container-lowest`, gutter: `surface-container`
+    - Languages: Python, SQL, JSON, YAML, JavaScript
+    - Options: read-only mode, minimap, line numbers
+    - _Requirements: 10.9_
+  - [x] 9.7 Create `components/ui/confirm-dialog.tsx` — accessible confirmation dialog
+    - Glassmorphism overlay using `--glass-bg-opacity` and `--glass-blur` tokens
+    - `role="alertdialog"`, `aria-describedby`
+    - Focus trap, Escape to close without action
+    - Primary + Secondary button pattern
+    - _Requirements: 10.8, 21.3_
+  - [x] 9.8 Create `components/ui/loading-skeleton.tsx` — loading state component
+    - `surface-container-low` animated pulse blocks
+    - Match layout of content being loaded
+    - _Requirements: 10.12_
+  - [x] 9.9 Create `components/ui/fab.tsx` — floating action button
+    - Fixed position offset from copilot drawer
+    - `bg-primary text-on-primary`, `--shadow-brutalist`, hover translate effect
+    - Permission-gated: only visible if user has `create` permission on current resource
+    - _Requirements: 10.14, 3.8_
+
+- [x] 10. Implement Overview section pages (4 pages)
+  - [x] 10.1 Create `app/(authenticated)/overview/welcome/page.tsx`
+    - Centered layout with `font-headline` heading at `display-lg` scale
+    - Natural-language input field with `headline-md` placeholder
+    - Enter keyboard shortcut hint, submit arrow button
+    - "Popular blueprints" suggestion chips
+    - Stitch ref: `01_overview/welcome_intent_desktop/code.html`
+    - _Requirements: 11.1_
+  - [x] 10.2 Create `app/(authenticated)/overview/dashboard/page.tsx`
+    - Bento grid of MetricCards (total sources, active pipelines, agent runs, data quality)
+    - AI insight banner card (`bg-primary text-on-primary`, `--shadow-brutalist`)
+    - Quick-action sections
+    - Stitch ref: `01_overview/nexloom_alabaster_data_ai_platform/code.html`
+    - _Requirements: 11.2_
+  - [x] 10.3 Create `app/(authenticated)/overview/workspace-setup/page.tsx`
+    - Workspace configuration form with Zod validation
+    - Bottom-border inputs per Stitch pattern
+    - Stitch ref: `01_overview/workspace_setup_desktop/code.html`
+    - _Requirements: 11.3_
+  - [x] 10.4 Create `app/(authenticated)/overview/connect-source/page.tsx`
+    - Connector type cards, dynamic config form, simulated connection test
+    - Stitch ref: `01_overview/connect_source_desktop/code.html`
+    - _Requirements: 11.4_
+
+- [x] 11. Implement Data section pages (7 pages)
+  - [x] 11.1 Create `app/(authenticated)/data/sources/page.tsx`
+    - Page title at `display-lg`, AI insight banner, "Active Sources" header with `border-l primary`
+    - Paginated 3-column card grid with connector type chip, StatusBadge, transfer velocity
+    - Pagination controls below grid synced with URL
+    - Dashed "Deploy New Source" placeholder card, FAB
+    - Action buttons (edit, delete, sync) gated by `PermissionGate`
+    - Stitch ref: `02_data/source_explorer_desktop/code.html`
+    - _Requirements: 12.1, 3.8_
+  - [x] 11.2 Create `app/(authenticated)/data/sources/[id]/page.tsx`
+    - Source detail: connection info, schema browser, paginated sync history Data_Table, status indicators
+    - Stitch ref: `02_data/source_detail_view_desktop/code.html`
+    - _Requirements: 12.2_
+  - [x] 11.3 Create `app/(authenticated)/data/destinations/page.tsx`
+    - Paginated destination card grid matching source card pattern
+    - Stitch ref: `02_data/destination_explorer_desktop/code.html`
+    - _Requirements: 12.3_
+  - [x] 11.4 Create `app/(authenticated)/data/marketplace/page.tsx`
+    - Paginated connector card grid with name, icon, category, install/configure action
+    - Stitch ref: `02_data/connector_marketplace_desktop/code.html`
+    - _Requirements: 12.4_
+  - [x] 11.5 Create `app/(authenticated)/data/preview/page.tsx`
+    - Paginated Data_Table with column type indicators
+    - Stitch ref: `02_data/data_preview_profiling_desktop/code.html`
+    - _Requirements: 12.5_
+  - [x] 11.6 Create `app/(authenticated)/data/sync/page.tsx`
+    - Paginated Data_Table of sync jobs, cron schedule display, stream selection
+    - Stitch ref: `02_data/sync_configuration_desktop/code.html`
+    - _Requirements: 12.6_
+  - [x] 11.7 Create `app/(authenticated)/data/export/page.tsx`
+    - Paginated Data_Table of export jobs, format selection (CSV, JSON, Parquet), download actions
+    - Stitch ref: `02_data/export_delivery_setup_desktop/code.html`
+    - _Requirements: 12.7_
+
+- [x] 12. Implement Models section pages (7 pages)
+  - [x] 12.1 Create `app/(authenticated)/models/objects/page.tsx`
+    - Paginated Data_Table of data objects
+    - Stitch ref: `03_models/object_library_desktop/code.html`
+    - _Requirements: 13.1_
+  - [x] 12.2 Create `app/(authenticated)/models/objects/builder/page.tsx`
+    - Object builder form with field definitions, type selectors, validation rules
+    - Stitch ref: `03_models/object_builder_desktop/code.html`
+    - _Requirements: 13.2_
+  - [x] 12.3 Create `app/(authenticated)/models/relationships/page.tsx`
+    - `canvas-dot-grid` background, source/target entity cards, SVG connection lines
+    - Cardinality radio controls, integrity rule selector, footer details bar
+    - Stitch ref: `03_models/relationship_builder_desktop_1/code.html` (Alabaster), `_2/code.html` (Obsidian)
+    - _Requirements: 13.3_
+  - [x] 12.4 Create `app/(authenticated)/models/schema/page.tsx`
+    - Schema tree, field details panel, version diff view, version history
+    - Stitch ref: `03_models/schema_versioning_diff_desktop_1/code.html`
+    - _Requirements: 13.4_
+  - [x] 12.5 Create `app/(authenticated)/models/contracts/page.tsx`
+    - Paginated Data_Table of contracts with validation status and SLA compliance
+    - Stitch ref: `03_models/data_contracts_validation_desktop_1/code.html`
+    - _Requirements: 13.5_
+  - [x] 12.6 Create `app/(authenticated)/models/semantic/page.tsx`
+    - Semantic explorer with metrics, dimensions, measure definitions
+    - Stitch ref: `03_models/semantic_explorer_desktop_1/code.html`
+    - _Requirements: 13.6_
+  - [x] 12.7 Create `app/(authenticated)/models/lineage/page.tsx`
+    - `canvas-dot-grid` background, directed graph nodes and edges
+    - Stitch ref: `03_models/lineage_explorer/code.html`
+    - _Requirements: 13.7_
+
+- [x] 13. Implement Pipelines section pages (10 pages)
+  - [x] 13.1 Create `app/(authenticated)/pipelines/dashboard/page.tsx`
+    - MetricCards: total pipelines, active runs, success rate, average duration
+    - Stitch ref: `04_pipelines/pipeline_dashboard_desktop/code.html`
+    - _Requirements: 14.1_
+  - [x] 13.2 Create `app/(authenticated)/pipelines/builder/page.tsx`
+    - `canvas-dot-grid` background, draggable nodes with `--shadow-brutalist`, connectable edges, floating toolbar
+    - Stitch ref: `04_pipelines/visual_pipeline_builder_desktop/code.html`
+    - _Requirements: 14.2_
+  - [x] 13.3 Create `app/(authenticated)/pipelines/code/page.tsx`
+    - Code_Editor with `var(--font-mono)`, syntax highlighting, file tabs, run button
+    - Stitch ref: `04_pipelines/code_editor_desktop/code.html`
+    - _Requirements: 14.3_
+  - [x] 13.4 Create `app/(authenticated)/pipelines/serializer/page.tsx`
+    - Split-pane: visual config left, generated code right, language selector (SQL, Python, YAML)
+    - _Requirements: 14.4_
+  - [x] 13.5 Create `app/(authenticated)/pipelines/executor/page.tsx`
+    - Code_Editor + Run button + mock output panel (results, logs, timing)
+    - Stitch ref: `04_pipelines/run_debug_console_desktop/code.html`
+    - _Requirements: 14.5_
+  - [x] 13.6 Create `app/(authenticated)/pipelines/auto-generate/page.tsx`
+    - Source/destination selection, generated pipeline preview
+    - Stitch ref: `04_pipelines/auto_generated_pipeline_desktop/code.html`
+    - _Requirements: 14.6_
+  - [x] 13.7 Create `app/(authenticated)/pipelines/validation/page.tsx`
+    - Validation errors and warnings per pipeline node
+    - Stitch ref: `04_pipelines/validation_testing_desktop/code.html`
+    - _Requirements: 14.7_
+  - [x] 13.8 Create `app/(authenticated)/pipelines/scheduling/page.tsx`
+    - Cron expressions, next run times, paginated schedule history Data_Table
+    - Stitch ref: `04_pipelines/scheduling_triggers_desktop/code.html`
+    - _Requirements: 14.8_
+  - [x] 13.9 Create `app/(authenticated)/pipelines/console/page.tsx`
+    - Mock real-time log output with `var(--font-mono)`, command input
+    - _Requirements: 14.9_
+  - [x] 13.10 Create `app/(authenticated)/pipelines/runs/page.tsx`
+    - Paginated Data_Table of pipeline runs
+    - Stitch ref: `04_pipelines/pipeline_runs_log/code.html`
+    - _Requirements: 14.10_
+
+- [x] 14. Implement Agents section pages (7 pages)
+  - [x] 14.1 Create `app/(authenticated)/agents/library/page.tsx`
+    - Paginated grid of agent cards
+    - Stitch ref: `05_agents/agent_library_desktop/code.html`
+    - _Requirements: 15.1_
+  - [x] 14.2 Create `app/(authenticated)/agents/builder/page.tsx`
+    - Agent builder form: model selection, temperature/maxTokens/topP sliders, prompt assignment, tool selection
+    - Zod validation with `agentSchema`
+    - Stitch ref: `05_agents/agent_builder_desktop/code.html`
+    - _Requirements: 15.2, 6.8_
+  - [x] 14.3 Create `app/(authenticated)/agents/prompts/page.tsx`
+    - Paginated Data_Table of prompts
+    - Stitch ref: `05_agents/prompt_library_desktop/code.html`
+    - _Requirements: 15.3_
+  - [x] 14.4 Create `app/(authenticated)/agents/prompt-designer/page.tsx`
+    - Template editor, variable extraction, mock test panel
+    - Stitch ref: `05_agents/prompt_logic_designer_desktop/code.html`
+    - _Requirements: 15.4_
+  - [x] 14.5 Create `app/(authenticated)/agents/rag/page.tsx`
+    - Document collections, embedding models, retrieval parameter controls
+    - Stitch ref: `05_agents/rag_context_manager_desktop/code.html`
+    - _Requirements: 15.5_
+  - [x] 14.6 Create `app/(authenticated)/agents/tools/page.tsx`
+    - Paginated Data_Table of tools
+    - Stitch ref: `05_agents/tool_mcp_binding_desktop/code.html`
+    - _Requirements: 15.6_
+  - [x] 14.7 Create `app/(authenticated)/agents/monitoring/page.tsx`
+    - MetricCards: total runs, success rate, average latency, token usage
+    - Stitch ref: `05_agents/agent_run_monitoring_desktop/code.html`
+    - _Requirements: 15.7_
+
+- [x] 15. Implement AI Models section pages (4 pages)
+  - [x] 15.1 Create `app/(authenticated)/ai-models/registry/page.tsx`
+    - Paginated Data_Table of AI models
+    - Stitch ref: `06_ai_models/model_registry_desktop/code.html`
+    - _Requirements: 16.1_
+  - [x] 15.2 Create `app/(authenticated)/ai-models/evaluation/page.tsx`
+    - Benchmark results, accuracy metrics, comparison charts
+    - Stitch ref: `06_ai_models/evaluation_dashboard_desktop/code.html`
+    - _Requirements: 16.2_
+  - [x] 15.3 Create `app/(authenticated)/ai-models/runtime/page.tsx`
+    - Runtime instances, resource allocation, scaling settings
+    - Stitch ref: `06_ai_models/runtime_manager_desktop/code.html`
+    - _Requirements: 16.3_
+  - [x] 15.4 Create `app/(authenticated)/ai-models/runtime/register/page.tsx`
+    - Model registration form with Zod validation, provider selection, endpoint config, credentials
+    - Stitch ref: `06_ai_models/runtime_registration/code.html`
+    - _Requirements: 16.4_
+
+- [x] 16. Implement Reports section pages (5 pages)
+  - [x] 16.1 Create `app/(authenticated)/reports/explorer/page.tsx`
+    - Dataset selection, column picker, paginated results Data_Table
+    - Stitch ref: `07_reports/report_explorer_desktop/code.html`
+    - _Requirements: 17.1_
+  - [x] 16.2 Create `app/(authenticated)/reports/builder/page.tsx`
+    - Chart type selection (bar, line, pie, table), data source binding, live preview panel
+    - Stitch ref: `07_reports/report_builder_desktop/code.html`
+    - _Requirements: 17.2_
+  - [x] 16.3 Create `app/(authenticated)/reports/dashboards/page.tsx`
+    - Paginated grid of dashboard cards
+    - Stitch ref: `07_reports/dashboard_builder_desktop/code.html`
+    - _Requirements: 17.3_
+  - [x] 16.4 Create `app/(authenticated)/reports/scheduled/page.tsx`
+    - Paginated Data_Table of scheduled reports
+    - Stitch ref: `07_reports/scheduled_reports_desktop/code.html`
+    - _Requirements: 17.4_
+  - [x] 16.5 Create `app/(authenticated)/reports/insights/page.tsx`
+    - AI-generated insights, anomaly detections, trend summaries
+    - Stitch ref: `07_reports/ai_insights_panel_desktop/code.html`
+    - _Requirements: 17.5_
+
+- [x] 17. Implement Rules section pages (7 pages)
+  - [x] 17.1 Create `app/(authenticated)/rules/library/page.tsx`
+    - Paginated Data_Table of rules
+    - Stitch ref: `08_rules/rule_library_desktop/code.html`
+    - _Requirements: 18.1_
+  - [x] 17.2 Create `app/(authenticated)/rules/builder/page.tsx`
+    - Rule builder form: condition groups (AND/OR), operator selection, action config
+    - Zod validation with `ruleSchema`
+    - Stitch ref: `08_rules/rule_builder_desktop/code.html`
+    - _Requirements: 18.2, 6.9_
+  - [x] 17.3 Create `app/(authenticated)/rules/attachments/page.tsx`
+    - Paginated Data_Table of rule-to-source attachments
+    - Stitch ref: `08_rules/rule_attachments_desktop/code.html`
+    - _Requirements: 18.3_
+  - [x] 17.4 Create `app/(authenticated)/rules/monitoring/page.tsx`
+    - MetricCards: total evaluations, pass rate, violations, trend charts
+    - Stitch ref: `08_rules/rule_monitoring_desktop/code.html`
+    - _Requirements: 18.4_
+  - [x] 17.5 Create `app/(authenticated)/rules/policies/page.tsx`
+    - Paginated Data_Table of policies
+    - Stitch ref: `08_rules/policy_management_desktop/code.html`
+    - _Requirements: 18.5_
+  - [x] 17.6 Create `app/(authenticated)/rules/governance/page.tsx`
+    - Compliance scores, data classification tags, ownership assignments
+    - Stitch ref: `08_rules/policy_governance_desktop/code.html`
+    - _Requirements: 18.6_
+  - [x] 17.7 Create `app/(authenticated)/rules/simulation/page.tsx`
+    - Paginated Data_Table of sample data rows, rule selection, pass/fail evaluation results
+    - Stitch ref: `08_rules/simulation_testing_desktop/code.html`
+    - _Requirements: 18.7_
+
+- [x] 18. Implement Operations section pages (5 pages)
+  - [x] 18.1 Create `app/(authenticated)/operations/dashboard/page.tsx`
+    - Health status indicators, MetricCards: uptime, error rate, request throughput
+    - Stitch ref: `09_operations/system_overview_dashboard/code.html`
+    - _Requirements: 19.1_
+  - [x] 18.2 Create `app/(authenticated)/operations/agent-runs/page.tsx`
+    - Paginated Data_Table of agent run logs
+    - Stitch ref: `09_operations/agent_runs_monitor/code.html`
+    - _Requirements: 19.2_
+  - [x] 18.3 Create `app/(authenticated)/operations/alerts/page.tsx`
+    - Paginated Data_Table of alerts
+    - Stitch ref: `09_operations/alerts_incidents/code.html`
+    - _Requirements: 19.3_
+  - [x] 18.4 Create `app/(authenticated)/operations/performance/page.tsx`
+    - Latency charts, throughput graphs, error rate trends
+    - Stitch ref: `09_operations/cost_performance_analytics/code.html`
+    - _Requirements: 19.4_
+  - [x] 18.5 Create `app/(authenticated)/operations/usage/page.tsx`
+    - Resource consumption charts: compute, storage, API calls, token usage
+    - Stitch ref: `09_operations/usage_cost_monitoring_desktop/code.html`
+    - _Requirements: 19.5_
+
+- [x] 19. Implement Admin section pages (5 pages)
+  - [x] 19.1 Create `app/(authenticated)/admin/users/page.tsx`
+    - Paginated Data_Table of users with row actions (edit, deactivate) gated by `PermissionGate`
+    - Stitch ref: `10_admin/user_role_management/code.html`
+    - _Requirements: 20.1, 3.8_
+  - [x] 19.2 Create `app/(authenticated)/admin/workspaces/page.tsx`
+    - Paginated Data_Table of workspaces
+    - Stitch ref: `10_admin/workspace_management/code.html`
+    - _Requirements: 20.2_
+  - [x] 19.3 Create `app/(authenticated)/admin/audit/page.tsx`
+    - Paginated Data_Table of audit log entries
+    - Stitch ref: `10_admin/audit_logs/code.html`
+    - _Requirements: 20.3_
+  - [x] 19.4 Create `app/(authenticated)/admin/security/page.tsx`
+    - OIDC configuration, session timeout settings, IP allowlist
+    - Stitch ref: `10_admin/security_secrets/code.html`
+    - _Requirements: 20.4_
+  - [x] 19.5 Create `app/(authenticated)/admin/billing/page.tsx`
+    - Plan details, usage summary, invoice history, payment method
+    - Stitch ref: `10_admin/billing_usage/code.html`
+    - _Requirements: 20.5_
+
+- [x] 20. Implement accessibility features
+  - [x] 20.1 Add `aria-live="polite"` regions for toast notifications and loading states
+    - _Requirements: 21.5_
+  - [x] 20.2 Ensure all form inputs have `htmlFor`/`id` labels and `aria-describedby` for error messages
+    - _Requirements: 21.4_
+  - [x] 20.3 Set decorative Material Symbols icons to `aria-hidden="true"`, add alt text for informative images
+    - _Requirements: 21.6_
+  - [x] 20.4 Ensure all interactive elements are reachable via Tab in logical DOM order
+    - _Requirements: 21.2_
+  - [x] 20.5 Add `:focus-visible` styling with `outline: 2px solid primary` offset on all interactive elements
+    - _Requirements: 21.11_
+  - [x] 20.6 Add `prefers-reduced-motion` media query to disable animations and transitions
+    - Disable brutalist shadow hover effects, scale transitions, pulse animations
+    - _Requirements: 21.10_
+  - [x] 20.7 Verify color + icon/text for all error states (never color alone)
+    - StatusBadge uses icon + color, form errors use text + color
+    - _Requirements: 21.9_
+  - [x] 20.8 Verify contrast ratios for all Alabaster and Obsidian tokens meet WCAG 2.1 AA
+    - 4.5:1 for normal text, 3:1 for large text
+    - _Requirements: 21.8_
+
+- [x] 21. Implement error handling patterns
+  - [x] 21.1 Implement form validation error display pattern
+    - Field-level errors adjacent to inputs using `text-error` below bottom-border input
+    - Server error mapping via `form.setError()` on 400 responses
+    - Non-field errors displayed as error toast
+    - Form data retained on submission failure
+    - _Requirements: 6.1, 6.2, 6.3, 6.4, 6.5, 6.10, 24.1_
+  - [x] 21.2 Implement mock API error simulation
+    - 400: field-level validation errors mapped to form fields
+    - 403: "Access Denied" toast
+    - 404: empty state with "Resource not found" message
+    - 500: generic error toast with Retry action
+    - _Requirements: 24.1, 24.3, 24.4, 24.5_
+  - [x] 21.3 Create "Authentication service unavailable" error page
+    - Displayed when Keycloak is unreachable during login or token refresh
+    - Retry button styled per Stitch primary button pattern
+    - _Requirements: 24.6_
+  - [x] 21.4 Implement error card pattern for failed source cards
+    - `border-error-container hover:border-error` border with `--shadow-error` token
+    - _Requirements: 24.7_
+
+- [x] 22. Implement Docker containerization
+  - [x] 22.1 Create `frontend/Dockerfile`
+    - Base: `node:20-slim`
+    - Install dependencies via `npm ci`
+    - Expose port 3000
+    - Dev mode: `npm run dev -- --hostname 0.0.0.0`
+    - _Requirements: 25.1_
+  - [x] 22.2 Update root `docker-compose.yml` frontend service
+    - Build from `./frontend` context
+    - Set environment variables: `NEXT_PUBLIC_KEYCLOAK_URL`, `NEXT_PUBLIC_KEYCLOAK_REALM`, `NEXT_PUBLIC_KEYCLOAK_CLIENT_ID`, `NEXT_PUBLIC_APP_URL`
+    - Mount source as volume with node_modules and .next excluded
+    - Connect to `dataagentx-network`
+    - Depend on `django` service healthy
+    - _Requirements: 25.1, 25.2, 25.3, 25.4, 25.5, 25.6_
+
+- [x] 23. Final integration and state persistence
+  - [x] 23.1 Wire up localStorage persistence for all preferences
+    - Theme (`dataagentx-theme`), sidebar collapsed state, AI copilot drawer collapsed state, table page size, last visited section
+    - Restore on app load in order: theme, auth session, sidebar, copilot drawer, last section
+    - _Requirements: 23.3, 23.4_
+  - [x] 23.2 Verify all 65 page routes render with mock data
+    - Navigate through every route, confirm mock data loads, pagination works, RBAC gates correctly
+    - _Requirements: All section requirements (11-20)_
+  - [x] 23.3 Verify all action buttons are permission-gated
+    - Create, edit, delete, sync, execute, export buttons use `PermissionGate` or `usePermission`
+    - Buttons hidden or disabled with tooltip when permission denied
+    - _Requirements: 3.8, 3.11_
+  - [x] 23.4 Verify pagination on all 27 paginated pages
+    - Confirm pagination controls render, page/pageSize sync with URL, filter reset to page 1, page size persisted
+    - Pages: /data/sources, /data/sources/[id], /data/destinations, /data/marketplace, /data/preview, /data/sync, /data/export, /models/objects, /models/contracts, /pipelines/runs, /pipelines/scheduling, /agents/library, /agents/prompts, /agents/tools, /ai-models/registry, /reports/explorer, /reports/dashboards, /reports/scheduled, /rules/library, /rules/attachments, /rules/policies, /rules/simulation, /operations/agent-runs, /operations/alerts, /admin/users, /admin/workspaces, /admin/audit
+    - _Requirements: 10.1, 10.2, 10.3, 10.4, 10.6, 10.15_

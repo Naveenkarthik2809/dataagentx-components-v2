@@ -1,0 +1,2 @@
+# Reports URL patterns
+urlpatterns = []

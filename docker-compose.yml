@@ -1,0 +1,209 @@
+services:
+  # ──────────────────────────────────────────────
+  # Active Services
+  # ──────────────────────────────────────────────
+
+  postgres:
+    image: postgres:16
+    ports:
+      - "5432:5432"
+    env_file: ./env/local.env
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-dataagentx}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - dataagentx-network
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:24.0
+    entrypoint: ["/bin/bash", "/opt/keycloak/custom-entrypoint.sh"]
+    command: start-dev --import-realm
+    ports:
+      - "8080:8080"
+    env_file: ./env/local.env
+    volumes:
+      - ./docker/keycloak/entrypoint.sh:/opt/keycloak/custom-entrypoint.sh
+      - ./docker/keycloak/dataagentx-realm.json.tpl:/opt/keycloak/data/import-template/dataagentx-realm.json.tpl
+      - ./docker/keycloak/themes/dataagentx:/opt/keycloak/themes/dataagentx
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/health/ready || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - dataagentx-network
+
+  django:
+    build:
+      context: ./backend
+    ports:
+      - "8000:8000"
+    env_file: ./env/local.env
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/health/live || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - dataagentx-network
+
+  frontend:
+    build:
+      context: ./frontend
+    ports:
+      - "3000:3000"
+    env_file: ./env/local.env
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+      - /app/.next
+    depends_on:
+      django:
+        condition: service_healthy
+    networks:
+      - dataagentx-network
+
+  # ──────────────────────────────────────────────
+  # Commented-Out Services (Ready for Activation)
+  # ──────────────────────────────────────────────
+
+  # minio:
+  #   image: minio/minio
+  #   command: server /data --console-address ":9001"
+  #   ports:
+  #     - "9000:9000"
+  #     - "9001:9001"
+  #   env_file: ./env/minio.env
+  #   volumes:
+  #     - minio_data:/data
+  #   healthcheck:
+  #     test: ["CMD-SHELL", "curl -f http://localhost:9000/minio/health/live || exit 1"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 5
+  #   networks:
+  #     - dataagentx-network
+
+  # etcd:
+  #   image: bitnami/etcd:3
+  #   ports:
+  #     - "2379:2379"
+  #   environment:
+  #     ALLOW_NONE_AUTHENTICATION: "yes"
+  #     ETCD_ADVERTISE_CLIENT_URLS: http://etcd:2379
+  #   volumes:
+  #     - etcd_data:/bitnami/etcd
+  #   healthcheck:
+  #     test: ["CMD-SHELL", "etcdctl endpoint health"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 5
+  #   networks:
+  #     - dataagentx-network
+
+  # temporal:
+  #   image: temporalio/auto-setup:1.24
+  #   ports:
+  #     - "7233:7233"
+  #   environment:
+  #     DB: postgresql
+  #     DB_PORT: "5432"
+  #     POSTGRES_USER: dataagentx
+  #     POSTGRES_PWD: dataagentx
+  #     POSTGRES_SEEDS: postgres
+  #   depends_on:
+  #     postgres:
+  #       condition: service_healthy
+  #   healthcheck:
+  #     test: ["CMD-SHELL", "tctl cluster health"]
+  #     interval: 15s
+  #     timeout: 5s
+  #     retries: 10
+  #   networks:
+  #     - dataagentx-network
+
+  # temporal-ui:
+  #   image: temporalio/ui:2
+  #   ports:
+  #     - "8088:8088"
+  #   environment:
+  #     TEMPORAL_ADDRESS: temporal:7233
+  #   depends_on:
+  #     - temporal
+  #   networks:
+  #     - dataagentx-network
+
+  # prometheus:
+  #   image: prom/prometheus:v2
+  #   ports:
+  #     - "9090:9090"
+  #   volumes:
+  #     - prometheus_data:/prometheus
+  #   networks:
+  #     - dataagentx-network
+
+  # loki:
+  #   image: grafana/loki:3
+  #   ports:
+  #     - "3100:3100"
+  #   volumes:
+  #     - loki_data:/loki
+  #   networks:
+  #     - dataagentx-network
+
+  # tempo:
+  #   image: grafana/tempo:2
+  #   ports:
+  #     - "3200:3200"
+  #   volumes:
+  #     - tempo_data:/var/tempo
+  #   networks:
+  #     - dataagentx-network
+
+  # grafana:
+  #   image: grafana/grafana:11
+  #   ports:
+  #     - "3001:3000"
+  #   env_file: ./env/grafana.env
+  #   volumes:
+  #     - grafana_data:/var/lib/grafana
+  #   depends_on:
+  #     - prometheus
+  #     - loki
+  #     - tempo
+  #   networks:
+  #     - dataagentx-network
+
+  # alloy:
+  #   image: grafana/alloy:v1
+  #   ports:
+  #     - "12345:12345"
+  #   networks:
+  #     - dataagentx-network
+
+networks:
+  dataagentx-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  keycloak_data:
+  # minio_data:
+  # etcd_data:
+  # prometheus_data:
+  # loki_data:
+  # tempo_data:
+  # grafana_data:

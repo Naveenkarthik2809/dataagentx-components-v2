@@ -1,0 +1,2 @@
+# Workspace URL patterns
+urlpatterns = []

@@ -1,0 +1,26 @@
+# ──────────────────────────────────────────────
+# Namespaces — dev, stage, prod
+# ──────────────────────────────────────────────
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dataagentx-dev
+  labels:
+    app.kubernetes.io/part-of: dataagentx
+    environment: dev
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dataagentx-stage
+  labels:
+    app.kubernetes.io/part-of: dataagentx
+    environment: stage
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dataagentx
+  labels:
+    app.kubernetes.io/part-of: dataagentx
+    environment: prod

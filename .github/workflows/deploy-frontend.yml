@@ -1,0 +1,119 @@
+name: Deploy DataAgentX Frontend
+
+on:
+  push:
+    branches:
+      - dev
+      - stage
+      - main
+    paths:
+      - "frontend/**"
+      - ".github/workflows/deploy-frontend.yml"
+
+env:
+  REGISTRY: registry.digitalocean.com/msquare-container-registry
+  IMAGE_NAME: dataagentx-frontend
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Log in to DOCR
+        uses: docker/login-action@v3
+        with:
+          registry: registry.digitalocean.com
+          username: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
+          password: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
+
+      - name: Set environment variables
+        run: |
+          BRANCH="${{ github.ref_name }}"
+          if [ "$BRANCH" = "dev" ]; then
+            echo "NAMESPACE=dataagentx-dev" >> $GITHUB_ENV
+            echo "TAG=dev" >> $GITHUB_ENV
+            echo "NEXT_PUBLIC_KEYCLOAK_URL=https://auth-dev.dataagentx.ai" >> $GITHUB_ENV
+            echo "NEXT_PUBLIC_APP_URL=https://dev.dataagentx.ai" >> $GITHUB_ENV
+          elif [ "$BRANCH" = "stage" ]; then
+            echo "NAMESPACE=dataagentx-stage" >> $GITHUB_ENV
+            echo "TAG=stage" >> $GITHUB_ENV
+            echo "NEXT_PUBLIC_KEYCLOAK_URL=https://auth-stage.dataagentx.ai" >> $GITHUB_ENV
+            echo "NEXT_PUBLIC_APP_URL=https://stage.dataagentx.ai" >> $GITHUB_ENV
+          else
+            echo "NAMESPACE=dataagentx" >> $GITHUB_ENV
+            echo "TAG=prod" >> $GITHUB_ENV
+            echo "NEXT_PUBLIC_KEYCLOAK_URL=https://auth.dataagentx.ai" >> $GITHUB_ENV
+            echo "NEXT_PUBLIC_APP_URL=https://dataagentx.ai" >> $GITHUB_ENV
+          fi
+          # These are the same across all environments
+          echo "NEXT_PUBLIC_KEYCLOAK_REALM=dataagentx" >> $GITHUB_ENV
+          echo "NEXT_PUBLIC_KEYCLOAK_CLIENT_ID=dataagentx-frontend" >> $GITHUB_ENV
+
+      - name: Build and push image
+        run: |
+          IMAGE_SHA="${REGISTRY}/${IMAGE_NAME}:${{ github.sha }}"
+          IMAGE_TAG="${REGISTRY}/${IMAGE_NAME}:${TAG}"
+
+          echo "IMAGE_SHA=$IMAGE_SHA" >> $GITHUB_ENV
+
+          docker build \
+            -f ./frontend/Dockerfile.prod \
+            --build-arg NEXT_PUBLIC_KEYCLOAK_URL=${{ env.NEXT_PUBLIC_KEYCLOAK_URL }} \
+            --build-arg NEXT_PUBLIC_KEYCLOAK_REALM=${{ env.NEXT_PUBLIC_KEYCLOAK_REALM }} \
+            --build-arg NEXT_PUBLIC_KEYCLOAK_CLIENT_ID=${{ env.NEXT_PUBLIC_KEYCLOAK_CLIENT_ID }} \
+            --build-arg NEXT_PUBLIC_APP_URL=${{ env.NEXT_PUBLIC_APP_URL }} \
+            -t "$IMAGE_SHA" \
+            -t "$IMAGE_TAG" \
+            ./frontend
+
+          docker push "$IMAGE_SHA"
+          docker push "$IMAGE_TAG"
+
+      - name: Install doctl
+        uses: digitalocean/action-doctl@v2
+        with:
+          token: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
+
+      - name: Save kubeconfig
+        run: doctl kubernetes cluster kubeconfig save --expiry-seconds 600 msquare-k8s
+
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v3
+        with:
+          version: v1.29.0
+
+      - name: Deploy to Kubernetes
+        run: |
+          kubectl set image deployment/frontend-deployment \
+            frontend-app=${{ env.IMAGE_SHA }} \
+            -n ${{ env.NAMESPACE }}
+
+          kubectl rollout status deployment/frontend-deployment \
+            -n ${{ env.NAMESPACE }} \
+            --timeout=300s
+
+      - name: Verify deployment
+        run: |
+          kubectl get pods -l app.kubernetes.io/name=frontend \
+            -n ${{ env.NAMESPACE }} -o wide
+
+      - name: Cleanup old images
+        if: success()
+        continue-on-error: true
+        run: |
+          RETAIN=5
+          IMAGES=$(doctl registry repository list-tags $IMAGE_NAME --format Tag --no-header 2>/dev/null || true)
+          [ -z "$IMAGES" ] && exit 0
+
+          SHA_IMAGES=$(echo "$IMAGES" | grep -E '^[a-f0-9]{40}$' | sort)
+          COUNT=$(echo "$SHA_IMAGES" | grep -c . || true)
+          [ "$COUNT" -le "$RETAIN" ] && exit 0
+
+          DELETE_COUNT=$((COUNT - RETAIN))
+          echo "$SHA_IMAGES" | head -n $DELETE_COUNT | while read IMG; do
+            echo "Deleting: $IMG"
+            doctl registry repository delete-tag --force $IMAGE_NAME $IMG
+          done
