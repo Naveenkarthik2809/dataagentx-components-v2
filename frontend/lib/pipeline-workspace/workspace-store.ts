@@ -90,6 +90,8 @@ interface WorkspaceState {
   inspectorOpen: boolean;
   inspectorNodeId: string | null;
   sourceModalOpen: boolean;
+  transformModalOpen: boolean;
+  targetModalOpen: boolean;
   destinationModalOpen: boolean;
   columnMapperOpen: boolean;
   runnerOpen: boolean;
@@ -136,6 +138,8 @@ interface WorkspaceActions {
   setViewMode: (mode: ViewMode) => void;
   toggleInspector: (nodeId?: string) => void;
   setSourceModalOpen: (open: boolean) => void;
+  setTransformModalOpen: (open: boolean) => void;
+  setTargetModalOpen: (open: boolean) => void;
   setDestinationModalOpen: (open: boolean) => void;
   setColumnMapperOpen: (open: boolean) => void;
   setShowMinimap: (show: boolean) => void;
@@ -191,6 +195,8 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   inspectorOpen: false,
   inspectorNodeId: null,
   sourceModalOpen: false,
+  transformModalOpen: false,
+  targetModalOpen: false,
   destinationModalOpen: false,
   columnMapperOpen: false,
   runnerOpen: false,
@@ -318,6 +324,8 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     }),
 
   setSourceModalOpen: (open) => set({ sourceModalOpen: open }),
+  setTransformModalOpen: (open) => set({ transformModalOpen: open }),
+  setTargetModalOpen: (open) => set({ targetModalOpen: open }),
   setDestinationModalOpen: (open) => set({ destinationModalOpen: open }),
   setColumnMapperOpen: (open) => set({ columnMapperOpen: open }),
   setShowMinimap: (show) => set({ showMinimap: show }),

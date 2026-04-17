@@ -18,6 +18,7 @@ export function PipelineCanvas() {
   const canvasRef = useRef<HTMLDivElement>(null);
   const panRef = useRef<{ startX: number; startY: number } | null>(null);
   const [dragOverCanvas, setDragOverCanvas] = useState(false);
+  const [mousePos, setMousePos] = useState<{ x: number; y: number } | null>(null);
 
   // Pan handling
   const handleCanvasMouseDown = useCallback((e: React.MouseEvent) => {
@@ -36,6 +37,7 @@ export function PipelineCanvas() {
     const handleUp = () => {
       panRef.current = null;
       if (connectingFrom) endConnecting();
+      setMousePos(null);
       window.removeEventListener("mousemove", handleMove);
       window.removeEventListener("mouseup", handleUp);
     };
@@ -76,6 +78,40 @@ export function PipelineCanvas() {
 
   // Build node lookup for edge drawing
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+
+  // Track mouse position for connection preview line
+  const handleCanvasMouseMove = useCallback((e: React.MouseEvent) => {
+    if (!connectingFrom) return;
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setMousePos({
+      x: (e.clientX - rect.left - canvasOffset.x) / canvasZoom,
+      y: (e.clientY - rect.top - canvasOffset.y) / canvasZoom,
+    });
+  }, [connectingFrom, canvasOffset, canvasZoom]);
+
+  // Compute the connecting preview line
+  let connectPreview: { x1: number; y1: number; x2: number; y2: number } | null = null;
+  if (connectingFrom && mousePos) {
+    const srcNode = nodeMap.get(connectingFrom.nodeId);
+    if (srcNode) {
+      if (connectingFrom.side === "right") {
+        connectPreview = {
+          x1: srcNode.position.x + srcNode.width,
+          y1: srcNode.position.y + srcNode.height / 2,
+          x2: mousePos.x,
+          y2: mousePos.y,
+        };
+      } else {
+        connectPreview = {
+          x1: srcNode.position.x,
+          y1: srcNode.position.y + srcNode.height / 2,
+          x2: mousePos.x,
+          y2: mousePos.y,
+        };
+      }
+    }
+  }
 
   // Minimap bounds
   const allX = nodes.map((n) => n.position.x);
@@ -145,6 +181,7 @@ export function PipelineCanvas() {
         ref={canvasRef}
         className={`flex-1 canvas-dot-grid overflow-hidden cursor-grab active:cursor-grabbing ${dragOverCanvas ? "ring-2 ring-primary ring-inset" : ""}`}
         onMouseDown={handleCanvasMouseDown}
+        onMouseMove={handleCanvasMouseMove}
         onWheel={handleWheel}
         onDragOver={(e) => { e.preventDefault(); setDragOverCanvas(true); }}
         onDragLeave={() => setDragOverCanvas(false)}
@@ -206,6 +243,19 @@ export function PipelineCanvas() {
                 </g>
               );
             })}
+
+            {/* Connection preview line while dragging */}
+            {connectPreview && (
+              <path
+                d={`M ${connectPreview.x1} ${connectPreview.y1} C ${(connectPreview.x1 + connectPreview.x2) / 2} ${connectPreview.y1}, ${(connectPreview.x1 + connectPreview.x2) / 2} ${connectPreview.y2}, ${connectPreview.x2} ${connectPreview.y2}`}
+                fill="none"
+                stroke="var(--color-primary)"
+                strokeWidth="2"
+                strokeDasharray="6 3"
+                markerEnd="url(#ws-arrow-active)"
+                className="pointer-events-none"
+              />
+            )}
           </svg>
 
           {/* Nodes */}

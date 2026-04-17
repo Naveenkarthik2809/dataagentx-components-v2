@@ -20,6 +20,7 @@ const nodeTypeItems: { type: NodeType; icon: string; label: string; defaultLabel
   { type: "model", icon: "view_in_ar", label: "Model", defaultLabel: "New Model" },
   { type: "test", icon: "bug_report", label: "Test", defaultLabel: "New Test" },
   { type: "snapshot", icon: "photo_camera", label: "Snapshot", defaultLabel: "New Snapshot" },
+  { type: "exposure", icon: "cloud_upload", label: "Target", defaultLabel: "New Target" },
 ];
 
 export function WorkspaceTopBar() {
@@ -32,6 +33,8 @@ export function WorkspaceTopBar() {
     startExecution,
     publishDraft,
     setSourceModalOpen,
+    setTransformModalOpen,
+    setTargetModalOpen,
     setDestinationModalOpen,
     addNode, nodes,
   } = useWorkspaceStore();
@@ -54,20 +57,27 @@ export function WorkspaceTopBar() {
   /** When a node-type button is clicked, open the appropriate modal or add a node */
   const handleNodeTypeClick = useCallback((type: NodeType, defaultLabel: string) => {
     if (type === "source-table") {
-      // Open source browser modal
       setSourceModalOpen(true);
       return;
     }
+    if (type === "transform") {
+      setTransformModalOpen(true);
+      return;
+    }
+    if (type === "exposure") {
+      // "Target" button
+      setTargetModalOpen(true);
+      return;
+    }
     if (type === "model") {
-      // Open destination config modal
       setDestinationModalOpen(true);
       return;
     }
-    // For transform, test, snapshot — add directly to canvas at a smart position
+    // For test, snapshot — add directly to canvas at a smart position
     const maxY = nodes.length > 0 ? Math.max(...nodes.map((n) => n.position.y)) + 90 : 120;
     const maxX = nodes.length > 0 ? Math.max(...nodes.map((n) => n.position.x + n.width)) + 40 : 80;
     addNode(type, { x: Math.min(maxX, 400), y: maxY }, defaultLabel);
-  }, [setSourceModalOpen, setDestinationModalOpen, addNode, nodes]);
+  }, [setSourceModalOpen, setTransformModalOpen, setTargetModalOpen, setDestinationModalOpen, addNode, nodes]);
 
   const selectedCount = selectedNodeIds.size;
 
