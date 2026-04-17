@@ -1,9 +1,9 @@
 "use client";
 
-import dynamic from "next/dynamic";
+import type { ReactNode } from "react";
 import { ThemeProvider as NextThemesProvider } from "next-themes";
 
-function ThemeProviderInner({ children }: { children: React.ReactNode }) {
+export function ThemeProvider({ children }: { children: ReactNode }) {
   return (
     <NextThemesProvider
       attribute="class"
@@ -15,8 +15,3 @@ function ThemeProviderInner({ children }: { children: React.ReactNode }) {
     </NextThemesProvider>
   );
 }
-
-export const ThemeProvider = dynamic(
-  () => Promise.resolve(ThemeProviderInner),
-  { ssr: false }
-);

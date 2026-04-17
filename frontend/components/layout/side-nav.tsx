@@ -1,44 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { z } from "zod";
 import { Icon } from "@/components/ui/icon";
 import { useAuth } from "@/components/providers/auth-provider";
 import { hasSectionAccess, checkPermission } from "@/lib/rbac/check-permission";
-import { getStorageItem, setStorageItem } from "@/lib/storage";
+import { useSideNavState } from "@/components/layout/app-shell";
 import {
   navigationItems,
   SYSTEM_DIVIDER_INDEX,
   type NavItem,
 } from "@/lib/navigation";
 
-const STORAGE_KEY = "dataagentx-sidenav-collapsed";
-
 export function SideNav() {
   const pathname = usePathname();
   const { user } = useAuth();
   const permissions = user?.permissions ?? [];
 
-  const [collapsed, setCollapsed] = useState(false);
-
-  // Sync with localStorage / mobile after first mount to avoid hydration mismatch
-  useEffect(() => {
-    if (window.innerWidth < 768) {
-      setCollapsed(true);
-    } else {
-      setCollapsed(getStorageItem(STORAGE_KEY, z.boolean(), false));
-    }
-  }, []);
-
-  const toggle = useCallback(() => {
-    setCollapsed((prev) => {
-      const next = !prev;
-      setStorageItem(STORAGE_KEY, next);
-      return next;
-    });
-  }, []);
+  const { collapsed, toggle } = useSideNavState();
 
   const isActive = (item: NavItem) => pathname.startsWith(`/${item.section}`);
 

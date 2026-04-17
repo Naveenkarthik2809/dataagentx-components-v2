@@ -1,0 +1,214 @@
+/**
+ * Pipeline Workspace — Type definitions for the visual ETL builder.
+ */
+
+// ── Node Types ──────────────────────────────────────────────────────────────
+
+export type NodeType =
+  | "source"
+  | "source-table"
+  | "transform"
+  | "model"
+  | "virtual-object"
+  | "test"
+  | "snapshot"
+  | "exposure";
+
+export type TransformSubtype =
+  | "deduplication"
+  | "type-casting"
+  | "null-handling"
+  | "data-validation"
+  | "standardization"
+  | "pii-masking"
+  | "filter"
+  | "join"
+  | "aggregate"
+  | "custom-expression";
+
+export type ConnectionSide = "left" | "right";
+
+export interface Position {
+  x: number;
+  y: number;
+}
+
+export interface CanvasNode {
+  id: string;
+  type: NodeType;
+  label: string;
+  position: Position;
+  width: number;
+  height: number;
+  config: NodeConfig;
+  selected: boolean;
+}
+
+export interface NodeConfig {
+  // Source
+  database?: string;
+  schema?: string;
+  table?: string;
+  columns?: ColumnDef[];
+  // Transform
+  transformType?: TransformSubtype;
+  transformConfig?: Record<string, unknown>;
+  // Model
+  materialization?: "table" | "view" | "incremental" | "ephemeral";
+  targetSchema?: "raw" | "staging" | "intermediate" | "marts";
+  // General
+  description?: string;
+  tags?: string[];
+  code?: string;
+  codeLanguage?: "sql" | "python";
+}
+
+export interface ColumnDef {
+  name: string;
+  type: string;
+  nullable: boolean;
+  isPii: boolean;
+  description?: string;
+  mapped?: boolean;
+  mappedTo?: string;
+}
+
+export interface CanvasConnection {
+  id: string;
+  sourceNodeId: string;
+  targetNodeId: string;
+  sourceHandle: ConnectionSide;
+  targetHandle: ConnectionSide;
+}
+
+// ── Transform Configs ───────────────────────────────────────────────────────
+
+export interface DeduplicationConfig {
+  column: string;
+  keepStrategy: "first" | "last" | "min" | "max";
+  orderBy?: string;
+}
+
+export interface TypeCastingConfig {
+  column: string;
+  fromType: string;
+  toType: string;
+}
+
+export interface NullHandlingConfig {
+  column: string;
+  strategy: "static" | "mean" | "median" | "drop";
+  staticValue?: string;
+}
+
+export interface DataValidationConfig {
+  column: string;
+  rule: "not_null" | "unique" | "regex" | "range" | "custom_sql";
+  ruleValue?: string;
+}
+
+export interface PiiMaskingConfig {
+  column: string;
+  strategy: "full_mask" | "partial_mask" | "hash" | "tokenize";
+}
+
+export interface FilterConfig {
+  column: string;
+  operator: "eq" | "neq" | "gt" | "lt" | "gte" | "lte" | "contains" | "in";
+  value: string;
+}
+
+export interface JoinConfig {
+  joinType: "inner" | "left" | "right" | "full" | "cross";
+  leftKey: string;
+  rightKey: string;
+}
+
+export interface AggregateConfig {
+  groupBy: string[];
+  aggregations: { column: string; function: "SUM" | "COUNT" | "AVG" | "MIN" | "MAX" }[];
+}
+
+// ── Pipeline Execution ──────────────────────────────────────────────────────
+
+export type ExecutionPhase =
+  | "initialization"
+  | "configuration"
+  | "preparing"
+  | "setting-up"
+  | "starting"
+  | "running"
+  | "completed"
+  | "failed";
+
+export type TaskStatus = "pending" | "running" | "success" | "failed" | "skipped";
+
+export interface ExecutionTask {
+  id: string;
+  name: string;
+  status: TaskStatus;
+  duration?: string;
+  startedAt?: string;
+  log?: string;
+}
+
+export interface PipelineExecution {
+  id: string;
+  phase: ExecutionPhase;
+  mode: "run" | "dry-run";
+  tasks: ExecutionTask[];
+  startedAt: string;
+  completedAt?: string;
+  error?: string;
+}
+
+// ── Draft ───────────────────────────────────────────────────────────────────
+
+export interface PipelineDraft {
+  id: string;
+  name: string;
+  nodes: CanvasNode[];
+  connections: CanvasConnection[];
+  savedAt: string;
+  nodeCount: number;
+  connectionCount: number;
+  status: "draft" | "published";
+}
+
+// ── Column Mapping ──────────────────────────────────────────────────────────
+
+export type LoadType = "append" | "overwrite" | "incremental";
+
+export interface ColumnMapping {
+  sourceColumn: string;
+  sourceType: string;
+  destinationColumn: string;
+  destinationType: string;
+  mapped: boolean;
+}
+
+// ── Database Explorer ───────────────────────────────────────────────────────
+
+export interface DatabaseSchema {
+  name: string;
+  schemas: SchemaInfo[];
+}
+
+export interface SchemaInfo {
+  name: string;
+  tables: TableInfo[];
+}
+
+export interface TableInfo {
+  name: string;
+  rowCount: number;
+  columns: ColumnDef[];
+}
+
+// ── Pipeline Template Mode ──────────────────────────────────────────────────
+
+export type TemplateMode = "sql" | "python" | "hybrid";
+
+export type ViewMode = "canvas" | "file-tree";
+
+export type EnvironmentType = "development" | "staging" | "production";

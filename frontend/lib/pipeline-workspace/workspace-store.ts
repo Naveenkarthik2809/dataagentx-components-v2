@@ -1,0 +1,440 @@
+/**
+ * Pipeline Workspace — Zustand store.
+ * Single store managing canvas nodes, connections, selection, execution, drafts, and UI state.
+ */
+
+import { create } from "zustand";
+import type {
+  CanvasNode,
+  CanvasConnection,
+  NodeType,
+  TransformSubtype,
+  Position,
+  PipelineExecution,
+  ExecutionPhase,
+  ViewMode,
+  TemplateMode,
+  EnvironmentType,
+  LoadType,
+  ColumnMapping,
+} from "./types";
+import {
+  defaultNodes,
+  defaultConnections,
+  mockColumnMappings,
+  createMockExecution,
+} from "./mock-data";
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
+
+let nodeCounter = 100;
+let connCounter = 100;
+
+function genNodeId() {
+  return `node-${++nodeCounter}`;
+}
+function genConnId() {
+  return `conn-${++connCounter}`;
+}
+
+/** Detect if adding an edge would create a cycle. */
+function wouldCreateCycle(
+  connections: CanvasConnection[],
+  sourceId: string,
+  targetId: string,
+): boolean {
+  const adj = new Map<string, string[]>();
+  for (const c of connections) {
+    if (!adj.has(c.sourceNodeId)) adj.set(c.sourceNodeId, []);
+    adj.get(c.sourceNodeId)!.push(c.targetNodeId);
+  }
+  // Add the proposed edge
+  if (!adj.has(sourceId)) adj.set(sourceId, []);
+  adj.get(sourceId)!.push(targetId);
+
+  // BFS from targetId to see if we can reach sourceId (which means cycle)
+  // Actually we check if from targetId we can reach sourceId via existing edges
+  const visited = new Set<string>();
+  const queue = [targetId];
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    if (current === sourceId) return true;
+    if (visited.has(current)) continue;
+    visited.add(current);
+    for (const neighbor of adj.get(current) ?? []) {
+      queue.push(neighbor);
+    }
+  }
+  return false;
+}
+
+// ── Store Interface ─────────────────────────────────────────────────────────
+
+interface WorkspaceState {
+  // Pipeline meta
+  pipelineName: string;
+  templateMode: TemplateMode;
+  environment: EnvironmentType;
+  branch: string;
+  isDraft: boolean;
+
+  // Canvas
+  nodes: CanvasNode[];
+  connections: CanvasConnection[];
+  selectedNodeIds: Set<string>;
+  canvasOffset: Position;
+  canvasZoom: number;
+
+  // UI
+  viewMode: ViewMode;
+  inspectorOpen: boolean;
+  inspectorNodeId: string | null;
+  sourceModalOpen: boolean;
+  destinationModalOpen: boolean;
+  columnMapperOpen: boolean;
+  runnerOpen: boolean;
+  runnerMode: "run" | "dry-run" | null;
+  runnerCollapsed: boolean;
+  runnerElapsed: number;
+  showOnboarding: boolean;
+  showMinimap: boolean;
+
+  // Execution
+  execution: PipelineExecution | null;
+
+  // Column mapping
+  columnMappings: ColumnMapping[];
+  loadType: LoadType;
+
+  // Dragging state
+  draggingNodeId: string | null;
+  dragOffset: Position;
+  connectingFrom: { nodeId: string; side: "left" | "right" } | null;
+}
+
+interface WorkspaceActions {
+  // Pipeline meta
+  setPipelineName: (name: string) => void;
+  setTemplateMode: (mode: TemplateMode) => void;
+  setEnvironment: (env: EnvironmentType) => void;
+  setBranch: (branch: string) => void;
+
+  // Canvas nodes
+  addNode: (type: NodeType, position: Position, label: string, config?: CanvasNode["config"]) => string;
+  removeNode: (id: string) => void;
+  updateNodePosition: (id: string, position: Position) => void;
+  updateNodeConfig: (id: string, config: Partial<CanvasNode["config"]>) => void;
+  updateNodeLabel: (id: string, label: string) => void;
+  selectNode: (id: string, multi?: boolean) => void;
+  deselectAll: () => void;
+
+  // Connections
+  addConnection: (sourceId: string, targetId: string) => boolean;
+  removeConnection: (id: string) => void;
+
+  // UI toggles
+  setViewMode: (mode: ViewMode) => void;
+  toggleInspector: (nodeId?: string) => void;
+  setSourceModalOpen: (open: boolean) => void;
+  setDestinationModalOpen: (open: boolean) => void;
+  setColumnMapperOpen: (open: boolean) => void;
+  setShowMinimap: (show: boolean) => void;
+  setShowOnboarding: (show: boolean) => void;
+
+  // Canvas navigation
+  panCanvas: (dx: number, dy: number) => void;
+  zoomCanvas: (delta: number) => void;
+  resetView: () => void;
+
+  // Dragging
+  startDrag: (nodeId: string, offset: Position) => void;
+  endDrag: () => void;
+  startConnecting: (nodeId: string, side: "left" | "right") => void;
+  endConnecting: () => void;
+
+  // Execution
+  startExecution: (mode: "run" | "dry-run") => void;
+  advanceExecution: () => void;
+  stopExecution: () => void;
+  closeRunner: () => void;
+  toggleRunnerCollapsed: () => void;
+  tickElapsed: () => void;
+
+  // Column mapping
+  setLoadType: (type: LoadType) => void;
+  toggleColumnMapping: (sourceColumn: string) => void;
+
+  // Draft
+  saveDraft: () => void;
+  publishDraft: () => void;
+}
+
+type WorkspaceStore = WorkspaceState & WorkspaceActions;
+
+// ── Store ───────────────────────────────────────────────────────────────────
+
+export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
+  // ── Initial State ───────────────────────────────────────────────────────
+  pipelineName: "Customer ETL Pipeline",
+  templateMode: "sql",
+  environment: "development",
+  branch: "main",
+  isDraft: true,
+
+  nodes: defaultNodes,
+  connections: defaultConnections,
+  selectedNodeIds: new Set(),
+  canvasOffset: { x: 0, y: 0 },
+  canvasZoom: 1,
+
+  viewMode: "canvas",
+  inspectorOpen: false,
+  inspectorNodeId: null,
+  sourceModalOpen: false,
+  destinationModalOpen: false,
+  columnMapperOpen: false,
+  runnerOpen: false,
+  runnerMode: null,
+  runnerCollapsed: false,
+  runnerElapsed: 0,
+  showOnboarding: false,
+  showMinimap: true,
+  execution: null,
+
+  columnMappings: mockColumnMappings,
+  loadType: "overwrite",
+
+  draggingNodeId: null,
+  dragOffset: { x: 0, y: 0 },
+  connectingFrom: null,
+
+  // ── Actions ─────────────────────────────────────────────────────────────
+
+  setPipelineName: (name) => set({ pipelineName: name, isDraft: true }),
+  setTemplateMode: (mode) => set({ templateMode: mode }),
+  setEnvironment: (env) => set({ environment: env }),
+  setBranch: (branch) => set({ branch }),
+
+  addNode: (type, position, label, config = {}) => {
+    const id = genNodeId();
+    const node: CanvasNode = {
+      id,
+      type,
+      label,
+      position,
+      width: type === "transform" ? 200 : 180,
+      height: 56,
+      selected: false,
+      config,
+    };
+    set((s) => ({ nodes: [...s.nodes, node], isDraft: true }));
+    return id;
+  },
+
+  removeNode: (id) =>
+    set((s) => ({
+      nodes: s.nodes.filter((n) => n.id !== id),
+      connections: s.connections.filter((c) => c.sourceNodeId !== id && c.targetNodeId !== id),
+      selectedNodeIds: (() => {
+        const next = new Set(s.selectedNodeIds);
+        next.delete(id);
+        return next;
+      })(),
+      inspectorNodeId: s.inspectorNodeId === id ? null : s.inspectorNodeId,
+      inspectorOpen: s.inspectorNodeId === id ? false : s.inspectorOpen,
+      isDraft: true,
+    })),
+
+  updateNodePosition: (id, position) =>
+    set((s) => ({
+      nodes: s.nodes.map((n) => (n.id === id ? { ...n, position } : n)),
+    })),
+
+  updateNodeConfig: (id, config) =>
+    set((s) => ({
+      nodes: s.nodes.map((n) =>
+        n.id === id ? { ...n, config: { ...n.config, ...config } } : n,
+      ),
+      isDraft: true,
+    })),
+
+  updateNodeLabel: (id, label) =>
+    set((s) => ({
+      nodes: s.nodes.map((n) => (n.id === id ? { ...n, label } : n)),
+      isDraft: true,
+    })),
+
+  selectNode: (id, multi = false) =>
+    set((s) => {
+      const next = multi ? new Set(s.selectedNodeIds) : new Set<string>();
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return {
+        selectedNodeIds: next,
+        nodes: s.nodes.map((n) => ({ ...n, selected: next.has(n.id) })),
+      };
+    }),
+
+  deselectAll: () =>
+    set((s) => ({
+      selectedNodeIds: new Set(),
+      nodes: s.nodes.map((n) => ({ ...n, selected: false })),
+    })),
+
+  addConnection: (sourceId, targetId) => {
+    const { connections } = get();
+    if (sourceId === targetId) return false;
+    const exists = connections.some(
+      (c) => c.sourceNodeId === sourceId && c.targetNodeId === targetId,
+    );
+    if (exists) return false;
+    if (wouldCreateCycle(connections, sourceId, targetId)) return false;
+
+    const conn: CanvasConnection = {
+      id: genConnId(),
+      sourceNodeId: sourceId,
+      targetNodeId: targetId,
+      sourceHandle: "right",
+      targetHandle: "left",
+    };
+    set((s) => ({ connections: [...s.connections, conn], isDraft: true }));
+    return true;
+  },
+
+  removeConnection: (id) =>
+    set((s) => ({
+      connections: s.connections.filter((c) => c.id !== id),
+      isDraft: true,
+    })),
+
+  setViewMode: (mode) => set({ viewMode: mode }),
+
+  toggleInspector: (nodeId) =>
+    set((s) => {
+      if (nodeId && s.inspectorNodeId === nodeId && s.inspectorOpen) {
+        return { inspectorOpen: false, inspectorNodeId: null };
+      }
+      return { inspectorOpen: true, inspectorNodeId: nodeId ?? s.inspectorNodeId };
+    }),
+
+  setSourceModalOpen: (open) => set({ sourceModalOpen: open }),
+  setDestinationModalOpen: (open) => set({ destinationModalOpen: open }),
+  setColumnMapperOpen: (open) => set({ columnMapperOpen: open }),
+  setShowMinimap: (show) => set({ showMinimap: show }),
+  setShowOnboarding: (show) => set({ showOnboarding: show }),
+
+  panCanvas: (dx, dy) =>
+    set((s) => ({
+      canvasOffset: { x: s.canvasOffset.x + dx, y: s.canvasOffset.y + dy },
+    })),
+
+  zoomCanvas: (delta) =>
+    set((s) => ({
+      canvasZoom: Math.max(0.25, Math.min(2, s.canvasZoom + delta)),
+    })),
+
+  resetView: () => set({ canvasOffset: { x: 0, y: 0 }, canvasZoom: 1 }),
+
+  startDrag: (nodeId, offset) => set({ draggingNodeId: nodeId, dragOffset: offset }),
+  endDrag: () => set({ draggingNodeId: null }),
+  startConnecting: (nodeId, side) => set({ connectingFrom: { nodeId, side } }),
+  endConnecting: () => set({ connectingFrom: null }),
+
+  startExecution: (mode) => {
+    const execution = createMockExecution(mode);
+    set({ execution, runnerOpen: true, runnerMode: mode, runnerCollapsed: false, runnerElapsed: 0 });
+    // Start elapsed timer
+    const timerInterval = setInterval(() => {
+      const state = get();
+      if (!state.execution || state.execution.phase === "completed" || state.execution.phase === "failed") {
+        clearInterval(timerInterval);
+        return;
+      }
+      get().tickElapsed();
+    }, 1000);
+    // Simulate progression
+    setTimeout(() => get().advanceExecution(), 800);
+  },
+
+  advanceExecution: () =>
+    set((s) => {
+      if (!s.execution) return {};
+      const phases: ExecutionPhase[] = [
+        "initialization", "configuration", "preparing", "setting-up", "starting", "running", "completed",
+      ];
+      const currentIdx = phases.indexOf(s.execution.phase);
+
+      if (s.execution.phase === "running") {
+        // Advance tasks
+        const tasks = [...s.execution.tasks];
+        const pendingIdx = tasks.findIndex((t) => t.status === "pending");
+        const runningIdx = tasks.findIndex((t) => t.status === "running");
+
+        if (runningIdx >= 0) {
+          tasks[runningIdx] = { ...tasks[runningIdx], status: "success", duration: `${(Math.random() * 3 + 0.5).toFixed(1)}s` };
+        }
+        if (pendingIdx >= 0 && (runningIdx < 0 || runningIdx < pendingIdx)) {
+          const nextPending = tasks.findIndex((t) => t.status === "pending");
+          if (nextPending >= 0) {
+            tasks[nextPending] = { ...tasks[nextPending], status: "running", startedAt: new Date().toISOString() };
+          }
+        }
+
+        const allDone = tasks.every((t) => t.status === "success" || t.status === "failed");
+        if (allDone) {
+          return {
+            execution: { ...s.execution, tasks, phase: "completed", completedAt: new Date().toISOString() },
+          };
+        }
+
+        setTimeout(() => get().advanceExecution(), 1200);
+        return { execution: { ...s.execution, tasks } };
+      }
+
+      if (currentIdx < phases.length - 1) {
+        const nextPhase = phases[currentIdx + 1];
+        if (nextPhase === "running") {
+          // Start first task
+          const tasks = [...s.execution.tasks];
+          tasks[0] = { ...tasks[0], status: "running", startedAt: new Date().toISOString() };
+          setTimeout(() => get().advanceExecution(), 1200);
+          return { execution: { ...s.execution, phase: nextPhase, tasks } };
+        }
+        setTimeout(() => get().advanceExecution(), 600);
+        return { execution: { ...s.execution, phase: nextPhase } };
+      }
+
+      return {};
+    }),
+
+  closeRunner: () => set({ runnerOpen: false, runnerMode: null }),
+
+  toggleRunnerCollapsed: () => set((s) => ({ runnerCollapsed: !s.runnerCollapsed })),
+
+  tickElapsed: () => set((s) => ({ runnerElapsed: s.runnerElapsed + 1 })),
+
+  stopExecution: () =>
+    set((s) => {
+      if (!s.execution) return {};
+      const tasks = s.execution.tasks.map((t) =>
+        t.status === "running" ? { ...t, status: "failed" as const, duration: "—" } :
+        t.status === "pending" ? { ...t, status: "skipped" as const } : t
+      );
+      return {
+        execution: { ...s.execution, tasks, phase: "failed", error: "Stopped by user", completedAt: new Date().toISOString() },
+      };
+    }),
+
+  setLoadType: (type) => set({ loadType: type }),
+
+  toggleColumnMapping: (sourceColumn) =>
+    set((s) => ({
+      columnMappings: s.columnMappings.map((m) =>
+        m.sourceColumn === sourceColumn ? { ...m, mapped: !m.mapped } : m,
+      ),
+      isDraft: true,
+    })),
+
+  saveDraft: () => set({ isDraft: true }),
+  publishDraft: () => set({ isDraft: false }),
+}));

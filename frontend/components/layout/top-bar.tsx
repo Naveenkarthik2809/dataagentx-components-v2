@@ -6,24 +6,20 @@ import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
 import { Icon } from "@/components/ui/icon";
 import { useAuth } from "@/components/providers/auth-provider";
-import { checkPermission } from "@/lib/rbac/check-permission";
+import { useSideNavState } from "@/components/layout/app-shell";
 import { navigationItems } from "@/lib/navigation";
 
 export function TopBar() {
   const pathname = usePathname();
   const { user, logout } = useAuth();
   const { theme, setTheme } = useTheme();
-  const permissions = user?.permissions ?? [];
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const { collapsed: sideNavCollapsed } = useSideNavState();
 
-  // Find active section and its sub-tabs
+  // Find active section label
   const activeSection = navigationItems.find((item) =>
     pathname.startsWith(`/${item.section}`),
   );
-  const subTabs =
-    activeSection?.children?.filter((child) =>
-      checkPermission(permissions, child.resource, "view"),
-    ) ?? [];
 
   const toggleTheme = () => setTheme(theme === "dark" ? "light" : "dark");
 
@@ -36,41 +32,25 @@ export function TopBar() {
         .slice(0, 2)
     : "??";
 
+  const leftOffset = sideNavCollapsed
+    ? "var(--sidenav-collapsed-width)"
+    : "var(--sidenav-width)";
+
   return (
     <header
-      className="fixed top-0 left-[var(--sidenav-width)] right-0 z-30 h-[var(--topbar-height)] flex items-center justify-between px-6 border-b border-outline-variant"
+      className="fixed top-0 right-0 z-30 h-[var(--topbar-height)] flex items-center justify-between px-6 border-b border-outline-variant transition-[left] duration-200"
       style={{
+        left: leftOffset,
         backgroundColor: `color-mix(in srgb, var(--color-surface-container-lowest) calc(var(--glass-bg-opacity) * 100%), transparent)`,
         backdropFilter: `blur(var(--glass-blur))`,
         WebkitBackdropFilter: `blur(var(--glass-blur))`,
       }}
     >
-      {/* Left: workspace name + sub-tabs */}
+      {/* Left: workspace name */}
       <div className="flex items-center gap-6 overflow-hidden">
         <span className="font-headline font-bold text-on-surface whitespace-nowrap">
           {activeSection?.label ?? "DataAgentX"}
         </span>
-
-        {subTabs.length > 0 && (
-          <nav aria-label="Section tabs" className="flex items-center gap-1 overflow-x-auto">
-            {subTabs.map((tab) => {
-              const isActive = pathname === tab.href;
-              return (
-                <Link
-                  key={tab.href}
-                  href={tab.href}
-                  className={`px-3 py-1 text-sm whitespace-nowrap transition-colors ${
-                    isActive
-                      ? "text-primary border-b-2 border-primary font-medium"
-                      : "text-on-surface-variant hover:text-on-surface border-b-2 border-transparent"
-                  }`}
-                >
-                  {tab.label}
-                </Link>
-              );
-            })}
-          </nav>
-        )}
       </div>
 
       {/* Right: search + actions */}
