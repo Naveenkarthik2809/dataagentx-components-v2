@@ -21,14 +21,14 @@ export function SideNav() {
   const { user } = useAuth();
   const permissions = user?.permissions ?? [];
 
-  const [collapsed, setCollapsed] = useState(() =>
-    getStorageItem(STORAGE_KEY, z.boolean(), false),
-  );
+  const [collapsed, setCollapsed] = useState(false);
 
-  // Collapse on mobile by default
+  // Sync with localStorage / mobile after first mount to avoid hydration mismatch
   useEffect(() => {
-    if (typeof window !== "undefined" && window.innerWidth < 768) {
+    if (window.innerWidth < 768) {
       setCollapsed(true);
+    } else {
+      setCollapsed(getStorageItem(STORAGE_KEY, z.boolean(), false));
     }
   }, []);
 

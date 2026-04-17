@@ -66,6 +66,10 @@ services:
     ports:
       - "3000:3000"
     env_file: ./env/local.env
+    environment:
+      - WATCHPACK_POLLING=true
+      - CHOKIDAR_USEPOLLING=true
+      - NEXT_DEV_TURBOPACK=0
     volumes:
       - ./frontend:/app
       - /app/node_modules
