@@ -12,8 +12,6 @@ const envOptions: { value: EnvironmentType; label: string; icon: string }[] = [
   { value: "production", label: "Prod", icon: "rocket_launch" },
 ];
 
-const branches = ["main", "feature/etl-v2", "fix/null-handling", "staging"];
-
 /** Node-type toolbar items — clicking opens the respective modal / adds a node */
 const nodeTypeItems: { type: NodeType; icon: string; label: string; defaultLabel: string }[] = [
   { type: "source-table", icon: "database", label: "Source", defaultLabel: "New Source" },
@@ -28,22 +26,18 @@ export function WorkspaceTopBar() {
   const {
     pipelineName, setPipelineName, isDraft,
     viewMode, setViewMode,
-    environment, setEnvironment,
-    branch, setBranch,
+    environment,
+    branch,
     selectedNodeIds,
     startExecution,
-    publishDraft,
     setSourceModalOpen,
     setTransformModalOpen,
     setTargetModalOpen,
-    setDestinationModalOpen,
     addNode, nodes,
   } = useWorkspaceStore();
 
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(pipelineName);
-  const [envOpen, setEnvOpen] = useState(false);
-  const [branchOpen, setBranchOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -58,14 +52,17 @@ export function WorkspaceTopBar() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const showComingSoon = (feature: string) => setToast(`${feature} — Coming soon`);
+  const showComingSoon = useCallback(
+    (feature: string) => setToast(`${feature} — Coming soon`),
+    [],
+  );
 
   const handleNameSubmit = () => {
     if (editValue.trim()) setPipelineName(editValue.trim());
     setEditing(false);
   };
 
-  /** When a node-type button is clicked, open the appropriate modal or add a node */
+  /** When a node-type button is clicked, open the appropriate modal or show coming soon */
   const handleNodeTypeClick = useCallback((type: NodeType, defaultLabel: string) => {
     if (type === "source-table") {
       setSourceModalOpen(true);
@@ -76,20 +73,12 @@ export function WorkspaceTopBar() {
       return;
     }
     if (type === "exposure") {
-      // "Target" button
       setTargetModalOpen(true);
       return;
     }
-    if (type === "model") {
-      showComingSoon("Model");
-      return;
-    }
-    // For test, snapshot — coming soon
-    if (type === "test" || type === "snapshot") {
-      showComingSoon(defaultLabel.replace("New ", ""));
-      return;
-    }
-  }, [setSourceModalOpen, setTransformModalOpen, setTargetModalOpen, setDestinationModalOpen, addNode, nodes]);
+    // model, test, snapshot — coming soon
+    showComingSoon(defaultLabel.replace("New ", ""));
+  }, [setSourceModalOpen, setTransformModalOpen, setTargetModalOpen, showComingSoon]);
 
   const selectedCount = selectedNodeIds.size;
 

@@ -54,12 +54,6 @@ export function PipelineCanvas() {
   }, [zoomCanvas]);
 
   // Toolbar drag-to-canvas
-  const handleToolbarDragStart = useCallback((e: React.DragEvent, type: NodeType, defaultLabel: string) => {
-    e.dataTransfer.setData("node-type", type);
-    e.dataTransfer.setData("node-label", defaultLabel);
-    e.dataTransfer.effectAllowed = "copy";
-  }, []);
-
   const handleCanvasDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     setDragOverCanvas(false);

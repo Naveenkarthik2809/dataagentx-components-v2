@@ -8,7 +8,6 @@ import type {
   CanvasNode,
   CanvasConnection,
   NodeType,
-  TransformSubtype,
   Position,
   PipelineExecution,
   ExecutionPhase,

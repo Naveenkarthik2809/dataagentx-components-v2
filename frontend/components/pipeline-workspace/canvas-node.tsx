@@ -3,7 +3,7 @@
 import { useCallback, useRef } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
-import type { CanvasNode as CanvasNodeType, NodeType, TransformSubtype, NodeMode } from "@/lib/pipeline-workspace/types";
+import type { CanvasNode as CanvasNodeType, TransformSubtype, NodeMode } from "@/lib/pipeline-workspace/types";
 
 const nodeTypeStyles: Record<string, { border: string; icon: string }> = {
   "source": { border: "border-l-4 border-primary", icon: "database" },

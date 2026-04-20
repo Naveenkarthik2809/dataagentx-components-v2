@@ -3,6 +3,11 @@
 import { useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
+import {
+  WorkspaceModal,
+  ModalCancelButton,
+  ModalPrimaryButton,
+} from "./workspace-modal";
 
 type DestinationType = "new-model" | "existing-model" | "new-table" | "incremental";
 
@@ -29,22 +34,23 @@ export function DestinationSelector() {
   const modelNodes = nodes.filter((n) => n.type === "model");
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
-      <div className="absolute inset-0 bg-surface/80 backdrop-blur-sm" onClick={() => setDestinationModalOpen(false)} />
-
-      <div className="relative bg-surface-container-lowest border border-outline-variant shadow-brutalist w-full max-w-lg max-h-[85vh] flex flex-col">
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant">
-          <div className="flex items-center gap-2">
-            <Icon name="cloud_upload" size={20} className="text-primary" />
-            <h2 className="font-headline text-[length:var(--text-title-md)] text-on-surface">Configure Destination</h2>
-          </div>
-          <button type="button" onClick={() => setDestinationModalOpen(false)} className="p-1 hover:bg-surface-container-high transition-colors" aria-label="Close">
-            <Icon name="close" size={18} />
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+    <WorkspaceModal
+      open={destinationModalOpen}
+      onClose={() => setDestinationModalOpen(false)}
+      title="Configure Destination"
+      icon="cloud_upload"
+      iconColor="text-primary"
+      maxWidth="max-w-lg"
+      footer={
+        <>
+          <ModalCancelButton onClick={() => setDestinationModalOpen(false)} />
+          <ModalPrimaryButton onClick={() => setDestinationModalOpen(false)}>
+            Save Destination
+          </ModalPrimaryButton>
+        </>
+      }
+    >
+      <div className="flex-1 overflow-y-auto p-4 space-y-4">
           {/* Destination type */}
           <div>
             <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-2">Load Type</label>
@@ -156,21 +162,6 @@ export function DestinationSelector() {
             </div>
           </div>
         </div>
-
-        {/* Footer */}
-        <div className="flex items-center justify-end gap-3 px-4 py-3 border-t border-outline-variant">
-          <button type="button" onClick={() => setDestinationModalOpen(false)} className="px-4 py-2 border border-outline-variant font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-on-surface transition-colors">
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={() => setDestinationModalOpen(false)}
-            className="px-4 py-2 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
-          >
-            Save Destination
-          </button>
-        </div>
-      </div>
-    </div>
+    </WorkspaceModal>
   );
 }

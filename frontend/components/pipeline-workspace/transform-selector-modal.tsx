@@ -3,6 +3,11 @@
 import { useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
+import {
+  WorkspaceModal,
+  ModalCancelButton,
+  ModalPrimaryButton,
+} from "./workspace-modal";
 import type { TransformSubtype, NodeType } from "@/lib/pipeline-workspace/types";
 
 type OptionKey = TransformSubtype | "virtual-object" | "custom-transformation";
@@ -53,63 +58,47 @@ export function TransformSelectorModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
-      <div className="absolute inset-0 bg-surface/80 backdrop-blur-sm" onClick={() => setTransformModalOpen(false)} />
-
-      <div className="relative bg-surface-container-lowest border border-outline-variant shadow-brutalist w-full max-w-xl max-h-[80vh] flex flex-col">
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant">
-          <div className="flex items-center gap-2">
-            <Icon name="transform" size={20} className="text-tertiary" />
-            <h2 className="font-headline text-[length:var(--text-title-md)] text-on-surface">Select Transform</h2>
-          </div>
-          <button type="button" onClick={() => setTransformModalOpen(false)} className="p-1 hover:bg-surface-container-high transition-colors" aria-label="Close">
-            <Icon name="close" size={18} />
-          </button>
-        </div>
-
-        {/* Transform grid */}
-        <div className="flex-1 overflow-y-auto p-4">
-          <div className="grid grid-cols-2 gap-2">
-            {transformOptions.map((t) => {
-              const isSelected = selected === t.key;
-              return (
-                <button
-                  key={t.key}
-                  type="button"
-                  onClick={() => setSelected(t.key)}
-                  className={`flex items-start gap-3 p-3 border text-left transition-colors ${
-                    isSelected
-                      ? "border-tertiary bg-tertiary-container/20"
-                      : "border-outline-variant hover:border-outline hover:bg-surface-container-high"
-                  }`}
-                >
-                  <Icon name={t.icon} size={20} className={isSelected ? "text-tertiary" : "text-on-surface-variant"} />
-                  <div className="min-w-0">
-                    <span className="font-headline text-sm text-on-surface block">{t.label}</span>
-                    <span className="text-xs text-on-surface-variant block mt-0.5">{t.description}</span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Footer */}
-        <div className="flex items-center justify-end gap-3 px-4 py-3 border-t border-outline-variant">
-          <button type="button" onClick={() => setTransformModalOpen(false)} className="px-4 py-2 border border-outline-variant font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-on-surface transition-colors">
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={handleAdd}
-            disabled={!selected}
-            className="px-4 py-2 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
-          >
+    <WorkspaceModal
+      open={transformModalOpen}
+      onClose={() => setTransformModalOpen(false)}
+      title="Select Transform"
+      icon="transform"
+      iconColor="text-tertiary"
+      footer={
+        <>
+          <ModalCancelButton onClick={() => setTransformModalOpen(false)} />
+          <ModalPrimaryButton onClick={handleAdd} disabled={!selected}>
             Add Transform
-          </button>
+          </ModalPrimaryButton>
+        </>
+      }
+    >
+      {/* Transform grid */}
+      <div className="flex-1 overflow-y-auto p-4">
+        <div className="grid grid-cols-2 gap-2">
+          {transformOptions.map((t) => {
+            const isSelected = selected === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setSelected(t.key)}
+                className={`flex items-start gap-3 p-3 border text-left transition-colors ${
+                  isSelected
+                    ? "border-tertiary bg-tertiary-container/20"
+                    : "border-outline-variant hover:border-outline hover:bg-surface-container-high"
+                }`}
+              >
+                <Icon name={t.icon} size={20} className={isSelected ? "text-tertiary" : "text-on-surface-variant"} />
+                <div className="min-w-0">
+                  <span className="font-headline text-sm text-on-surface block">{t.label}</span>
+                  <span className="text-xs text-on-surface-variant block mt-0.5">{t.description}</span>
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
-    </div>
+    </WorkspaceModal>
   );
 }
