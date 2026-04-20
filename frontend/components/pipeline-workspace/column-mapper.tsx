@@ -1,26 +1,83 @@
 "use client";
 
+import { useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
+
+/** Available destination columns the user can pick from */
+const destinationColumns = [
+  { name: "customer_id", type: "INTEGER" },
+  { name: "name", type: "VARCHAR(128)" },
+  { name: "email_hash", type: "VARCHAR(64)" },
+  { name: "country", type: "VARCHAR(3)" },
+  { name: "status", type: "VARCHAR(20)" },
+  { name: "registered_at", type: "TIMESTAMP" },
+  { name: "total_orders", type: "INTEGER" },
+  { name: "total_spent", type: "DECIMAL(10,2)" },
+];
 
 export function ColumnMapper() {
   const {
     columnMapperOpen, setColumnMapperOpen,
-    columnMappings, toggleColumnMapping,
+    columnMappings, setColumnMappings,
     loadType, setLoadType,
   } = useWorkspaceStore();
 
+  // Local draft state so changes only apply on "Apply"
+  const [draft, setDraft] = useState(columnMappings);
+
+  // Reset draft when modal opens
+  const [prevOpen, setPrevOpen] = useState(false);
+  if (columnMapperOpen && !prevOpen) {
+    setDraft(columnMappings);
+  }
+  if (columnMapperOpen !== prevOpen) setPrevOpen(columnMapperOpen);
+
   if (!columnMapperOpen) return null;
 
-  const mappedCount = columnMappings.filter((m) => m.mapped).length;
-  const unmappedCount = columnMappings.length - mappedCount;
+  const mappedCount = draft.filter((m) => m.mapped).length;
+  const unmappedCount = draft.length - mappedCount;
+
+  // Track which destination columns are already used
+  const usedDestinations = new Set(
+    draft.filter((m) => m.mapped).map((m) => m.destinationColumn),
+  );
+
+  const handleSelectDestination = (sourceColumn: string, destName: string) => {
+    const destCol = destinationColumns.find((d) => d.name === destName);
+    setDraft((prev) =>
+      prev.map((m) =>
+        m.sourceColumn === sourceColumn
+          ? {
+              ...m,
+              destinationColumn: destName,
+              destinationType: destCol?.type ?? "",
+              mapped: destName !== "",
+            }
+          : m,
+      ),
+    );
+  };
+
+  const handleUnmap = (sourceColumn: string) => {
+    setDraft((prev) =>
+      prev.map((m) =>
+        m.sourceColumn === sourceColumn
+          ? { ...m, destinationColumn: "", destinationType: "", mapped: false }
+          : m,
+      ),
+    );
+  };
+
+  const handleApply = () => {
+    setColumnMappings(draft);
+    setColumnMapperOpen(false);
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
-      {/* Backdrop */}
       <div className="absolute inset-0 bg-surface/80 backdrop-blur-sm" onClick={() => setColumnMapperOpen(false)} />
 
-      {/* Modal */}
       <div className="relative bg-surface-container-lowest border border-outline-variant shadow-brutalist w-full max-w-2xl max-h-[80vh] flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant">
@@ -62,63 +119,78 @@ export function ColumnMapper() {
         {/* Mapping table */}
         <div className="flex-1 overflow-y-auto">
           {/* Header row */}
-          <div className="grid grid-cols-[1fr_40px_1fr_60px] gap-2 px-4 py-2 bg-surface-container-high border-b border-outline-variant sticky top-0">
+          <div className="grid grid-cols-[1fr_32px_1fr_40px] gap-2 px-4 py-2 bg-surface-container-high border-b border-outline-variant sticky top-0 z-10">
             <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Source Column</span>
             <span />
             <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Destination Column</span>
-            <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant text-center">Status</span>
+            <span />
           </div>
 
           {/* Mapping rows */}
-          {columnMappings.map((mapping) => (
-            <div
-              key={mapping.sourceColumn}
-              className={`grid grid-cols-[1fr_40px_1fr_60px] gap-2 px-4 py-2.5 border-b border-outline-variant/50 items-center transition-colors ${
-                mapping.mapped ? "bg-surface-container-lowest" : "bg-surface-container-low/50"
-              }`}
-            >
-              {/* Source */}
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-sm text-on-surface truncate">{mapping.sourceColumn}</span>
-                <span className="font-mono text-[length:var(--text-label-sm)] text-on-surface-variant shrink-0">{mapping.sourceType}</span>
-              </div>
+          {draft.map((mapping) => {
+            // Available options: unselected destinations + the currently selected one
+            const availableDestinations = destinationColumns.filter(
+              (d) => !usedDestinations.has(d.name) || d.name === mapping.destinationColumn,
+            );
 
-              {/* Arrow */}
-              <div className="flex justify-center">
-                <Icon
-                  name={mapping.mapped ? "arrow_forward" : "remove"}
-                  size={16}
-                  className={mapping.mapped ? "text-primary" : "text-on-surface-variant"}
-                />
-              </div>
+            return (
+              <div
+                key={mapping.sourceColumn}
+                className={`grid grid-cols-[1fr_32px_1fr_40px] gap-2 px-4 py-2.5 border-b border-outline-variant/50 items-center transition-colors ${
+                  mapping.mapped ? "bg-surface-container-lowest" : "bg-surface-container-low/50"
+                }`}
+              >
+                {/* Source column (read-only) */}
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-sm text-on-surface truncate">{mapping.sourceColumn}</span>
+                  <span className="font-mono text-[length:var(--text-label-sm)] text-on-surface-variant shrink-0">{mapping.sourceType}</span>
+                </div>
 
-              {/* Destination */}
-              <div className="flex items-center gap-2 min-w-0">
-                {mapping.mapped ? (
-                  <>
-                    <span className="text-sm text-on-surface truncate">{mapping.destinationColumn}</span>
-                    <span className="font-mono text-[length:var(--text-label-sm)] text-on-surface-variant shrink-0">{mapping.destinationType}</span>
-                  </>
-                ) : (
-                  <span className="text-sm text-on-surface-variant italic">Not mapped</span>
-                )}
-              </div>
+                {/* Arrow */}
+                <div className="flex justify-center">
+                  <Icon
+                    name={mapping.mapped ? "arrow_forward" : "remove"}
+                    size={16}
+                    className={mapping.mapped ? "text-primary" : "text-on-surface-variant"}
+                  />
+                </div>
 
-              {/* Toggle */}
-              <div className="flex justify-center">
-                <button
-                  type="button"
-                  onClick={() => toggleColumnMapping(mapping.sourceColumn)}
-                  className={`w-8 h-5 relative transition-colors ${mapping.mapped ? "bg-primary" : "bg-surface-container-highest border border-outline-variant"}`}
-                  aria-label={`Toggle mapping for ${mapping.sourceColumn}`}
-                  role="switch"
-                  aria-checked={mapping.mapped}
-                >
-                  <span className={`absolute top-0.5 w-4 h-4 bg-on-primary transition-all ${mapping.mapped ? "left-3.5" : "left-0.5"}`} />
-                </button>
+                {/* Destination column (dropdown) */}
+                <div>
+                  <select
+                    value={mapping.destinationColumn}
+                    onChange={(e) => handleSelectDestination(mapping.sourceColumn, e.target.value)}
+                    className={`w-full border px-2 py-1.5 text-sm focus:border-primary focus:outline-none transition-colors ${
+                      mapping.mapped
+                        ? "bg-surface-container-lowest border-outline-variant text-on-surface"
+                        : "bg-surface-container-low border-outline-variant/50 text-on-surface-variant"
+                    }`}
+                  >
+                    <option value="">Select column…</option>
+                    {availableDestinations.map((d) => (
+                      <option key={d.name} value={d.name}>
+                        {d.name} ({d.type})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Unmap button */}
+                <div className="flex justify-center">
+                  {mapping.mapped && (
+                    <button
+                      type="button"
+                      onClick={() => handleUnmap(mapping.sourceColumn)}
+                      className="p-1 text-on-surface-variant hover:text-error transition-colors"
+                      aria-label={`Unmap ${mapping.sourceColumn}`}
+                    >
+                      <Icon name="close" size={14} />
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         {/* Footer */}
@@ -132,7 +204,7 @@ export function ColumnMapper() {
           </button>
           <button
             type="button"
-            onClick={() => setColumnMapperOpen(false)}
+            onClick={handleApply}
             className="px-4 py-2 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
           >
             Apply Mapping

@@ -2,60 +2,474 @@
 
 import { useState } from "react";
 import { Icon } from "@/components/ui/icon";
-import { mockGeneratedSQL } from "@/lib/pipeline-workspace/mock-data";
+import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
+import type { TemplateMode } from "@/lib/pipeline-workspace/types";
+
+// ── Types ───────────────────────────────────────────────────────────────────
+
+type FileCategory = "source" | "transform" | "target" | "config";
+type FileLang = "sql" | "python" | "yaml";
 
 interface FileNode {
   name: string;
   type: "file" | "folder";
-  language?: "sql" | "python" | "yaml";
+  category?: FileCategory;
+  /** Language variants — yaml-only files omit sql/python keys */
+  lang?: {
+    sql?: string;
+    python?: string;
+    yaml?: string;
+  };
   children?: FileNode[];
-  content?: string;
 }
+
+// ── Category filter tabs ────────────────────────────────────────────────────
+
+type FilterTab = "all" | FileCategory;
+
+const filterTabs: { value: FilterTab; label: string; icon: string }[] = [
+  { value: "source", label: "Source", icon: "database" },
+  { value: "transform", label: "Transform", icon: "transform" },
+  { value: "target", label: "Target", icon: "cloud_upload" },
+  { value: "all", label: "All", icon: "folder_open" },
+];
+
+// ── Mock file tree with dual SQL / Python content ───────────────────────────
 
 const mockFileTree: FileNode[] = [
   {
-    name: "models",
+    name: "sources",
     type: "folder",
+    category: "source",
     children: [
       {
-        name: "staging",
-        type: "folder",
-        children: [
-          { name: "stg_users.sql", type: "file", language: "sql", content: "-- Staging model: users\nSELECT\n    id,\n    email,\n    full_name,\n    phone,\n    created_at,\n    status,\n    country_code\nFROM {{ source('production_db', 'users') }}" },
-          { name: "stg_orders.sql", type: "file", language: "sql", content: "-- Staging model: orders\nSELECT\n    order_id,\n    user_id,\n    amount,\n    currency,\n    status,\n    ordered_at,\n    COALESCE(shipping_address, 'N/A') AS shipping_address\nFROM {{ source('production_db', 'orders') }}" },
-        ],
+        name: "src_users",
+        type: "file",
+        category: "source",
+        lang: {
+          sql: `-- Source: users
+-- Extracts raw user data from production_db.public.users
+
+SELECT
+    id,
+    email,
+    full_name,
+    phone,
+    created_at,
+    status,
+    country_code
+FROM {{ source('production_db', 'users') }}`,
+          python: `# Source: users
+# Extracts raw user data from production_db.public.users
+
+import pandas as pd
+from sqlalchemy import create_engine
+
+def extract_users(engine):
+    query = """
+    SELECT
+        id, email, full_name, phone,
+        created_at, status, country_code
+    FROM public.users
+    """
+    return pd.read_sql(query, engine)`,
+        },
       },
       {
-        name: "marts",
-        type: "folder",
-        children: [
-          { name: "dim_customers.sql", type: "file", language: "sql", content: mockGeneratedSQL },
-        ],
+        name: "src_orders",
+        type: "file",
+        category: "source",
+        lang: {
+          sql: `-- Source: orders
+-- Extracts raw order data from production_db.public.orders
+
+SELECT
+    order_id,
+    user_id,
+    amount,
+    currency,
+    status,
+    ordered_at,
+    shipping_address
+FROM {{ source('production_db', 'orders') }}`,
+          python: `# Source: orders
+# Extracts raw order data from production_db.public.orders
+
+import pandas as pd
+
+def extract_orders(engine):
+    query = """
+    SELECT
+        order_id, user_id, amount, currency,
+        status, ordered_at, shipping_address
+    FROM public.orders
+    """
+    return pd.read_sql(query, engine)`,
+        },
+      },
+      {
+        name: "schema",
+        type: "file",
+        category: "source",
+        lang: {
+          yaml: `version: 2
+
+sources:
+  - name: production_db
+    schema: public
+    tables:
+      - name: users
+        description: "Raw user accounts"
+        columns:
+          - name: id
+            tests: [unique, not_null]
+          - name: email
+            tests: [unique, not_null]
+      - name: orders
+        description: "Raw order transactions"
+        columns:
+          - name: order_id
+            tests: [unique, not_null]
+          - name: user_id
+            tests: [not_null]`,
+        },
       },
     ],
   },
   {
-    name: "tests",
+    name: "transforms",
     type: "folder",
+    category: "transform",
     children: [
-      { name: "test_not_null_customer_id.sql", type: "file", language: "sql", content: "SELECT customer_id\nFROM {{ ref('dim_customers') }}\nWHERE customer_id IS NULL" },
-      { name: "test_unique_email_hash.sql", type: "file", language: "sql", content: "SELECT email_hash, COUNT(*)\nFROM {{ ref('dim_customers') }}\nGROUP BY email_hash\nHAVING COUNT(*) > 1" },
+      {
+        name: "trn_deduplicate_users",
+        type: "file",
+        category: "transform",
+        lang: {
+          sql: `-- Transform: Deduplicate Users
+-- Removes duplicate user rows, keeping the most recent by created_at
+
+WITH ranked AS (
+    SELECT *,
+        ROW_NUMBER() OVER (
+            PARTITION BY email
+            ORDER BY created_at DESC
+        ) AS _row_num
+    FROM {{ ref('src_users') }}
+)
+
+SELECT
+    id, email, full_name, phone,
+    created_at, status, country_code
+FROM ranked
+WHERE _row_num = 1`,
+          python: `# Transform: Deduplicate Users
+# Removes duplicate user rows, keeping the most recent by created_at
+
+import pandas as pd
+
+def deduplicate_users(df: pd.DataFrame) -> pd.DataFrame:
+    return (
+        df.sort_values("created_at", ascending=False)
+          .drop_duplicates(subset=["email"], keep="first")
+          .reset_index(drop=True)
+    )`,
+        },
+      },
+      {
+        name: "trn_handle_nulls",
+        type: "file",
+        category: "transform",
+        lang: {
+          sql: `-- Transform: Handle Nulls
+-- Replaces null shipping_address with 'N/A'
+
+SELECT
+    order_id,
+    user_id,
+    amount,
+    currency,
+    status,
+    ordered_at,
+    COALESCE(shipping_address, 'N/A') AS shipping_address
+FROM {{ ref('src_orders') }}`,
+          python: `# Transform: Handle Nulls
+# Replaces null shipping_address with 'N/A'
+
+import pandas as pd
+
+def handle_nulls(df: pd.DataFrame) -> pd.DataFrame:
+    df = df.copy()
+    df["shipping_address"] = df["shipping_address"].fillna("N/A")
+    return df`,
+        },
+      },
+      {
+        name: "trn_join_users_orders",
+        type: "file",
+        category: "transform",
+        lang: {
+          sql: `-- Transform: Join Users & Orders
+-- Inner join deduplicated users with null-handled orders
+
+SELECT
+    u.id AS customer_id,
+    u.full_name AS name,
+    u.email,
+    u.country_code,
+    u.status,
+    u.created_at AS registered_at,
+    o.order_id,
+    o.amount,
+    o.currency,
+    o.ordered_at,
+    o.shipping_address
+FROM {{ ref('trn_deduplicate_users') }} u
+INNER JOIN {{ ref('trn_handle_nulls') }} o
+    ON u.id = o.user_id`,
+          python: `# Transform: Join Users & Orders
+# Inner join deduplicated users with null-handled orders
+
+import pandas as pd
+
+def join_users_orders(
+    users_df: pd.DataFrame,
+    orders_df: pd.DataFrame,
+) -> pd.DataFrame:
+    return pd.merge(
+        users_df, orders_df,
+        left_on="id", right_on="user_id",
+        how="inner",
+        suffixes=("_user", "_order"),
+    )`,
+        },
+      },
+      {
+        name: "trn_mask_pii",
+        type: "file",
+        category: "transform",
+        lang: {
+          sql: `-- Transform: Mask PII
+-- Hashes email column for PII compliance
+
+SELECT
+    customer_id,
+    name,
+    MD5(email) AS email_hash,
+    country_code AS country,
+    status,
+    registered_at,
+    order_id,
+    amount,
+    currency,
+    ordered_at,
+    shipping_address
+FROM {{ ref('trn_join_users_orders') }}`,
+          python: `# Transform: Mask PII
+# Hashes email column for PII compliance
+
+import hashlib
+import pandas as pd
+
+def mask_pii(df: pd.DataFrame) -> pd.DataFrame:
+    df = df.copy()
+    df["email_hash"] = df["email"].apply(
+        lambda x: hashlib.md5(x.encode()).hexdigest()
+    )
+    df = df.drop(columns=["email"])
+    return df`,
+        },
+      },
+      {
+        name: "schema",
+        type: "file",
+        category: "transform",
+        lang: {
+          yaml: `version: 2
+
+models:
+  - name: trn_deduplicate_users
+    description: "Deduplicated users by email"
+    columns:
+      - name: id
+        tests: [unique, not_null]
+
+  - name: trn_handle_nulls
+    description: "Orders with nulls replaced"
+    columns:
+      - name: order_id
+        tests: [unique, not_null]
+
+  - name: trn_join_users_orders
+    description: "Joined users and orders"
+
+  - name: trn_mask_pii
+    description: "PII-masked joined data"
+    columns:
+      - name: email_hash
+        tests: [not_null]`,
+        },
+      },
+    ],
+  },
+  {
+    name: "targets",
+    type: "folder",
+    category: "target",
+    children: [
+      {
+        name: "dim_customers",
+        type: "file",
+        category: "target",
+        lang: {
+          sql: `-- Target: dim_customers
+-- Materialized table in marts schema
+-- Customer dimension with masked PII
+
+{{ config(
+    materialized='table',
+    schema='marts',
+    tags=['production', 'pii-compliant']
+) }}
+
+SELECT
+    customer_id,
+    name,
+    email_hash,
+    country,
+    status,
+    registered_at,
+    COUNT(order_id)  AS total_orders,
+    SUM(amount)      AS total_spent
+FROM {{ ref('trn_mask_pii') }}
+GROUP BY
+    customer_id, name, email_hash,
+    country, status, registered_at`,
+          python: `# Target: dim_customers
+# Materialized table in marts schema
+# Customer dimension with masked PII
+
+import pandas as pd
+
+def build_dim_customers(df: pd.DataFrame) -> pd.DataFrame:
+    agg = (
+        df.groupby([
+            "customer_id", "name", "email_hash",
+            "country", "status", "registered_at",
+        ])
+        .agg(
+            total_orders=("order_id", "count"),
+            total_spent=("amount", "sum"),
+        )
+        .reset_index()
+    )
+    return agg`,
+        },
+      },
+      {
+        name: "schema",
+        type: "file",
+        category: "target",
+        lang: {
+          yaml: `version: 2
+
+models:
+  - name: dim_customers
+    description: "Customer dimension table with masked PII"
+    config:
+      materialized: table
+      schema: marts
+      tags: [production, pii-compliant]
+    columns:
+      - name: customer_id
+        tests: [unique, not_null]
+      - name: email_hash
+        tests: [not_null]
+      - name: total_orders
+        tests: [not_null]`,
+        },
+      },
     ],
   },
   {
     name: "dbt_project.yml",
     type: "file",
-    language: "yaml",
-    content: "name: 'customer_etl_pipeline'\nversion: '1.0.0'\nconfig-version: 2\n\nmodel-paths: ['models']\ntest-paths: ['tests']\n\nmodels:\n  customer_etl_pipeline:\n    marts:\n      +materialized: table\n      +schema: marts\n    staging:\n      +materialized: view\n      +schema: staging",
+    category: "config",
+    lang: {
+      yaml: `name: 'customer_etl_pipeline'
+version: '1.0.0'
+config-version: 2
+
+model-paths: ['models']
+test-paths: ['tests']
+
+models:
+  customer_etl_pipeline:
+    sources:
+      +materialized: view
+      +schema: raw
+    transforms:
+      +materialized: view
+      +schema: staging
+    targets:
+      +materialized: table
+      +schema: marts`,
+    },
   },
 ];
 
+// ── Helpers ─────────────────────────────────────────────────────────────────
+
+/** Resolve the display language for a file given the current template mode */
+function resolveLanguage(node: FileNode, mode: TemplateMode): FileLang {
+  if (!node.lang) return "yaml";
+  // yaml-only files (no sql/python keys)
+  if (node.lang.yaml && !node.lang.sql && !node.lang.python) return "yaml";
+  if (mode === "python" && node.lang.python) return "python";
+  return node.lang.sql ? "sql" : node.lang.python ? "python" : "yaml";
+}
+
+function resolveContent(node: FileNode, mode: TemplateMode): string {
+  if (!node.lang) return "";
+  const lang = resolveLanguage(node, mode);
+  return node.lang[lang] ?? "";
+}
+
+function resolveFileName(node: FileNode, mode: TemplateMode): string {
+  const lang = resolveLanguage(node, mode);
+  if (lang === "yaml") return `${node.name}.yml`;
+  return `${node.name}.${lang === "python" ? "py" : "sql"}`;
+}
+
+/** Recursively filter tree by category */
+function filterTree(nodes: FileNode[], filter: FilterTab): FileNode[] {
+  if (filter === "all") return nodes;
+  return nodes.reduce<FileNode[]>((acc, node) => {
+    if (node.type === "folder") {
+      const filtered = filterTree(node.children ?? [], filter);
+      if (filtered.length > 0 || node.category === filter) {
+        acc.push({ ...node, children: filtered });
+      }
+    } else if (node.category === filter) {
+      acc.push(node);
+    }
+    return acc;
+  }, []);
+}
+
+// ── Component ───────────────────────────────────────────────────────────────
+
 export function FileTreeView() {
+  const { templateMode, setTemplateMode } = useWorkspaceStore();
   const [selectedFile, setSelectedFile] = useState<FileNode | null>(null);
-  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set(["models", "models/staging", "models/marts"]));
+  const [activeFilter, setActiveFilter] = useState<FilterTab>("all");
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(
+    new Set(["sources", "transforms", "targets"]),
+  );
 
   const toggleFolder = (path: string) => {
-    setExpandedFolders((prev) => {
+    setExpandedFolders((prev: Set<string>) => {
       const next = new Set(prev);
       if (next.has(path)) next.delete(path);
       else next.add(path);
@@ -63,42 +477,124 @@ export function FileTreeView() {
     });
   };
 
+  const visibleTree = filterTree(mockFileTree, activeFilter);
+
+  const selectedLang = selectedFile ? resolveLanguage(selectedFile, templateMode) : null;
+  const selectedContent = selectedFile ? resolveContent(selectedFile, templateMode) : "";
+  const selectedFileName = selectedFile ? resolveFileName(selectedFile, templateMode) : "";
+  const isYamlOnly = selectedFile?.lang ? (!selectedFile.lang.sql && !selectedFile.lang.python) : true;
+
   return (
     <div className="flex-1 flex overflow-hidden">
       {/* File tree sidebar */}
-      <div className="w-56 border-r border-outline-variant bg-surface-container-low overflow-y-auto shrink-0">
-        <div className="px-3 py-2 border-b border-outline-variant">
+      <div className="w-60 border-r border-outline-variant bg-surface-container-low overflow-y-auto shrink-0 flex flex-col">
+        {/* Category filter dropdown */}
+        <div className="px-3 py-2 border-b border-outline-variant flex items-center justify-between">
           <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
             Pipeline Files
           </span>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setFilterOpen(!filterOpen)}
+              className="flex items-center gap-1.5 px-2 py-1 border border-outline-variant font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-on-surface transition-colors"
+            >
+              <Icon name={filterTabs.find((t) => t.value === activeFilter)?.icon ?? "folder_open"} size={12} />
+              {filterTabs.find((t) => t.value === activeFilter)?.label}
+              <Icon name="expand_more" size={14} />
+            </button>
+            {filterOpen && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setFilterOpen(false)} />
+                <div className="absolute right-0 top-full mt-1 z-50 bg-surface-container-lowest border border-outline-variant shadow-brutalist py-1 min-w-[140px]">
+                  {filterTabs.map((tab) => (
+                    <button
+                      key={tab.value}
+                      type="button"
+                      onClick={() => { setActiveFilter(tab.value); setFilterOpen(false); }}
+                      className={`flex items-center gap-2 w-full px-3 py-1.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+                        activeFilter === tab.value
+                          ? "text-primary bg-surface-container-high"
+                          : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high"
+                      }`}
+                    >
+                      <Icon name={tab.icon} size={14} />
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
         </div>
-        <div className="py-1">
-          {mockFileTree.map((node) => (
-            <FileTreeNode
-              key={node.name}
-              node={node}
-              path={node.name}
-              depth={0}
-              expandedFolders={expandedFolders}
-              toggleFolder={toggleFolder}
-              selectedFile={selectedFile}
-              onSelectFile={setSelectedFile}
-            />
-          ))}
+
+        {/* Tree */}
+        <div className="flex-1 overflow-y-auto py-1">
+          {visibleTree.length === 0 ? (
+            <p className="px-3 py-4 text-xs text-on-surface-variant text-center">No files in this category</p>
+          ) : (
+            visibleTree.map((node) => (
+              <FileTreeNode
+                key={node.name}
+                node={node}
+                path={node.name}
+                depth={0}
+                expandedFolders={expandedFolders}
+                toggleFolder={toggleFolder}
+                selectedFile={selectedFile}
+                onSelectFile={setSelectedFile}
+                templateMode={templateMode}
+              />
+            ))
+          )}
         </div>
       </div>
 
-      {/* File content */}
+      {/* File content pane */}
       <div className="flex-1 flex flex-col overflow-hidden">
         {selectedFile ? (
           <>
+            {/* File header with language toggle */}
             <div className="flex items-center gap-2 px-4 py-2 border-b border-outline-variant bg-surface-container-lowest">
-              <Icon name={selectedFile.language === "sql" ? "code" : selectedFile.language === "python" ? "terminal" : "description"} size={14} className="text-on-surface-variant" />
-              <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface">{selectedFile.name}</span>
-              <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant ml-auto">{selectedFile.language?.toUpperCase()}</span>
+              <Icon
+                name={selectedLang === "sql" ? "code" : selectedLang === "python" ? "terminal" : "description"}
+                size={14}
+                className="text-on-surface-variant"
+              />
+              <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface">
+                {selectedFileName}
+              </span>
+
+              {/* Language toggle — only for files that have both sql & python */}
+              {!isYamlOnly && (
+                <div className="flex border border-outline-variant ml-auto">
+                  {(["sql", "python"] as TemplateMode[]).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setTemplateMode(mode)}
+                      className={`px-2.5 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+                        templateMode === mode
+                          ? "bg-primary text-on-primary"
+                          : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high"
+                      }`}
+                    >
+                      {mode === "sql" ? "SQL" : "Python"}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {isYamlOnly && (
+                <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant ml-auto">
+                  YAML
+                </span>
+              )}
             </div>
+
+            {/* Code content */}
             <pre className="flex-1 overflow-auto p-4 text-sm font-mono text-on-surface bg-surface-container-lowest whitespace-pre leading-relaxed">
-              {selectedFile.content}
+              {selectedContent}
             </pre>
           </>
         ) : (
@@ -114,7 +610,12 @@ export function FileTreeView() {
   );
 }
 
-function FileTreeNode({ node, path, depth, expandedFolders, toggleFolder, selectedFile, onSelectFile }: {
+// ── Tree node renderer ──────────────────────────────────────────────────────
+
+function FileTreeNode({
+  node, path, depth, expandedFolders, toggleFolder,
+  selectedFile, onSelectFile, templateMode,
+}: {
   node: FileNode;
   path: string;
   depth: number;
@@ -122,6 +623,7 @@ function FileTreeNode({ node, path, depth, expandedFolders, toggleFolder, select
   toggleFolder: (path: string) => void;
   selectedFile: FileNode | null;
   onSelectFile: (file: FileNode) => void;
+  templateMode: TemplateMode;
 }) {
   const isExpanded = expandedFolders.has(path);
   const isSelected = selectedFile === node;
@@ -149,13 +651,16 @@ function FileTreeNode({ node, path, depth, expandedFolders, toggleFolder, select
             toggleFolder={toggleFolder}
             selectedFile={selectedFile}
             onSelectFile={onSelectFile}
+            templateMode={templateMode}
           />
         ))}
       </div>
     );
   }
 
-  const langIcon = node.language === "sql" ? "code" : node.language === "python" ? "terminal" : "description";
+  const lang = resolveLanguage(node, templateMode);
+  const displayName = resolveFileName(node, templateMode);
+  const langIcon = lang === "sql" ? "code" : lang === "python" ? "terminal" : "description";
 
   return (
     <button
@@ -167,7 +672,7 @@ function FileTreeNode({ node, path, depth, expandedFolders, toggleFolder, select
       style={{ paddingLeft: `${depth * 12 + 8}px` }}
     >
       <Icon name={langIcon} size={14} className={isSelected ? "text-primary" : "text-on-surface-variant"} />
-      <span className="text-sm truncate">{node.name}</span>
+      <span className="text-sm truncate">{displayName}</span>
     </button>
   );
 }

@@ -3,13 +3,13 @@
 import { useCallback, useRef } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
-import type { CanvasNode as CanvasNodeType, NodeType, TransformSubtype } from "@/lib/pipeline-workspace/types";
+import type { CanvasNode as CanvasNodeType, NodeType, TransformSubtype, NodeMode } from "@/lib/pipeline-workspace/types";
 
 const nodeTypeStyles: Record<string, { border: string; icon: string }> = {
   "source": { border: "border-l-4 border-primary", icon: "database" },
   "source-table": { border: "border-l-4 border-primary", icon: "table_chart" },
   "transform": { border: "border-l-4 border-tertiary", icon: "transform" },
-  "model": { border: "border-l-4 border-secondary", icon: "view_in_ar" },
+  "model": { border: "border-l-4 border-secondary", icon: "table_chart" },
   "virtual-object": { border: "border-l-4 border-on-surface-variant", icon: "layers" },
   "test": { border: "border-l-4 border-error", icon: "bug_report" },
   "snapshot": { border: "border-l-4 border-outline", icon: "photo_camera" },
@@ -82,12 +82,12 @@ export function CanvasNodeComponent({ node, zoom }: CanvasNodeProps) {
   const handleClick = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
     selectNode(node.id, e.shiftKey);
-  }, [node.id, selectNode]);
+    toggleInspector(node.id);
+  }, [node.id, selectNode, toggleInspector]);
 
   const handleDoubleClick = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
-    toggleInspector(node.id);
-  }, [node.id, toggleInspector]);
+  }, []);
 
   const handleConnectorMouseDown = useCallback((e: React.MouseEvent, side: "left" | "right") => {
     e.stopPropagation();
@@ -109,7 +109,17 @@ export function CanvasNodeComponent({ node, zoom }: CanvasNodeProps) {
 
   const subtypeLabel = node.type === "transform" && node.config.transformType
     ? node.config.transformType.replace(/-/g, " ")
+    : node.type === "virtual-object" ? "virtual object"
+    : node.type === "model" ? "target table"
     : node.type.replace(/-/g, " ");
+
+  // Connector visibility based on nodeMode (fallback to type-based defaults)
+  const nodeMode: NodeMode = node.config.nodeMode
+    ?? (node.type === "source" || node.type === "source-table" ? "output-only"
+      : node.type === "model" ? "input-only"
+      : "input-output");
+  const showLeftConnector = nodeMode === "input-only" || nodeMode === "input-output";
+  const showRightConnector = nodeMode === "output-only" || nodeMode === "input-output";
 
   return (
     <div
@@ -117,7 +127,7 @@ export function CanvasNodeComponent({ node, zoom }: CanvasNodeProps) {
       style={{ left: node.position.x, top: node.position.y, width: node.width }}
     >
       {/* Left connector */}
-      {node.type !== "source" && node.type !== "source-table" && (
+      {showLeftConnector && (
         <div
           className="absolute -left-2 top-1/2 -translate-y-1/2 w-4 h-4 bg-surface-container-highest border-2 border-outline-variant hover:border-primary hover:bg-primary-container cursor-crosshair transition-colors z-30"
           style={{ borderRadius: "50%" }}
@@ -151,7 +161,7 @@ export function CanvasNodeComponent({ node, zoom }: CanvasNodeProps) {
       </button>
 
       {/* Right connector */}
-      {node.type !== "model" && (
+      {showRightConnector && (
         <div
           className="absolute -right-2 top-1/2 -translate-y-1/2 w-4 h-4 bg-surface-container-highest border-2 border-outline-variant hover:border-primary hover:bg-primary-container cursor-crosshair transition-colors z-30"
           style={{ borderRadius: "50%" }}

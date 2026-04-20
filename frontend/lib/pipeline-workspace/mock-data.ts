@@ -213,6 +213,8 @@ export const defaultNodes: CanvasNode[] = [
     config: {
       materialization: "table",
       targetSchema: "marts",
+      nodeMode: "input-only",
+      mappedColumns: 0,
       description: "Customer dimension table with masked PII",
       tags: ["production", "pii-compliant"],
     },
@@ -231,12 +233,12 @@ export const defaultConnections: CanvasConnection[] = [
 // ── Mock Column Mappings ────────────────────────────────────────────────────
 
 export const mockColumnMappings: ColumnMapping[] = [
-  { sourceColumn: "id", sourceType: "INTEGER", destinationColumn: "customer_id", destinationType: "INTEGER", mapped: true },
-  { sourceColumn: "full_name", sourceType: "VARCHAR(128)", destinationColumn: "name", destinationType: "VARCHAR(128)", mapped: true },
-  { sourceColumn: "email", sourceType: "VARCHAR(255)", destinationColumn: "email_hash", destinationType: "VARCHAR(64)", mapped: true },
-  { sourceColumn: "country_code", sourceType: "VARCHAR(3)", destinationColumn: "country", destinationType: "VARCHAR(3)", mapped: true },
-  { sourceColumn: "status", sourceType: "VARCHAR(20)", destinationColumn: "status", destinationType: "VARCHAR(20)", mapped: true },
-  { sourceColumn: "created_at", sourceType: "TIMESTAMP", destinationColumn: "registered_at", destinationType: "TIMESTAMP", mapped: true },
+  { sourceColumn: "id", sourceType: "INTEGER", destinationColumn: "", destinationType: "", mapped: false },
+  { sourceColumn: "full_name", sourceType: "VARCHAR(128)", destinationColumn: "", destinationType: "", mapped: false },
+  { sourceColumn: "email", sourceType: "VARCHAR(255)", destinationColumn: "", destinationType: "", mapped: false },
+  { sourceColumn: "country_code", sourceType: "VARCHAR(3)", destinationColumn: "", destinationType: "", mapped: false },
+  { sourceColumn: "status", sourceType: "VARCHAR(20)", destinationColumn: "", destinationType: "", mapped: false },
+  { sourceColumn: "created_at", sourceType: "TIMESTAMP", destinationColumn: "", destinationType: "", mapped: false },
   { sourceColumn: "phone", sourceType: "VARCHAR(20)", destinationColumn: "", destinationType: "", mapped: false },
 ];
 

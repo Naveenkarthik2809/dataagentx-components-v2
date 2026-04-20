@@ -5,15 +5,56 @@ import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { TransformationBuilder } from "./transformation-builder";
 import { mockGeneratedSQL } from "@/lib/pipeline-workspace/mock-data";
-import type { TransformSubtype } from "@/lib/pipeline-workspace/types";
+import type { TransformSubtype, TemplateMode, NodeMode } from "@/lib/pipeline-workspace/types";
 
 type InspectorTab = "properties" | "columns" | "transform" | "code" | "ai";
+
+// ── Node code by label (keyed by lowercase label) ───────────────────────────
+
+const nodeCodeMap: Record<string, { sql: string; python: string }> = {
+  users: {
+    sql: `-- Source: users\nSELECT\n    id, email, full_name, phone,\n    created_at, status, country_code\nFROM {{ source('production_db', 'users') }}`,
+    python: `# Source: users\nimport pandas as pd\n\ndef extract_users(engine):\n    query = """\n    SELECT id, email, full_name, phone,\n           created_at, status, country_code\n    FROM public.users\n    """\n    return pd.read_sql(query, engine)`,
+  },
+  orders: {
+    sql: `-- Source: orders\nSELECT\n    order_id, user_id, amount, currency,\n    status, ordered_at, shipping_address\nFROM {{ source('production_db', 'orders') }}`,
+    python: `# Source: orders\nimport pandas as pd\n\ndef extract_orders(engine):\n    query = """\n    SELECT order_id, user_id, amount, currency,\n           status, ordered_at, shipping_address\n    FROM public.orders\n    """\n    return pd.read_sql(query, engine)`,
+  },
+  "deduplicate users": {
+    sql: `-- Transform: Deduplicate Users\nWITH ranked AS (\n    SELECT *,\n        ROW_NUMBER() OVER (\n            PARTITION BY email\n            ORDER BY created_at DESC\n        ) AS _row_num\n    FROM {{ ref('src_users') }}\n)\nSELECT\n    id, email, full_name, phone,\n    created_at, status, country_code\nFROM ranked\nWHERE _row_num = 1`,
+    python: `# Transform: Deduplicate Users\nimport pandas as pd\n\ndef deduplicate_users(df: pd.DataFrame) -> pd.DataFrame:\n    return (\n        df.sort_values("created_at", ascending=False)\n          .drop_duplicates(subset=["email"], keep="first")\n          .reset_index(drop=True)\n    )`,
+  },
+  "handle nulls": {
+    sql: `-- Transform: Handle Nulls\nSELECT\n    order_id, user_id, amount, currency,\n    status, ordered_at,\n    COALESCE(shipping_address, 'N/A') AS shipping_address\nFROM {{ ref('src_orders') }}`,
+    python: `# Transform: Handle Nulls\nimport pandas as pd\n\ndef handle_nulls(df: pd.DataFrame) -> pd.DataFrame:\n    df = df.copy()\n    df["shipping_address"] = df["shipping_address"].fillna("N/A")\n    return df`,
+  },
+  "join users & orders": {
+    sql: `-- Transform: Join Users & Orders\nSELECT\n    u.id AS customer_id,\n    u.full_name AS name,\n    u.email, u.country_code,\n    u.status,\n    u.created_at AS registered_at,\n    o.order_id, o.amount,\n    o.currency, o.ordered_at\nFROM {{ ref('trn_deduplicate_users') }} u\nINNER JOIN {{ ref('trn_handle_nulls') }} o\n    ON u.id = o.user_id`,
+    python: `# Transform: Join Users & Orders\nimport pandas as pd\n\ndef join_users_orders(\n    users_df: pd.DataFrame,\n    orders_df: pd.DataFrame,\n) -> pd.DataFrame:\n    return pd.merge(\n        users_df, orders_df,\n        left_on="id", right_on="user_id",\n        how="inner",\n    )`,
+  },
+  "mask pii": {
+    sql: `-- Transform: Mask PII\nSELECT\n    customer_id, name,\n    MD5(email) AS email_hash,\n    country_code AS country,\n    status, registered_at,\n    order_id, amount, currency\nFROM {{ ref('trn_join_users_orders') }}`,
+    python: `# Transform: Mask PII\nimport hashlib\nimport pandas as pd\n\ndef mask_pii(df: pd.DataFrame) -> pd.DataFrame:\n    df = df.copy()\n    df["email_hash"] = df["email"].apply(\n        lambda x: hashlib.md5(x.encode()).hexdigest()\n    )\n    df = df.drop(columns=["email"])\n    return df`,
+  },
+  dim_customers: {
+    sql: `-- Target: dim_customers\n{{ config(\n    materialized='table',\n    schema='marts',\n    tags=['production', 'pii-compliant']\n) }}\n\nSELECT\n    customer_id, name, email_hash,\n    country, status, registered_at,\n    COUNT(order_id)  AS total_orders,\n    SUM(amount)      AS total_spent\nFROM {{ ref('trn_mask_pii') }}\nGROUP BY\n    customer_id, name, email_hash,\n    country, status, registered_at`,
+    python: `# Target: dim_customers\nimport pandas as pd\n\ndef build_dim_customers(df: pd.DataFrame) -> pd.DataFrame:\n    return (\n        df.groupby([\n            "customer_id", "name", "email_hash",\n            "country", "status", "registered_at",\n        ])\n        .agg(\n            total_orders=("order_id", "count"),\n            total_spent=("amount", "sum"),\n        )\n        .reset_index()\n    )`,
+  },
+};
+
+function getNodeCode(label: string, mode: TemplateMode): string {
+  const key = label.toLowerCase();
+  const entry = nodeCodeMap[key];
+  if (!entry) return `-- No code generated for "${label}" yet`;
+  return mode === "python" ? entry.python : entry.sql;
+}
 
 export function InspectorPanel() {
   const {
     inspectorOpen, inspectorNodeId, toggleInspector,
     nodes, updateNodeConfig, updateNodeLabel,
     setColumnMapperOpen, setDestinationModalOpen,
+    templateMode, setTemplateMode,
   } = useWorkspaceStore();
 
   const [activeTab, setActiveTab] = useState<InspectorTab>("properties");
@@ -26,10 +67,14 @@ export function InspectorPanel() {
   const node = nodes.find((n) => n.id === inspectorNodeId);
   if (!node) return null;
 
+  const isTransform = node.type === "transform";
+  const isSourceOrTarget = node.type === "source-table" || node.type === "source" || node.type === "model";
+  const isVirtualObject = node.type === "virtual-object";
+
   const tabs: { id: InspectorTab; label: string; icon: string }[] = [
-    { id: "properties", label: "Props", icon: "tune" },
-    { id: "columns", label: "Columns", icon: "view_column" },
-    ...(node.type === "transform" ? [{ id: "transform" as InspectorTab, label: "Config", icon: "settings" }] : []),
+    { id: "properties", label: isSourceOrTarget || isVirtualObject ? "Config" : "Props", icon: isSourceOrTarget || isVirtualObject ? "settings" : "tune" },
+    ...(!isTransform ? [{ id: "columns" as InspectorTab, label: "Columns", icon: "view_column" }] : []),
+    ...(isTransform ? [{ id: "transform" as InspectorTab, label: "Config", icon: "settings" }] : []),
     { id: "code", label: "Code", icon: "code" },
     { id: "ai", label: "AI", icon: "auto_awesome" },
   ];
@@ -102,7 +147,7 @@ export function InspectorPanel() {
           <TransformationBuilder node={node} />
         )}
         {activeTab === "code" && (
-          <CodeTab node={node} />
+          <CodeTab node={node} templateMode={templateMode} setTemplateMode={setTemplateMode} />
         )}
         {activeTab === "ai" && (
           <AiTab
@@ -127,7 +172,31 @@ function PropertiesTab({ node, updateNodeLabel, updateNodeConfig, onOpenDestinat
   updateNodeConfig: (id: string, config: Record<string, unknown>) => void;
   onOpenDestination: () => void;
 }) {
+  const { setColumnMapperOpen, columnMappings } = useWorkspaceStore();
   const [name, setName] = useState(node.label);
+
+  const isTarget = node.type === "model";
+  const isVirtualObject = node.type === "virtual-object";
+  const nodeMode: NodeMode = node.config.nodeMode ?? (
+    node.type === "source" || node.type === "source-table" ? "output-only"
+    : node.type === "model" ? "input-only"
+    : "input-output"
+  );
+  const mappedCount = columnMappings.filter((m) => m.mapped).length;
+
+  const nodeModeOptions: { value: NodeMode; label: string }[] = [
+    { value: "input-only", label: "Input Only" },
+    { value: "input-output", label: "Input/Output" },
+    { value: "output-only", label: "Output Only" },
+  ];
+
+  const modeDescriptions: Record<NodeMode, { title: string; desc: string; mapping: string }> = {
+    "input-only": { title: "Terminal node - input only", desc: "Can only receive connections", mapping: "Mapping REQUIRED" },
+    "input-output": { title: "Intermediate node - both connections", desc: "Can receive and send connections", mapping: "Mapping REQUIRED" },
+    "output-only": { title: "Source node - output only", desc: "Can only send connections", mapping: "No mapping needed" },
+  };
+
+  const modeInfo = modeDescriptions[nodeMode];
 
   return (
     <div className="space-y-4">
@@ -167,7 +236,7 @@ function PropertiesTab({ node, updateNodeLabel, updateNodeConfig, onOpenDestinat
         </div>
       )}
 
-      {node.type === "model" && (
+      {isTarget && (
         <>
           <div>
             <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Materialization</label>
@@ -195,11 +264,102 @@ function PropertiesTab({ node, updateNodeLabel, updateNodeConfig, onOpenDestinat
               <option value="marts">Marts</option>
             </select>
           </div>
-          <button type="button" onClick={onOpenDestination} className="w-full flex items-center justify-center gap-1.5 px-3 py-2 border border-primary text-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-primary hover:text-on-primary transition-colors">
-            <Icon name="settings" size={14} />
-            Configure Destination
-          </button>
+
+          {/* Node Mode */}
+          <div>
+            <label className="font-headline text-sm text-on-surface block mb-1">Node Mode</label>
+            <select
+              value={nodeMode}
+              onChange={(e) => updateNodeConfig(node.id, { nodeMode: e.target.value })}
+              className="w-full bg-surface-container-low border border-outline-variant px-2 py-2 text-sm text-on-surface focus:border-primary focus:outline-none"
+            >
+              {nodeModeOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+            <div className="mt-2 px-3 py-2 bg-surface-container-low border-l-2 border-outline-variant text-xs text-on-surface-variant space-y-0.5">
+              <p>• {modeInfo.title}</p>
+              <p>• {modeInfo.desc}</p>
+              <p className={nodeMode !== "output-only" ? "text-warning font-medium" : ""}>
+                {nodeMode !== "output-only" ? (
+                  <span className="text-orange-600">• {modeInfo.mapping}</span>
+                ) : (
+                  <span>• {modeInfo.mapping}</span>
+                )}
+              </p>
+            </div>
+          </div>
+
+          {/* Mapping Configuration */}
+          {nodeMode !== "output-only" && (
+            <div className="border border-green-200 bg-green-50/30 p-3 space-y-2">
+              <div className="flex items-center gap-2">
+                <Icon name="check_circle" size={18} className="text-green-600" />
+                <span className="font-headline text-sm text-green-700">Mapping Configuration</span>
+              </div>
+              <p className="text-xs text-on-surface-variant">
+                {mappedCount > 0
+                  ? "Column mapping is configured and ready"
+                  : "Column mapping not yet configured"}
+              </p>
+              <button
+                type="button"
+                onClick={() => setColumnMapperOpen(true)}
+                className="w-full flex items-center justify-center gap-1.5 px-3 py-2 border border-outline-variant bg-surface-container-lowest font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-on-surface hover:border-primary transition-colors"
+              >
+                <Icon name="settings" size={14} />
+                Edit Mapping
+              </button>
+              {mappedCount > 0 && (
+                <p className="text-xs text-green-600">{mappedCount} columns mapped</p>
+              )}
+            </div>
+          )}
         </>
+      )}
+
+      {/* Virtual Object fields summary */}
+      {isVirtualObject && (
+        <div className="space-y-3">
+          <div>
+            <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Fields</label>
+            {(node.config.voFields ?? []).length === 0 ? (
+              <p className="text-xs text-on-surface-variant">No fields configured. Double-click to open builder.</p>
+            ) : (
+              <div className="space-y-1">
+                {(node.config.voFields ?? []).map((f) => (
+                  <div key={f.alias} className="flex items-center justify-between py-1 px-2 bg-surface-container-low text-xs">
+                    <span className="font-mono text-on-surface">{f.alias}</span>
+                    <span className="text-on-surface-variant">{f.sourceTable}.{f.sourceField}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <div>
+            <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Joins</label>
+            {(node.config.voJoins ?? []).length === 0 ? (
+              <p className="text-xs text-on-surface-variant">No joins configured.</p>
+            ) : (
+              <div className="space-y-1">
+                {(node.config.voJoins ?? []).map((j, i) => (
+                  <div key={i} className="py-1 px-2 bg-surface-container-low text-xs">
+                    <span className="font-mono text-on-surface">{j.joinType}</span>
+                    <span className="text-on-surface-variant ml-1">{j.fromTable}.{j.fromKey} → {j.toTable}.{j.toKey}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          {node.config.voSqlPreview && (
+            <div>
+              <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Resolved SQL</label>
+              <pre className="bg-surface-container-low border border-outline-variant p-2 text-xs font-mono text-on-surface overflow-auto max-h-40 whitespace-pre">
+                {node.config.voSqlPreview}
+              </pre>
+            </div>
+          )}
+        </div>
       )}
 
       {node.config.tags && node.config.tags.length > 0 && (
@@ -258,23 +418,47 @@ function ColumnsTab({ node, onOpenMapper }: {
   );
 }
 
-function CodeTab({ node }: { node: ReturnType<typeof useWorkspaceStore.getState>["nodes"][0] }) {
-  const code = node.config.code ?? mockGeneratedSQL;
+function CodeTab({ node, templateMode, setTemplateMode }: {
+  node: ReturnType<typeof useWorkspaceStore.getState>["nodes"][0];
+  templateMode: TemplateMode;
+  setTemplateMode: (mode: TemplateMode) => void;
+}) {
+  const code = node.config.code ?? getNodeCode(node.label, templateMode);
+  const lang = templateMode === "python" ? "Python" : "SQL";
 
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
         <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-          Generated {node.config.codeLanguage?.toUpperCase() ?? "SQL"}
+          Generated {lang}
         </span>
-        <button
-          type="button"
-          onClick={() => navigator.clipboard.writeText(code)}
-          className="flex items-center gap-1 text-on-surface-variant hover:text-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors"
-        >
-          <Icon name="content_copy" size={12} />
-          Copy
-        </button>
+        <div className="flex items-center gap-2">
+          {/* SQL / Python toggle */}
+          <div className="flex border border-outline-variant">
+            {(["sql", "python"] as TemplateMode[]).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setTemplateMode(mode)}
+                className={`px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+                  templateMode === mode
+                    ? "bg-primary text-on-primary"
+                    : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high"
+                }`}
+              >
+                {mode === "sql" ? "SQL" : "PY"}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => navigator.clipboard.writeText(code)}
+            className="flex items-center gap-1 text-on-surface-variant hover:text-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors"
+          >
+            <Icon name="content_copy" size={12} />
+            Copy
+          </button>
+        </div>
       </div>
       <pre className="bg-surface-container-low border border-outline-variant p-3 text-xs font-mono text-on-surface overflow-auto max-h-[60vh] whitespace-pre">
         {code}

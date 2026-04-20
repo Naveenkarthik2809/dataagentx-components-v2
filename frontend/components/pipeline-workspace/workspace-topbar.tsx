@@ -17,10 +17,10 @@ const branches = ["main", "feature/etl-v2", "fix/null-handling", "staging"];
 const nodeTypeItems: { type: NodeType; icon: string; label: string; defaultLabel: string }[] = [
   { type: "source-table", icon: "database", label: "Source", defaultLabel: "New Source" },
   { type: "transform", icon: "transform", label: "Transform", defaultLabel: "New Transform" },
+  { type: "exposure", icon: "cloud_upload", label: "Target", defaultLabel: "New Target" },
   { type: "model", icon: "view_in_ar", label: "Model", defaultLabel: "New Model" },
   { type: "test", icon: "bug_report", label: "Test", defaultLabel: "New Test" },
   { type: "snapshot", icon: "photo_camera", label: "Snapshot", defaultLabel: "New Snapshot" },
-  { type: "exposure", icon: "cloud_upload", label: "Target", defaultLabel: "New Target" },
 ];
 
 export function WorkspaceTopBar() {

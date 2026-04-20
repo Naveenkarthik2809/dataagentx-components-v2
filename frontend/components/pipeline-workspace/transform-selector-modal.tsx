@@ -3,33 +3,49 @@
 import { useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
-import type { TransformSubtype } from "@/lib/pipeline-workspace/types";
+import type { TransformSubtype, NodeType } from "@/lib/pipeline-workspace/types";
 
-const defaultTransforms: { type: TransformSubtype; label: string; icon: string; description: string }[] = [
-  { type: "deduplication", label: "Deduplication", icon: "filter_list", description: "Remove duplicate rows based on a key column" },
-  { type: "type-casting", label: "Type Casting", icon: "swap_horiz", description: "Convert column data types" },
-  { type: "null-handling", label: "Null Handling", icon: "block", description: "Replace or drop null values" },
-  { type: "data-validation", label: "Data Validation", icon: "verified", description: "Validate data against rules" },
-  { type: "standardization", label: "Standardization", icon: "straighten", description: "Normalize and standardize values" },
-  { type: "pii-masking", label: "PII Masking", icon: "shield", description: "Mask or hash sensitive data" },
-  { type: "filter", label: "Filter", icon: "filter_alt", description: "Filter rows by condition" },
-  { type: "join", label: "Join", icon: "merge_type", description: "Join two datasets on a key" },
+type OptionKey = TransformSubtype | "virtual-object" | "custom-transformation";
+
+interface TransformOption {
+  key: OptionKey;
+  label: string;
+  icon: string;
+  description: string;
+  /** Which node type to create — defaults to "transform" */
+  nodeType?: NodeType;
+}
+
+const transformOptions: TransformOption[] = [
+  { key: "deduplication", label: "Deduplication", icon: "filter_list", description: "Remove duplicate rows based on a key column" },
+  { key: "type-casting", label: "Type Casting", icon: "swap_horiz", description: "Convert column data types" },
+  { key: "null-handling", label: "Null Handling", icon: "block", description: "Replace or drop null values" },
+  { key: "data-validation", label: "Data Validation", icon: "verified", description: "Validate data against rules" },
+  { key: "standardization", label: "Standardization", icon: "straighten", description: "Normalize and standardize values" },
+  { key: "pii-masking", label: "PII Masking", icon: "shield", description: "Mask or hash sensitive data" },
+  { key: "filter", label: "Filter", icon: "filter_alt", description: "Filter rows by condition" },
+  { key: "join", label: "Join", icon: "merge_type", description: "Join two datasets on a key" },
+  { key: "virtual-object", label: "Virtual Object", icon: "layers", description: "Combined data view from multiple sources", nodeType: "virtual-object" },
+  { key: "custom-transformation", label: "Custom Transformation", icon: "code", description: "Write custom SQL or Python logic", nodeType: "transform" },
 ];
 
 export function TransformSelectorModal() {
   const { transformModalOpen, setTransformModalOpen, addNode, nodes } = useWorkspaceStore();
-  const [selected, setSelected] = useState<TransformSubtype | null>(null);
+  const [selected, setSelected] = useState<OptionKey | null>(null);
 
   if (!transformModalOpen) return null;
 
   const handleAdd = () => {
     if (!selected) return;
-    const transform = defaultTransforms.find((t) => t.type === selected);
-    if (!transform) return;
+    const option = transformOptions.find((t) => t.key === selected);
+    if (!option) return;
+
     const maxY = nodes.length > 0 ? Math.max(...nodes.map((n) => n.position.y)) + 80 : 120;
     const maxX = nodes.length > 0 ? Math.max(...nodes.map((n) => n.position.x + n.width)) + 40 : 360;
-    addNode("transform", { x: Math.min(maxX, 400), y: maxY }, transform.label, {
-      transformType: selected,
+    const nodeType: NodeType = option.nodeType ?? "transform";
+
+    addNode(nodeType, { x: Math.min(maxX, 400), y: maxY }, option.label, {
+      transformType: nodeType === "transform" ? (selected as TransformSubtype) : undefined,
       transformConfig: {},
     });
     setTransformModalOpen(false);
@@ -55,13 +71,13 @@ export function TransformSelectorModal() {
         {/* Transform grid */}
         <div className="flex-1 overflow-y-auto p-4">
           <div className="grid grid-cols-2 gap-2">
-            {defaultTransforms.map((t) => {
-              const isSelected = selected === t.type;
+            {transformOptions.map((t) => {
+              const isSelected = selected === t.key;
               return (
                 <button
-                  key={t.type}
+                  key={t.key}
                   type="button"
-                  onClick={() => setSelected(t.type)}
+                  onClick={() => setSelected(t.key)}
                   className={`flex items-start gap-3 p-3 border text-left transition-colors ${
                     isSelected
                       ? "border-tertiary bg-tertiary-container/20"
