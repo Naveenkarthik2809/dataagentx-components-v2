@@ -96,6 +96,7 @@ interface WorkspaceState {
   runnerOpen: boolean;
   runnerMode: "run" | "dry-run" | null;
   runnerCollapsed: boolean;
+  runnerHeight: number;
   runnerElapsed: number;
   showOnboarding: boolean;
   showMinimap: boolean;
@@ -165,6 +166,7 @@ interface WorkspaceActions {
   stopExecution: () => void;
   closeRunner: () => void;
   toggleRunnerCollapsed: () => void;
+  setRunnerHeight: (height: number) => void;
   tickElapsed: () => void;
 
   // Column mapping
@@ -206,6 +208,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   runnerOpen: false,
   runnerMode: null,
   runnerCollapsed: false,
+  runnerHeight: 350,
   runnerElapsed: 0,
   showOnboarding: false,
   showMinimap: true,
@@ -376,7 +379,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
 
   startExecution: (mode) => {
     const execution = createMockExecution(mode);
-    set({ execution, runnerOpen: true, runnerMode: mode, runnerCollapsed: false, runnerElapsed: 0 });
+    set({ execution, runnerOpen: true, runnerMode: mode, runnerCollapsed: false, runnerHeight: 350, runnerElapsed: 0 });
     // Start elapsed timer
     const timerInterval = setInterval(() => {
       const state = get();
@@ -444,6 +447,8 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   closeRunner: () => set({ runnerOpen: false, runnerMode: null }),
 
   toggleRunnerCollapsed: () => set((s) => ({ runnerCollapsed: !s.runnerCollapsed })),
+
+  setRunnerHeight: (height) => set({ runnerHeight: Math.max(150, Math.min(height, window.innerHeight * 0.85)) }),
 
   tickElapsed: () => set((s) => ({ runnerElapsed: s.runnerElapsed + 1 })),
 

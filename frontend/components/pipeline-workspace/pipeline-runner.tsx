@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import type { TaskStatus } from "@/lib/pipeline-workspace/types";
@@ -117,13 +117,39 @@ export function PipelineRunner() {
   const {
     runnerOpen, runnerMode, execution,
     closeRunner, stopExecution, toggleRunnerCollapsed,
-    runnerCollapsed, runnerElapsed,
+    runnerCollapsed, runnerHeight, setRunnerHeight, runnerElapsed,
   } = useWorkspaceStore();
 
   const [activeTab, setActiveTab] = useState<RunnerTab>("logs");
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [logFilter, setLogFilter] = useState("");
+  const [isDragging, setIsDragging] = useState(false);
   const logsEndRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  // ── Drag-to-resize handle ───────────────────────────────────────────────
+  const handleResizeStart = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(true);
+
+    const startY = e.clientY;
+    const startHeight = runnerHeight;
+
+    const handleMouseMove = (ev: MouseEvent) => {
+      const delta = startY - ev.clientY;
+      setRunnerHeight(startHeight + delta);
+    };
+
+    const handleMouseUp = () => {
+      setIsDragging(false);
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", handleMouseUp);
+    };
+
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", handleMouseUp);
+  }, [runnerHeight, setRunnerHeight]);
 
   // Auto-scroll logs
   useEffect(() => {
@@ -173,9 +199,27 @@ export function PipelineRunner() {
 
   return (
     <div
-      className="border-t border-outline-variant bg-surface-container-lowest flex flex-col shrink-0 transition-all duration-200 overflow-hidden"
-      style={{ height: runnerCollapsed ? 48 : "50%" }}
+      ref={containerRef}
+      className={`border-t border-outline-variant bg-surface-container-lowest flex flex-col shrink-0 overflow-hidden ${isDragging ? "" : "transition-all duration-200"}`}
+      style={{ height: runnerCollapsed ? 48 : runnerHeight }}
     >
+      {/* ── Drag handle (top edge) ─────────────────────────────────────── */}
+      {!runnerCollapsed && (
+        <div
+          className="h-1.5 shrink-0 cursor-row-resize group flex items-center justify-center hover:bg-primary/10 active:bg-primary/20 transition-colors"
+          onMouseDown={handleResizeStart}
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Resize runner panel"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowUp") { e.preventDefault(); setRunnerHeight(runnerHeight + 40); }
+            if (e.key === "ArrowDown") { e.preventDefault(); setRunnerHeight(runnerHeight - 40); }
+          }}
+        >
+          <div className="w-8 h-0.5 bg-outline-variant group-hover:bg-primary group-active:bg-primary rounded-full transition-colors" />
+        </div>
+      )}
       {/* ── Header ─────────────────────────────────────────────────────── */}
       <div className="flex items-center justify-between px-4 py-2 border-b border-outline-variant bg-surface-container-low shrink-0">
         <div className="flex items-center gap-3">
