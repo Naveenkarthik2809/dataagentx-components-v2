@@ -62,8 +62,8 @@ export function CanvasNodeComponent({ node, zoom }: CanvasNodeProps) {
       const dx = (ev.clientX - dragRef.current.startX) / zoom;
       const dy = (ev.clientY - dragRef.current.startY) / zoom;
       updateNodePosition(node.id, {
-        x: Math.max(0, dragRef.current.nodeX + dx),
-        y: Math.max(0, dragRef.current.nodeY + dy),
+        x: dragRef.current.nodeX + dx,
+        y: dragRef.current.nodeY + dy,
       });
     };
 
