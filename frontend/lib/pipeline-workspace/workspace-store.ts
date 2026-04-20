@@ -101,6 +101,9 @@ interface WorkspaceState {
   showOnboarding: boolean;
   showMinimap: boolean;
 
+  // File navigation
+  pendingFileNavigation: string | null;
+
   // Execution
   execution: PipelineExecution | null;
 
@@ -144,6 +147,7 @@ interface WorkspaceActions {
   setColumnMapperOpen: (open: boolean) => void;
   setShowMinimap: (show: boolean) => void;
   setShowOnboarding: (show: boolean) => void;
+  navigateToFile: (fileName: string) => void;
 
   // Canvas navigation
   panCanvas: (dx: number, dy: number) => void;
@@ -206,6 +210,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   runnerElapsed: 0,
   showOnboarding: false,
   showMinimap: true,
+  pendingFileNavigation: null,
   execution: null,
 
   columnMappings: mockColumnMappings,
@@ -351,6 +356,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   setColumnMapperOpen: (open) => set({ columnMapperOpen: open }),
   setShowMinimap: (show) => set({ showMinimap: show }),
   setShowOnboarding: (show) => set({ showOnboarding: show }),
+  navigateToFile: (fileName) => set({ viewMode: "file-tree", pendingFileNavigation: fileName, inspectorOpen: false, inspectorNodeId: null }),
 
   panCanvas: (dx, dy) =>
     set((s) => ({

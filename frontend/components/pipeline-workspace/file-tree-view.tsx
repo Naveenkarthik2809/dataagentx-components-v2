@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import type { TemplateMode } from "@/lib/pipeline-workspace/types";
@@ -457,16 +457,61 @@ function filterTree(nodes: FileNode[], filter: FilterTab): FileNode[] {
   }, []);
 }
 
+// ── Helpers ─────────────────────────────────────────────────────────────────
+
+/** Recursively find a file node whose name matches (case-insensitive partial match) */
+function findFileNode(
+  nodes: FileNode[],
+  target: string,
+  parents: string[] = [],
+): { node: FileNode; parents: string[] } | null {
+  for (const node of nodes) {
+    if (node.type === "file" && node.name.toLowerCase().includes(target)) {
+      return { node, parents };
+    }
+    if (node.type === "folder" && node.children) {
+      const found = findFileNode(node.children, target, [...parents, node.name]);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
 // ── Component ───────────────────────────────────────────────────────────────
 
 export function FileTreeView() {
-  const { templateMode, setTemplateMode } = useWorkspaceStore();
+  const { templateMode, setTemplateMode, pendingFileNavigation } = useWorkspaceStore();
   const [selectedFile, setSelectedFile] = useState<FileNode | null>(null);
   const [activeFilter, setActiveFilter] = useState<FilterTab>("all");
   const [filterOpen, setFilterOpen] = useState(false);
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(
     new Set(["sources", "transforms", "targets"]),
   );
+
+  // Auto-select file when navigating from inspector "Take to File"
+  useEffect(() => {
+    if (!pendingFileNavigation) return;
+    const target = pendingFileNavigation.toLowerCase();
+    // Search all files in the tree for a matching name
+    const found = findFileNode(mockFileTree, target);
+    if (found) {
+      setSelectedFile(found.node);
+      // Expand parent folders
+      setExpandedFolders((prev: Set<string>) => {
+        const next = new Set(prev);
+        for (const p of found.parents) next.add(p);
+        return next;
+      });
+      // Set filter to matching category or "all"
+      if (found.node.category) {
+        setActiveFilter(found.node.category as FilterTab);
+      } else {
+        setActiveFilter("all");
+      }
+    }
+    // Clear the pending navigation
+    useWorkspaceStore.setState({ pendingFileNavigation: null });
+  }, [pendingFileNavigation]);
 
   const toggleFolder = (path: string) => {
     setExpandedFolders((prev: Set<string>) => {

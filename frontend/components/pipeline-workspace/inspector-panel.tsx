@@ -5,7 +5,7 @@ import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { TransformationBuilder } from "./transformation-builder";
 import { mockGeneratedSQL } from "@/lib/pipeline-workspace/mock-data";
-import type { TransformSubtype, TemplateMode, NodeMode } from "@/lib/pipeline-workspace/types";
+import type { TransformSubtype, TemplateMode, NodeMode, VirtualObjectField, VirtualObjectJoin } from "@/lib/pipeline-workspace/types";
 
 type InspectorTab = "properties" | "columns" | "transform" | "code" | "ai";
 
@@ -318,48 +318,9 @@ function PropertiesTab({ node, updateNodeLabel, updateNodeConfig, onOpenDestinat
         </>
       )}
 
-      {/* Virtual Object fields summary */}
+      {/* Virtual Object Builder */}
       {isVirtualObject && (
-        <div className="space-y-3">
-          <div>
-            <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Fields</label>
-            {(node.config.voFields ?? []).length === 0 ? (
-              <p className="text-xs text-on-surface-variant">No fields configured. Double-click to open builder.</p>
-            ) : (
-              <div className="space-y-1">
-                {(node.config.voFields ?? []).map((f) => (
-                  <div key={f.alias} className="flex items-center justify-between py-1 px-2 bg-surface-container-low text-xs">
-                    <span className="font-mono text-on-surface">{f.alias}</span>
-                    <span className="text-on-surface-variant">{f.sourceTable}.{f.sourceField}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-          <div>
-            <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Joins</label>
-            {(node.config.voJoins ?? []).length === 0 ? (
-              <p className="text-xs text-on-surface-variant">No joins configured.</p>
-            ) : (
-              <div className="space-y-1">
-                {(node.config.voJoins ?? []).map((j, i) => (
-                  <div key={i} className="py-1 px-2 bg-surface-container-low text-xs">
-                    <span className="font-mono text-on-surface">{j.joinType}</span>
-                    <span className="text-on-surface-variant ml-1">{j.fromTable}.{j.fromKey} → {j.toTable}.{j.toKey}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-          {node.config.voSqlPreview && (
-            <div>
-              <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Resolved SQL</label>
-              <pre className="bg-surface-container-low border border-outline-variant p-2 text-xs font-mono text-on-surface overflow-auto max-h-40 whitespace-pre">
-                {node.config.voSqlPreview}
-              </pre>
-            </div>
-          )}
-        </div>
+        <VirtualObjectBuilder node={node} updateNodeConfig={updateNodeConfig} />
       )}
 
       {node.config.tags && node.config.tags.length > 0 && (
@@ -423,8 +384,26 @@ function CodeTab({ node, templateMode, setTemplateMode }: {
   templateMode: TemplateMode;
   setTemplateMode: (mode: TemplateMode) => void;
 }) {
+  const { setViewMode, navigateToFile } = useWorkspaceStore();
   const code = node.config.code ?? getNodeCode(node.label, templateMode);
   const lang = templateMode === "python" ? "Python" : "SQL";
+  const isTransformOrSource = node.type === "transform" || node.type === "source-table" || node.type === "source" || node.type === "model";
+
+  const handleTakeToFile = () => {
+    // Map node label to a file name in the tree
+    const label = node.label.toLowerCase();
+    let fileName = "";
+    if (node.type === "source-table" || node.type === "source") {
+      fileName = `src_${label.replace(/\s+/g, "_")}`;
+    } else if (node.type === "transform") {
+      fileName = `trn_${label.replace(/\s+/g, "_")}`;
+    } else if (node.type === "model") {
+      fileName = label.replace(/\s+/g, "_");
+    } else {
+      fileName = label.replace(/\s+/g, "_");
+    }
+    navigateToFile(fileName);
+  };
 
   return (
     <div className="space-y-2">
@@ -463,6 +442,16 @@ function CodeTab({ node, templateMode, setTemplateMode }: {
       <pre className="bg-surface-container-low border border-outline-variant p-3 text-xs font-mono text-on-surface overflow-auto max-h-[60vh] whitespace-pre">
         {code}
       </pre>
+      {isTransformOrSource && (
+        <button
+          type="button"
+          onClick={handleTakeToFile}
+          className="w-full flex items-center justify-center gap-1.5 px-3 py-2 border border-primary text-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-primary hover:text-on-primary transition-colors"
+        >
+          <Icon name="description" size={14} />
+          Take to File
+        </button>
+      )}
     </div>
   );
 }
@@ -512,6 +501,193 @@ function AiTab({ prompt, setPrompt, generating, code, onGenerate, onApply }: {
           )}
         </>
       )}
+    </div>
+  );
+}
+
+// ── Virtual Object Builder ──────────────────────────────────────────────────
+
+const availableTables = ["users", "orders", "products", "sessions", "events"];
+const tableColumns: Record<string, string[]> = {
+  users: ["id", "email", "full_name", "phone", "created_at", "status", "country_code"],
+  orders: ["order_id", "user_id", "amount", "currency", "status", "ordered_at", "shipping_address"],
+  products: ["product_id", "name", "category", "price", "stock_qty", "created_at"],
+  sessions: ["session_id", "user_id", "started_at", "duration_sec", "page_views"],
+  events: ["event_id", "event_type", "user_id", "payload", "created_at"],
+};
+
+const joinTypes: VirtualObjectJoin["joinType"][] = ["LEFT JOIN", "INNER JOIN", "RIGHT JOIN", "FULL JOIN", "CROSS JOIN"];
+
+function generateSqlPreview(fields: VirtualObjectField[], joins: VirtualObjectJoin[]): string {
+  if (fields.length === 0) return "-- Add fields to generate SQL preview";
+  const tables = [...new Set(fields.map((f) => f.sourceTable))];
+  const baseTable = tables[0] ?? "?";
+  const selectLines = fields.map((f) => `  ${f.sourceTable}.${f.sourceField} AS ${f.alias}`).join(",\n");
+  const joinLines = joins.map((j) =>
+    `${j.joinType} ${j.toTable}\n  ON ${j.fromTable}.${j.fromKey} = ${j.toTable}.${j.toKey}`
+  ).join("\n");
+  return `SELECT\n${selectLines}\nFROM ${baseTable}${joinLines ? "\n" + joinLines : ""}`;
+}
+
+function VirtualObjectBuilder({ node, updateNodeConfig }: {
+  node: ReturnType<typeof useWorkspaceStore.getState>["nodes"][0];
+  updateNodeConfig: (id: string, config: Record<string, unknown>) => void;
+}) {
+  const fields: VirtualObjectField[] = node.config.voFields ?? [];
+  const joins: VirtualObjectJoin[] = node.config.voJoins ?? [];
+
+  const [fieldsOpen, setFieldsOpen] = useState(false);
+  const [joinsOpen, setJoinsOpen] = useState(false);
+  const [sqlOpen, setSqlOpen] = useState(true);
+  const [editFieldIdx, setEditFieldIdx] = useState<number | null>(null);
+  const [editJoinIdx, setEditJoinIdx] = useState<number | null>(null);
+
+  // New field form state
+  const [newAlias, setNewAlias] = useState("");
+  const [newTable, setNewTable] = useState(availableTables[0]);
+  const [newField, setNewField] = useState("");
+
+  // New join form state
+  const [newJoinType, setNewJoinType] = useState<VirtualObjectJoin["joinType"]>("LEFT JOIN");
+  const [newFromTable, setNewFromTable] = useState(availableTables[0]);
+  const [newToTable, setNewToTable] = useState(availableTables[1] ?? availableTables[0]);
+  const [newFromKey, setNewFromKey] = useState("");
+  const [newToKey, setNewToKey] = useState("");
+
+  const handleAddField = () => {
+    if (!newAlias.trim() || !newField) return;
+    const updated = [...fields, { alias: newAlias.trim(), sourceTable: newTable, sourceField: newField }];
+    const sql = generateSqlPreview(updated, joins);
+    updateNodeConfig(node.id, { voFields: updated, voSqlPreview: sql });
+    setNewAlias(""); setNewField("");
+  };
+
+  const handleUpdateField = (idx: number, patch: Partial<VirtualObjectField>) => {
+    const updated = fields.map((f, i) => i === idx ? { ...f, ...patch } : f);
+    updateNodeConfig(node.id, { voFields: updated, voSqlPreview: generateSqlPreview(updated, joins) });
+  };
+
+  const handleRemoveField = (idx: number) => {
+    const updated = fields.filter((_, i) => i !== idx);
+    updateNodeConfig(node.id, { voFields: updated, voSqlPreview: generateSqlPreview(updated, joins) });
+    if (editFieldIdx === idx) setEditFieldIdx(null);
+  };
+
+  const handleAddJoin = () => {
+    if (!newFromKey || !newToKey) return;
+    const updated = [...joins, { joinType: newJoinType, fromTable: newFromTable, toTable: newToTable, fromKey: newFromKey, toKey: newToKey }];
+    updateNodeConfig(node.id, { voJoins: updated, voSqlPreview: generateSqlPreview(fields, updated) });
+    setNewFromKey(""); setNewToKey("");
+  };
+
+  const handleUpdateJoin = (idx: number, patch: Partial<VirtualObjectJoin>) => {
+    const updated = joins.map((j, i) => i === idx ? { ...j, ...patch } : j);
+    updateNodeConfig(node.id, { voJoins: updated, voSqlPreview: generateSqlPreview(fields, updated) });
+  };
+
+  const handleRemoveJoin = (idx: number) => {
+    const updated = joins.filter((_, i) => i !== idx);
+    updateNodeConfig(node.id, { voJoins: updated, voSqlPreview: generateSqlPreview(fields, updated) });
+    if (editJoinIdx === idx) setEditJoinIdx(null);
+  };
+
+  const sqlPreview = node.config.voSqlPreview ?? generateSqlPreview(fields, joins);
+
+  return (
+    <div className="space-y-4">
+      {/* ── Field Mappings ─────────────────────────────────────── */}
+      <div>
+        <div className="flex items-center justify-between mb-2">
+          <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Field Mappings</label>
+          <span className="text-xs text-on-surface-variant">{fields.length} fields</span>
+        </div>
+        <div className="space-y-1 mb-2">
+          {fields.map((f, i) => (
+            <div key={i} className="border border-outline-variant">
+              <div className="flex items-center justify-between px-2 py-1.5 text-xs cursor-pointer hover:bg-surface-container-high/50 transition-colors" onClick={() => setEditFieldIdx(editFieldIdx === i ? null : i)}>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Icon name={editFieldIdx === i ? "expand_more" : "chevron_right"} size={12} className="text-on-surface-variant shrink-0" />
+                  <span className="font-mono text-on-surface truncate">{f.alias}</span>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <span className="text-on-surface-variant">{f.sourceTable}.{f.sourceField}</span>
+                  <button type="button" onClick={(e) => { e.stopPropagation(); handleRemoveField(i); }} className="p-0.5 text-on-surface-variant hover:text-error transition-colors" aria-label="Remove"><Icon name="close" size={12} /></button>
+                </div>
+              </div>
+              {editFieldIdx === i && (
+                <div className="border-t border-outline-variant px-2 py-2 space-y-1.5 bg-surface-container-low/50">
+                  <div><label className="text-[10px] uppercase tracking-widest text-on-surface-variant">Alias</label><input value={f.alias} onChange={(e) => handleUpdateField(i, { alias: e.target.value })} className="w-full bg-surface-container-lowest border border-outline-variant px-2 py-1 text-xs text-on-surface focus:border-primary focus:outline-none" /></div>
+                  <div className="grid grid-cols-2 gap-1">
+                    <div><label className="text-[10px] uppercase tracking-widest text-on-surface-variant">Table</label><select value={f.sourceTable} onChange={(e) => handleUpdateField(i, { sourceTable: e.target.value, sourceField: "" })} className="w-full bg-surface-container-lowest border border-outline-variant px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none">{availableTables.map((t) => <option key={t} value={t}>{t}</option>)}</select></div>
+                    <div><label className="text-[10px] uppercase tracking-widest text-on-surface-variant">Field</label><select value={f.sourceField} onChange={(e) => handleUpdateField(i, { sourceField: e.target.value })} className="w-full bg-surface-container-lowest border border-outline-variant px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none"><option value="">Select…</option>{(tableColumns[f.sourceTable] ?? []).map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+        <div className="space-y-1.5 p-2 border border-outline-variant bg-surface-container-low">
+          <input value={newAlias} onChange={(e) => setNewAlias(e.target.value)} placeholder="Alias (e.g. employee_id)" className="w-full bg-surface-container-lowest border border-outline-variant px-2 py-1 text-xs text-on-surface focus:border-primary focus:outline-none" />
+          <div className="grid grid-cols-2 gap-1">
+            <select value={newTable} onChange={(e) => { setNewTable(e.target.value); setNewField(""); }} className="bg-surface-container-lowest border border-outline-variant px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none">{availableTables.map((t) => <option key={t} value={t}>{t}</option>)}</select>
+            <select value={newField} onChange={(e) => setNewField(e.target.value)} className="bg-surface-container-lowest border border-outline-variant px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none"><option value="">Select field…</option>{(tableColumns[newTable] ?? []).map((c) => <option key={c} value={c}>{c}</option>)}</select>
+          </div>
+          <button type="button" onClick={handleAddField} disabled={!newAlias.trim() || !newField} className="w-full flex items-center justify-center gap-1 px-2 py-1 text-xs font-label uppercase tracking-widest border border-outline-variant text-on-surface-variant hover:text-primary hover:border-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed"><Icon name="add" size={12} /> Add Field</button>
+        </div>
+      </div>
+
+      {/* ── Joins ──────────────────────────────────────────────── */}
+      <div>
+        <div className="flex items-center justify-between mb-2">
+          <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Joins</label>
+          <span className="text-xs text-on-surface-variant">{joins.length} joins</span>
+        </div>
+        <div className="space-y-1 mb-2">
+          {joins.map((j, i) => (
+            <div key={i} className="border border-outline-variant">
+              <div className="flex items-center justify-between px-2 py-1.5 text-xs cursor-pointer hover:bg-surface-container-high/50 transition-colors" onClick={() => setEditJoinIdx(editJoinIdx === i ? null : i)}>
+                <div className="flex items-center gap-1.5 min-w-0 truncate">
+                  <Icon name={editJoinIdx === i ? "expand_more" : "chevron_right"} size={12} className="text-on-surface-variant shrink-0" />
+                  <span className="font-mono text-on-surface">{j.joinType}</span>
+                  <span className="text-on-surface-variant">{j.fromTable}.{j.fromKey} = {j.toTable}.{j.toKey}</span>
+                </div>
+                <button type="button" onClick={(e) => { e.stopPropagation(); handleRemoveJoin(i); }} className="p-0.5 text-on-surface-variant hover:text-error transition-colors shrink-0" aria-label="Remove"><Icon name="close" size={12} /></button>
+              </div>
+              {editJoinIdx === i && (
+                <div className="border-t border-outline-variant px-2 py-2 space-y-1.5 bg-surface-container-low/50">
+                  <div><label className="text-[10px] uppercase tracking-widest text-on-surface-variant">Join Type</label><select value={j.joinType} onChange={(e) => handleUpdateJoin(i, { joinType: e.target.value as VirtualObjectJoin["joinType"] })} className="w-full bg-surface-container-lowest border border-outline-variant px-2 py-1 text-xs text-on-surface focus:border-primary focus:outline-none">{joinTypes.map((jt) => <option key={jt} value={jt}>{jt}</option>)}</select></div>
+                  <div className="grid grid-cols-2 gap-1">
+                    <div><label className="text-[10px] uppercase tracking-widest text-on-surface-variant">From Table</label><select value={j.fromTable} onChange={(e) => handleUpdateJoin(i, { fromTable: e.target.value, fromKey: "" })} className="w-full bg-surface-container-lowest border border-outline-variant px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none">{availableTables.map((t) => <option key={t} value={t}>{t}</option>)}</select></div>
+                    <div><label className="text-[10px] uppercase tracking-widest text-on-surface-variant">From Key</label><select value={j.fromKey} onChange={(e) => handleUpdateJoin(i, { fromKey: e.target.value })} className="w-full bg-surface-container-lowest border border-outline-variant px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none"><option value="">Select…</option>{(tableColumns[j.fromTable] ?? []).map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1">
+                    <div><label className="text-[10px] uppercase tracking-widest text-on-surface-variant">To Table</label><select value={j.toTable} onChange={(e) => handleUpdateJoin(i, { toTable: e.target.value, toKey: "" })} className="w-full bg-surface-container-lowest border border-outline-variant px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none">{availableTables.map((t) => <option key={t} value={t}>{t}</option>)}</select></div>
+                    <div><label className="text-[10px] uppercase tracking-widest text-on-surface-variant">To Key</label><select value={j.toKey} onChange={(e) => handleUpdateJoin(i, { toKey: e.target.value })} className="w-full bg-surface-container-lowest border border-outline-variant px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none"><option value="">Select…</option>{(tableColumns[j.toTable] ?? []).map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+        <div className="space-y-1.5 p-2 border border-outline-variant bg-surface-container-low">
+          <select value={newJoinType} onChange={(e) => setNewJoinType(e.target.value as VirtualObjectJoin["joinType"])} className="w-full bg-surface-container-lowest border border-outline-variant px-2 py-1 text-xs text-on-surface focus:border-primary focus:outline-none">{joinTypes.map((jt) => <option key={jt} value={jt}>{jt}</option>)}</select>
+          <div className="grid grid-cols-2 gap-1">
+            <select value={newFromTable} onChange={(e) => setNewFromTable(e.target.value)} className="bg-surface-container-lowest border border-outline-variant px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none">{availableTables.map((t) => <option key={t} value={t}>{t}</option>)}</select>
+            <select value={newFromKey} onChange={(e) => setNewFromKey(e.target.value)} className="bg-surface-container-lowest border border-outline-variant px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none"><option value="">From key…</option>{(tableColumns[newFromTable] ?? []).map((c) => <option key={c} value={c}>{c}</option>)}</select>
+          </div>
+          <div className="grid grid-cols-2 gap-1">
+            <select value={newToTable} onChange={(e) => setNewToTable(e.target.value)} className="bg-surface-container-lowest border border-outline-variant px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none">{availableTables.map((t) => <option key={t} value={t}>{t}</option>)}</select>
+            <select value={newToKey} onChange={(e) => setNewToKey(e.target.value)} className="bg-surface-container-lowest border border-outline-variant px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none"><option value="">To key…</option>{(tableColumns[newToTable] ?? []).map((c) => <option key={c} value={c}>{c}</option>)}</select>
+          </div>
+          <button type="button" onClick={handleAddJoin} disabled={!newFromKey || !newToKey} className="w-full flex items-center justify-center gap-1 px-2 py-1 text-xs font-label uppercase tracking-widest border border-outline-variant text-on-surface-variant hover:text-primary hover:border-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed"><Icon name="add" size={12} /> Add Join</button>
+        </div>
+      </div>
+
+      {/* ── SQL Preview ────────────────────────────────────────── */}
+      <div>
+        <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Resolved SQL Preview</label>
+        <pre className="bg-surface-container-low border border-outline-variant p-2 text-xs font-mono text-on-surface overflow-auto max-h-40 whitespace-pre">{sqlPreview}</pre>
+      </div>
     </div>
   );
 }
