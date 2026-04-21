@@ -2,6 +2,7 @@
 
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
+import { WorkspaceModal } from "./workspace-modal";
 
 const steps = [
   { icon: "drag_indicator", title: "Drag & Drop", desc: "Drag nodes from the toolbar onto the canvas to build your pipeline." },
@@ -14,20 +15,15 @@ const steps = [
 export function OnboardingOverlay() {
   const { showOnboarding, setShowOnboarding } = useWorkspaceStore();
 
-  if (!showOnboarding) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
-      <div className="absolute inset-0 bg-surface/80 backdrop-blur-sm" onClick={() => setShowOnboarding(false)} />
-
-      <div className="relative bg-surface-container-lowest border border-outline-variant shadow-brutalist w-full max-w-md p-6">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="font-headline text-[length:var(--text-headline-md)] text-on-surface">Welcome to Pipeline Workspace</h2>
-          <button type="button" onClick={() => setShowOnboarding(false)} className="p-1 hover:bg-surface-container-high transition-colors" aria-label="Close">
-            <Icon name="close" size={18} />
-          </button>
-        </div>
-
+    <WorkspaceModal
+      open={showOnboarding}
+      onClose={() => setShowOnboarding(false)}
+      title="Welcome to Pipeline Workspace"
+      icon="waving_hand"
+      maxWidth="max-w-md"
+    >
+      <div className="p-6">
         <p className="text-sm text-on-surface-variant mb-6">Build visual ETL pipelines with drag-and-drop. Here&apos;s how to get started:</p>
 
         <div className="space-y-3 mb-6">
@@ -50,6 +46,6 @@ export function OnboardingOverlay() {
           Get Started
         </button>
       </div>
-    </div>
+    </WorkspaceModal>
   );
 }

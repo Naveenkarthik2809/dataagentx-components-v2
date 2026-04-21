@@ -7,6 +7,8 @@ import { InspectorPanel } from "@/components/pipeline-workspace/inspector-panel"
 import { FileTreeView } from "@/components/pipeline-workspace/file-tree-view";
 import { PipelineRunner } from "@/components/pipeline-workspace/pipeline-runner";
 import { SourceSelectorModal } from "@/components/pipeline-workspace/source-selector-modal";
+import { TransformSelectorModal } from "@/components/pipeline-workspace/transform-selector-modal";
+import { TargetSelectorModal } from "@/components/pipeline-workspace/target-selector-modal";
 import { DestinationSelector } from "@/components/pipeline-workspace/destination-selector";
 import { ColumnMapper } from "@/components/pipeline-workspace/column-mapper";
 import { OnboardingOverlay } from "@/components/pipeline-workspace/onboarding-overlay";
@@ -47,6 +49,8 @@ export default function PipelineWorkspacePage() {
 
       {/* Modals */}
       <SourceSelectorModal />
+      <TransformSelectorModal />
+      <TargetSelectorModal />
       <DestinationSelector />
       <ColumnMapper />
       <OnboardingOverlay />

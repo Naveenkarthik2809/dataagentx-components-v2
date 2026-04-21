@@ -8,7 +8,6 @@ import type {
   CanvasNode,
   CanvasConnection,
   NodeType,
-  TransformSubtype,
   Position,
   PipelineExecution,
   ExecutionPhase,
@@ -90,14 +89,20 @@ interface WorkspaceState {
   inspectorOpen: boolean;
   inspectorNodeId: string | null;
   sourceModalOpen: boolean;
+  transformModalOpen: boolean;
+  targetModalOpen: boolean;
   destinationModalOpen: boolean;
   columnMapperOpen: boolean;
   runnerOpen: boolean;
   runnerMode: "run" | "dry-run" | null;
   runnerCollapsed: boolean;
+  runnerHeight: number;
   runnerElapsed: number;
   showOnboarding: boolean;
   showMinimap: boolean;
+
+  // File navigation
+  pendingFileNavigation: string | null;
 
   // Execution
   execution: PipelineExecution | null;
@@ -136,10 +141,13 @@ interface WorkspaceActions {
   setViewMode: (mode: ViewMode) => void;
   toggleInspector: (nodeId?: string) => void;
   setSourceModalOpen: (open: boolean) => void;
+  setTransformModalOpen: (open: boolean) => void;
+  setTargetModalOpen: (open: boolean) => void;
   setDestinationModalOpen: (open: boolean) => void;
   setColumnMapperOpen: (open: boolean) => void;
   setShowMinimap: (show: boolean) => void;
   setShowOnboarding: (show: boolean) => void;
+  navigateToFile: (fileName: string) => void;
 
   // Canvas navigation
   panCanvas: (dx: number, dy: number) => void;
@@ -158,10 +166,12 @@ interface WorkspaceActions {
   stopExecution: () => void;
   closeRunner: () => void;
   toggleRunnerCollapsed: () => void;
+  setRunnerHeight: (height: number) => void;
   tickElapsed: () => void;
 
   // Column mapping
   setLoadType: (type: LoadType) => void;
+  setColumnMappings: (mappings: ColumnMapping[]) => void;
   toggleColumnMapping: (sourceColumn: string) => void;
 
   // Draft
@@ -191,14 +201,18 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   inspectorOpen: false,
   inspectorNodeId: null,
   sourceModalOpen: false,
+  transformModalOpen: false,
+  targetModalOpen: false,
   destinationModalOpen: false,
   columnMapperOpen: false,
   runnerOpen: false,
   runnerMode: null,
   runnerCollapsed: false,
+  runnerHeight: 350,
   runnerElapsed: 0,
   showOnboarding: false,
   showMinimap: true,
+  pendingFileNavigation: null,
   execution: null,
 
   columnMappings: mockColumnMappings,
@@ -222,7 +236,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       type,
       label,
       position,
-      width: type === "transform" ? 200 : 180,
+      width: type === "transform" ? 200 : type === "virtual-object" ? 210 : 180,
       height: 56,
       selected: false,
       config,
@@ -282,13 +296,29 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     })),
 
   addConnection: (sourceId, targetId) => {
-    const { connections } = get();
+    const { connections, nodes } = get();
     if (sourceId === targetId) return false;
     const exists = connections.some(
       (c) => c.sourceNodeId === sourceId && c.targetNodeId === targetId,
     );
     if (exists) return false;
     if (wouldCreateCycle(connections, sourceId, targetId)) return false;
+
+    // Enforce node mode constraints
+    const sourceNode = nodes.find((n) => n.id === sourceId);
+    const targetNode = nodes.find((n) => n.id === targetId);
+    if (sourceNode) {
+      const srcMode = sourceNode.config.nodeMode
+        ?? (sourceNode.type === "source" || sourceNode.type === "source-table" ? "output-only"
+          : sourceNode.type === "model" ? "input-only" : "input-output");
+      if (srcMode === "input-only") return false; // can't output from input-only
+    }
+    if (targetNode) {
+      const tgtMode = targetNode.config.nodeMode
+        ?? (targetNode.type === "source" || targetNode.type === "source-table" ? "output-only"
+          : targetNode.type === "model" ? "input-only" : "input-output");
+      if (tgtMode === "output-only") return false; // can't input to output-only
+    }
 
     const conn: CanvasConnection = {
       id: genConnId(),
@@ -311,17 +341,24 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
 
   toggleInspector: (nodeId) =>
     set((s) => {
-      if (nodeId && s.inspectorNodeId === nodeId && s.inspectorOpen) {
+      // No nodeId means close
+      if (!nodeId) {
         return { inspectorOpen: false, inspectorNodeId: null };
       }
-      return { inspectorOpen: true, inspectorNodeId: nodeId ?? s.inspectorNodeId };
+      if (s.inspectorNodeId === nodeId && s.inspectorOpen) {
+        return { inspectorOpen: false, inspectorNodeId: null };
+      }
+      return { inspectorOpen: true, inspectorNodeId: nodeId };
     }),
 
   setSourceModalOpen: (open) => set({ sourceModalOpen: open }),
+  setTransformModalOpen: (open) => set({ transformModalOpen: open }),
+  setTargetModalOpen: (open) => set({ targetModalOpen: open }),
   setDestinationModalOpen: (open) => set({ destinationModalOpen: open }),
   setColumnMapperOpen: (open) => set({ columnMapperOpen: open }),
   setShowMinimap: (show) => set({ showMinimap: show }),
   setShowOnboarding: (show) => set({ showOnboarding: show }),
+  navigateToFile: (fileName) => set({ viewMode: "file-tree", pendingFileNavigation: fileName, inspectorOpen: false, inspectorNodeId: null }),
 
   panCanvas: (dx, dy) =>
     set((s) => ({
@@ -342,7 +379,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
 
   startExecution: (mode) => {
     const execution = createMockExecution(mode);
-    set({ execution, runnerOpen: true, runnerMode: mode, runnerCollapsed: false, runnerElapsed: 0 });
+    set({ execution, runnerOpen: true, runnerMode: mode, runnerCollapsed: false, runnerHeight: 350, runnerElapsed: 0 });
     // Start elapsed timer
     const timerInterval = setInterval(() => {
       const state = get();
@@ -411,6 +448,8 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
 
   toggleRunnerCollapsed: () => set((s) => ({ runnerCollapsed: !s.runnerCollapsed })),
 
+  setRunnerHeight: (height) => set({ runnerHeight: Math.max(150, Math.min(height, window.innerHeight * 0.85)) }),
+
   tickElapsed: () => set((s) => ({ runnerElapsed: s.runnerElapsed + 1 })),
 
   stopExecution: () =>
@@ -426,6 +465,8 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     }),
 
   setLoadType: (type) => set({ loadType: type }),
+
+  setColumnMappings: (mappings: ColumnMapping[]) => set({ columnMappings: mappings, isDraft: true }),
 
   toggleColumnMapping: (sourceColumn) =>
     set((s) => ({

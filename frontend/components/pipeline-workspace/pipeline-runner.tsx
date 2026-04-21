@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import type { TaskStatus } from "@/lib/pipeline-workspace/types";
@@ -111,19 +111,45 @@ const tagColors: Record<string, string> = {
 
 // ── Component ───────────────────────────────────────────────────────────────
 
-type RunnerTab = "logs" | "payload";
+type RunnerTab = "logs" | "metrics";
 
 export function PipelineRunner() {
   const {
     runnerOpen, runnerMode, execution,
     closeRunner, stopExecution, toggleRunnerCollapsed,
-    runnerCollapsed, runnerElapsed,
+    runnerCollapsed, runnerHeight, setRunnerHeight, runnerElapsed,
   } = useWorkspaceStore();
 
   const [activeTab, setActiveTab] = useState<RunnerTab>("logs");
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [logFilter, setLogFilter] = useState("");
+  const [isDragging, setIsDragging] = useState(false);
   const logsEndRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  // ── Drag-to-resize handle ───────────────────────────────────────────────
+  const handleResizeStart = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(true);
+
+    const startY = e.clientY;
+    const startHeight = runnerHeight;
+
+    const handleMouseMove = (ev: MouseEvent) => {
+      const delta = startY - ev.clientY;
+      setRunnerHeight(startHeight + delta);
+    };
+
+    const handleMouseUp = () => {
+      setIsDragging(false);
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", handleMouseUp);
+    };
+
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", handleMouseUp);
+  }, [runnerHeight, setRunnerHeight]);
 
   // Auto-scroll logs
   useEffect(() => {
@@ -173,9 +199,27 @@ export function PipelineRunner() {
 
   return (
     <div
-      className="border-t border-outline-variant bg-surface-container-lowest flex flex-col shrink-0 transition-all duration-200 overflow-hidden"
-      style={{ height: runnerCollapsed ? 48 : "50%" }}
+      ref={containerRef}
+      className={`border-t border-outline-variant bg-surface-container-lowest flex flex-col shrink-0 overflow-hidden ${isDragging ? "" : "transition-all duration-200"}`}
+      style={{ height: runnerCollapsed ? 48 : runnerHeight }}
     >
+      {/* ── Drag handle (top edge) ─────────────────────────────────────── */}
+      {!runnerCollapsed && (
+        <div
+          className="h-1.5 shrink-0 cursor-row-resize group flex items-center justify-center hover:bg-primary/10 active:bg-primary/20 transition-colors"
+          onMouseDown={handleResizeStart}
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Resize runner panel"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowUp") { e.preventDefault(); setRunnerHeight(runnerHeight + 40); }
+            if (e.key === "ArrowDown") { e.preventDefault(); setRunnerHeight(runnerHeight - 40); }
+          }}
+        >
+          <div className="w-8 h-0.5 bg-outline-variant group-hover:bg-primary group-active:bg-primary rounded-full transition-colors" />
+        </div>
+      )}
       {/* ── Header ─────────────────────────────────────────────────────── */}
       <div className="flex items-center justify-between px-4 py-2 border-b border-outline-variant bg-surface-container-low shrink-0">
         <div className="flex items-center gap-3">
@@ -215,6 +259,15 @@ export function PipelineRunner() {
             {/* Split view (placeholder) */}
             <button type="button" className="p-1.5 hover:bg-surface-container-high transition-colors text-on-surface-variant" aria-label="Split view">
               <Icon name="vertical_split" size={16} />
+            </button>
+            {/* Pause */}
+            <button
+              type="button"
+              disabled={!isRunning}
+              className="p-1.5 hover:bg-surface-container-high transition-colors text-on-surface-variant disabled:text-on-surface-variant/30 disabled:cursor-not-allowed"
+              aria-label="Pause execution"
+            >
+              <Icon name="pause" size={16} />
             </button>
             {/* Stop */}
             <button
@@ -316,7 +369,7 @@ export function PipelineRunner() {
             {/* Tab bar */}
             <div className="flex items-center justify-between px-4 py-1.5 border-b border-outline-variant shrink-0">
               <div className="flex items-center gap-1">
-                {(["logs", "payload"] as RunnerTab[]).map((tab) => (
+                {(["logs", "metrics"] as RunnerTab[]).map((tab) => (
                   <button
                     key={tab}
                     type="button"
@@ -327,8 +380,8 @@ export function PipelineRunner() {
                         : "text-on-surface-variant hover:text-on-surface"
                     }`}
                   >
-                    <Icon name={tab === "logs" ? "terminal" : "data_object"} size={12} />
-                    {tab === "logs" ? "Live Logs" : "Payload"}
+                    <Icon name={tab === "logs" ? "terminal" : "monitoring"} size={12} />
+                    {tab === "logs" ? "Live Logs" : "Metrics"}
                   </button>
                 ))}
               </div>
@@ -390,24 +443,63 @@ export function PipelineRunner() {
                 </div>
               )}
 
-              {activeTab === "payload" && (
-                <div className="p-4">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-                      Execution Payload
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => navigator.clipboard.writeText(JSON.stringify(mockPayload, null, 2))}
-                      className="flex items-center gap-1 text-on-surface-variant hover:text-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors"
-                    >
-                      <Icon name="content_copy" size={12} />
-                      Copy
-                    </button>
+              {activeTab === "metrics" && (
+                <div className="p-4 space-y-4">
+                  {/* Summary row */}
+                  <div className="grid grid-cols-3 gap-3">
+                    <div className="border border-outline-variant p-3">
+                      <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Rows Extracted</span>
+                      <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">{(1037640).toLocaleString()}</span>
+                    </div>
+                    <div className="border border-outline-variant p-3">
+                      <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Rows Transformed</span>
+                      <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">{(889280).toLocaleString()}</span>
+                    </div>
+                    <div className="border border-outline-variant p-3">
+                      <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Rows Loaded</span>
+                      <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">{(142100).toLocaleString()}</span>
+                    </div>
                   </div>
-                  <pre className="bg-surface-container-low border border-outline-variant p-3 text-xs font-mono text-on-surface overflow-auto whitespace-pre">
-                    {JSON.stringify(mockPayload, null, 2)}
-                  </pre>
+
+                  {/* Per-step breakdown */}
+                  <div>
+                    <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-2">Step Breakdown</span>
+                    <div className="border border-outline-variant">
+                      {/* Header */}
+                      <div className="grid grid-cols-[1fr_100px_120px] gap-2 px-3 py-2 bg-surface-container-high border-b border-outline-variant">
+                        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Step</span>
+                        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant text-right">Duration</span>
+                        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant text-right">Rows</span>
+                      </div>
+                      {/* Rows */}
+                      {execution.tasks.map((task) => {
+                        const stepRows: Record<string, string> = {
+                          "task-extract": "1,037,640",
+                          "task-transform": "889,280",
+                          "task-load": "142,100",
+                          "task-pii": "142,100",
+                          "task-validate": "142,100",
+                        };
+                        const cfg = taskStatusConfig[task.status];
+                        return (
+                          <div key={task.id} className="grid grid-cols-[1fr_100px_120px] gap-2 px-3 py-2 border-b border-outline-variant/50 last:border-b-0 items-center">
+                            <div className="flex items-center gap-2">
+                              <Icon name={cfg.icon} size={14} filled={task.status === "success" || task.status === "failed"} className={`${cfg.color} ${cfg.animate ?? ""}`} />
+                              <span className="text-sm text-on-surface">{task.name}</span>
+                            </div>
+                            <span className="font-mono text-sm text-on-surface-variant text-right">{task.duration ?? "—"}</span>
+                            <span className="font-mono text-sm text-on-surface text-right">{stepRows[task.id] ?? "—"}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Total time */}
+                  <div className="flex items-center justify-between px-3 py-2 border border-outline-variant bg-surface-container-low">
+                    <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Total Elapsed</span>
+                    <span className="font-mono text-sm text-on-surface">{formatElapsed(runnerElapsed)}</span>
+                  </div>
                 </div>
               )}
             </div>

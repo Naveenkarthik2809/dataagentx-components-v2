@@ -44,6 +44,23 @@ export interface CanvasNode {
   selected: boolean;
 }
 
+export type NodeMode = "input-only" | "input-output" | "output-only";
+
+export interface VirtualObjectField {
+  alias: string;
+  sourceTable: string;
+  sourceField: string;
+}
+
+export interface VirtualObjectJoin {
+  joinType: "LEFT JOIN" | "INNER JOIN" | "RIGHT JOIN" | "FULL JOIN" | "CROSS JOIN";
+  fromTable: string;
+  toTable: string;
+  fromKey: string;
+  toKey: string;
+  rawSql?: string;
+}
+
 export interface NodeConfig {
   // Source
   database?: string;
@@ -53,9 +70,15 @@ export interface NodeConfig {
   // Transform
   transformType?: TransformSubtype;
   transformConfig?: Record<string, unknown>;
-  // Model
+  // Model / Target
   materialization?: "table" | "view" | "incremental" | "ephemeral";
   targetSchema?: "raw" | "staging" | "intermediate" | "marts";
+  nodeMode?: NodeMode;
+  mappedColumns?: number;
+  // Virtual Object
+  voFields?: VirtualObjectField[];
+  voJoins?: VirtualObjectJoin[];
+  voSqlPreview?: string;
   // General
   description?: string;
   tags?: string[];

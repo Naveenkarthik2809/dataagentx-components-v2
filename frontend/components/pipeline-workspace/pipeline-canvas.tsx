@@ -18,6 +18,7 @@ export function PipelineCanvas() {
   const canvasRef = useRef<HTMLDivElement>(null);
   const panRef = useRef<{ startX: number; startY: number } | null>(null);
   const [dragOverCanvas, setDragOverCanvas] = useState(false);
+  const [mousePos, setMousePos] = useState<{ x: number; y: number } | null>(null);
 
   // Pan handling
   const handleCanvasMouseDown = useCallback((e: React.MouseEvent) => {
@@ -36,6 +37,7 @@ export function PipelineCanvas() {
     const handleUp = () => {
       panRef.current = null;
       if (connectingFrom) endConnecting();
+      setMousePos(null);
       window.removeEventListener("mousemove", handleMove);
       window.removeEventListener("mouseup", handleUp);
     };
@@ -52,12 +54,6 @@ export function PipelineCanvas() {
   }, [zoomCanvas]);
 
   // Toolbar drag-to-canvas
-  const handleToolbarDragStart = useCallback((e: React.DragEvent, type: NodeType, defaultLabel: string) => {
-    e.dataTransfer.setData("node-type", type);
-    e.dataTransfer.setData("node-label", defaultLabel);
-    e.dataTransfer.effectAllowed = "copy";
-  }, []);
-
   const handleCanvasDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     setDragOverCanvas(false);
@@ -77,13 +73,55 @@ export function PipelineCanvas() {
   // Build node lookup for edge drawing
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
 
-  // Minimap bounds
+  // Track mouse position for connection preview line
+  const handleCanvasMouseMove = useCallback((e: React.MouseEvent) => {
+    if (!connectingFrom) return;
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setMousePos({
+      x: (e.clientX - rect.left - canvasOffset.x) / canvasZoom,
+      y: (e.clientY - rect.top - canvasOffset.y) / canvasZoom,
+    });
+  }, [connectingFrom, canvasOffset, canvasZoom]);
+
+  // Compute the connecting preview line
+  let connectPreview: { x1: number; y1: number; x2: number; y2: number } | null = null;
+  if (connectingFrom && mousePos) {
+    const srcNode = nodeMap.get(connectingFrom.nodeId);
+    if (srcNode) {
+      if (connectingFrom.side === "right") {
+        connectPreview = {
+          x1: srcNode.position.x + srcNode.width,
+          y1: srcNode.position.y + srcNode.height / 2,
+          x2: mousePos.x,
+          y2: mousePos.y,
+        };
+      } else {
+        connectPreview = {
+          x1: srcNode.position.x,
+          y1: srcNode.position.y + srcNode.height / 2,
+          x2: mousePos.x,
+          y2: mousePos.y,
+        };
+      }
+    }
+  }
+
+  // Minimap bounds — center nodes with margin
   const allX = nodes.map((n) => n.position.x);
   const allY = nodes.map((n) => n.position.y);
-  const minX = Math.min(0, ...allX);
-  const maxX = Math.max(800, ...allX.map((x) => x + 200));
-  const minY = Math.min(0, ...allY);
-  const maxY = Math.max(400, ...allY.map((y) => y + 60));
+  const nodeMinX = nodes.length > 0 ? Math.min(...allX) : 0;
+  const nodeMaxX = nodes.length > 0 ? Math.max(...allX.map((x) => x + 220)) : 800;
+  const nodeMinY = nodes.length > 0 ? Math.min(...allY) : 0;
+  const nodeMaxY = nodes.length > 0 ? Math.max(...allY.map((y) => y + 60)) : 400;
+  const nodeW = nodeMaxX - nodeMinX;
+  const nodeH = nodeMaxY - nodeMinY;
+  // World = 4x the node extent so viewport rect is proportionally small
+  const margin = Math.max(nodeW, nodeH, 600);
+  const minX = nodeMinX - margin;
+  const maxX = nodeMaxX + margin;
+  const minY = nodeMinY - margin * 0.6;
+  const maxY = nodeMaxY + margin * 0.6;
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden relative">
@@ -105,46 +143,129 @@ export function PipelineCanvas() {
       </div>
 
       {/* Minimap */}
-      {showMinimap && (
-        <div className="absolute bottom-3 right-3 z-30 w-48 h-32 bg-surface-container-lowest/90 border border-outline-variant shadow-brutalist backdrop-blur-sm overflow-hidden">
-          <svg width="100%" height="100%" viewBox={`${minX - 20} ${minY - 20} ${maxX - minX + 40} ${maxY - minY + 40}`} className="opacity-60">
-            {connections.map((conn) => {
-              const src = nodeMap.get(conn.sourceNodeId);
-              const tgt = nodeMap.get(conn.targetNodeId);
-              if (!src || !tgt) return null;
-              return (
-                <line
-                  key={conn.id}
-                  x1={src.position.x + src.width}
-                  y1={src.position.y + src.height / 2}
-                  x2={tgt.position.x}
-                  y2={tgt.position.y + tgt.height / 2}
+      {showMinimap && (() => {
+        const padding = 40;
+        const worldW = maxX - minX + padding * 2;
+        const worldH = maxY - minY + padding * 2;
+        const vbX = minX - padding;
+        const vbY = minY - padding;
+
+        // Use fixed fallback dimensions to avoid flicker on first render
+        const cw = canvasRef.current?.clientWidth ?? 1200;
+        const ch = canvasRef.current?.clientHeight ?? 600;
+        const vpW = cw / canvasZoom;
+        const vpH = ch / canvasZoom;
+        const vpX = -canvasOffset.x / canvasZoom;
+        const vpY = -canvasOffset.y / canvasZoom;
+
+        const mapW = 192;
+        const mapH = 128;
+        const scaleX = mapW / worldW;
+        const scaleY = mapH / worldH;
+        const mapScale = Math.min(scaleX, scaleY);
+
+        // Convert minimap pixel coords to world coords
+        const minimapToWorld = (clientX: number, clientY: number, svgEl: SVGSVGElement) => {
+          const rect = svgEl.getBoundingClientRect();
+          const wx = (clientX - rect.left) / mapScale + vbX;
+          const wy = (clientY - rect.top) / mapScale + vbY;
+          return { wx, wy };
+        };
+
+        const handleMinimapMouseDown = (e: React.MouseEvent<SVGSVGElement>) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const svgEl = e.currentTarget;
+          const { wx, wy } = minimapToWorld(e.clientX, e.clientY, svgEl);
+
+          // Center viewport on click point
+          const setOffset = (worldX: number, worldY: number) => {
+            useWorkspaceStore.setState({
+              canvasOffset: {
+                x: -(worldX - vpW / 2) * canvasZoom,
+                y: -(worldY - vpH / 2) * canvasZoom,
+              },
+            });
+          };
+          setOffset(wx, wy);
+
+          // Enable drag
+          const handleMove = (ev: MouseEvent) => {
+            const { wx: mwx, wy: mwy } = minimapToWorld(ev.clientX, ev.clientY, svgEl);
+            setOffset(mwx, mwy);
+          };
+          const handleUp = () => {
+            window.removeEventListener("mousemove", handleMove);
+            window.removeEventListener("mouseup", handleUp);
+          };
+          window.addEventListener("mousemove", handleMove);
+          window.addEventListener("mouseup", handleUp);
+        };
+
+        return (
+          <div className="absolute bottom-3 right-3 z-30 w-48 h-32 bg-surface-container-lowest/90 border border-outline-variant shadow-brutalist backdrop-blur-sm overflow-hidden">
+            <svg
+              width={mapW}
+              height={mapH}
+              viewBox={`${vbX} ${vbY} ${worldW} ${worldH}`}
+              preserveAspectRatio="xMidYMid meet"
+              className="cursor-pointer"
+              onMouseDown={handleMinimapMouseDown}
+            >
+              {/* Connections */}
+              {connections.map((conn) => {
+                const src = nodeMap.get(conn.sourceNodeId);
+                const tgt = nodeMap.get(conn.targetNodeId);
+                if (!src || !tgt) return null;
+                return (
+                  <line
+                    key={conn.id}
+                    x1={src.position.x + src.width}
+                    y1={src.position.y + src.height / 2}
+                    x2={tgt.position.x}
+                    y2={tgt.position.y + tgt.height / 2}
+                    stroke="var(--color-outline-variant)"
+                    strokeWidth={4}
+                  />
+                );
+              })}
+              {/* Nodes */}
+              {nodes.map((n) => (
+                <rect
+                  key={n.id}
+                  x={n.position.x}
+                  y={n.position.y}
+                  width={n.width}
+                  height={n.height}
+                  fill={n.selected ? "var(--color-primary)" : "var(--color-surface-container-high)"}
                   stroke="var(--color-outline-variant)"
-                  strokeWidth="3"
+                  strokeWidth={3}
                 />
-              );
-            })}
-            {nodes.map((n) => (
+              ))}
+              {/* Viewport indicator */}
               <rect
-                key={n.id}
-                x={n.position.x}
-                y={n.position.y}
-                width={n.width}
-                height={n.height}
-                fill={n.selected ? "var(--color-primary)" : "var(--color-surface-container-high)"}
-                stroke="var(--color-outline-variant)"
-                strokeWidth="2"
+                x={vpX}
+                y={vpY}
+                width={vpW}
+                height={vpH}
+                fill="var(--color-primary)"
+                fillOpacity="0.06"
+                stroke="var(--color-primary)"
+                strokeWidth={Math.max(worldW, worldH) * 0.003}
+                strokeOpacity="0.7"
+                rx={Math.max(worldW, worldH) * 0.003}
               />
-            ))}
-          </svg>
-        </div>
-      )}
+            </svg>
+          </div>
+        );
+      })()}
 
       {/* Main canvas area */}
       <div
         ref={canvasRef}
         className={`flex-1 canvas-dot-grid overflow-hidden cursor-grab active:cursor-grabbing ${dragOverCanvas ? "ring-2 ring-primary ring-inset" : ""}`}
         onMouseDown={handleCanvasMouseDown}
+        onMouseMove={handleCanvasMouseMove}
         onWheel={handleWheel}
         onDragOver={(e) => { e.preventDefault(); setDragOverCanvas(true); }}
         onDragLeave={() => setDragOverCanvas(false)}
@@ -206,6 +327,19 @@ export function PipelineCanvas() {
                 </g>
               );
             })}
+
+            {/* Connection preview line while dragging */}
+            {connectPreview && (
+              <path
+                d={`M ${connectPreview.x1} ${connectPreview.y1} C ${(connectPreview.x1 + connectPreview.x2) / 2} ${connectPreview.y1}, ${(connectPreview.x1 + connectPreview.x2) / 2} ${connectPreview.y2}, ${connectPreview.x2} ${connectPreview.y2}`}
+                fill="none"
+                stroke="var(--color-primary)"
+                strokeWidth="2"
+                strokeDasharray="6 3"
+                markerEnd="url(#ws-arrow-active)"
+                className="pointer-events-none"
+              />
+            )}
           </svg>
 
           {/* Nodes */}
