@@ -134,7 +134,7 @@ export default function SourcesPage() {
             {/* Deploy New Source placeholder */}
             <button
               type="button"
-              onClick={() => router.push("/overview/connect-source")}
+              onClick={() => router.push("/data/sources")}
               className="flex flex-col items-center justify-center gap-3 p-5 border-2 border-dashed border-outline-variant min-h-[180px] hover:border-primary hover:text-primary transition-colors text-on-surface-variant"
             >
               <Icon name="add_circle" size={32} />
@@ -155,7 +155,7 @@ export default function SourcesPage() {
         </>
       )}
 
-      <Fab label="New Source" onClick={() => router.push("/overview/connect-source")} />
+      <Fab label="New Source" onClick={() => router.push("/data/sources")} />
     </div>
   );
 }
