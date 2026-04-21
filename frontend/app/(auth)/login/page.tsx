@@ -71,7 +71,7 @@ function LoginHandler() {
       login(returnUrl);
 
       // If navigation did not happen (e.g. blocked popup/policy), retry once.
-      retryTimerRef.current = window.setTimeout(() => {
+      retryTimerRef.current = setTimeout(() => {
         if (window.location.pathname === "/login") {
           login(returnUrl);
         }
