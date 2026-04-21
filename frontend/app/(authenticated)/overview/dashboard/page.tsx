@@ -10,7 +10,7 @@ import { pipelines, agents } from "@/lib/mock/generators";
 
 const quickActions = [
   { label: "Create Pipeline", icon: "add_circle", href: "/pipelines/builder" },
-  { label: "Add Source", icon: "database", href: "/overview/connect-source" },
+  { label: "Add Source", icon: "database", href: "/data/sources" },
   { label: "Deploy Agent", icon: "smart_toy", href: "/agents/builder" },
   { label: "View Reports", icon: "assessment", href: "/reports/explorer" },
 ];

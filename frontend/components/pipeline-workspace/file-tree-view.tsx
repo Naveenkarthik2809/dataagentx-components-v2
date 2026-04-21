@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Icon } from "@/components/ui/icon";
+import { CodeEditor } from "@/components/ui/code-editor";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import type { TemplateMode } from "@/lib/pipeline-workspace/types";
 
@@ -477,6 +478,77 @@ function findFileNode(
   return null;
 }
 
+// ── Mock run output per file ────────────────────────────────────────────────
+
+interface ConsoleLog {
+  ts: string;
+  level: "INFO" | "WARN" | "ERROR" | "SUCCESS";
+  msg: string;
+}
+
+const mockRunOutputs: Record<string, ConsoleLog[]> = {
+  src_users: [
+    { ts: "10:23:41.001", level: "INFO", msg: "Compiling src_users.sql..." },
+    { ts: "10:23:41.120", level: "INFO", msg: "Connecting to production_db.public.users" },
+    { ts: "10:23:41.340", level: "INFO", msg: "Schema validated — 7 columns detected" },
+    { ts: "10:23:41.800", level: "INFO", msg: "Extracted 1,500 rows in 0.46s" },
+    { ts: "10:23:41.810", level: "SUCCESS", msg: "src_users.sql completed successfully" },
+  ],
+  src_orders: [
+    { ts: "10:23:42.001", level: "INFO", msg: "Compiling src_orders.sql..." },
+    { ts: "10:23:42.110", level: "INFO", msg: "Connecting to production_db.public.orders" },
+    { ts: "10:23:42.350", level: "INFO", msg: "Schema validated — 7 columns detected" },
+    { ts: "10:23:42.900", level: "INFO", msg: "Extracted 23,210 rows in 0.55s" },
+    { ts: "10:23:42.910", level: "SUCCESS", msg: "src_orders.sql completed successfully" },
+  ],
+  trn_deduplicate_users: [
+    { ts: "10:23:43.001", level: "INFO", msg: "Running trn_deduplicate_users.sql..." },
+    { ts: "10:23:43.200", level: "INFO", msg: "Partitioning by email, ordering by created_at DESC" },
+    { ts: "10:23:43.600", level: "WARN", msg: "12 duplicate records found and removed" },
+    { ts: "10:23:43.610", level: "INFO", msg: "Output: 1,488 rows" },
+    { ts: "10:23:43.620", level: "SUCCESS", msg: "trn_deduplicate_users.sql completed in 0.62s" },
+  ],
+  trn_handle_nulls: [
+    { ts: "10:23:44.001", level: "INFO", msg: "Running trn_handle_nulls.sql..." },
+    { ts: "10:23:44.150", level: "INFO", msg: "Replacing NULL shipping_address with 'N/A'" },
+    { ts: "10:23:44.400", level: "WARN", msg: "847 null values replaced" },
+    { ts: "10:23:44.410", level: "INFO", msg: "Output: 23,210 rows" },
+    { ts: "10:23:44.420", level: "SUCCESS", msg: "trn_handle_nulls.sql completed in 0.42s" },
+  ],
+  trn_join_users_orders: [
+    { ts: "10:23:45.001", level: "INFO", msg: "Running trn_join_users_orders.sql..." },
+    { ts: "10:23:45.200", level: "INFO", msg: "INNER JOIN on users.id = orders.user_id" },
+    { ts: "10:23:45.700", level: "INFO", msg: "Join produced 23,210 matched rows" },
+    { ts: "10:23:45.710", level: "SUCCESS", msg: "trn_join_users_orders.sql completed in 0.71s" },
+  ],
+  trn_mask_pii: [
+    { ts: "10:23:46.001", level: "INFO", msg: "Running trn_mask_pii.sql..." },
+    { ts: "10:23:46.150", level: "INFO", msg: "Hashing email column with MD5" },
+    { ts: "10:23:46.500", level: "INFO", msg: "Output: 23,210 rows, email_hash generated" },
+    { ts: "10:23:46.510", level: "SUCCESS", msg: "trn_mask_pii.sql completed in 0.51s" },
+  ],
+  dim_customers: [
+    { ts: "10:23:47.001", level: "INFO", msg: "Building dim_customers (materialized: table)..." },
+    { ts: "10:23:47.200", level: "INFO", msg: "Aggregating by customer_id — COUNT(order_id), SUM(amount)" },
+    { ts: "10:23:47.800", level: "INFO", msg: "Output: 1,488 customer rows" },
+    { ts: "10:23:47.900", level: "INFO", msg: "Writing to marts.dim_customers..." },
+    { ts: "10:23:48.200", level: "SUCCESS", msg: "dim_customers.sql completed in 1.2s" },
+  ],
+};
+
+const defaultRunOutput: ConsoleLog[] = [
+  { ts: "10:23:41.001", level: "INFO", msg: "Compiling file..." },
+  { ts: "10:23:41.500", level: "INFO", msg: "Validating schema..." },
+  { ts: "10:23:42.000", level: "SUCCESS", msg: "File compiled successfully" },
+];
+
+const levelColors: Record<string, string> = {
+  INFO: "text-on-surface-variant",
+  WARN: "text-[#E8A317]",
+  ERROR: "text-error",
+  SUCCESS: "text-tertiary",
+};
+
 // ── Component ───────────────────────────────────────────────────────────────
 
 export function FileTreeView() {
@@ -487,6 +559,77 @@ export function FileTreeView() {
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(
     new Set(["sources", "transforms", "targets"]),
   );
+  const [consoleOpen, setConsoleOpen] = useState(false);
+  const [consoleLogs, setConsoleLogs] = useState<ConsoleLog[]>([]);
+  const [isRunning, setIsRunning] = useState(false);
+  const [consoleTab, setConsoleTab] = useState<"output" | "problems">("output");
+  const [consoleHeight, setConsoleHeight] = useState(200);
+  const [editedContent, setEditedContent] = useState<Record<string, string>>({});
+  const isDraggingConsole = useRef(false);
+
+  /** Get the current content for a file — edited version if available, otherwise original */
+  const getFileContent = useCallback(
+    (file: FileNode | null) => {
+      if (!file) return "";
+      const key = `${file.name}:${templateMode}`;
+      if (editedContent[key] !== undefined) return editedContent[key];
+      return resolveContent(file, templateMode);
+    },
+    [editedContent, templateMode],
+  );
+
+  const handleCodeChange = useCallback(
+    (value: string) => {
+      if (!selectedFile) return;
+      const key = `${selectedFile.name}:${templateMode}`;
+      setEditedContent((prev) => ({ ...prev, [key]: value }));
+    },
+    [selectedFile, templateMode],
+  );
+
+  const handleConsoleResizeStart = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    isDraggingConsole.current = true;
+    const startY = e.clientY;
+    const startHeight = consoleHeight;
+
+    const onMouseMove = (ev: MouseEvent) => {
+      if (!isDraggingConsole.current) return;
+      const delta = startY - ev.clientY;
+      const newHeight = Math.max(100, Math.min(startHeight + delta, 500));
+      setConsoleHeight(newHeight);
+    };
+
+    const onMouseUp = () => {
+      isDraggingConsole.current = false;
+      document.removeEventListener("mousemove", onMouseMove);
+      document.removeEventListener("mouseup", onMouseUp);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    };
+
+    document.body.style.cursor = "row-resize";
+    document.body.style.userSelect = "none";
+    document.addEventListener("mousemove", onMouseMove);
+    document.addEventListener("mouseup", onMouseUp);
+  }, [consoleHeight]);
+
+  const handleRunFile = useCallback(() => {
+    if (!selectedFile || isRunning) return;
+    setIsRunning(true);
+    setConsoleOpen(true);
+    setConsoleTab("output");
+    setConsoleLogs([]);
+
+    const logs = mockRunOutputs[selectedFile.name] ?? defaultRunOutput;
+    // Simulate logs appearing one by one
+    logs.forEach((log, i) => {
+      setTimeout(() => {
+        setConsoleLogs((prev) => [...prev, log]);
+        if (i === logs.length - 1) setIsRunning(false);
+      }, (i + 1) * 350);
+    });
+  }, [selectedFile, isRunning]);
 
   // Auto-select file when navigating from inspector "Take to File"
   useEffect(() => {
@@ -525,7 +668,6 @@ export function FileTreeView() {
   const visibleTree = filterTree(mockFileTree, activeFilter);
 
   const selectedLang = selectedFile ? resolveLanguage(selectedFile, templateMode) : null;
-  const selectedContent = selectedFile ? resolveContent(selectedFile, templateMode) : "";
   const selectedFileName = selectedFile ? resolveFileName(selectedFile, templateMode) : "";
   const isYamlOnly = selectedFile?.lang ? (!selectedFile.lang.sql && !selectedFile.lang.python) : true;
 
@@ -599,7 +741,7 @@ export function FileTreeView() {
       <div className="flex-1 flex flex-col overflow-hidden">
         {selectedFile ? (
           <>
-            {/* File header with language toggle */}
+            {/* File header with language toggle + Run button */}
             <div className="flex items-center gap-2 px-4 py-2 border-b border-outline-variant bg-surface-container-lowest">
               <Icon
                 name={selectedLang === "sql" ? "code" : selectedLang === "python" ? "terminal" : "description"}
@@ -635,12 +777,94 @@ export function FileTreeView() {
                   YAML
                 </span>
               )}
+
+              {/* Run button */}
+              {!isYamlOnly && (
+                <button
+                  type="button"
+                  onClick={handleRunFile}
+                  disabled={isRunning}
+                  className="flex items-center gap-1.5 bg-primary text-on-primary px-3 py-1 ml-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
+                >
+                  <Icon name={isRunning ? "sync" : "play_arrow"} size={14} className={isRunning ? "animate-spin" : ""} />
+                  {isRunning ? "Running..." : "Run"}
+                </button>
+              )}
             </div>
 
-            {/* Code content */}
-            <pre className="flex-1 overflow-auto p-4 text-sm font-mono text-on-surface bg-surface-container-lowest whitespace-pre leading-relaxed">
-              {selectedContent}
-            </pre>
+            {/* Code editor (editable) */}
+            <div className={consoleOpen ? "min-h-0" : "flex-1"} style={consoleOpen ? { flex: "1 1 0%", minHeight: 0 } : undefined}>
+              <CodeEditor
+                value={getFileContent(selectedFile)}
+                onChange={handleCodeChange}
+                language={selectedLang === "yaml" ? "yaml" : selectedLang === "python" ? "python" : "sql"}
+                height="100%"
+                className="border-0"
+              />
+            </div>
+
+            {/* Console panel (draggable) */}
+            {consoleOpen && (
+              <div className="shrink-0 border-t border-outline-variant bg-surface-container-lowest flex flex-col" style={{ height: consoleHeight }}>
+                {/* Drag handle */}
+                <div
+                  onMouseDown={handleConsoleResizeStart}
+                  className="h-1.5 cursor-row-resize bg-surface-container-high hover:bg-primary/30 transition-colors shrink-0"
+                  role="separator"
+                  aria-orientation="horizontal"
+                  aria-label="Resize console panel"
+                />
+                <div className="flex items-center justify-between border-b border-outline-variant px-4">
+                  <div className="flex">
+                    {(["output", "problems"] as const).map((tab) => (
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => setConsoleTab(tab)}
+                        className={`px-4 py-1.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+                          consoleTab === tab
+                            ? "text-primary border-b-2 border-primary"
+                            : "text-on-surface-variant hover:text-on-surface"
+                        }`}
+                      >
+                        {tab}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setConsoleOpen(false)}
+                    className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
+                    aria-label="Close console"
+                  >
+                    <Icon name="close" size={14} />
+                  </button>
+                </div>
+                <div className="flex-1 overflow-y-auto p-3 font-mono text-[length:var(--text-body-sm)]">
+                  {consoleTab === "output" ? (
+                    consoleLogs.length > 0 ? (
+                      consoleLogs.map((log, i) => (
+                        <div key={i} className="flex gap-3 py-0.5">
+                          <span className="text-on-surface-variant shrink-0">{log.ts}</span>
+                          <span className={`shrink-0 w-16 ${levelColors[log.level]}`}>[{log.level}]</span>
+                          <span className="text-on-surface">{log.msg}</span>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="flex items-center gap-2 text-on-surface-variant py-4 justify-center">
+                        <Icon name="sync" size={16} className="animate-spin text-primary" />
+                        <span className="font-label text-[length:var(--text-label-sm)]">Running...</span>
+                      </div>
+                    )
+                  ) : (
+                    <div className="flex items-center gap-2 text-on-surface-variant py-4 justify-center">
+                      <Icon name="check_circle" size={18} className="text-tertiary" />
+                      <span className="font-label text-[length:var(--text-label-md)]">No problems detected</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </>
         ) : (
           <div className="flex-1 flex items-center justify-center">
