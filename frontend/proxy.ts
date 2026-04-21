@@ -4,7 +4,7 @@ import {
   checkPermission,
 } from "@/lib/rbac/check-permission";
 
-const PUBLIC_PATHS = ["/login", "/callback", "/_next", "/favicon.ico", "/api"];
+const PUBLIC_PATHS = ["/login", "/callback", "/error", "/_next", "/favicon.ico", "/api"];
 
 /**
  * Decode a JWT payload by base64-decoding the second segment.
@@ -62,6 +62,20 @@ export function proxy(request: NextRequest) {
     loginUrl.searchParams.set("returnUrl", pathname);
     const response = NextResponse.redirect(loginUrl);
     response.cookies.delete("access_token");
+    return response;
+  }
+
+  // Check token expiry — expired tokens should not be trusted server-side.
+  // The client-side auth provider will attempt a silent refresh, but the
+  // middleware must not let expired tokens through to authenticated routes.
+  const exp = payload.exp as number | undefined;
+  if (exp && exp * 1000 <= Date.now()) {
+    const loginUrl = new URL("/login", request.url);
+    loginUrl.searchParams.set("returnUrl", pathname);
+    const response = NextResponse.redirect(loginUrl);
+    response.cookies.delete("access_token");
+    response.cookies.delete("refresh_token");
+    response.cookies.delete("id_token");
     return response;
   }
 

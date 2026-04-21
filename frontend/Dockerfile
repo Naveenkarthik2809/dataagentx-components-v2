@@ -12,4 +12,4 @@ COPY . .
 EXPOSE 3000
 
 # Dev mode with hot reload
-CMD ["npm", "run", "dev", "--", "--hostname", "0.0.0.0"]
+CMD ["npx", "next", "dev", "--hostname", "0.0.0.0"]

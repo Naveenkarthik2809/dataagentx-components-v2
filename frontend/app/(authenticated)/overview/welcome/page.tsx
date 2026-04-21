@@ -42,16 +42,16 @@ export default function WelcomePage() {
         </h1>
 
         {/* Natural-language input */}
-        <div className="relative w-full max-w-2xl">
+        <div className="flex items-center w-full max-w-2xl bg-surface-container-lowest border-b-2 border-outline shadow-brutalist focus-within:border-primary transition-colors">
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder="Describe your data pipeline, agent, or workflow…"
-            className="w-full bg-surface-container-lowest border-b-2 border-outline py-4 pl-4 pr-14 font-headline text-[length:var(--text-headline-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none transition-colors shadow-brutalist"
+            className="flex-1 min-w-0 bg-transparent py-4 pl-4 pr-2 font-headline text-[length:var(--text-headline-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:outline-none"
           />
-          <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-2">
+          <div className="flex items-center gap-2 pr-2 shrink-0">
             <kbd className="hidden sm:inline-block px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
               Enter
             </kbd>

@@ -33,7 +33,35 @@ function getCookie(name: string): string | undefined {
 
 /** Delete a cookie by setting it expired. */
 function clearCookie(name: string): void {
-  document.cookie = `${name}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
+  const expired = "expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0";
+  document.cookie = `${name}=; path=/; ${expired}`;
+
+  const hostname = window.location.hostname;
+  if (hostname && hostname.includes(".")) {
+    document.cookie = `${name}=; path=/; domain=${hostname}; ${expired}`;
+    document.cookie = `${name}=; path=/; domain=.${hostname}; ${expired}`;
+  }
+}
+
+function clearAuthCookies(): void {
+  clearCookie("access_token");
+  clearCookie("refresh_token");
+  clearCookie("id_token");
+}
+
+/** Clear browser session artifacts tied to authenticated navigation. */
+function clearClientSessionArtifacts(): void {
+  try {
+    sessionStorage.clear();
+  } catch {
+    // ignore storage errors in restricted browser modes
+  }
+
+  try {
+    localStorage.removeItem("dataagentx-last-section");
+  } catch {
+    // ignore storage errors in restricted browser modes
+  }
 }
 
 /**
@@ -83,6 +111,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const resetAuthState = useCallback(() => {
+    clearAuthCookies();
+    setUser(null);
+    setIsLoading(false);
+  }, []);
+
   // ---- token helpers ----
 
   /** Decode the access_token cookie and derive user context + schedule refresh. */
@@ -96,19 +130,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     try {
       const payload = decodeJwt(accessToken) as Record<string, unknown>;
+
+      // Check if the token is expired before trusting it — this prevents
+      // the flicker where an expired-but-decodable token briefly sets the
+      // user, only for the immediate refresh to fail and redirect to login.
+      const exp = payload.exp as number | undefined;
+      if (exp && exp * 1000 <= Date.now()) {
+        // Token is expired — try a silent refresh instead of trusting it
+        const refreshToken = getCookie("refresh_token");
+        if (refreshToken) {
+          void attemptRefresh();
+          return; // isLoading stays true until refresh completes
+        }
+        // No refresh token either — clear everything
+        resetAuthState();
+        return;
+      }
+
       const ctx = extractUserContext(payload);
       setUser(ctx);
+      setIsLoading(false);
       scheduleRefresh(payload);
     } catch {
       // Token is malformed — clear and treat as unauthenticated
-      clearCookie("access_token");
-      clearCookie("refresh_token");
-      clearCookie("id_token");
-      setUser(null);
-    } finally {
-      setIsLoading(false);
+      resetAuthState();
     }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [resetAuthState]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Schedule a silent token refresh based on the `exp` claim. */
   const scheduleRefresh = useCallback((payload: Record<string, unknown>) => {
@@ -135,8 +182,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const attemptRefresh = useCallback(async () => {
     const refreshToken = getCookie("refresh_token");
     if (!refreshToken) {
-      // No refresh token — redirect to login
-      redirectToLogin();
+      // No refresh token — clean up and let middleware/layout handle redirect
+      resetAuthState();
       return;
     }
 
@@ -155,8 +202,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
 
       if (!res.ok) {
-        // Refresh failed — session is over
-        redirectToLogin();
+        // Refresh failed — clean up and let middleware/layout handle redirect
+        resetAuthState();
         return;
       }
 
@@ -179,12 +226,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const payload = decodeJwt(data.access_token) as Record<string, unknown>;
       const ctx = extractUserContext(payload);
       setUser(ctx);
+      setIsLoading(false);
       scheduleRefresh(payload);
     } catch {
-      // Network error or Keycloak unreachable
-      redirectToLogin();
+      // Network error or Keycloak unreachable — clean up state
+      resetAuthState();
     }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [resetAuthState]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- lifecycle ----
 
@@ -219,10 +267,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(() => {
     const idToken = getCookie("id_token");
 
-    // Clear all auth cookies
-    clearCookie("access_token");
-    clearCookie("refresh_token");
-    clearCookie("id_token");
+    // Clear all local auth/session state first so UI is immediately logged out.
+    clearAuthCookies();
+    clearClientSessionArtifacts();
 
     // Clear scheduled refresh
     if (refreshTimerRef.current) {
@@ -230,16 +277,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     setUser(null);
+    setIsLoading(false);
 
-    // Call Keycloak end_session_endpoint
-    const params = new URLSearchParams({
-      post_logout_redirect_uri: `${window.location.origin}/login`,
-    });
+    // Best-effort Keycloak logout to terminate SSO; do not block local redirect.
     if (idToken) {
-      params.set("id_token_hint", idToken);
+      const params = new URLSearchParams({
+        post_logout_redirect_uri: `${window.location.origin}/login`,
+        id_token_hint: idToken,
+      });
+
+      const logoutUrl = `${oidcBaseUrl()}/logout?${params.toString()}`;
+      void fetch(logoutUrl, {
+        method: "GET",
+        mode: "no-cors",
+        credentials: "include",
+        keepalive: true,
+      }).catch(() => {
+        // ignore network errors; local logout already completed
+      });
     }
 
-    window.location.href = `${oidcBaseUrl()}/logout?${params.toString()}`;
+    window.location.replace("/login?loggedOut=1");
   }, []);
 
   const hasRole = useCallback(
@@ -289,10 +347,5 @@ export function useAuth(): AuthContextValue {
 }
 
 // ---------------------------------------------------------------------------
-// Internal redirect helper
+// End of module
 // ---------------------------------------------------------------------------
-
-function redirectToLogin(): void {
-  const returnUrl = window.location.pathname;
-  window.location.href = `/login?returnUrl=${encodeURIComponent(returnUrl)}`;
-}
