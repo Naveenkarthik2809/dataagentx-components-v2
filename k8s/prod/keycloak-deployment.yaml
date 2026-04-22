@@ -20,7 +20,7 @@ spec:
         - name: dataagentx-do-registry-secret
       initContainers:
         - name: realm-templater
-          image: quay.io/keycloak/keycloak:24.0
+          image: registry.digitalocean.com/dataagentx/keycloak:24.0-dataagentx
           command: ["/bin/bash", "-c"]
           args:
             - |
@@ -48,7 +48,7 @@ spec:
               mountPath: /realm-import
       containers:
         - name: keycloak
-          image: quay.io/keycloak/keycloak:24.0
+          image: registry.digitalocean.com/dataagentx/keycloak:24.0-dataagentx
           args:
             - start
             - --import-realm
