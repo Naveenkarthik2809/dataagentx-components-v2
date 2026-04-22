@@ -8,6 +8,7 @@ on:
       - main
     paths:
       - "backend/**"
+      - "docker/keycloak/**"
       - ".github/workflows/deploy-backend.yml"
 
 env:
@@ -81,6 +82,24 @@ jobs:
         run: |
           kubectl get pods -l app.kubernetes.io/name=django \
             -n ${{ env.NAMESPACE }} -o wide
+
+      - name: Build and push Keycloak image
+        run: |
+          KEYCLOAK_IMAGE="${REGISTRY}/dataagentx-keycloak:${{ github.sha }}"
+          KEYCLOAK_TAG="${REGISTRY}/dataagentx-keycloak:${TAG}"
+
+          docker build -t "$KEYCLOAK_IMAGE" -t "$KEYCLOAK_TAG" ./docker/keycloak
+          docker push "$KEYCLOAK_IMAGE"
+          docker push "$KEYCLOAK_TAG"
+
+      - name: Restart Keycloak deployment
+        run: |
+          kubectl rollout restart deployment/keycloak-deployment \
+            -n ${{ env.NAMESPACE }}
+
+          kubectl rollout status deployment/keycloak-deployment \
+            -n ${{ env.NAMESPACE }} \
+            --timeout=300s
 
       - name: Cleanup old images
         if: success()
