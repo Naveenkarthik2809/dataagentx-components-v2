@@ -8,6 +8,7 @@ on:
       - main
     paths:
       - "backend/**"
+      - "docker/keycloak/**"
       - ".github/workflows/deploy-backend.yml"
 
 env:
@@ -54,6 +55,13 @@ jobs:
           docker push "$IMAGE_SHA"
           docker push "$IMAGE_TAG"
 
+          KEYCLOAK_IMAGE="${REGISTRY}/dataagentx-keycloak:${{ github.sha }}"
+          KEYCLOAK_TAG="${REGISTRY}/dataagentx-keycloak:${TAG}"
+
+          docker build -t "$KEYCLOAK_IMAGE" -t "$KEYCLOAK_TAG" ./docker/keycloak
+          docker push "$KEYCLOAK_IMAGE"
+          docker push "$KEYCLOAK_TAG"
+
       - name: Install doctl
         uses: digitalocean/action-doctl@v2
         with:
@@ -77,6 +85,13 @@ jobs:
             -n ${{ env.NAMESPACE }} \
             --timeout=300s
 
+          kubectl rollout restart deployment/keycloak-deployment \
+            -n ${{ env.NAMESPACE }}
+
+          kubectl rollout status deployment/keycloak-deployment \
+            -n ${{ env.NAMESPACE }} \
+            --timeout=300s
+
       - name: Verify deployment
         run: |
           kubectl get pods -l app.kubernetes.io/name=django \
@@ -87,15 +102,19 @@ jobs:
         continue-on-error: true
         run: |
           RETAIN=5
-          IMAGES=$(doctl registry repository list-tags $IMAGE_NAME --format Tag --no-header 2>/dev/null || true)
-          [ -z "$IMAGES" ] && exit 0
 
-          SHA_IMAGES=$(echo "$IMAGES" | grep -E '^[a-f0-9]{40}$' | sort)
-          COUNT=$(echo "$SHA_IMAGES" | grep -c . || true)
-          [ "$COUNT" -le "$RETAIN" ] && exit 0
+          for REPO in "$IMAGE_NAME" "dataagentx-keycloak"; do
+            echo "Cleaning up $REPO..."
+            IMAGES=$(doctl registry repository list-tags $REPO --format Tag --no-header 2>/dev/null || true)
+            [ -z "$IMAGES" ] && continue
 
-          DELETE_COUNT=$((COUNT - RETAIN))
-          echo "$SHA_IMAGES" | head -n $DELETE_COUNT | while read IMG; do
-            echo "Deleting: $IMG"
-            doctl registry repository delete-tag --force $IMAGE_NAME $IMG
+            SHA_IMAGES=$(echo "$IMAGES" | grep -E '^[a-f0-9]{40}$' | sort)
+            COUNT=$(echo "$SHA_IMAGES" | grep -c . || true)
+            [ "$COUNT" -le "$RETAIN" ] && continue
+
+            DELETE_COUNT=$((COUNT - RETAIN))
+            echo "$SHA_IMAGES" | head -n $DELETE_COUNT | while read IMG; do
+              echo "Deleting $REPO:$IMG"
+              doctl registry repository delete-tag --force $REPO $IMG
+            done
           done
