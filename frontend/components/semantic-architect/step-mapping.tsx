@@ -9,8 +9,8 @@ export function StepMapping() {
   const mappedEntities = useSemanticArchitectStore((s) => s.mappedEntities);
 
   return (
-    <div className="flex flex-1 flex-col">
-      <div className="flex flex-1">
+    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Left panel — Schema Browser */}
         <div className="w-64 shrink-0 border-r border-outline-variant bg-surface">
           <SchemaBrowser />

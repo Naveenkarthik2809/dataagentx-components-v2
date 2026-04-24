@@ -20,7 +20,9 @@ export function StepSecurity() {
   );
 
   return (
-    <div className="flex flex-1 flex-col gap-8 overflow-auto p-6">
+    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="flex-1 overflow-auto p-6">
+        <div className="flex flex-col gap-8">
       {/* Row-Level Security */}
       <section>
         <h3 className="mb-3 font-label text-on-surface">
@@ -137,6 +139,8 @@ export function StepSecurity() {
           </table>
         </div>
       </section>
+        </div>
+      </div>
     </div>
   );
 }

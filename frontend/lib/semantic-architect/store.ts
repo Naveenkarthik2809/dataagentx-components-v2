@@ -103,6 +103,7 @@ interface SemanticArchitectActions {
   // Step 4
   selectRule: (id: string | null) => void;
   setRuleActiveTab: (tab: "visual" | "sql" | "ai") => void;
+  updateRuleSqlExpression: (id: string, sql: string) => void;
 
   // Step 5
   selectMetric: (id: string | null) => void;
@@ -219,6 +220,13 @@ export const useSemanticArchitectStore = create<SemanticArchitectStore>((set) =>
   selectRule: (id) => set({ selectedRuleId: id }),
 
   setRuleActiveTab: (tab) => set({ ruleActiveTab: tab }),
+
+  updateRuleSqlExpression: (id, sql) =>
+    set((s) => ({
+      rules: s.rules.map((r) =>
+        r.id === id ? { ...r, sqlExpression: sql } : r,
+      ),
+    })),
 
   // Step 5
   selectMetric: (id) => set({ selectedMetricId: id }),

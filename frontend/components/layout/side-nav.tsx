@@ -172,7 +172,7 @@ function NavItemRow({
           {item.children
             .filter((child) => checkPermission(permissions, child.resource, "view"))
             .map((child) => {
-              const childActive = pathname === child.href;
+              const childActive = pathname === child.href || pathname.startsWith(child.href + "/");
               return (
                 <li key={child.href}>
                   <Link
