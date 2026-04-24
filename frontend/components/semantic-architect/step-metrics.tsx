@@ -19,7 +19,7 @@ export function StepMetrics() {
   const selectedMetric = metrics.find((m) => m.id === selectedMetricId);
 
   return (
-    <div className="flex flex-1">
+    <div className="flex h-full min-h-0 flex-1 overflow-hidden">
       {/* Left panel — metric list */}
       <nav className="flex w-64 shrink-0 flex-col border-r border-outline-variant bg-surface">
         {/* Filter input */}

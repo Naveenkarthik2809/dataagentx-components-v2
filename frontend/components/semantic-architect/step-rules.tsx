@@ -12,9 +12,9 @@ export function StepRules() {
   const selectedRule = rules.find((r) => r.id === selectedRuleId);
 
   return (
-    <div className="flex flex-1">
+    <div className="flex h-full min-h-0 flex-1 overflow-hidden">
       {/* Left panel — rule list */}
-      <nav className="flex w-64 shrink-0 flex-col gap-1 border-r border-outline-variant bg-surface p-3">
+      <nav className="flex w-64 shrink-0 flex-col gap-1 overflow-auto border-r border-outline-variant bg-surface p-3">
         {rules.map((rule) => {
           const isActive = rule.status === "active";
           const isFailing = rule.status === "failing";

@@ -11,7 +11,6 @@ import { StepMetrics } from "@/components/semantic-architect/step-metrics";
 import { StepSecurity } from "@/components/semantic-architect/step-security";
 import { Icon } from "@/components/ui/icon";
 import { toast } from "sonner";
-import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 
 const BUTTON_BASE =
   "px-4 py-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest";
@@ -42,12 +41,10 @@ export default function SemanticArchitectBuilderPage() {
 
   return (
     <PermissionGate resource="models.semantic" action="view">
-      <div className="flex flex-col h-full p-[var(--content-padding)]">
-        <BreadcrumbNav />
-
+      <div className="flex flex-col h-[calc(100vh-var(--topbar-height)-var(--content-padding))]">
         <StepNavigator />
 
-        <div className="flex-1 overflow-hidden mt-4">
+        <div className="flex-1 min-h-0 overflow-hidden mt-4">
           <StepContent step={currentStep} />
         </div>
 
