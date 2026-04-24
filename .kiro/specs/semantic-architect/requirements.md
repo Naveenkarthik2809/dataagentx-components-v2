@@ -187,14 +187,16 @@ The Semantic Architect module adds a new feature section to the DataAgentX appli
 
 ### Requirement 13: Mock Data Population
 
-**User Story:** As a developer, I want all views populated with realistic mock data, so that the module can be demonstrated without a backend.
+**User Story:** As a developer, I want all views populated with realistic mock data maintained in a dedicated folder, so that the module can be demonstrated without a backend and mock data is cleanly separated from UI code.
 
 #### Acceptance Criteria
 
-1. THE Mock_Data SHALL be defined in "frontend/lib/semantic-architect/mock-data.ts" as static typed objects.
-2. THE Mock_Data SHALL include data for the Dashboard (featured model, three grid models, four activity feed entries).
-3. THE Mock_Data SHALL include data for Step 1 (data source connections and table cards), Step 2 (schema tables with typed columns, governance tags), Step 3 (relationships with cardinality), Step 4 (rules with status), Step 5 (metrics with preview data), and Step 6 (RLS rules, role assignments, column masking configurations).
-4. THE Mock_Data SHALL populate all select dropdowns with realistic option values.
+1. THE Mock_Data SHALL be defined exclusively in files under "frontend/lib/semantic-architect/mock-data/" as static typed objects, with each file covering a logical domain (e.g., dashboard mock data, step-1 tables mock data, step-2 mapping mock data, etc.).
+2. THE Mock_Data SHALL NOT be defined inline within page components, layout files, or component files under "frontend/app/" or "frontend/components/". Pages and components SHALL import mock data from the "frontend/lib/semantic-architect/mock-data/" folder.
+3. THE Mock_Data SHALL include data for the Dashboard (featured model, three grid models, four activity feed entries).
+4. THE Mock_Data SHALL include data for Step 1 (data source connections and table cards), Step 2 (schema tables with typed columns, governance tags), Step 3 (relationships with cardinality), Step 4 (rules with status), Step 5 (metrics with preview data), and Step 6 (RLS rules, role assignments, column masking configurations).
+5. THE Mock_Data SHALL populate all select dropdowns with realistic option values.
+6. THE Mock_Data folder SHALL export a barrel file ("frontend/lib/semantic-architect/mock-data/index.ts") re-exporting all mock data for convenient imports.
 
 ### Requirement 14: Design System Compliance
 
