@@ -4,8 +4,29 @@ from django.contrib import admin
 from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
-# API v1 namespace (will be populated as domain apps add endpoints)
-api_v1_patterns = []
+# API v1 namespace — static path segments ordered before dynamic to prevent route shadowing
+api_v1_patterns = [
+    # Connectors (static paths first, then dynamic)
+    path("", include("connectors.urls")),
+    # Workspaces
+    path("", include("workspaces.urls")),
+    # Pipeline
+    path("", include("pipeline.urls")),
+    # System
+    path("", include("system.urls")),
+    # Subscriptions
+    path("", include("subscriptions.urls")),
+    # Personas
+    path("", include("personas.urls")),
+    # Agents
+    path("", include("agents.urls")),
+    # API Keys
+    path("", include("api_keys.urls")),
+    # Workflows
+    path("", include("workflows.urls")),
+    # Infrastructure (stubs — 501)
+    path("infrastructure/", include("infrastructure.urls")),
+]
 
 urlpatterns = [
     # Health checks

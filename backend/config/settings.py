@@ -38,6 +38,17 @@ INSTALLED_APPS = [
     "reports",
     "rules",
     "operations",
+    "connectors",
+    "pipeline",
+    "system",
+    "subscriptions",
+    "personas",
+    "api_keys",
+    "workflows",
+    "kafka_consumer",
+    "temporal_worker",
+    "engines",
+    "infrastructure",
 ]
 
 # --- Middleware ---
@@ -100,6 +111,7 @@ REST_FRAMEWORK = {
     "DEFAULT_VERSION": "v1",
     "ALLOWED_VERSIONS": ["v1"],
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    "EXCEPTION_HANDLER": "core.api.exceptions.custom_exception_handler",
 }
 
 # --- CORS ---
@@ -132,6 +144,8 @@ SPECTACULAR_SETTINGS = {
     "TITLE": "DataAgentX API",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    "COMPONENT_SPLIT_REQUEST": True,
+    "SCHEMA_PATH_PREFIX": "/api/v1/",
 }
 
 # --- Provider Configuration ---
@@ -204,4 +218,44 @@ PROVIDER_CONFIG = {
     "runtime_engine": {
         "provider": os.environ.get("RUNTIME_ENGINE_PROVIDER", "polars"),
     },
+    "kafka": {
+        "bootstrap_servers": os.environ.get("KAFKA_BOOTSTRAP_SERVERS", "kafka:9092"),
+        "consumer_group": os.environ.get("KAFKA_CONSUMER_GROUP", "dataagentx-cdc"),
+    },
+    "llm": {
+        "openai": {
+            "base_url": os.environ.get("LLM_OPENAI_BASE_URL", "https://api.openai.com/v1"),
+        },
+        "anthropic": {
+            "base_url": os.environ.get("LLM_ANTHROPIC_BASE_URL", "https://api.anthropic.com"),
+        },
+        "google": {
+            "base_url": os.environ.get("LLM_GOOGLE_BASE_URL", "https://generativelanguage.googleapis.com"),
+        },
+    },
 }
+
+# --- Celery ---
+CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", "redis://redis:6379/0")
+CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND", "redis://redis:6379/0")
+CELERY_ACCEPT_CONTENT = ["json"]
+CELERY_TASK_SERIALIZER = "json"
+CELERY_RESULT_SERIALIZER = "json"
+CELERY_BEAT_SCHEDULE = {}
+
+# --- Encryption ---
+ENCRYPTION_KEY = os.environ.get("ENCRYPTION_KEY", "")
+
+# --- Infrastructure (deferred) ---
+TERRAFORM_WORKING_DIR = os.environ.get("TERRAFORM_WORKING_DIR", "/tmp/terraform")
+DO_SPACES_KEY = os.environ.get("DO_SPACES_KEY", "")
+DO_SPACES_SECRET = os.environ.get("DO_SPACES_SECRET", "")
+DO_SPACES_REGION = os.environ.get("DO_SPACES_REGION", "blr1")
+
+# --- Startup Validation ---
+from django.core.exceptions import ImproperlyConfigured  # noqa: E402
+
+if not DEBUG and not ENCRYPTION_KEY:
+    raise ImproperlyConfigured(
+        "ENCRYPTION_KEY environment variable is required in non-debug mode."
+    )

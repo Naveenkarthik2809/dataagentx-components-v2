@@ -15,6 +15,7 @@ class AuthenticationMiddleware:
         "/health/ready",
         "/api/docs/",
         "/api/schema/",
+        "/api/v1/system/metadata",
     ]
 
     def __init__(self, get_response):
