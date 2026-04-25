@@ -10,8 +10,8 @@ export {
   type Pipeline, type PipelineRun, type PipelineNode, type PipelineEdge,
 } from "./pipelines";
 export {
-  agents, prompts, agentTools, ragContexts,
-  type Agent, type Prompt, type AgentTool, type RagContext,
+  agents, prompts, agentTools, ragContexts, agentRuns,
+  type Agent, type Prompt, type AgentTool, type RagContext, type AgentRun,
 } from "./agents";
 export { aiModels, type AiModel } from "./ai-models";
 export { reports, dashboards, chartData, type Report, type Dashboard, type ChartDataPoint } from "./reports";

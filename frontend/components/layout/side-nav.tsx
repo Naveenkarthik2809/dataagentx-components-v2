@@ -136,6 +136,15 @@ export function SideNav() {
 
 // ── Nav item row ──
 
+/**
+ * Maps creation/detail routes to their parent nav child href
+ * so the correct sidebar item highlights.
+ */
+const routeParentMap: Record<string, string> = {
+  "/agents/builder": "/agents/library",
+  "/agents/prompt-designer": "/agents/prompts",
+};
+
 function NavItemRow({
   item,
   active,
@@ -149,6 +158,8 @@ function NavItemRow({
   pathname: string;
   permissions: string[];
 }) {
+  const resolvedPathname = routeParentMap[pathname] ?? pathname;
+
   return (
     <li>
       <Link
@@ -172,7 +183,7 @@ function NavItemRow({
           {item.children
             .filter((child) => checkPermission(permissions, child.resource, "view"))
             .map((child) => {
-              const childActive = pathname === child.href;
+              const childActive = resolvedPathname === child.href || resolvedPathname.startsWith(child.href + "/");
               return (
                 <li key={child.href}>
                   <Link

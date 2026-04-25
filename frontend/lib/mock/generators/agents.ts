@@ -29,11 +29,23 @@ export interface Prompt {
 export interface AgentTool {
   id: string;
   name: string;
-  type: "mcp" | "function" | "api";
+  type: "mcp" | "function" | "api" | "webhook";
   description: string;
   endpoint: string;
   agentId: string;
   createdAt: string;
+  auth?: "none" | "api_key" | "bearer_token" | "oauth2";
+  timeoutMs?: number;
+  tags?: string[];
+}
+
+export interface AgentRun {
+  id: string;
+  agentName: string;
+  status: "success" | "failed" | "running";
+  duration: string;
+  tokensUsed: number;
+  timestamp: string;
 }
 
 export interface RagContext {
@@ -86,7 +98,9 @@ export const prompts: Prompt[] = Array.from({ length: 22 }, (_, i) => ({
   createdAt: daysAgo(30 + i * 2),
 }));
 
-const toolTypes: AgentTool["type"][] = ["mcp", "function", "api"];
+const toolTypes: AgentTool["type"][] = ["mcp", "function", "api", "webhook"];
+const authTypes: NonNullable<AgentTool["auth"]>[] = ["none", "api_key", "bearer_token", "oauth2"];
+const tagOptions = ["data", "io", "validation", "alerting", "metrics", "search", "transform", "sql", "schema", "integration"];
 
 export const agentTools: AgentTool[] = Array.from({ length: 22 }, (_, i) => ({
   id: mockId("tool"),
@@ -96,6 +110,9 @@ export const agentTools: AgentTool[] = Array.from({ length: 22 }, (_, i) => ({
   endpoint: `https://tools.dataagentx.io/v1/${i}`,
   agentId: agents[i % agents.length].id,
   createdAt: daysAgo(20 + i),
+  ...(i % 3 === 0 ? { auth: authTypes[i % authTypes.length] } : {}),
+  ...(i % 2 === 0 ? { timeoutMs: 3000 + (i % 5) * 1000 } : {}),
+  ...(i % 4 === 0 ? { tags: [tagOptions[i % tagOptions.length], tagOptions[(i + 3) % tagOptions.length]] } : {}),
 }));
 
 const embeddingModels = ["text-embedding-3-small", "text-embedding-3-large", "voyage-3", "bge-large-en-v1.5"];
@@ -109,4 +126,16 @@ export const ragContexts: RagContext[] = Array.from({ length: 10 }, (_, i) => ({
   overlapSize: 50 + (i % 3) * 25,
   lastIndexedAt: daysAgo(i % 5),
   createdAt: daysAgo(30 + i * 5),
+}));
+
+const runStatuses: AgentRun["status"][] = ["success", "success", "success", "failed", "running"];
+const durations = ["1.2s", "3.4s", "0.8s", "5.1s", "2.7s", "4.3s", "0.5s", "6.9s", "1.8s", "3.0s"];
+
+export const agentRuns: AgentRun[] = Array.from({ length: 30 }, (_, i) => ({
+  id: mockId("run"),
+  agentName: agentNames[i % agentNames.length],
+  status: runStatuses[i % runStatuses.length],
+  duration: durations[i % durations.length],
+  tokensUsed: 500 + i * 137,
+  timestamp: daysAgo(i),
 }));

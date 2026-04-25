@@ -1,12 +1,12 @@
 import { create } from "zustand";
 import { mockClient } from "@/lib/api/mock-client";
-import type { Agent } from "@/lib/mock/generators";
+import { agents as seedAgents, type Agent } from "@/lib/mock/generators";
 import type { BaseStoreState, BaseStoreActions } from "./types";
 
 type AgentsStore = BaseStoreState<Agent> & BaseStoreActions<Agent>;
 
 const initialState: BaseStoreState<Agent> = {
-  data: [],
+  data: [...seedAgents],
   loading: false,
   error: null,
   selectedItem: null,
