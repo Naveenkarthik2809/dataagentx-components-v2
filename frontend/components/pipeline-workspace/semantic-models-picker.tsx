@@ -14,7 +14,15 @@ const statusMap: Record<string, StatusType> = {
 export function SemanticModelsPicker() {
   const { addNode, closeSidebar, nodes } = useWorkspaceStore();
 
-  const handleAdd = (model: (typeof mockSemanticModels)[number]) => {
+  const handleAddSource = (model: (typeof mockSemanticModels)[number]) => {
+    const maxY = nodes.length > 0 ? Math.max(...nodes.map((n) => n.position.y)) : 40;
+    addNode("source-table", { x: 80, y: maxY + 80 }, model.name, {
+      description: model.name,
+    });
+    closeSidebar();
+  };
+
+  const handleAddTarget = (model: (typeof mockSemanticModels)[number]) => {
     const maxX =
       nodes.length > 0
         ? Math.max(...nodes.map((n) => n.position.x + n.width)) + 40
@@ -28,7 +36,10 @@ export function SemanticModelsPicker() {
 
     addNode("model", { x: maxX, y: midY }, model.name, {
       nodeMode: "input-only",
+      materialization: "table",
+      targetSchema: "marts",
       description: model.name,
+      tags: [model.version, model.status.toLowerCase()],
     });
     closeSidebar();
   };
@@ -58,13 +69,22 @@ export function SemanticModelsPicker() {
                 <Icon name="view_in_ar" size={14} className="text-on-surface-variant" />
                 {model.entityCount} entities
               </span>
-              <button
-                type="button"
-                onClick={() => handleAdd(model)}
-                className="px-3 py-1.5 text-xs font-medium bg-primary text-on-primary hover:bg-primary/90 transition-colors"
-              >
-                Add to Canvas
-              </button>
+              <div className="flex gap-1">
+                <button
+                  type="button"
+                  onClick={() => handleAddSource(model)}
+                  className="px-3 py-1.5 text-xs font-medium border border-primary text-primary hover:bg-primary/10 transition-colors"
+                >
+                  Add as Source
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAddTarget(model)}
+                  className="px-3 py-1.5 text-xs font-medium bg-primary text-on-primary hover:bg-primary/90 transition-colors"
+                >
+                  Add as Target
+                </button>
+              </div>
             </div>
           </div>
         ))}
