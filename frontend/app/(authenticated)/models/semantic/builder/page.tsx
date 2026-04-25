@@ -38,6 +38,18 @@ export default function SemanticArchitectBuilderPage() {
   const currentStep = useSemanticArchitectStore((s) => s.currentStep);
   const nextStep = useSemanticArchitectStore((s) => s.nextStep);
   const prevStep = useSemanticArchitectStore((s) => s.prevStep);
+  const getStepValidation = useSemanticArchitectStore((s) => s.getStepValidation);
+
+  const handleDeploy = () => {
+    const { valid, pending } = getStepValidation();
+    if (valid) {
+      toast.success("Model deployed successfully");
+    } else {
+      toast.error("Complete the pending steps before deploying", {
+        duration: 5000,
+      });
+    }
+  };
 
   return (
     <PermissionGate resource="models.semantic" action="view">
@@ -89,7 +101,7 @@ export default function SemanticArchitectBuilderPage() {
             <PermissionGate resource="models.semantic" action="execute">
               <button
                 type="button"
-                onClick={() => toast.success("Model deployed successfully")}
+                onClick={handleDeploy}
                 className={`${BUTTON_BASE} bg-primary text-on-primary`}
               >
                 Deploy Model

@@ -9,13 +9,16 @@ import type {
   ActivityEntry,
   DataSourceConnection,
   SchemaTable,
-  RawSchemaTable,
   MappedEntity,
   GovernanceTagType,
   Relationship,
   JoinType,
+  Cardinality,
   ValidationRule,
+  RuleStatus,
   Metric,
+  AggregationType,
+  MetricDataType,
   RlsRule,
   RoleAssignment,
   ColumnMasking,
@@ -28,7 +31,6 @@ import {
   activityFeed,
   connections,
   tables,
-  rawSchemaTables,
   mappedEntities,
   relationships,
   rules,
@@ -48,6 +50,7 @@ interface SemanticArchitectState {
 
   // Wizard navigation
   currentStep: WizardStep;
+  stepsVisited: Set<WizardStep>;
 
   // Step 1: Tables
   connections: DataSourceConnection[];
@@ -55,10 +58,10 @@ interface SemanticArchitectState {
   tables: SchemaTable[];
 
   // Step 2: Mapping
-  rawSchemaTables: RawSchemaTable[];
   schemaSearchQuery: string;
   mappedEntities: MappedEntity[];
   mappingActiveTab: "calculation" | "properties" | "governance";
+  selectedMappedEntityId: string | null;
 
   // Step 3: Relations
   relationships: Relationship[];
@@ -90,29 +93,51 @@ interface SemanticArchitectActions {
   // Step 1
   setActiveConnection: (id: string) => void;
   toggleTableSelection: (id: string) => void;
+  addConnection: (name: string) => void;
 
   // Step 2
   setSchemaSearchQuery: (query: string) => void;
   setMappingActiveTab: (tab: "calculation" | "properties" | "governance") => void;
   toggleGovernanceTag: (entityId: string, tag: GovernanceTagType) => void;
+  updateMappedEntity: (id: string, updates: Partial<MappedEntity>) => void;
+  addMappedEntity: (entity: Omit<MappedEntity, "id">) => void;
+  removeMappedEntity: (id: string) => void;
+  selectMappedEntity: (id: string | null) => void;
 
   // Step 3
   selectRelationship: (id: string | null) => void;
   updateRelationshipJoinType: (id: string, joinType: JoinType) => void;
+  updateRelationshipAlias: (id: string, alias: string) => void;
+  updateRelationshipKeys: (id: string, primaryKey: string, foreignKey: string) => void;
+  updateRelationship: (id: string, updates: Partial<Relationship>) => void;
+  addRelationship: (rel: Omit<Relationship, "id">) => void;
+  removeRelationship: (id: string) => void;
 
   // Step 4
   selectRule: (id: string | null) => void;
   setRuleActiveTab: (tab: "visual" | "sql" | "ai") => void;
   updateRuleSqlExpression: (id: string, sql: string) => void;
+  updateRule: (id: string, updates: Partial<ValidationRule>) => void;
+  addRule: (rule: Omit<ValidationRule, "id">) => void;
+  removeRule: (id: string) => void;
 
   // Step 5
   selectMetric: (id: string | null) => void;
   setMetricFilterQuery: (query: string) => void;
   toggleMetricPreview: () => void;
+  updateMetric: (id: string, updates: Partial<Metric>) => void;
+  addMetric: (metric: Omit<Metric, "id">) => void;
+  removeMetric: (id: string) => void;
 
   // Step 6
   toggleRoleEntityAccess: (role: string, entity: string) => void;
-  updateColumnMasking: (column: string, pattern: MaskingPattern) => void;
+  updateColumnMasking: (column: string, entity: string, pattern: MaskingPattern) => void;
+  addRlsRule: (rule: Omit<RlsRule, "id">) => void;
+  removeRlsRule: (id: string) => void;
+  updateRlsRule: (id: string, updates: Partial<RlsRule>) => void;
+
+  // Deployment
+  getStepValidation: () => { valid: boolean; pending: string[] };
 }
 
 type SemanticArchitectStore = SemanticArchitectState & SemanticArchitectActions;
@@ -129,6 +154,7 @@ export const useSemanticArchitectStore = create<SemanticArchitectStore>((set) =>
 
   // Wizard navigation
   currentStep: 1,
+  stepsVisited: new Set<WizardStep>([1]),
 
   // Step 1: Tables
   connections,
@@ -136,10 +162,10 @@ export const useSemanticArchitectStore = create<SemanticArchitectStore>((set) =>
   tables,
 
   // Step 2: Mapping
-  rawSchemaTables,
   schemaSearchQuery: "",
   mappedEntities,
   mappingActiveTab: "calculation",
+  selectedMappedEntityId: null,
 
   // Step 3: Relations
   relationships,
@@ -165,12 +191,19 @@ export const useSemanticArchitectStore = create<SemanticArchitectStore>((set) =>
 
   // Wizard navigation
   setStep: (step) =>
-    set({ currentStep: Math.max(1, Math.min(6, step)) as WizardStep }),
+    set((s) => ({
+      currentStep: Math.max(1, Math.min(6, step)) as WizardStep,
+      stepsVisited: new Set([...s.stepsVisited, Math.max(1, Math.min(6, step)) as WizardStep]),
+    })),
 
   nextStep: () =>
-    set((s) => ({
-      currentStep: Math.min(s.currentStep + 1, 6) as WizardStep,
-    })),
+    set((s) => {
+      const next = Math.min(s.currentStep + 1, 6) as WizardStep;
+      return {
+        currentStep: next,
+        stepsVisited: new Set([...s.stepsVisited, next]),
+      };
+    }),
 
   prevStep: () =>
     set((s) => ({
@@ -187,10 +220,21 @@ export const useSemanticArchitectStore = create<SemanticArchitectStore>((set) =>
       ),
     })),
 
+  addConnection: (name) =>
+    set((s) => ({
+      connections: [
+        ...s.connections.filter((c) => c.id !== "conn-add"),
+        { id: `conn-${Date.now()}`, name, isActive: false },
+        { id: "conn-add", name: "+ Add Connection", isActive: false },
+      ],
+    })),
+
   // Step 2
   setSchemaSearchQuery: (query) => set({ schemaSearchQuery: query }),
 
   setMappingActiveTab: (tab) => set({ mappingActiveTab: tab }),
+
+  selectMappedEntity: (id) => set({ selectedMappedEntityId: id }),
 
   toggleGovernanceTag: (entityId, tag) =>
     set((s) => ({
@@ -206,6 +250,28 @@ export const useSemanticArchitectStore = create<SemanticArchitectStore>((set) =>
       }),
     })),
 
+  updateMappedEntity: (id, updates) =>
+    set((s) => ({
+      mappedEntities: s.mappedEntities.map((e) =>
+        e.id === id ? { ...e, ...updates } : e,
+      ),
+    })),
+
+  addMappedEntity: (entity) =>
+    set((s) => ({
+      mappedEntities: [
+        ...s.mappedEntities,
+        { ...entity, id: `me-${Date.now()}` },
+      ],
+    })),
+
+  removeMappedEntity: (id) =>
+    set((s) => ({
+      mappedEntities: s.mappedEntities.filter((e) => e.id !== id),
+      selectedMappedEntityId:
+        s.selectedMappedEntityId === id ? null : s.selectedMappedEntityId,
+    })),
+
   // Step 3
   selectRelationship: (id) => set({ selectedRelationshipId: id }),
 
@@ -214,6 +280,42 @@ export const useSemanticArchitectStore = create<SemanticArchitectStore>((set) =>
       relationships: s.relationships.map((r) =>
         r.id === id ? { ...r, joinType } : r,
       ),
+    })),
+
+  updateRelationshipAlias: (id, alias) =>
+    set((s) => ({
+      relationships: s.relationships.map((r) =>
+        r.id === id ? { ...r, alias } : r,
+      ),
+    })),
+
+  updateRelationshipKeys: (id, primaryKey, foreignKey) =>
+    set((s) => ({
+      relationships: s.relationships.map((r) =>
+        r.id === id ? { ...r, primaryKey, foreignKey } : r,
+      ),
+    })),
+
+  updateRelationship: (id, updates) =>
+    set((s) => ({
+      relationships: s.relationships.map((r) =>
+        r.id === id ? { ...r, ...updates } : r,
+      ),
+    })),
+
+  addRelationship: (rel) =>
+    set((s) => ({
+      relationships: [
+        ...s.relationships,
+        { ...rel, id: `rel-${Date.now()}` },
+      ],
+    })),
+
+  removeRelationship: (id) =>
+    set((s) => ({
+      relationships: s.relationships.filter((r) => r.id !== id),
+      selectedRelationshipId:
+        s.selectedRelationshipId === id ? null : s.selectedRelationshipId,
     })),
 
   // Step 4
@@ -228,6 +330,27 @@ export const useSemanticArchitectStore = create<SemanticArchitectStore>((set) =>
       ),
     })),
 
+  updateRule: (id, updates) =>
+    set((s) => ({
+      rules: s.rules.map((r) =>
+        r.id === id ? { ...r, ...updates } : r,
+      ),
+    })),
+
+  addRule: (rule) =>
+    set((s) => ({
+      rules: [
+        ...s.rules,
+        { ...rule, id: `rule-${Date.now()}` },
+      ],
+    })),
+
+  removeRule: (id) =>
+    set((s) => ({
+      rules: s.rules.filter((r) => r.id !== id),
+      selectedRuleId: s.selectedRuleId === id ? null : s.selectedRuleId,
+    })),
+
   // Step 5
   selectMetric: (id) => set({ selectedMetricId: id }),
 
@@ -235,6 +358,27 @@ export const useSemanticArchitectStore = create<SemanticArchitectStore>((set) =>
 
   toggleMetricPreview: () =>
     set((s) => ({ metricPreviewExpanded: !s.metricPreviewExpanded })),
+
+  updateMetric: (id, updates) =>
+    set((s) => ({
+      metrics: s.metrics.map((m) =>
+        m.id === id ? { ...m, ...updates } : m,
+      ),
+    })),
+
+  addMetric: (metric) =>
+    set((s) => ({
+      metrics: [
+        ...s.metrics,
+        { ...metric, id: `metric-${Date.now()}` },
+      ],
+    })),
+
+  removeMetric: (id) =>
+    set((s) => ({
+      metrics: s.metrics.filter((m) => m.id !== id),
+      selectedMetricId: s.selectedMetricId === id ? null : s.selectedMetricId,
+    })),
 
   // Step 6
   toggleRoleEntityAccess: (role, entity) =>
@@ -250,10 +394,59 @@ export const useSemanticArchitectStore = create<SemanticArchitectStore>((set) =>
       }),
     })),
 
-  updateColumnMasking: (column, pattern) =>
+  updateColumnMasking: (column, entity, pattern) =>
+    set((s) => {
+      const exists = s.columnMaskings.some(
+        (cm) => cm.column === column && cm.entity === entity,
+      );
+      if (exists) {
+        return {
+          columnMaskings: s.columnMaskings.map((cm) =>
+            cm.column === column && cm.entity === entity
+              ? { ...cm, currentPattern: pattern }
+              : cm,
+          ),
+        };
+      }
+      return {
+        columnMaskings: [
+          ...s.columnMaskings,
+          { column, entity, currentPattern: pattern },
+        ],
+      };
+    }),
+
+  addRlsRule: (rule) =>
     set((s) => ({
-      columnMaskings: s.columnMaskings.map((cm) =>
-        cm.column === column ? { ...cm, currentPattern: pattern } : cm,
+      rlsRules: [
+        ...s.rlsRules,
+        { ...rule, id: `rls-${Date.now()}` },
+      ],
+    })),
+
+  removeRlsRule: (id) =>
+    set((s) => ({
+      rlsRules: s.rlsRules.filter((r) => r.id !== id),
+    })),
+
+  updateRlsRule: (id, updates) =>
+    set((s) => ({
+      rlsRules: s.rlsRules.map((r) =>
+        r.id === id ? { ...r, ...updates } : r,
       ),
     })),
+
+  // Deployment validation
+  getStepValidation: () => {
+    const s = useSemanticArchitectStore.getState();
+    const pending: string[] = [];
+    const selectedTables = s.tables.filter((t) => t.selected);
+    if (selectedTables.length === 0) pending.push("Step 1 Tables: Select at least one table");
+    if (s.mappedEntities.length === 0) pending.push("Step 2 Mapping: Add at least one mapped entity");
+    if (s.relationships.length === 0) pending.push("Step 3 Relations: Define at least one relationship");
+    if (s.rules.length === 0) pending.push("Step 4 Rules: Add at least one validation rule");
+    if (s.metrics.length === 0) pending.push("Step 5 Metrics: Add at least one metric");
+    if (s.rlsRules.length === 0) pending.push("Step 6 Security: Add at least one RLS rule");
+    return { valid: pending.length === 0, pending };
+  },
 }));

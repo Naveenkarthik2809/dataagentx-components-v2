@@ -30,20 +30,22 @@ export interface DataSourceConnection {
   isActive: boolean;
 }
 
-export interface SchemaTable {
-  id: string;
-  name: string;
-  columnCount: number;
-  rowCount: string;
-  selected: boolean;
-}
-
-// ── Step 2: Mapping ──
 export interface SchemaColumn {
   name: string;
   type: string;
 }
 
+export interface SchemaTable {
+  id: string;
+  name: string;
+  connectionId: string;
+  columnCount: number;
+  rowCount: string;
+  selected: boolean;
+  columns: SchemaColumn[];
+}
+
+// ── Step 2: Mapping ──
 export interface RawSchemaTable {
   name: string;
   columns: SchemaColumn[];
@@ -59,6 +61,7 @@ export interface MappedEntity {
   governanceTags: GovernanceTagType[];
   retentionPolicy: string;
   accessLevel: string;
+  sourceColumns: { table: string; column: string }[];
 }
 
 // ── Step 3: Relations ──

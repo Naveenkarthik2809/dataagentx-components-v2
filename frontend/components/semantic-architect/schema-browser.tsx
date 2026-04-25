@@ -1,14 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useSemanticArchitectStore } from "@/lib/semantic-architect/store";
 
 export function SchemaBrowser() {
-  const rawSchemaTables = useSemanticArchitectStore((s) => s.rawSchemaTables);
+  const tables = useSemanticArchitectStore((s) => s.tables);
   const schemaSearchQuery = useSemanticArchitectStore((s) => s.schemaSearchQuery);
   const setSchemaSearchQuery = useSemanticArchitectStore((s) => s.setSchemaSearchQuery);
   const [expandedTables, setExpandedTables] = useState<Set<string>>(new Set());
+
+  // Derive schema from selected tables in Step 1
+  const selectedTables = useMemo(
+    () => tables.filter((t) => t.selected),
+    [tables],
+  );
 
   const toggleExpand = (name: string) => {
     setExpandedTables((prev) => {
@@ -39,7 +45,12 @@ export function SchemaBrowser() {
 
       {/* Table list */}
       <div className="flex-1 overflow-auto p-2">
-        {rawSchemaTables.map((table) => {
+        {selectedTables.length === 0 && (
+          <p className="px-2 py-4 text-[length:var(--text-body-sm)] text-on-surface-variant">
+            No tables selected. Go to Step 1 to select tables.
+          </p>
+        )}
+        {selectedTables.map((table) => {
           const filteredColumns = query
             ? table.columns.filter((c) => c.name.toLowerCase().includes(query))
             : table.columns;
@@ -49,7 +60,7 @@ export function SchemaBrowser() {
           const isExpanded = expandedTables.has(table.name);
 
           return (
-            <div key={table.name} className="mb-1">
+            <div key={table.id} className="mb-1">
               <button
                 type="button"
                 onClick={() => toggleExpand(table.name)}

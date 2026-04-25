@@ -12,6 +12,7 @@ export function StepTables() {
   const nextStep = useSemanticArchitectStore((s) => s.nextStep);
 
   const selectedCount = tables.filter((t) => t.selected).length;
+  const connectionTables = tables.filter((t) => t.connectionId === activeConnectionId);
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
@@ -37,7 +38,7 @@ export function StepTables() {
         {/* Main area — table grid */}
         <div className="flex-1 overflow-auto p-6">
           <div className="grid grid-cols-2 gap-4">
-            {tables.map((table) => (
+            {connectionTables.map((table) => (
               <TableCard
                 key={table.id}
                 table={table}

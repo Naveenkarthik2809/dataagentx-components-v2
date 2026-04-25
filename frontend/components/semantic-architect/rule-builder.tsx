@@ -17,9 +17,14 @@ export interface RuleBuilderProps {
 }
 
 export function RuleBuilder({ rule }: RuleBuilderProps) {
+  const tables = useSemanticArchitectStore((s) => s.tables);
   const ruleActiveTab = useSemanticArchitectStore((s) => s.ruleActiveTab);
   const setRuleActiveTab = useSemanticArchitectStore((s) => s.setRuleActiveTab);
   const updateRuleSqlExpression = useSemanticArchitectStore((s) => s.updateRuleSqlExpression);
+  const updateRule = useSemanticArchitectStore((s) => s.updateRule);
+  const removeRule = useSemanticArchitectStore((s) => s.removeRule);
+
+  const selectedTables = tables.filter((t) => t.selected);
 
   const [aiPrompt, setAiPrompt] = useState("");
   const [aiResponse, setAiResponse] = useState<string | null>(null);
@@ -42,6 +47,24 @@ export function RuleBuilder({ rule }: RuleBuilderProps) {
 
   return (
     <div className="flex flex-col gap-4">
+      {/* Rule Name */}
+      <div className="flex items-center justify-between">
+        <input
+          type="text"
+          value={rule.name}
+          onChange={(e) => updateRule(rule.id, { name: e.target.value })}
+          className="border-b border-transparent bg-transparent font-label text-on-surface focus:border-primary focus:outline-none"
+        />
+        <button
+          type="button"
+          onClick={() => removeRule(rule.id)}
+          className="inline-flex items-center gap-1 p-1 text-error transition-colors hover:bg-error/10"
+          aria-label="Delete rule"
+        >
+          <Icon name="delete" size={18} />
+        </button>
+      </div>
+
       {/* Tabs */}
       <div className="flex gap-1" role="tablist" aria-label="Rule builder tabs">
         {TABS.map((tab) => (
@@ -71,10 +94,15 @@ export function RuleBuilder({ rule }: RuleBuilderProps) {
               <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
                 Target Entity
               </span>
-              <span className="inline-flex w-fit items-center gap-2 border border-outline-variant bg-surface-container-lowest px-3 py-2 text-on-surface">
-                <Icon name="table_chart" size={16} className="text-primary" />
-                {rule.targetEntity}
-              </span>
+              <select
+                value={rule.targetEntity}
+                onChange={(e) => updateRule(rule.id, { targetEntity: e.target.value })}
+                className="w-fit border border-outline-variant bg-surface-container-lowest px-3 py-2 text-on-surface focus:border-primary focus:outline-none"
+              >
+                {selectedTables.map((t) => (
+                  <option key={t.id} value={t.name}>{t.name}</option>
+                ))}
+              </select>
             </div>
 
             {/* IF condition chips */}

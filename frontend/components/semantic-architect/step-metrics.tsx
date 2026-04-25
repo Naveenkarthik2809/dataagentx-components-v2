@@ -5,11 +5,16 @@ import { MetricEditor } from "@/components/semantic-architect/metric-editor";
 import { Icon } from "@/components/ui/icon";
 
 export function StepMetrics() {
+  const tables = useSemanticArchitectStore((s) => s.tables);
   const metrics = useSemanticArchitectStore((s) => s.metrics);
   const selectedMetricId = useSemanticArchitectStore((s) => s.selectedMetricId);
   const selectMetric = useSemanticArchitectStore((s) => s.selectMetric);
   const metricFilterQuery = useSemanticArchitectStore((s) => s.metricFilterQuery);
   const setMetricFilterQuery = useSemanticArchitectStore((s) => s.setMetricFilterQuery);
+  const addMetric = useSemanticArchitectStore((s) => s.addMetric);
+
+  const selectedTables = tables.filter((t) => t.selected);
+  const firstTable = selectedTables[0]?.name ?? "table";
 
   const query = metricFilterQuery.toLowerCase();
   const filteredMetrics = query
@@ -54,6 +59,25 @@ export function StepMetrics() {
               </button>
             );
           })}
+
+          <button
+            type="button"
+            onClick={() => {
+              addMetric({
+                name: "New Metric",
+                entity: firstTable,
+                aggregation: "SUM",
+                dataType: "integer",
+                expression: `SELECT COUNT(*)\nFROM ${firstTable};`,
+                previewData: [],
+              });
+            }}
+            disabled={selectedTables.length === 0}
+            className="mt-2 inline-flex items-center gap-1 px-3 py-2 text-left text-[length:var(--text-body-sm)] text-primary transition-colors hover:bg-primary/5 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <Icon name="add" size={16} />
+            Add Metric
+          </button>
         </div>
       </nav>
 
