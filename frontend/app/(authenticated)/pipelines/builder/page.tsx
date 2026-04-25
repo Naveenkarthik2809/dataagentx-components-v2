@@ -1,17 +1,33 @@
 "use client";
 
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
+import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import { WorkspaceTopBar } from "@/components/pipeline-workspace/workspace-topbar";
 import { PipelineCanvas } from "@/components/pipeline-workspace/pipeline-canvas";
 import { InspectorPanel } from "@/components/pipeline-workspace/inspector-panel";
 import { FileTreeView } from "@/components/pipeline-workspace/file-tree-view";
 import { PipelineRunner } from "@/components/pipeline-workspace/pipeline-runner";
-import { SourceSelectorModal } from "@/components/pipeline-workspace/source-selector-modal";
-import { TransformSelectorModal } from "@/components/pipeline-workspace/transform-selector-modal";
-import { TargetSelectorModal } from "@/components/pipeline-workspace/target-selector-modal";
 import { DestinationSelector } from "@/components/pipeline-workspace/destination-selector";
 import { ColumnMapper } from "@/components/pipeline-workspace/column-mapper";
 import { OnboardingOverlay } from "@/components/pipeline-workspace/onboarding-overlay";
+import { NodeSidebar } from "@/components/pipeline-workspace/node-sidebar";
+import { BuilderLandingPage } from "@/components/pipeline-workspace/builder-landing-page";
+
+/**
+ * Pipeline Builder Page — Conditional renderer.
+ *
+ * If no pipeline is selected → renders BuilderLandingPage (create form + pipeline list).
+ * If a pipeline is selected → renders PipelineWorkspacePage (canvas workspace).
+ */
+export default function PipelineBuilderPage() {
+  const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
+
+  if (!currentPipelineId) {
+    return <BuilderLandingPage />;
+  }
+
+  return <PipelineWorkspacePage />;
+}
 
 /**
  * Pipeline Workspace — Full-page visual ETL builder.
@@ -22,8 +38,8 @@ import { OnboardingOverlay } from "@/components/pipeline-workspace/onboarding-ov
  *   Main area (Canvas or File Tree + Inspector)
  *   PipelineRunner (bottom split-pane: Task Status sidebar + Live Logs / Payload)
  */
-export default function PipelineWorkspacePage() {
-  const { viewMode, inspectorOpen } = useWorkspaceStore();
+function PipelineWorkspacePage() {
+  const { viewMode, inspectorOpen, sidebarOpen } = useWorkspaceStore();
 
   return (
     <div
@@ -42,15 +58,13 @@ export default function PipelineWorkspacePage() {
       <div className="flex-1 flex overflow-hidden min-h-0">
         {viewMode === "canvas" ? <PipelineCanvas /> : <FileTreeView />}
         {inspectorOpen && <InspectorPanel />}
+        {sidebarOpen && <NodeSidebar />}
       </div>
 
       {/* Pipeline Runner (bottom split-pane) */}
       <PipelineRunner />
 
       {/* Modals */}
-      <SourceSelectorModal />
-      <TransformSelectorModal />
-      <TargetSelectorModal />
       <DestinationSelector />
       <ColumnMapper />
       <OnboardingOverlay />

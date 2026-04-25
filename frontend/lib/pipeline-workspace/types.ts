@@ -235,3 +235,54 @@ export type TemplateMode = "sql" | "python" | "hybrid";
 export type ViewMode = "canvas" | "file-tree";
 
 export type EnvironmentType = "development" | "staging" | "production";
+
+// ── Pipeline Builder Landing Page ───────────────────────────────────────────
+
+export interface PipelineListItem {
+  id: string;
+  name: string;
+  project: string;
+  type: "ETL" | "ELT" | "Ingestion" | "Transformation" | "Streaming";
+  version: string;
+  environment: "DEV" | "STAGING" | "PROD";
+  status: "DRAFT" | "ACTIVE" | "DEPRECATED";
+  lastUpdated: string;
+  nodeCount: number;
+  connectionCount: number;
+}
+
+export interface CreatePipelineFormData {
+  project: string;
+  name: string;
+  type: PipelineListItem["type"];
+  version: string;
+  environment: PipelineListItem["environment"];
+}
+
+// ── Connector & Semantic Model Definitions ──────────────────────────────────
+
+export interface ConnectorDef {
+  id: string;
+  name: string;
+  icon: string;
+  category: "table" | "file" | "semantic-model";
+}
+
+export interface SemanticModelDef {
+  id: string;
+  name: string;
+  version: string;
+  status: "ACTIVE" | "DRAFT";
+  entityCount: number;
+}
+
+// ── Sidebar ─────────────────────────────────────────────────────────────────
+
+export type SidebarTab =
+  | "source"
+  | "transform"
+  | "target"
+  | "semantic-models"
+  | "test"
+  | "snapshot"
+  | "browse";

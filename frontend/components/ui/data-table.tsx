@@ -45,6 +45,8 @@ export interface DataTableProps<T> {
   onRowSelectionChange?: (selection: RowSelectionState) => void;
   /** Row action renderer */
   renderRowActions?: (row: T) => React.ReactNode;
+  /** Callback when a row is clicked */
+  onRowClick?: (row: T) => void;
   /** Empty state message */
   emptyMessage?: string;
   /** Empty state icon */
@@ -69,6 +71,7 @@ export function DataTable<T>({
   enableRowSelection = false,
   onRowSelectionChange,
   renderRowActions,
+  onRowClick,
   emptyMessage = "No data found",
   emptyIcon = "inbox",
   className = "",
@@ -216,7 +219,8 @@ export function DataTable<T>({
               {table.getRowModel().rows.map((row) => (
                 <tr
                   key={row.id}
-                  className="border-b border-outline-variant/50 bg-surface-container-lowest transition-colors hover:bg-surface-container-low"
+                  onClick={() => onRowClick?.(row.original)}
+                  className={`border-b border-outline-variant/50 bg-surface-container-lowest transition-colors hover:bg-surface-container-low${onRowClick ? " cursor-pointer" : ""}`}
                 >
                   {row.getVisibleCells().map((cell) => (
                     <td
