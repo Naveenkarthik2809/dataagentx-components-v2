@@ -5,7 +5,7 @@ import { Icon } from "@/components/ui/icon";
 import { StatusBadge } from "@/components/ui/status-badge";
 import type { StatusType } from "@/components/ui/status-badge";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
-import { mockConnectors, mockSemanticModels } from "@/lib/pipeline-workspace/mock-data";
+import { mockConnectors, mockSemanticModels } from "@/lib/pipeline-workspace/mock/pipeline-builder-mock";
 import { DatabaseTreeBrowser, SelectedTablePreview, type SelectedTableInfo } from "./database-tree-browser";
 import type { ConnectorDef } from "@/lib/pipeline-workspace/types";
 

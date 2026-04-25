@@ -4,7 +4,7 @@ import { Icon } from "@/components/ui/icon";
 import { StatusBadge } from "@/components/ui/status-badge";
 import type { StatusType } from "@/components/ui/status-badge";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
-import { mockSemanticModels } from "@/lib/pipeline-workspace/mock-data";
+import { mockSemanticModels } from "@/lib/pipeline-workspace/mock/pipeline-builder-mock";
 
 const statusMap: Record<string, StatusType> = {
   ACTIVE: "healthy",
