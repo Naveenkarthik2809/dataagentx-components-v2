@@ -48,6 +48,7 @@ export function StepValidation() {
 
   const [previewLimit, setPreviewLimit] = useState(10);
   const [previewQuery, setPreviewQuery] = useState("");
+  const [topoExpanded, setTopoExpanded] = useState(false);
 
   const selectedTables = useMemo(() => tables.filter((t) => t.selected), [tables]);
   const { valid, pending } = getStepValidation();
@@ -86,14 +87,18 @@ export function StepValidation() {
           </p>
         </div>
 
-        {/* Main grid: Canvas left, Stats right */}
-        <div className="mt-8 flex gap-6">
+        {/* Main grid: Canvas left, Stats right — both stretch to same height */}
+        <div className="mt-8 flex items-stretch gap-6">
           {/* ER Topology Canvas */}
-          <div className="min-w-0 flex-1">
-            <TopologyCanvas />
+          <div className={`min-w-0 flex-1`}>
+            <TopologyCanvas
+              expanded={topoExpanded}
+              onToggleExpand={() => setTopoExpanded((v) => !v)}
+            />
           </div>
 
-          {/* Right sidebar — Validation Status + Model Statistics */}
+          {/* Right sidebar — Validation Status + Model Statistics (hidden when expanded) */}
+          {!topoExpanded && (
           <div className="w-72 shrink-0 space-y-6">
             {/* Validation Status */}
             <div className="border border-outline-variant bg-surface-container-lowest p-4 shadow-brutalist">
@@ -143,6 +148,7 @@ export function StepValidation() {
               </div>
             </div>
           </div>
+          )}
         </div>
 
         {/* Synthesized Data Preview */}
