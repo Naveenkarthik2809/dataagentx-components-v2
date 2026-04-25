@@ -192,13 +192,13 @@ export const useSemanticArchitectStore = create<SemanticArchitectStore>((set) =>
   // Wizard navigation
   setStep: (step) =>
     set((s) => ({
-      currentStep: Math.max(1, Math.min(6, step)) as WizardStep,
-      stepsVisited: new Set([...s.stepsVisited, Math.max(1, Math.min(6, step)) as WizardStep]),
+      currentStep: Math.max(1, Math.min(7, step)) as WizardStep,
+      stepsVisited: new Set([...s.stepsVisited, Math.max(1, Math.min(7, step)) as WizardStep]),
     })),
 
   nextStep: () =>
     set((s) => {
-      const next = Math.min(s.currentStep + 1, 6) as WizardStep;
+      const next = Math.min(s.currentStep + 1, 7) as WizardStep;
       return {
         currentStep: next,
         stepsVisited: new Set([...s.stepsVisited, next]),

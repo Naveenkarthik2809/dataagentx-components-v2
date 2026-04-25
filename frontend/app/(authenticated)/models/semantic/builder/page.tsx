@@ -9,6 +9,7 @@ import { StepRelations } from "@/components/semantic-architect/step-relations";
 import { StepRules } from "@/components/semantic-architect/step-rules";
 import { StepMetrics } from "@/components/semantic-architect/step-metrics";
 import { StepSecurity } from "@/components/semantic-architect/step-security";
+import { StepValidation } from "@/components/semantic-architect/step-validation";
 import { Icon } from "@/components/ui/icon";
 import { toast } from "sonner";
 
@@ -29,6 +30,8 @@ function StepContent({ step }: { step: number }) {
       return <StepMetrics />;
     case 6:
       return <StepSecurity />;
+    case 7:
+      return <StepValidation />;
     default:
       return null;
   }
@@ -77,10 +80,10 @@ export default function SemanticArchitectBuilderPage() {
             </button>
             <button
               type="button"
-              disabled={currentStep === 6}
+              disabled={currentStep === 7}
               onClick={nextStep}
               className={`${BUTTON_BASE} bg-surface-container-low text-on-surface-variant ${
-                currentStep === 6 ? "opacity-50 cursor-not-allowed" : ""
+                currentStep === 7 ? "opacity-50 cursor-not-allowed" : ""
               }`}
             >
               <span className="flex items-center gap-1">

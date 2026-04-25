@@ -133,7 +133,7 @@ export interface ColumnMasking {
 }
 
 // ── Wizard State ──
-export type WizardStep = 1 | 2 | 3 | 4 | 5 | 6;
+export type WizardStep = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export const WIZARD_STEPS = [
   { step: 1 as const, label: "Tables", number: "01" },
@@ -142,4 +142,5 @@ export const WIZARD_STEPS = [
   { step: 4 as const, label: "Rules", number: "04" },
   { step: 5 as const, label: "Metrics", number: "05" },
   { step: 6 as const, label: "Security", number: "06" },
+  { step: 7 as const, label: "Validation", number: "07" },
 ] as const;
