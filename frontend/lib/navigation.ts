@@ -79,9 +79,7 @@ export const navigationItems: NavItem[] = [
     resource: "agents.*",
     children: [
       { label: "Library", href: "/agents/library", resource: "agents.library" },
-      { label: "Builder", href: "/agents/builder", resource: "agents.builder" },
       { label: "Prompts", href: "/agents/prompts", resource: "agents.prompts" },
-      { label: "Prompt Designer", href: "/agents/prompt-designer", resource: "agents.prompt-designer" },
       { label: "RAG", href: "/agents/rag", resource: "agents.rag" },
       { label: "Tools", href: "/agents/tools", resource: "agents.tools" },
       { label: "Monitoring", href: "/agents/monitoring", resource: "agents.monitoring" },

@@ -1,34 +1,19 @@
 "use client";
 
+import { useCallback, useMemo } from "react";
+import { z } from "zod";
 import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { MetricCard } from "@/components/ui/metric-card";
-import { Icon } from "@/components/ui/icon";
+import { Pagination } from "@/components/ui/pagination";
 import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
+import { useUrlState } from "@/hooks/use-url-state";
 import { agents } from "@/lib/mock/generators";
-import { mockId, daysAgo } from "@/lib/mock/generators/helpers";
+import { useAgentRunsStore } from "@/stores/agent-runs-store";
 
 const totalRuns = agents.reduce((sum, a) => sum + a.totalRuns, 0);
 const avgSuccessRate = Math.round(agents.reduce((sum, a) => sum + a.successRate, 0) / agents.length);
 const avgLatency = 245;
 const totalTokens = 1_847_320;
-
-interface AgentRun {
-  id: string;
-  agentName: string;
-  status: "success" | "failed" | "running";
-  duration: string;
-  tokensUsed: number;
-  timestamp: string;
-}
-
-const recentRuns: AgentRun[] = Array.from({ length: 8 }, (_, i) => ({
-  id: mockId("arun"),
-  agentName: agents[i % agents.length].name,
-  status: (["success", "success", "success", "failed", "running"] as AgentRun["status"][])[i % 5],
-  duration: `${(0.5 + i * 0.3).toFixed(1)}s`,
-  tokensUsed: 500 + i * 234,
-  timestamp: daysAgo(i % 3),
-}));
 
 const runStatusMap: Record<string, StatusType> = {
   success: "healthy",
@@ -36,7 +21,26 @@ const runStatusMap: Record<string, StatusType> = {
   running: "running",
 };
 
+const urlSchema = z.object({
+  page: z.coerce.number().int().positive().default(1),
+  pageSize: z.coerce.number().int().positive().default(10),
+});
+
 export default function AgentMonitoringPage() {
+  const [urlState, setUrlState] = useUrlState(urlSchema);
+  const runsData = useAgentRunsStore((s) => s.data);
+
+  const paginatedRuns = useMemo(() => {
+    const start = (urlState.page - 1) * urlState.pageSize;
+    return runsData.slice(start, start + urlState.pageSize);
+  }, [urlState.page, urlState.pageSize, runsData]);
+
+  const handlePageChange = useCallback((page: number) => setUrlState({ page }), [setUrlState]);
+  const handlePageSizeChange = useCallback(
+    (pageSize: number) => setUrlState({ pageSize, page: 1 }),
+    [setUrlState],
+  );
+
   return (
     <div className="p-[var(--content-padding)]">
       <BreadcrumbNav />
@@ -80,7 +84,7 @@ export default function AgentMonitoringPage() {
         Recent Agent Runs
       </h2>
       <div className="space-y-2">
-        {recentRuns.map((run) => (
+        {paginatedRuns.map((run) => (
           <div key={run.id} className="bg-surface-container-lowest shadow-brutalist p-4 flex items-center justify-between">
             <div className="flex items-center gap-3">
               <StatusBadge status={runStatusMap[run.status] ?? "pending"} label={run.status} />
@@ -100,6 +104,14 @@ export default function AgentMonitoringPage() {
           </div>
         ))}
       </div>
+
+      <Pagination
+        page={urlState.page}
+        pageSize={urlState.pageSize}
+        totalCount={runsData.length}
+        onPageChange={handlePageChange}
+        onPageSizeChange={handlePageSizeChange}
+      />
     </div>
   );
 }

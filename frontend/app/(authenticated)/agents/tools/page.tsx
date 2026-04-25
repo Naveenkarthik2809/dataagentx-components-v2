@@ -1,17 +1,20 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
+import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { type ColumnDef } from "@tanstack/react-table";
 import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { DataTable } from "@/components/ui/data-table";
+import { Icon } from "@/components/ui/icon";
 import { useUrlState } from "@/hooks/use-url-state";
-import { agentTools } from "@/lib/mock/generators";
+import { useToolsStore } from "@/stores/tools-store";
 
 const typeColors: Record<string, string> = {
   mcp: "bg-primary text-on-primary",
   function: "bg-tertiary text-on-primary",
   api: "bg-secondary text-on-primary",
+  webhook: "bg-surface-container-high text-on-surface-variant",
 };
 
 const urlSchema = z.object({
@@ -21,13 +24,15 @@ const urlSchema = z.object({
 
 export default function ToolsPage() {
   const [urlState, setUrlState] = useUrlState(urlSchema);
+  const router = useRouter();
+  const toolsData = useToolsStore((s) => s.data);
 
   const paginatedData = useMemo(() => {
     const start = (urlState.page - 1) * urlState.pageSize;
-    return agentTools.slice(start, start + urlState.pageSize);
-  }, [urlState.page, urlState.pageSize]);
+    return toolsData.slice(start, start + urlState.pageSize);
+  }, [urlState.page, urlState.pageSize, toolsData]);
 
-  const columns: ColumnDef<(typeof agentTools)[number], unknown>[] = useMemo(
+  const columns: ColumnDef<(typeof toolsData)[number], unknown>[] = useMemo(
     () => [
       {
         accessorKey: "name",
@@ -76,14 +81,24 @@ export default function ToolsPage() {
   return (
     <div className="p-[var(--content-padding)]">
       <BreadcrumbNav />
-      <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface mb-6">
-        Tool &amp; MCP Bindings
-      </h1>
+      <div className="flex items-center justify-between mb-6">
+        <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface">
+          Tool &amp; MCP Bindings
+        </h1>
+        <button
+          type="button"
+          onClick={() => router.push("/agents/tools/new")}
+          className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2.5 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
+        >
+          <Icon name="add" size={20} />
+          New Tool
+        </button>
+      </div>
       <DataTable
         title="Tools"
         columns={columns}
         data={paginatedData}
-        totalCount={agentTools.length}
+        totalCount={toolsData.length}
         page={urlState.page}
         pageSize={urlState.pageSize}
         onPageChange={handlePageChange}

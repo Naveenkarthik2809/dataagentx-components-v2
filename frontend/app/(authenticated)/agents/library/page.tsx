@@ -1,15 +1,14 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
+import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
 import { Pagination } from "@/components/ui/pagination";
 import { Icon } from "@/components/ui/icon";
-import { Fab } from "@/components/ui/fab";
 import { useUrlState } from "@/hooks/use-url-state";
-import { agents } from "@/lib/mock/generators";
-import { useRouter } from "next/navigation";
+import { useAgentsStore } from "@/stores/agents-store";
 
 const statusMap: Record<string, StatusType> = {
   active: "healthy",
@@ -23,13 +22,14 @@ const urlSchema = z.object({
 });
 
 export default function AgentLibraryPage() {
-  const router = useRouter();
   const [urlState, setUrlState] = useUrlState(urlSchema);
+  const router = useRouter();
+  const agentsData = useAgentsStore((s) => s.data);
 
   const paginatedData = useMemo(() => {
     const start = (urlState.page - 1) * urlState.pageSize;
-    return agents.slice(start, start + urlState.pageSize);
-  }, [urlState.page, urlState.pageSize]);
+    return agentsData.slice(start, start + urlState.pageSize);
+  }, [urlState.page, urlState.pageSize, agentsData]);
 
   const handlePageChange = useCallback((page: number) => setUrlState({ page }), [setUrlState]);
   const handlePageSizeChange = useCallback(
@@ -40,9 +40,19 @@ export default function AgentLibraryPage() {
   return (
     <div className="p-[var(--content-padding)]">
       <BreadcrumbNav />
-      <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface mb-6">
-        Agent Library
-      </h1>
+      <div className="flex items-center justify-between mb-6">
+        <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface">
+          Agent Library
+        </h1>
+        <button
+          type="button"
+          onClick={() => router.push("/agents/builder")}
+          className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2.5 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
+        >
+          <Icon name="add" size={20} />
+          New Agent
+        </button>
+      </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-4">
         {paginatedData.map((agent) => (
@@ -73,12 +83,10 @@ export default function AgentLibraryPage() {
       <Pagination
         page={urlState.page}
         pageSize={urlState.pageSize}
-        totalCount={agents.length}
+        totalCount={agentsData.length}
         onPageChange={handlePageChange}
         onPageSizeChange={handlePageSizeChange}
       />
-
-      <Fab label="New Agent" onClick={() => router.push("/agents/builder")} />
     </div>
   );
 }
