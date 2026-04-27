@@ -4,6 +4,8 @@ import { createContext, useContext, useCallback, useEffect, useState } from "rea
 import { SideNav } from "@/components/layout/side-nav";
 import { TopBar } from "@/components/layout/top-bar";
 import { AICopilotDrawer } from "@/components/layout/ai-copilot-drawer";
+import { ProjectNavigatorDrawer } from "@/components/project-navigator/project-navigator-drawer";
+import { useProjectNavigatorStore } from "@/stores/project-navigator-store";
 import { SkipNav } from "@/components/ui/skip-nav";
 import { getStorageItem, setStorageItem } from "@/lib/storage";
 import { z } from "zod";
@@ -59,8 +61,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const navigatorIsOpen = useProjectNavigatorStore((s) => s.isOpen);
+
+  // Mutual exclusivity: when Project Navigator opens, collapse the Copilot
+  useEffect(() => {
+    if (navigatorIsOpen) {
+      setCopilotCollapsed(true);
+    }
+  }, [navigatorIsOpen]);
+
   const toggleCopilot = useCallback(() => {
-    setCopilotCollapsed((prev) => !prev);
+    setCopilotCollapsed((prev) => {
+      const willOpen = prev; // prev is collapsed, so if true we're opening
+      if (willOpen) {
+        useProjectNavigatorStore.getState().close();
+      }
+      return !prev;
+    });
   }, []);
 
   const toggleSideNav = useCallback(() => {
@@ -71,7 +88,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const rightOffset = copilotCollapsed ? "3rem" : "var(--copilot-width)";
+  const rightOffset = copilotCollapsed && !navigatorIsOpen ? "3rem" : "var(--copilot-width)";
   const leftOffset = sideNavCollapsed
     ? "var(--sidenav-collapsed-width)"
     : "var(--sidenav-width)";
@@ -95,6 +112,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {children}
           </main>
           <AICopilotDrawer />
+          <ProjectNavigatorDrawer />
         </div>
       </CopilotContext.Provider>
     </SideNavContext.Provider>

@@ -16,7 +16,7 @@ export interface NavItem {
 }
 
 /** Index of the first "System" section (Operations) — used for divider rendering. */
-export const SYSTEM_DIVIDER_INDEX = 8;
+export const SYSTEM_DIVIDER_INDEX = 9;
 
 export const navigationItems: NavItem[] = [
   {
@@ -127,6 +127,16 @@ export const navigationItems: NavItem[] = [
     ],
   },
   // ── System section ──
+  {
+    label: "Projects",
+    icon: "folder_special",
+    href: "/projects",
+    section: "projects",
+    resource: "projects.*",
+    children: [
+      { label: "All Projects", href: "/projects", resource: "projects.list" },
+    ],
+  },
   {
     label: "Operations",
     icon: "settings_applications",
