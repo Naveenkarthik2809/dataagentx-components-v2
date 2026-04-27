@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useCallback } from "react";
+import { useMemo, useState, useCallback } from "react";
 import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { Icon } from "@/components/ui/icon";
 import { Pagination } from "@/components/ui/pagination";
+import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { ProjectsSearchFilterBar } from "@/components/projects/search-filter-bar";
 import { ProjectCard } from "@/components/projects/project-card";
 import { useProjectsStore } from "@/stores/projects-store";
@@ -12,6 +13,7 @@ import type { Project } from "@/lib/mock/generators";
 
 export default function ProjectsPage() {
   const openCreateProject = useCreateProjectStore((s) => s.open);
+  const openEditProject = useCreateProjectStore((s) => s.openEdit);
 
   const data = useProjectsStore((s) => s.data);
   const searchQuery = useProjectsStore((s) => s.searchQuery);
@@ -24,11 +26,16 @@ export default function ProjectsPage() {
   const archiveProject = useProjectsStore((s) => s.archiveProject);
   const remove = useProjectsStore((s) => s.remove);
 
+  // Confirmation dialog state
+  const [confirmAction, setConfirmAction] = useState<{
+    type: "archive" | "delete";
+    project: Project;
+  } | null>(null);
+
   // Client-side filtering, sorting, pagination
   const filteredSorted = useMemo(() => {
     let result = [...data];
 
-    // Search filter
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
       result = result.filter(
@@ -38,22 +45,16 @@ export default function ProjectsPage() {
       );
     }
 
-    // Status filter
     if (filters.status !== "all") {
       result = result.filter((p) => p.status === filters.status);
     }
-
-    // Owner filter
     if (filters.owner !== "all") {
       result = result.filter((p) => p.owner === filters.owner);
     }
-
-    // Environment filter
     if (filters.environment !== "all") {
       result = result.filter((p) => p.environment === filters.environment);
     }
 
-    // Sort
     result.sort((a, b) => {
       switch (sortBy) {
         case "nameAsc":
@@ -85,15 +86,30 @@ export default function ProjectsPage() {
     [setPageSize]
   );
 
+  const handleEdit = useCallback(
+    (project: Project) => openEditProject(project),
+    [openEditProject]
+  );
+
   const handleArchive = useCallback(
-    (project: Project) => archiveProject(project.id),
-    [archiveProject]
+    (project: Project) => setConfirmAction({ type: "archive", project }),
+    []
   );
 
   const handleDelete = useCallback(
-    (project: Project) => remove(project.id),
-    [remove]
+    (project: Project) => setConfirmAction({ type: "delete", project }),
+    []
   );
+
+  const handleConfirm = useCallback(async () => {
+    if (!confirmAction) return;
+    if (confirmAction.type === "archive") {
+      await archiveProject(confirmAction.project.id);
+    } else {
+      await remove(confirmAction.project.id);
+    }
+    setConfirmAction(null);
+  }, [confirmAction, archiveProject, remove]);
 
   return (
     <div className="p-[var(--content-padding)]">
@@ -119,6 +135,7 @@ export default function ProjectsPage() {
           <ProjectCard
             key={project.id}
             project={project}
+            onEdit={handleEdit}
             onArchive={handleArchive}
             onDelete={handleDelete}
           />
@@ -137,6 +154,25 @@ export default function ProjectsPage() {
         totalCount={filteredSorted.length}
         onPageChange={handlePageChange}
         onPageSizeChange={handlePageSizeChange}
+      />
+
+      {/* Confirmation Dialog for Archive / Delete */}
+      <ConfirmationDialog
+        open={!!confirmAction}
+        title={
+          confirmAction?.type === "archive"
+            ? "Archive Project"
+            : "Delete Project"
+        }
+        message={
+          confirmAction?.type === "archive"
+            ? `Are you sure you want to archive "${confirmAction.project.name}"? You can restore it later.`
+            : `Are you sure you want to permanently delete "${confirmAction?.project.name}"? This action cannot be undone.`
+        }
+        confirmLabel={confirmAction?.type === "archive" ? "Archive" : "Delete"}
+        variant={confirmAction?.type === "archive" ? "warning" : "danger"}
+        onConfirm={handleConfirm}
+        onCancel={() => setConfirmAction(null)}
       />
     </div>
   );

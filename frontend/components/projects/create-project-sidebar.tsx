@@ -19,10 +19,14 @@ const ENVIRONMENT_OPTIONS: Project["environment"][] = ["DEV", "STAGING", "PROD"]
 
 export function CreateProjectSidebar() {
   const isOpen = useCreateProjectStore((s) => s.isOpen);
+  const editingProject = useCreateProjectStore((s) => s.editingProject);
   const close = useCreateProjectStore((s) => s.close);
   const createProject = useProjectsStore((s) => s.create);
+  const updateProject = useProjectsStore((s) => s.update);
   const drawerRef = useRef<HTMLElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
+
+  const isEditMode = !!editingProject;
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -39,6 +43,20 @@ export function CreateProjectSidebar() {
     setTagInput("");
     setTags([]);
   }, []);
+
+  // Pre-fill form when editing
+  useEffect(() => {
+    if (editingProject) {
+      setName(editingProject.name);
+      setDescription(editingProject.description);
+      setOwner(editingProject.owner);
+      setEnvironment(editingProject.environment);
+      setTags(editingProject.tags ?? []);
+      setTagInput("");
+    } else {
+      resetForm();
+    }
+  }, [editingProject, resetForm]);
 
   // Focus name input when sidebar opens
   useEffect(() => {
@@ -96,25 +114,37 @@ export function CreateProjectSidebar() {
     setTags((prev) => prev.filter((t) => t !== tag));
   }, []);
 
-  const handleCreate = useCallback(async () => {
+  const handleSubmit = useCallback(async () => {
     if (!name.trim()) return;
-    const now = new Date().toISOString();
-    const newProject: Project = {
-      id: mockId("proj"),
-      name: name.trim(),
-      description: description.trim(),
-      owner,
-      environment,
-      status: "Draft",
-      tags,
-      resources: { pipelines: 0, agents: 0, semanticModels: 0, dataSources: 0 },
-      lastUpdated: now,
-      createdAt: now,
-    };
-    await createProject(newProject);
+
+    if (isEditMode && editingProject) {
+      await updateProject(editingProject.id, {
+        name: name.trim(),
+        description: description.trim(),
+        owner,
+        environment,
+        tags,
+        lastUpdated: new Date().toISOString(),
+      });
+    } else {
+      const now = new Date().toISOString();
+      const newProject: Project = {
+        id: mockId("proj"),
+        name: name.trim(),
+        description: description.trim(),
+        owner,
+        environment,
+        status: "Draft",
+        tags,
+        resources: { pipelines: 0, agents: 0, semanticModels: 0, dataSources: 0 },
+        lastUpdated: now,
+        createdAt: now,
+      };
+      await createProject(newProject);
+    }
     resetForm();
     close();
-  }, [name, description, owner, environment, tags, createProject, resetForm, close]);
+  }, [name, description, owner, environment, tags, isEditMode, editingProject, createProject, updateProject, resetForm, close]);
 
   if (!isOpen) return null;
 
@@ -126,15 +156,15 @@ export function CreateProjectSidebar() {
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant shrink-0">
         <div className="flex items-center gap-2">
-          <Icon name="create_new_folder" className="text-primary" size={20} />
+          <Icon name={isEditMode ? "edit" : "create_new_folder"} className="text-primary" size={20} />
           <span className="font-headline font-bold text-on-surface text-sm uppercase tracking-widest">
-            Create Project
+            {isEditMode ? "Edit Project" : "Create Project"}
           </span>
         </div>
         <button
           onClick={() => { resetForm(); close(); }}
           className="p-1 hover:bg-surface-dim transition-colors"
-          aria-label="Close Create Project"
+          aria-label={isEditMode ? "Close Edit Project" : "Close Create Project"}
         >
           <Icon name="close" size={18} />
         </button>
@@ -280,11 +310,11 @@ export function CreateProjectSidebar() {
         </button>
         <button
           type="button"
-          onClick={handleCreate}
+          onClick={handleSubmit}
           disabled={!name.trim()}
           className="px-4 py-2 bg-primary text-on-primary font-headline text-[length:var(--text-label-md)] uppercase tracking-widest transition-colors hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          Create Project
+          {isEditMode ? "Save Changes" : "Create Project"}
         </button>
       </div>
     </aside>
