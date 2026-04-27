@@ -36,7 +36,7 @@ export function DomainModelCard({ model, onOpen, onEdit }: DomainModelCardProps)
       </div>
 
       {/* Title */}
-      <h3 className="font-headline text-[length:var(--text-headline-md)] text-on-surface mb-3 tracking-tight relative z-10">
+      <h3 className="font-headline text-[length:var(--text-headline-md)] text-on-surface mb-3 tracking-tight relative z-10 break-words">
         {model.name}
       </h3>
 
