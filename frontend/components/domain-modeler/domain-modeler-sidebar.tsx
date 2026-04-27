@@ -56,9 +56,10 @@ export function DomainModelerSidebar() {
         </p>
         <button
           type="button"
-          onClick={() => router.push("/models/domain-models")}
-          className="mt-6 w-full bg-primary text-on-primary font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest py-3 hover:opacity-90 transition-opacity"
+          onClick={() => router.push("/models/domain-models/entities?mode=new")}
+          className="mt-6 w-full bg-primary text-on-primary font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest py-3 hover:opacity-90 transition-opacity flex items-center justify-center gap-2"
         >
+          <Icon name="add" size={18} />
           New Model
         </button>
       </div>
