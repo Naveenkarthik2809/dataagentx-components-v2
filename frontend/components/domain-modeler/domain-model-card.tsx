@@ -12,8 +12,8 @@ interface DomainModelCardProps {
 
 const industryIconMap: Record<string, string> = {
   healthcare: "local_hospital",
-  insurance: "add_circle",
-  manufacturing: "precision_manufacturing",
+  insurance: "health_and_safety",
+  manufacturing: "factory",
   retail: "storefront",
   finance: "account_balance",
   logistics: "local_shipping",
@@ -23,60 +23,51 @@ const industryIconMap: Record<string, string> = {
 
 export function DomainModelCard({ model, onOpen, onEdit }: DomainModelCardProps) {
   const iconName = industryIconMap[model.industry] ?? "account_tree";
-  const draftSavedAt = useDomainModelerStore((s) => s.draftSavedAt);
-  const completedStages = useDomainModelerStore((s) => s.completedStages);
   const removeModel = useDomainModelerStore((s) => s.remove);
 
-  const isDraft = !!draftSavedAt[model.id];
-  const completed = completedStages[model.id];
-  const stageCount = completed?.size ?? 0;
-  const isActive = stageCount >= 4;
-
-  // Determine status
-  const status = isActive ? "ACTIVE" : isDraft ? "DRAFT" : model.tags.length > 0 ? model.tags[0] : "";
-  const statusColor = isActive ? "text-tertiary" : isDraft ? "text-on-surface-variant" : "text-primary";
-
   return (
-    <div className="bg-surface-container-lowest shadow-brutalist p-5 flex flex-col">
-      {/* Top row: tags + version */}
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2">
-          {status && (
-            <span className={`font-label text-[length:var(--text-label-sm)] uppercase tracking-widest ${statusColor}`}>
-              {status}
-            </span>
-          )}
-          {model.industry && (
-            <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-              {model.industry}
-            </span>
-          )}
-        </div>
-        <span className="bg-surface-container-high px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase">
-          V{model.version}
-        </span>
+    <article className="bg-surface-container-lowest border border-outline-variant/30 p-8 flex flex-col shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform relative overflow-hidden group">
+      {/* Decorative corner element */}
+      <div className="absolute top-0 right-0 w-24 h-24 bg-surface-container-low -mr-4 -mt-4 rotate-12 transition-transform group-hover:rotate-45" />
+
+      {/* Icon */}
+      <div className="w-14 h-14 bg-surface-container-low flex items-center justify-center mb-6 border border-outline-variant/15 relative z-10">
+        <Icon name={iconName} size={28} className="text-primary" filled />
       </div>
 
       {/* Title */}
-      <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface mb-2">
+      <h3 className="font-headline text-[length:var(--text-headline-md)] text-on-surface mb-3 tracking-tight relative z-10">
         {model.name}
       </h3>
 
-      {/* Action buttons */}
-      <div className="flex items-center gap-2 mt-auto pt-3">
-        <button type="button" onClick={onEdit ?? onOpen}
-          className="bg-primary text-on-primary px-3 py-1.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist">
-          {isDraft ? "EDIT" : "MANAGE"}
-        </button>
-        <button type="button" onClick={onOpen}
-          className="bg-primary text-on-primary px-3 py-1.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist">
-          VIEW
-        </button>
-        <button type="button" onClick={() => removeModel(model.id)}
-          className="ml-auto text-on-surface-variant hover:text-error p-1" aria-label="Delete model">
-          <Icon name="delete_outline" size={18} />
-        </button>
+      {/* Description */}
+      <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant mb-8 flex-1 relative z-10">
+        {model.description}
+      </p>
+
+      {/* Footer */}
+      <div className="flex items-center justify-between border-t border-outline-variant/15 pt-6 mt-auto relative z-10">
+        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+          v{model.version} · {model.entities.length} Entities
+        </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); removeModel(model.id); }}
+            className="text-on-surface-variant hover:text-error p-1 transition-colors"
+            aria-label="Delete model"
+          >
+            <Icon name="delete_outline" size={18} />
+          </button>
+          <button
+            type="button"
+            onClick={onOpen}
+            className="border border-outline-variant text-on-surface font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest px-4 py-2 hover:bg-primary hover:text-on-primary hover:border-primary transition-colors"
+          >
+            Open Model
+          </button>
+        </div>
       </div>
-    </div>
+    </article>
   );
 }

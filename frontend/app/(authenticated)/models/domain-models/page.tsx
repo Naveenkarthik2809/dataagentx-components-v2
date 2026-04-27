@@ -3,7 +3,6 @@
 import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
-import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { DomainModelCard } from "@/components/domain-modeler/domain-model-card";
 import { Pagination } from "@/components/ui/pagination";
 import { SearchFilterBar, SelectFilter } from "@/components/ui/search-filter";
@@ -108,7 +107,6 @@ export default function DomainModelsListingPage() {
       industry: "healthcare",
       version: "1.0.0",
     });
-    // Navigate to the newly created model (last item in the store)
     const latest = useDomainModelerStore.getState().data;
     const newModel = latest[latest.length - 1];
     setCreating(false);
@@ -119,37 +117,22 @@ export default function DomainModelsListingPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <BreadcrumbNav />
-
       {/* Page Header */}
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface mb-2">
-            Industry Domain Models
-          </h1>
-          <div className="border-l-4 border-primary pl-4">
-            <p className="font-body text-[length:var(--text-body-md)] text-on-surface-variant">
-              Explore curated, production-ready data architectures and rule sets tailored for specific vertical markets.
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={handleNewModel}
-          disabled={creating}
-          className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2.5 font-label text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform shrink-0"
-        >
-          <Icon name="add" size={20} />
-          NEW MODEL
-        </button>
-      </div>
+      <header className="mb-12 max-w-5xl">
+        <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface tracking-tight leading-none mb-4">
+          Industry Domain Models
+        </h1>
+        <p className="text-lg text-on-surface-variant font-body max-w-2xl border-l-4 border-primary pl-4">
+          Explore curated, production-ready data architectures and rule sets tailored for specific vertical markets.
+        </p>
+      </header>
 
       {/* Search & Filters */}
       <SearchFilterBar
         searchValue={urlState.search}
         onSearchChange={handleSearchChange}
         searchPlaceholder="Search domain models…"
-        className="mb-6"
+        className="mb-8"
       >
         <SelectFilter
           label="Industry"
@@ -166,7 +149,7 @@ export default function DomainModelsListingPage() {
       </SearchFilterBar>
 
       {/* Card Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-8 mb-6">
         {paginatedModels.map((model) => (
           <DomainModelCard
             key={model.id}

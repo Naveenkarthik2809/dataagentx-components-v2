@@ -76,6 +76,10 @@ const config: Config = {
         topbar: "var(--topbar-height)",
         copilot: "var(--copilot-width)",
       },
+      screens: {
+        "3xl": "1792px",
+        "4xl": "2048px",
+      },
     },
   },
 };
