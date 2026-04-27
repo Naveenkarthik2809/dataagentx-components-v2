@@ -164,7 +164,7 @@ type SemanticArchitectStore = SemanticArchitectState & SemanticArchitectActions;
 
 // ── Store ───────────────────────────────────────────────────────────────────
 
-export const useSemanticArchitectStore = create<SemanticArchitectStore>((set) => ({
+export const useSemanticArchitectStore = create<SemanticArchitectStore>((set, get) => ({
   // ── Initial State ───────────────────────────────────────────────────────
 
   // Dashboard
@@ -232,33 +232,33 @@ export const useSemanticArchitectStore = create<SemanticArchitectStore>((set) =>
     }),
 
   isStepAccessible: (step) => {
-    const s = useSemanticArchitectStore.getState();
+    const s = get();
     if (step === 1) return true;
     const prevStep = (step - 1) as WizardStep;
     return s.completedSteps.has(prevStep) || s.stepsVisited.has(step);
   },
 
   deployModel: (name) =>
-    set((s) => {
-      const newModel: DataModel = {
-        id: `model-${Date.now()}`,
-        name: name || "Deployed Model",
-        version: "v1.0.0",
-        status: "active",
-        team: "Current Team",
-        lastActivity: "Just now",
-        entityCount: s.mappedEntities.length,
-        description: `Deployed model with ${s.tables.filter((t) => t.selected).length} tables, ${s.mappedEntities.length} entities, ${s.relationships.length} relationships.`,
-        action: "MANAGE",
-      };
-      return {
-        models: [newModel, ...s.models],
-        draftSavedAt: null,
-        completedSteps: new Set<WizardStep>(),
-        currentStep: 1 as WizardStep,
-        stepsVisited: new Set<WizardStep>([1]),
-      };
-    }),
+    set((s) => ({
+      models: [
+        {
+          id: `model-${Date.now()}`,
+          name: name || "Deployed Model",
+          version: "v1.0.0",
+          status: "active" as const,
+          team: "Current Team",
+          lastActivity: "Just now",
+          entityCount: s.mappedEntities.length,
+          description: `Deployed model with ${s.tables.filter((t: SchemaTable) => t.selected).length} tables, ${s.mappedEntities.length} entities, ${s.relationships.length} relationships.`,
+          action: "MANAGE",
+        },
+        ...s.models,
+      ],
+      draftSavedAt: null as string | null,
+      completedSteps: new Set<WizardStep>(),
+      currentStep: 1 as WizardStep,
+      stepsVisited: new Set<WizardStep>([1 as WizardStep]),
+    })),
 
   // Wizard navigation
   setStep: (step) =>
@@ -509,7 +509,7 @@ export const useSemanticArchitectStore = create<SemanticArchitectStore>((set) =>
 
   // Deployment validation
   getStepValidation: () => {
-    const s = useSemanticArchitectStore.getState();
+    const s = get();
     const pending: string[] = [];
     const selectedTables = s.tables.filter((t) => t.selected);
     if (selectedTables.length === 0) pending.push("Step 1 Tables: Select at least one table");
