@@ -37,3 +37,11 @@ export {
   projects,
   type Project, type ProjectDetailTab, type ResourceDrawerItem,
 } from "./projects";
+export {
+  domainModels,
+  type DomainModel, type Entity, type SourceTable, type SemanticModel,
+  type DomainEvent, type DomainRule, type EventAction, type ConditionGroup,
+  type Condition, type VersionEntry, type DataSelectionRow, type RuleDependency,
+  type IndustryCategory, type EventClassification, type SemanticModelType,
+  type ConditionOperator, type LogicalOperator, type ActionType, type DatabaseType,
+} from "./domain-models";
