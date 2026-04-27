@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import type { DataModel } from "@/lib/semantic-architect/types";
 import { Icon } from "@/components/ui/icon";
+import { useSemanticArchitectStore } from "@/lib/semantic-architect/store";
 
 const statusColorMap: Record<string, string> = {
   active: "text-tertiary",
@@ -15,6 +17,7 @@ interface FeaturedModelCardProps {
 
 export function FeaturedModelCard({ model }: FeaturedModelCardProps) {
   const statusColor = statusColorMap[model.status] ?? "text-on-surface-variant";
+  const draftSavedAt = useSemanticArchitectStore((s) => s.draftSavedAt);
 
   return (
     <div className="bg-surface-container-lowest shadow-brutalist border-l-4 border-primary flex flex-col lg:flex-row gap-6 p-6">
@@ -43,7 +46,7 @@ export function FeaturedModelCard({ model }: FeaturedModelCardProps) {
           </span>
           <span className="flex items-center gap-1">
             <Icon name="schedule" size={16} />
-            {model.lastActivity}
+            {draftSavedAt ? `Saved ${new Date(draftSavedAt).toLocaleTimeString()}` : model.lastActivity}
           </span>
           <span className="flex items-center gap-1">
             <Icon name="database" size={16} />
@@ -52,18 +55,18 @@ export function FeaturedModelCard({ model }: FeaturedModelCardProps) {
         </div>
 
         <div className="flex items-center gap-3 mt-2">
-          <button
-            type="button"
+          <Link
+            href="/models/semantic/builder"
             className="px-4 py-2 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist hover:opacity-90 transition-opacity"
           >
             EDIT
-          </button>
-          <button
-            type="button"
+          </Link>
+          <Link
+            href="/models/semantic/builder"
             className="px-4 py-2 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist hover:opacity-90 transition-opacity"
           >
             DEPLOY
-          </button>
+          </Link>
         </div>
       </div>
 

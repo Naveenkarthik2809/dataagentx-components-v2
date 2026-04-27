@@ -17,17 +17,16 @@ export default function SemanticArchitectDashboardPage() {
   const activityFeed = useSemanticArchitectStore((s) => s.activityFeed);
   const searchQuery = useSemanticArchitectStore((s) => s.searchQuery);
   const sortBy = useSemanticArchitectStore((s) => s.sortBy);
+  const draftSavedAt = useSemanticArchitectStore((s) => s.draftSavedAt);
 
   const filteredSortedModels = useMemo(() => {
     let result = [...models];
 
-    // 1. Search filter by name (case-insensitive)
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
       result = result.filter((m) => m.name.toLowerCase().includes(q));
     }
 
-    // 2. Sort
     result.sort((a, b) => {
       switch (sortBy) {
         case "nameAsc":
@@ -67,6 +66,20 @@ export default function SemanticArchitectDashboardPage() {
             </Link>
           </PermissionGate>
         </div>
+
+        {/* Draft indicator */}
+        {draftSavedAt && (
+          <div className="mb-4 flex items-center gap-2 bg-primary/10 border-l-4 border-primary px-4 py-3">
+            <Icon name="edit_note" size={18} className="text-primary" />
+            <span className="font-label text-[length:var(--text-label-sm)] text-on-surface">
+              You have an unsaved draft — last saved {new Date(draftSavedAt).toLocaleString()}
+            </span>
+            <Link href="/models/semantic/builder"
+              className="ml-auto font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-primary hover:underline">
+              CONTINUE EDITING →
+            </Link>
+          </div>
+        )}
 
         <section className="mb-8">
           <FeaturedModelCard model={featuredModel} />

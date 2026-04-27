@@ -54,6 +54,10 @@ interface SemanticArchitectState {
   searchQuery: string;
   sortBy: SemanticModelSortBy;
 
+  // Draft & stage tracking
+  draftSavedAt: string | null;
+  completedSteps: Set<WizardStep>;
+
   // Wizard navigation
   currentStep: WizardStep;
   stepsVisited: Set<WizardStep>;
@@ -94,6 +98,12 @@ interface SemanticArchitectActions {
   // Dashboard search & sort
   setSearchQuery: (query: string) => void;
   setSortBy: (sort: SemanticModelSortBy) => void;
+
+  // Draft & stage tracking
+  saveDraft: () => void;
+  markStepComplete: (step: WizardStep) => void;
+  isStepAccessible: (step: WizardStep) => boolean;
+  deployModel: (name: string) => void;
 
   // Wizard navigation
   setStep: (step: WizardStep) => void;
@@ -166,6 +176,10 @@ export const useSemanticArchitectStore = create<SemanticArchitectStore>((set) =>
   searchQuery: "",
   sortBy: "nameAsc",
 
+  // Draft & stage tracking
+  draftSavedAt: null,
+  completedSteps: new Set<WizardStep>(),
+
   // Wizard navigation
   currentStep: 1,
   stepsVisited: new Set<WizardStep>([1]),
@@ -206,6 +220,45 @@ export const useSemanticArchitectStore = create<SemanticArchitectStore>((set) =>
   // Dashboard search & sort
   setSearchQuery: (query) => set({ searchQuery: query }),
   setSortBy: (sort) => set({ sortBy: sort }),
+
+  // Draft & stage tracking
+  saveDraft: () => set({ draftSavedAt: new Date().toISOString() }),
+
+  markStepComplete: (step) =>
+    set((s) => {
+      const updated = new Set(s.completedSteps);
+      updated.add(step);
+      return { completedSteps: updated };
+    }),
+
+  isStepAccessible: (step) => {
+    const s = useSemanticArchitectStore.getState();
+    if (step === 1) return true;
+    const prevStep = (step - 1) as WizardStep;
+    return s.completedSteps.has(prevStep) || s.stepsVisited.has(step);
+  },
+
+  deployModel: (name) =>
+    set((s) => {
+      const newModel: DataModel = {
+        id: `model-${Date.now()}`,
+        name: name || "Deployed Model",
+        version: "v1.0.0",
+        status: "active",
+        team: "Current Team",
+        lastActivity: "Just now",
+        entityCount: s.mappedEntities.length,
+        description: `Deployed model with ${s.tables.filter((t) => t.selected).length} tables, ${s.mappedEntities.length} entities, ${s.relationships.length} relationships.`,
+        action: "MANAGE",
+      };
+      return {
+        models: [newModel, ...s.models],
+        draftSavedAt: null,
+        completedSteps: new Set<WizardStep>(),
+        currentStep: 1 as WizardStep,
+        stepsVisited: new Set<WizardStep>([1]),
+      };
+    }),
 
   // Wizard navigation
   setStep: (step) =>

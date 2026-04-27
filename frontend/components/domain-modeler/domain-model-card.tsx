@@ -2,13 +2,14 @@
 
 import { Icon } from "@/components/ui/icon";
 import type { DomainModel } from "@/lib/mock/generators";
+import { useDomainModelerStore } from "@/stores/domain-modeler-store";
 
 interface DomainModelCardProps {
   model: DomainModel;
   onOpen: () => void;
+  onEdit?: () => void;
 }
 
-/** Map industry to a Material Symbols icon */
 const industryIconMap: Record<string, string> = {
   healthcare: "local_hospital",
   insurance: "add_circle",
@@ -20,37 +21,60 @@ const industryIconMap: Record<string, string> = {
   telecommunications: "cell_tower",
 };
 
-export function DomainModelCard({ model, onOpen }: DomainModelCardProps) {
+export function DomainModelCard({ model, onOpen, onEdit }: DomainModelCardProps) {
   const iconName = industryIconMap[model.industry] ?? "account_tree";
+  const draftSavedAt = useDomainModelerStore((s) => s.draftSavedAt);
+  const completedStages = useDomainModelerStore((s) => s.completedStages);
+  const removeModel = useDomainModelerStore((s) => s.remove);
+
+  const isDraft = !!draftSavedAt[model.id];
+  const completed = completedStages[model.id];
+  const stageCount = completed?.size ?? 0;
+  const isActive = stageCount >= 4;
+
+  // Determine status
+  const status = isActive ? "ACTIVE" : isDraft ? "DRAFT" : model.tags.length > 0 ? model.tags[0] : "";
+  const statusColor = isActive ? "text-tertiary" : isDraft ? "text-on-surface-variant" : "text-primary";
 
   return (
-    <div className="bg-surface-container-lowest shadow-brutalist p-6 flex flex-col">
-      {/* Icon */}
-      <div className="w-12 h-12 bg-primary flex items-center justify-center mb-4">
-        <Icon name={iconName} className="text-on-primary" size={24} />
+    <div className="bg-surface-container-lowest shadow-brutalist p-5 flex flex-col">
+      {/* Top row: tags + version */}
+      <div className="flex items-center justify-between mb-3">
+        <div className="flex items-center gap-2">
+          {status && (
+            <span className={`font-label text-[length:var(--text-label-sm)] uppercase tracking-widest ${statusColor}`}>
+              {status}
+            </span>
+          )}
+          {model.industry && (
+            <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+              {model.industry}
+            </span>
+          )}
+        </div>
+        <span className="bg-surface-container-high px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase">
+          V{model.version}
+        </span>
       </div>
 
       {/* Title */}
-      <h3 className="font-headline text-[length:var(--text-title-lg)] text-on-surface mb-2">
+      <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface mb-2">
         {model.name}
       </h3>
 
-      {/* Description */}
-      <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant line-clamp-4 flex-1">
-        {model.description}
-      </p>
-
-      {/* Footer */}
-      <div className="flex items-center justify-between mt-6 pt-4 border-t border-outline-variant/50">
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-          V{model.version} • {model.entities.length} ENTITIES
-        </span>
-        <button
-          onClick={onOpen}
-          type="button"
-          className="border-2 border-outline text-on-surface px-4 py-1.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest hover:border-primary hover:text-primary transition-colors"
-        >
-          OPEN MODEL
+      {/* Action buttons */}
+      <div className="flex items-center gap-2 mt-auto pt-3">
+        <button type="button" onClick={onEdit ?? onOpen}
+          className="bg-primary text-on-primary px-3 py-1.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist">
+          {isDraft ? "EDIT" : "MANAGE"}
+        </button>
+        <button type="button" onClick={onOpen}
+          className="bg-primary text-on-primary px-3 py-1.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist">
+          VIEW
+        </button>
+        <button type="button" onClick={() => removeModel(model.id)}
+          className="ml-auto text-on-surface-variant hover:text-error p-1" aria-label="Delete model">
+          <Icon name="delete_outline" size={18} />
         </button>
       </div>
     </div>

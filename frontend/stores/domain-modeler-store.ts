@@ -29,6 +29,8 @@ interface DomainModelerUIState {
   editingRule: DomainRule | null;
   ruleJsonViewOpen: boolean;
   actionSequence: EventAction[];
+  completedStages: Record<string, Set<DetailTab>>;
+  draftSavedAt: Record<string, string>;
 }
 
 interface DomainModelerUIActions {
@@ -54,6 +56,9 @@ interface DomainModelerUIActions {
   removeRuleFromModel: (modelId: string, ruleId: string) => void;
   addSourceTableToModel: (modelId: string, entityIndex: number, table: import("@/lib/mock/generators").SourceTable) => void;
   removeSourceTableFromModel: (modelId: string, tableId: string) => void;
+  markStageComplete: (modelId: string, tab: DetailTab) => void;
+  saveDraft: (modelId: string) => void;
+  isStageAccessible: (modelId: string, tab: DetailTab) => boolean;
 }
 
 type DomainModelerStore =
@@ -78,6 +83,8 @@ const initialState: BaseStoreState<DomainModel> & DomainModelerUIState = {
   editingRule: null,
   ruleJsonViewOpen: false,
   actionSequence: [],
+  completedStages: {},
+  draftSavedAt: {},
 };
 
 // ── Store ───────────────────────────────────────────────────────────────────
@@ -318,5 +325,31 @@ export const useDomainModelerStore = create<DomainModelerStore>((set, get) => ({
       const selectedItem = s.selectedItem?.id === modelId ? removeTable(s.selectedItem) : s.selectedItem;
       return { data, selectedItem } as Partial<DomainModelerStore>;
     });
+  },
+
+  markStageComplete: (modelId, tab) => {
+    set((s) => {
+      const existing = s.completedStages[modelId] ?? new Set<DetailTab>();
+      const updated = new Set(existing);
+      updated.add(tab);
+      return { completedStages: { ...s.completedStages, [modelId]: updated } };
+    });
+  },
+
+  saveDraft: (modelId) => {
+    set((s) => ({
+      draftSavedAt: { ...s.draftSavedAt, [modelId]: new Date().toISOString() },
+    }));
+  },
+
+  isStageAccessible: (modelId, tab) => {
+    const s = get();
+    const tabOrder: DetailTab[] = ["overview", "entities", "events", "rules"];
+    const idx = tabOrder.indexOf(tab);
+    if (idx <= 0) return true; // overview always accessible
+    // Check if previous stage is completed, or allow skip
+    const prevTab = tabOrder[idx - 1];
+    const completed = s.completedStages[modelId];
+    return completed?.has(prevTab) ?? false;
   },
 }));
