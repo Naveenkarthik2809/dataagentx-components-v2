@@ -29,7 +29,7 @@ export function RuleBuilder({ rule, modelName }: RuleBuilderProps) {
   const [saved, setSaved] = useState(false);
 
   const { register, handleSubmit, formState: { errors } } = useForm<RuleInput>({
-    resolver: zodResolver(ruleSchema),
+    resolver: zodResolver(ruleSchema) as never,
     defaultValues: {
       name: rule.name, description: rule.description,
       failureMessage: rule.failureMessage, priority: rule.priority, timeoutSeconds: rule.timeoutSeconds,

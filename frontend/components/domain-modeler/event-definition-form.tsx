@@ -20,7 +20,7 @@ const classificationOptions = [
 
 export function EventDefinitionForm({ defaultValues, onSubmit, formRef }: EventDefinitionFormProps) {
   const { register, handleSubmit, formState: { errors } } = useForm<EventInput>({
-    resolver: zodResolver(eventSchema),
+    resolver: zodResolver(eventSchema) as never,
     defaultValues: { name: "", description: "", ...defaultValues },
   });
 

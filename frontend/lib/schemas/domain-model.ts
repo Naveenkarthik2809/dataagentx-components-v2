@@ -5,7 +5,7 @@ import { z } from "zod";
 export const eventSchema = z.object({
   name: z.string().min(1, "Event name is required").max(200, "Max 200 characters"),
   classification: z.enum(["business", "system", "integration", "compliance"], {
-    required_error: "Classification is required",
+    message: "Classification is required",
   }),
   description: z.string().max(1000, "Max 1000 characters").optional().default(""),
 });
