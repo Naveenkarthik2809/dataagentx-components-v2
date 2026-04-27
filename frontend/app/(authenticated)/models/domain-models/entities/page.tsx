@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { SourceTableCard } from "@/components/domain-modeler/source-table-card";
 import { SemanticModelCard } from "@/components/domain-modeler/semantic-model-card";
@@ -12,6 +12,7 @@ import type { SourceTable } from "@/lib/mock/generators/domain-models";
 import { mockId } from "@/lib/mock/generators/helpers";
 import { useSearchParams, useRouter } from "next/navigation";
 import { CreationStepper } from "@/components/domain-modeler/creation-stepper";
+import { useModelCreationStore } from "@/stores/model-creation-store";
 
 // ── Mock table data per connection (simulated) ──────────────────────────────
 
@@ -64,11 +65,28 @@ export default function EntitiesPage() {
   const addSourceTableToModel = useDomainModelerStore((s) => s.addSourceTableToModel);
   const removeSourceTableFromModel = useDomainModelerStore((s) => s.removeSourceTableFromModel);
 
-  const [selectedConnectionId, setSelectedConnectionId] = useState<string | null>(null);
+  // Creation store (for new mode)
+  const creationStore = useModelCreationStore();
+  const storeModelName = useModelCreationStore((s) => s.modelName);
+  const storeConnectionId = useModelCreationStore((s) => s.selectedConnectionId);
+  const storeTableIds = useModelCreationStore((s) => s.selectedTableIds);
+
+  // Use store state in new mode, local state otherwise
+  const [localConnectionId, setLocalConnectionId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [tableSearch, setTableSearch] = useState("");
-  const [selectedTableIds, setSelectedTableIds] = useState<Set<string>>(new Set());
-  const [modelName, setModelName] = useState("New Domain Model");
+  const [localTableIds, setLocalTableIds] = useState<Set<string>>(new Set());
+
+  const selectedConnectionId = isNewModel ? storeConnectionId : localConnectionId;
+  const selectedTableIds = isNewModel ? storeTableIds : localTableIds;
+  const modelName = isNewModel ? storeModelName : "New Domain Model";
+
+  // Start creation flow if new mode
+  const startedRef = useRef(false);
+  if (isNewModel && !startedRef.current) {
+    startedRef.current = true;
+    if (!creationStore.active) creationStore.startCreation();
+  }
 
   const activeModel = allModels[0] ?? null;
 
@@ -99,13 +117,17 @@ export default function EntitiesPage() {
   }, [mockTables, tableSearch]);
 
   const toggleTable = useCallback((id: string) => {
-    setSelectedTableIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
+    if (isNewModel) {
+      creationStore.toggleTable(id);
+    } else {
+      setLocalTableIds((prev) => {
+        const next = new Set(prev);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      });
+    }
+  }, [isNewModel, creationStore]);
 
   // Existing model source tables
   const existingSourceTables: SourceTable[] = useMemo(() => {
@@ -203,7 +225,7 @@ export default function EntitiesPage() {
         <input
           type="text"
           value={modelName}
-          onChange={(e) => setModelName(e.target.value)}
+          onChange={(e) => creationStore.setModelName(e.target.value)}
           className="font-headline text-[length:var(--text-display-lg)] text-on-surface bg-transparent border-0 border-b-2 border-outline-variant focus:border-primary outline-none w-full max-w-2xl p-0 pb-1 transition-colors"
         />
       </div>
@@ -228,7 +250,10 @@ export default function EntitiesPage() {
               <button
                 key={conn.id}
                 type="button"
-                onClick={() => { setSelectedConnectionId(conn.id); setSelectedTableIds(new Set()); setTableSearch(""); }}
+                onClick={() => {
+                  if (isNewModel) { creationStore.setSelectedConnection(conn.id); } else { setLocalConnectionId(conn.id); }
+                  setTableSearch("");
+                }}
                 className={`w-full text-left bg-surface-container-lowest p-4 cursor-pointer transition-all relative ${
                   isActive
                     ? "border border-outline-variant/40 shadow-brutalist"

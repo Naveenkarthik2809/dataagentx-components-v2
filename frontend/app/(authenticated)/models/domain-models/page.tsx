@@ -8,6 +8,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { SearchFilterBar, SelectFilter } from "@/components/ui/search-filter";
 import { Icon } from "@/components/ui/icon";
 import { useUrlState } from "@/hooks/use-url-state";
+import { useModelCreationStore } from "@/stores/model-creation-store";
 import { useDomainModelerStore } from "@/stores/domain-modeler-store";
 
 const urlSchema = z.object({
@@ -41,6 +42,19 @@ export default function DomainModelsListingPage() {
   const allModels = useDomainModelerStore((s) => s.data);
   const createModel = useDomainModelerStore((s) => s.create);
   const [creating, setCreating] = useState(false);
+
+  // Draft state
+  const draftActive = useModelCreationStore((s) => s.active);
+  const draftSavedAt = useModelCreationStore((s) => s.draftSavedAt);
+  const draftModelName = useModelCreationStore((s) => s.modelName);
+  const draftStep = useModelCreationStore((s) => s.currentStep);
+  const draftDeployed = useModelCreationStore((s) => s.deployed);
+
+  const stepHrefs = [
+    "/models/domain-models/entities?mode=new",
+    "/models/domain-models/events?mode=new",
+    "/models/domain-models/actions?mode=new",
+  ];
 
   const filteredAndSorted = useMemo(() => {
     let result = [...allModels];
@@ -126,6 +140,25 @@ export default function DomainModelsListingPage() {
           Explore curated, production-ready data architectures and rule sets tailored for specific vertical markets.
         </p>
       </header>
+
+      {/* Draft continuation banner */}
+      {draftActive && !draftDeployed && draftSavedAt && (
+        <div className="mb-6 flex items-center gap-3 bg-primary/10 border-l-4 border-primary px-5 py-4">
+          <Icon name="edit_note" size={20} className="text-primary shrink-0" />
+          <div className="flex-1">
+            <span className="font-label text-[length:var(--text-label-sm)] text-on-surface">
+              You have an unsaved draft — <span className="font-bold">{draftModelName}</span> · Last saved {new Date(draftSavedAt).toLocaleString()}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => router.push(stepHrefs[draftStep - 1])}
+            className="px-4 py-2 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shrink-0"
+          >
+            Continue Draft
+          </button>
+        </div>
+      )}
 
       {/* Search & Filters */}
       <SearchFilterBar
