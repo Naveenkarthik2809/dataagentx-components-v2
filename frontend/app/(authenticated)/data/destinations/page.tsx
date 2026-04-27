@@ -5,7 +5,6 @@ import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { Icon } from "@/components/ui/icon";
 import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
 import { Pagination } from "@/components/ui/pagination";
-import { Fab } from "@/components/ui/fab";
 import { DestinationsSearchFilterBar } from "@/components/data/destinations-search-filter-bar";
 import { useDestinationsStore } from "@/stores/destinations-store";
 
@@ -80,9 +79,19 @@ export default function DestinationsPage() {
     <div className="p-[var(--content-padding)]">
       <BreadcrumbNav />
 
-      <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface mb-6">
-        Destinations
-      </h1>
+      <div className="flex items-center justify-between mb-6">
+        <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface">
+          Destinations
+        </h1>
+        <button
+          type="button"
+          onClick={() => {}}
+          className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2.5 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
+        >
+          <Icon name="add" size={20} />
+          New Destination
+        </button>
+      </div>
 
       <DestinationsSearchFilterBar />
 
@@ -135,7 +144,6 @@ export default function DestinationsPage() {
         </>
       )}
 
-      <Fab label="New Destination" onClick={() => {}} />
     </div>
   );
 }

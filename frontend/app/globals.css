@@ -139,6 +139,11 @@ body {
   color: var(--color-on-surface);
 }
 
+/* ---- Page heading weight — matches Stitch design spec ---- */
+h1 {
+  font-weight: 900;
+}
+
 ::selection {
   background-color: var(--color-primary-container);
   color: var(--color-on-primary);

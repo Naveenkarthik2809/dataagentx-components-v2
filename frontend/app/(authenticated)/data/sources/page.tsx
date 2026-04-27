@@ -5,7 +5,6 @@ import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { Icon } from "@/components/ui/icon";
 import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
 import { Pagination } from "@/components/ui/pagination";
-import { Fab } from "@/components/ui/fab";
 import { PermissionGate } from "@/components/ui/permission-gate";
 import { SourcesSearchFilterBar } from "@/components/data/sources-search-filter-bar";
 import { useDataSourcesStore } from "@/stores/data-sources-store";
@@ -79,9 +78,19 @@ export default function SourcesPage() {
     <div className="p-[var(--content-padding)]">
       <BreadcrumbNav />
 
-      <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface mb-6">
-        Sources
-      </h1>
+      <div className="flex items-center justify-between mb-6">
+        <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface">
+          Sources
+        </h1>
+        <button
+          type="button"
+          onClick={() => router.push("/data/sources")}
+          className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2.5 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
+        >
+          <Icon name="add" size={20} />
+          New Source
+        </button>
+      </div>
 
       {/* AI Insight Banner */}
       <div className="bg-primary text-on-primary p-5 shadow-brutalist mb-6">
@@ -177,17 +186,6 @@ export default function SourcesPage() {
               </div>
             ))}
 
-            {/* Deploy New Source placeholder */}
-            <button
-              type="button"
-              onClick={() => router.push("/data/sources")}
-              className="flex flex-col items-center justify-center gap-3 p-5 border-2 border-dashed border-outline-variant min-h-[180px] hover:border-primary hover:text-primary transition-colors text-on-surface-variant"
-            >
-              <Icon name="add_circle" size={32} />
-              <span className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest">
-                Deploy New Source
-              </span>
-            </button>
           </div>
 
           {/* Pagination */}
@@ -201,7 +199,6 @@ export default function SourcesPage() {
         </>
       )}
 
-      <Fab label="New Source" onClick={() => router.push("/data/sources")} />
     </div>
   );
 }
