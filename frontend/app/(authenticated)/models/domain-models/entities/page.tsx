@@ -11,6 +11,7 @@ import type { Source } from "@/lib/mock/generators";
 import type { SourceTable } from "@/lib/mock/generators/domain-models";
 import { mockId } from "@/lib/mock/generators/helpers";
 import { useSearchParams, useRouter } from "next/navigation";
+import { CreationStepper } from "@/components/domain-modeler/creation-stepper";
 
 // ── Mock table data per connection (simulated) ──────────────────────────────
 
@@ -189,6 +190,11 @@ export default function EntitiesPage() {
   // ── NEW MODEL MODE: connection picker + table selection ────────────────
   return (
     <div className="flex flex-col h-[calc(100vh-var(--topbar-height))] overflow-hidden">
+      {/* Stepper — above everything */}
+      <div className="px-8 pt-4 shrink-0">
+        <CreationStepper currentStep={1} />
+      </div>
+
       {/* Full-width model name header */}
       <div className="px-8 py-5 border-b border-outline-variant/15 bg-surface-container-lowest shrink-0">
         <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-2">
@@ -233,7 +239,7 @@ export default function EntitiesPage() {
                 <div className="flex items-start justify-between mb-2">
                   <div className="flex items-center gap-2">
                     <Icon name="storage" size={18} className={isActive ? "text-primary" : "text-on-surface-variant"} />
-                    <h3 className="font-bold text-sm text-on-surface">{conn.name}</h3>
+                    <h3 className="font-bold text-sm text-on-surface truncate">{conn.name}</h3>
                   </div>
                   {isActive && <span className="w-2 h-2 bg-primary" />}
                 </div>
@@ -327,7 +333,7 @@ export default function EntitiesPage() {
                         <span className="inline-block px-2 py-0.5 bg-surface-container-low font-label text-[10px] font-bold uppercase tracking-wider text-on-surface-variant mb-3">
                           Schema: {table.schema}
                         </span>
-                        <h3 className="font-headline font-bold text-[length:var(--text-title-md)] text-on-surface flex items-center gap-2">
+                        <h3 className="font-headline font-bold text-[length:var(--text-title-md)] text-on-surface flex items-center gap-2 truncate">
                           <Icon name="table" size={18} className={isSelected ? "text-primary" : "text-on-surface-variant"} />
                           {table.name}
                         </h3>
@@ -376,35 +382,6 @@ export default function EntitiesPage() {
           )}
         </div>
       </section>
-      </div>
-
-      {/* Sticky bottom action bar */}
-      <div className="fixed bottom-0 right-0 left-[calc(var(--sidenav-width)+18rem)] bg-surface-container-lowest border-t border-outline-variant/15 p-4 flex justify-between items-center z-20">
-        <div className="flex items-center gap-4">
-          <span className="w-10 h-10 bg-surface-container-low flex items-center justify-center text-on-surface font-headline font-bold text-xl">
-            {selectedTableIds.size}
-          </span>
-          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest font-bold text-on-surface">
-            Tables Selected
-          </span>
-        </div>
-        <div className="flex items-center gap-4">
-          <button
-            type="button"
-            onClick={() => router.push("/models/domain-models/entities")}
-            className="px-6 py-2.5 border border-outline-variant/40 text-on-surface font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-surface-container-low transition-colors"
-          >
-            Back
-          </button>
-          <button
-            type="button"
-            disabled={selectedTableIds.size === 0}
-            className="px-6 py-2.5 bg-primary text-on-primary font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            Proceed to Events
-            <Icon name="arrow_forward" size={18} />
-          </button>
-        </div>
       </div>
     </div>
   );

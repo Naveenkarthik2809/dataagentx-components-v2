@@ -8,7 +8,7 @@ const navItems = [
   { label: "Overview", icon: "dashboard", href: "/models/domain-models", filled: true },
   { label: "Entities", icon: "database", href: "/models/domain-models/entities" },
   { label: "Events", icon: "bolt", href: "/models/domain-models/events" },
-  { label: "Rules", icon: "rule", href: "/models/domain-models/rules" },
+  { label: "Actions", icon: "play_circle", href: "/models/domain-models/actions" },
 ];
 
 const bottomItems = [
