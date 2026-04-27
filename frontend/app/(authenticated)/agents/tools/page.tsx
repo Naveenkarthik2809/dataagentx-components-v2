@@ -2,13 +2,13 @@
 
 import { useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { z } from "zod";
 import { type ColumnDef } from "@tanstack/react-table";
 import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { DataTable } from "@/components/ui/data-table";
 import { Icon } from "@/components/ui/icon";
-import { useUrlState } from "@/hooks/use-url-state";
+import { ToolsSearchFilterBar } from "@/components/agents/tools-search-filter-bar";
 import { useToolsStore } from "@/stores/tools-store";
+import type { AgentTool } from "@/lib/mock/generators";
 
 const typeColors: Record<string, string> = {
   mcp: "bg-primary text-on-primary",
@@ -17,22 +17,59 @@ const typeColors: Record<string, string> = {
   webhook: "bg-surface-container-high text-on-surface-variant",
 };
 
-const urlSchema = z.object({
-  page: z.coerce.number().int().positive().default(1),
-  pageSize: z.coerce.number().int().positive().default(20),
-});
-
 export default function ToolsPage() {
-  const [urlState, setUrlState] = useUrlState(urlSchema);
   const router = useRouter();
-  const toolsData = useToolsStore((s) => s.data);
+  const data = useToolsStore((s) => s.data);
+  const searchQuery = useToolsStore((s) => s.searchQuery);
+  const filters = useToolsStore((s) => s.filters);
+  const sortBy = useToolsStore((s) => s.sortBy);
+  const page = useToolsStore((s) => s.page);
+  const pageSize = useToolsStore((s) => s.pageSize);
+  const setPage = useToolsStore((s) => s.setPage);
+  const setPageSize = useToolsStore((s) => s.setPageSize);
 
+  // Client-side filtering, sorting
+  const filteredSorted = useMemo(() => {
+    let result = [...data];
+
+    // 1. Search filter (name + description, case-insensitive)
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase();
+      result = result.filter(
+        (t) =>
+          t.name.toLowerCase().includes(q) ||
+          (t.description?.toLowerCase().includes(q) ?? false),
+      );
+    }
+
+    // 2. Categorical filters
+    if (filters.type && filters.type !== "all") {
+      result = result.filter((t) => t.type === filters.type);
+    }
+
+    // 3. Sort
+    result.sort((a, b) => {
+      switch (sortBy) {
+        case "nameAsc":
+          return a.name.localeCompare(b.name);
+        case "nameDesc":
+          return b.name.localeCompare(a.name);
+        case "newest":
+        default:
+          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      }
+    });
+
+    return result;
+  }, [data, searchQuery, filters, sortBy]);
+
+  // 4. Pagination slice
   const paginatedData = useMemo(() => {
-    const start = (urlState.page - 1) * urlState.pageSize;
-    return toolsData.slice(start, start + urlState.pageSize);
-  }, [urlState.page, urlState.pageSize, toolsData]);
+    const start = (page - 1) * pageSize;
+    return filteredSorted.slice(start, start + pageSize);
+  }, [filteredSorted, page, pageSize]);
 
-  const columns: ColumnDef<(typeof toolsData)[number], unknown>[] = useMemo(
+  const columns: ColumnDef<AgentTool, unknown>[] = useMemo(
     () => [
       {
         accessorKey: "name",
@@ -72,10 +109,10 @@ export default function ToolsPage() {
     [],
   );
 
-  const handlePageChange = useCallback((page: number) => setUrlState({ page }), [setUrlState]);
+  const handlePageChange = useCallback((p: number) => setPage(p), [setPage]);
   const handlePageSizeChange = useCallback(
-    (pageSize: number) => setUrlState({ pageSize, page: 1 }),
-    [setUrlState],
+    (size: number) => setPageSize(size),
+    [setPageSize],
   );
 
   return (
@@ -94,18 +131,27 @@ export default function ToolsPage() {
           New Tool
         </button>
       </div>
-      <DataTable
-        title="Tools"
-        columns={columns}
-        data={paginatedData}
-        totalCount={toolsData.length}
-        page={urlState.page}
-        pageSize={urlState.pageSize}
-        onPageChange={handlePageChange}
-        onPageSizeChange={handlePageSizeChange}
-        emptyMessage="No tools configured"
-        emptyIcon="build"
-      />
+
+      <ToolsSearchFilterBar />
+
+      {filteredSorted.length === 0 ? (
+        <div className="text-center py-12 text-on-surface-variant font-body text-[length:var(--text-body-md)]">
+          No tools match the current criteria.
+        </div>
+      ) : (
+        <DataTable<AgentTool>
+          title="Tools"
+          columns={columns}
+          data={paginatedData}
+          totalCount={filteredSorted.length}
+          page={page}
+          pageSize={pageSize}
+          onPageChange={handlePageChange}
+          onPageSizeChange={handlePageSizeChange}
+          emptyMessage="No tools configured"
+          emptyIcon="build"
+        />
+      )}
     </div>
   );
 }

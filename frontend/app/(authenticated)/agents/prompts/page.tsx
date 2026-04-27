@@ -2,29 +2,61 @@
 
 import { useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { z } from "zod";
 import { type ColumnDef } from "@tanstack/react-table";
 import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { DataTable } from "@/components/ui/data-table";
 import { Icon } from "@/components/ui/icon";
-import { useUrlState } from "@/hooks/use-url-state";
+import { PromptsSearchFilterBar } from "@/components/agents/prompts-search-filter-bar";
 import { usePromptsStore } from "@/stores/prompts-store";
 import type { Prompt } from "@/lib/mock/generators";
 
-const urlSchema = z.object({
-  page: z.coerce.number().int().positive().default(1),
-  pageSize: z.coerce.number().int().positive().default(20),
-});
-
 export default function PromptsPage() {
-  const [urlState, setUrlState] = useUrlState(urlSchema);
   const router = useRouter();
-  const promptsData = usePromptsStore((s) => s.data);
+  const data = usePromptsStore((s) => s.data);
+  const searchQuery = usePromptsStore((s) => s.searchQuery);
+  const filters = usePromptsStore((s) => s.filters);
+  const sortBy = usePromptsStore((s) => s.sortBy);
+  const page = usePromptsStore((s) => s.page);
+  const pageSize = usePromptsStore((s) => s.pageSize);
+  const setPage = usePromptsStore((s) => s.setPage);
+  const setPageSize = usePromptsStore((s) => s.setPageSize);
 
+  // Client-side filtering, sorting
+  const filteredSorted = useMemo(() => {
+    let result = [...data];
+
+    // 1. Search filter (name, case-insensitive)
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase();
+      result = result.filter((p) => p.name.toLowerCase().includes(q));
+    }
+
+    // 2. Categorical filters
+    if (filters.version && filters.version !== "all") {
+      result = result.filter((p) => p.version === filters.version);
+    }
+
+    // 3. Sort
+    result.sort((a, b) => {
+      switch (sortBy) {
+        case "nameAsc":
+          return a.name.localeCompare(b.name);
+        case "nameDesc":
+          return b.name.localeCompare(a.name);
+        case "newest":
+        default:
+          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      }
+    });
+
+    return result;
+  }, [data, searchQuery, filters, sortBy]);
+
+  // 4. Pagination slice
   const paginatedData = useMemo(() => {
-    const start = (urlState.page - 1) * urlState.pageSize;
-    return promptsData.slice(start, start + urlState.pageSize);
-  }, [urlState.page, urlState.pageSize, promptsData]);
+    const start = (page - 1) * pageSize;
+    return filteredSorted.slice(start, start + pageSize);
+  }, [filteredSorted, page, pageSize]);
 
   const columns: ColumnDef<Prompt, unknown>[] = useMemo(
     () => [
@@ -64,10 +96,10 @@ export default function PromptsPage() {
     [],
   );
 
-  const handlePageChange = useCallback((page: number) => setUrlState({ page }), [setUrlState]);
+  const handlePageChange = useCallback((p: number) => setPage(p), [setPage]);
   const handlePageSizeChange = useCallback(
-    (pageSize: number) => setUrlState({ pageSize, page: 1 }),
-    [setUrlState],
+    (size: number) => setPageSize(size),
+    [setPageSize],
   );
 
   return (
@@ -86,18 +118,27 @@ export default function PromptsPage() {
           New Prompt
         </button>
       </div>
-      <DataTable
-        title="Prompts"
-        columns={columns}
-        data={paginatedData}
-        totalCount={promptsData.length}
-        page={urlState.page}
-        pageSize={urlState.pageSize}
-        onPageChange={handlePageChange}
-        onPageSizeChange={handlePageSizeChange}
-        emptyMessage="No prompts found"
-        emptyIcon="description"
-      />
+
+      <PromptsSearchFilterBar />
+
+      {filteredSorted.length === 0 ? (
+        <div className="text-center py-12 text-on-surface-variant font-body text-[length:var(--text-body-md)]">
+          No prompts match the current criteria.
+        </div>
+      ) : (
+        <DataTable<Prompt>
+          title="Prompts"
+          columns={columns}
+          data={paginatedData}
+          totalCount={filteredSorted.length}
+          page={page}
+          pageSize={pageSize}
+          onPageChange={handlePageChange}
+          onPageSizeChange={handlePageSizeChange}
+          emptyMessage="No prompts found"
+          emptyIcon="description"
+        />
+      )}
     </div>
   );
 }

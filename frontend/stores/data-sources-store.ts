@@ -1,67 +1,126 @@
+/**
+ * Data Sources Store — Manages the Data Sources list page state including
+ * source data, filters, search, pagination, and sorting.
+ */
+
 import { create } from "zustand";
 import { mockClient } from "@/lib/api/mock-client";
-import type { Source } from "@/lib/mock/generators";
+import { sources as seedSources, type Source } from "@/lib/mock/generators";
 import type { BaseStoreState, BaseStoreActions } from "./types";
 
-type DataSourcesStore = BaseStoreState<Source> & BaseStoreActions<Source>;
+// ── Interfaces ──────────────────────────────────────────────────────────────
 
-const initialState: BaseStoreState<Source> = {
-  data: [],
+export interface DataSourcesState extends BaseStoreState<Source> {
+  filters: {
+    status: string;
+    connectorType: string;
+    owner: string;
+  };
+  searchQuery: string;
+  sortBy: "newest" | "nameAsc" | "nameDesc" | "mostRecords";
+  page: number;
+  pageSize: number;
+}
+
+export interface DataSourcesActions extends BaseStoreActions<Source> {
+  setFilter: (key: keyof DataSourcesState["filters"], value: string) => void;
+  setSearchQuery: (query: string) => void;
+  setSortBy: (sort: DataSourcesState["sortBy"]) => void;
+  setPage: (page: number) => void;
+  setPageSize: (size: number) => void;
+}
+
+// ── Initial State ───────────────────────────────────────────────────────────
+
+const initialState: DataSourcesState = {
+  data: [...seedSources],
   loading: false,
   error: null,
   selectedItem: null,
   meta: null,
+  filters: {
+    status: "all",
+    connectorType: "all",
+    owner: "all",
+  },
+  searchQuery: "",
+  sortBy: "newest",
+  page: 1,
+  pageSize: 10,
 };
 
-export const useDataSourcesStore = create<DataSourcesStore>((set, get) => ({
-  ...initialState,
+// ── Store ───────────────────────────────────────────────────────────────────
 
-  fetch: async (params) => {
-    set({ loading: true, error: null });
-    try {
-      const res = await mockClient.get<Source[]>("/data/sources", params);
-      set({ data: res.data, meta: res.meta ?? null, loading: false });
-    } catch (e) {
-      set({ error: (e as Error).message, loading: false });
-    }
-  },
+export const useDataSourcesStore = create<DataSourcesState & DataSourcesActions>(
+  (set, get) => ({
+    ...initialState,
 
-  create: async (item) => {
-    set({ loading: true, error: null });
-    try {
-      const res = await mockClient.post<Source>("/data/sources", item);
-      if (res.success) set((s) => ({ data: [...s.data, res.data], loading: false }));
-      else set({ error: res.message, loading: false });
-    } catch (e) {
-      set({ error: (e as Error).message, loading: false });
-    }
-  },
+    // ── BaseStoreActions ──────────────────────────────────────────────────
 
-  update: async (id, item) => {
-    set({ loading: true, error: null });
-    try {
-      const res = await mockClient.put<Source>(`/data/sources/${id}`, item);
-      if (res.success)
-        set((s) => ({
-          data: s.data.map((d) => (d.id === id ? { ...d, ...res.data } : d)),
-          loading: false,
-        }));
-      else set({ error: res.message, loading: false });
-    } catch (e) {
-      set({ error: (e as Error).message, loading: false });
-    }
-  },
+    fetch: async (params) => {
+      set({ loading: true, error: null });
+      try {
+        const res = await mockClient.get<Source[]>("/data/sources", params);
+        set({ data: res.data, meta: res.meta ?? null, loading: false });
+      } catch (e) {
+        set({ error: (e as Error).message, loading: false });
+      }
+    },
 
-  remove: async (id) => {
-    const { data, selectedItem } = get();
-    await mockClient.delete(`/data/sources/${id}`);
-    set({
-      data: data.filter((d) => d.id !== id),
-      selectedItem: selectedItem?.id === id ? null : selectedItem,
-    });
-  },
+    create: async (item) => {
+      set({ loading: true, error: null });
+      try {
+        const res = await mockClient.post<Source>("/data/sources", item);
+        if (res.success)
+          set((s) => ({ data: [...s.data, res.data], loading: false }));
+        else set({ error: res.message, loading: false });
+      } catch (e) {
+        set({ error: (e as Error).message, loading: false });
+      }
+    },
 
-  setSelected: (item) => set({ selectedItem: item }),
+    update: async (id, item) => {
+      set({ loading: true, error: null });
+      try {
+        const res = await mockClient.put<Source>(`/data/sources/${id}`, item);
+        if (res.success)
+          set((s) => ({
+            data: s.data.map((d) => (d.id === id ? { ...d, ...res.data } : d)),
+            loading: false,
+          }));
+        else set({ error: res.message, loading: false });
+      } catch (e) {
+        set({ error: (e as Error).message, loading: false });
+      }
+    },
 
-  reset: () => set(initialState),
-}));
+    remove: async (id) => {
+      const { data, selectedItem } = get();
+      await mockClient.delete(`/data/sources/${id}`);
+      set({
+        data: data.filter((d) => d.id !== id),
+        selectedItem: selectedItem?.id === id ? null : selectedItem,
+      });
+    },
+
+    setSelected: (item) => set({ selectedItem: item }),
+
+    reset: () => set({ ...initialState, data: [...seedSources] }),
+
+    // ── DataSourcesActions ───────────────────────────────────────────────
+
+    setFilter: (key, value) =>
+      set((s) => ({
+        filters: { ...s.filters, [key]: value },
+        page: 1,
+      })),
+
+    setSearchQuery: (query) => set({ searchQuery: query, page: 1 }),
+
+    setSortBy: (sort) => set({ sortBy: sort }),
+
+    setPage: (page) => set({ page }),
+
+    setPageSize: (size) => set({ pageSize: size, page: 1 }),
+  })
+);

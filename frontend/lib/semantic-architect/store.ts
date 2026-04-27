@@ -42,11 +42,17 @@ import {
 
 // ── Store Interface ─────────────────────────────────────────────────────────
 
+type SemanticModelSortBy = "nameAsc" | "nameDesc";
+
 interface SemanticArchitectState {
   // Dashboard
   featuredModel: DataModel;
   models: DataModel[];
   activityFeed: ActivityEntry[];
+
+  // Dashboard search & sort
+  searchQuery: string;
+  sortBy: SemanticModelSortBy;
 
   // Wizard navigation
   currentStep: WizardStep;
@@ -85,6 +91,10 @@ interface SemanticArchitectState {
 }
 
 interface SemanticArchitectActions {
+  // Dashboard search & sort
+  setSearchQuery: (query: string) => void;
+  setSortBy: (sort: SemanticModelSortBy) => void;
+
   // Wizard navigation
   setStep: (step: WizardStep) => void;
   nextStep: () => void;
@@ -152,6 +162,10 @@ export const useSemanticArchitectStore = create<SemanticArchitectStore>((set) =>
   models,
   activityFeed,
 
+  // Dashboard search & sort
+  searchQuery: "",
+  sortBy: "nameAsc",
+
   // Wizard navigation
   currentStep: 1,
   stepsVisited: new Set<WizardStep>([1]),
@@ -188,6 +202,10 @@ export const useSemanticArchitectStore = create<SemanticArchitectStore>((set) =>
   columnMaskings,
 
   // ── Actions ─────────────────────────────────────────────────────────────
+
+  // Dashboard search & sort
+  setSearchQuery: (query) => set({ searchQuery: query }),
+  setSortBy: (sort) => set({ sortBy: sort }),
 
   // Wizard navigation
   setStep: (step) =>
