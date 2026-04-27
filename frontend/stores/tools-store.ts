@@ -1,67 +1,121 @@
+/**
+ * Tools Store — Manages the Agent Tools list page state including
+ * tool data, filters, search, pagination, and sorting.
+ */
+
 import { create } from "zustand";
 import { mockClient } from "@/lib/api/mock-client";
 import { agentTools, type AgentTool } from "@/lib/mock/generators";
 import type { BaseStoreState, BaseStoreActions } from "./types";
 
-type ToolsStore = BaseStoreState<AgentTool> & BaseStoreActions<AgentTool>;
+// ── Interfaces ──────────────────────────────────────────────────────────────
 
-const initialState: BaseStoreState<AgentTool> = {
+export interface ToolsState extends BaseStoreState<AgentTool> {
+  filters: {
+    type: string;
+  };
+  searchQuery: string;
+  sortBy: "nameAsc" | "nameDesc" | "newest";
+  page: number;
+  pageSize: number;
+}
+
+export interface ToolsActions extends BaseStoreActions<AgentTool> {
+  setFilter: (key: keyof ToolsState["filters"], value: string) => void;
+  setSearchQuery: (query: string) => void;
+  setSortBy: (sort: ToolsState["sortBy"]) => void;
+  setPage: (page: number) => void;
+  setPageSize: (size: number) => void;
+}
+
+// ── Initial State ───────────────────────────────────────────────────────────
+
+const initialState: ToolsState = {
   data: [...agentTools],
   loading: false,
   error: null,
   selectedItem: null,
   meta: null,
+  filters: {
+    type: "all",
+  },
+  searchQuery: "",
+  sortBy: "newest",
+  page: 1,
+  pageSize: 10,
 };
 
-export const useToolsStore = create<ToolsStore>((set, get) => ({
-  ...initialState,
+// ── Store ───────────────────────────────────────────────────────────────────
 
-  fetch: async (params) => {
-    set({ loading: true, error: null });
-    try {
-      const res = await mockClient.get<AgentTool[]>("/agent-tools", params);
-      set({ data: res.data, meta: res.meta ?? null, loading: false });
-    } catch (e) {
-      set({ error: (e as Error).message, loading: false });
-    }
-  },
+export const useToolsStore = create<ToolsState & ToolsActions>(
+  (set, get) => ({
+    ...initialState,
 
-  create: async (item) => {
-    set({ loading: true, error: null });
-    try {
-      const res = await mockClient.post<AgentTool>("/agent-tools", item);
-      if (res.success) set((s) => ({ data: [res.data, ...s.data], loading: false }));
-      else set({ error: res.message, loading: false });
-    } catch (e) {
-      set({ error: (e as Error).message, loading: false });
-    }
-  },
+    // ── BaseStoreActions ──────────────────────────────────────────────────
 
-  update: async (id, item) => {
-    set({ loading: true, error: null });
-    try {
-      const res = await mockClient.put<AgentTool>(`/agent-tools/${id}`, item);
-      if (res.success)
-        set((s) => ({
-          data: s.data.map((d) => (d.id === id ? { ...d, ...res.data } : d)),
-          loading: false,
-        }));
-      else set({ error: res.message, loading: false });
-    } catch (e) {
-      set({ error: (e as Error).message, loading: false });
-    }
-  },
+    fetch: async (params) => {
+      set({ loading: true, error: null });
+      try {
+        const res = await mockClient.get<AgentTool[]>("/agent-tools", params);
+        set({ data: res.data, meta: res.meta ?? null, loading: false });
+      } catch (e) {
+        set({ error: (e as Error).message, loading: false });
+      }
+    },
 
-  remove: async (id) => {
-    const { data, selectedItem } = get();
-    await mockClient.delete(`/agent-tools/${id}`);
-    set({
-      data: data.filter((d) => d.id !== id),
-      selectedItem: selectedItem?.id === id ? null : selectedItem,
-    });
-  },
+    create: async (item) => {
+      set({ loading: true, error: null });
+      try {
+        const res = await mockClient.post<AgentTool>("/agent-tools", item);
+        if (res.success) set((s) => ({ data: [res.data, ...s.data], loading: false }));
+        else set({ error: res.message, loading: false });
+      } catch (e) {
+        set({ error: (e as Error).message, loading: false });
+      }
+    },
 
-  setSelected: (item) => set({ selectedItem: item }),
+    update: async (id, item) => {
+      set({ loading: true, error: null });
+      try {
+        const res = await mockClient.put<AgentTool>(`/agent-tools/${id}`, item);
+        if (res.success)
+          set((s) => ({
+            data: s.data.map((d) => (d.id === id ? { ...d, ...res.data } : d)),
+            loading: false,
+          }));
+        else set({ error: res.message, loading: false });
+      } catch (e) {
+        set({ error: (e as Error).message, loading: false });
+      }
+    },
 
-  reset: () => set(initialState),
-}));
+    remove: async (id) => {
+      const { data, selectedItem } = get();
+      await mockClient.delete(`/agent-tools/${id}`);
+      set({
+        data: data.filter((d) => d.id !== id),
+        selectedItem: selectedItem?.id === id ? null : selectedItem,
+      });
+    },
+
+    setSelected: (item) => set({ selectedItem: item }),
+
+    reset: () => set({ ...initialState, data: [...agentTools] }),
+
+    // ── ToolsActions ─────────────────────────────────────────────────────
+
+    setFilter: (key, value) =>
+      set((s) => ({
+        filters: { ...s.filters, [key]: value },
+        page: 1,
+      })),
+
+    setSearchQuery: (query) => set({ searchQuery: query, page: 1 }),
+
+    setSortBy: (sort) => set({ sortBy: sort }),
+
+    setPage: (page) => set({ page }),
+
+    setPageSize: (size) => set({ pageSize: size, page: 1 }),
+  })
+);
