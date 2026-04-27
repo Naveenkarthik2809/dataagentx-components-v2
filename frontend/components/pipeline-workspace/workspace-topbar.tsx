@@ -4,7 +4,8 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
-import type { ViewMode, EnvironmentType, NodeType } from "@/lib/pipeline-workspace/types";
+import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
+import type { ViewMode, EnvironmentType, NodeType, SidebarTab } from "@/lib/pipeline-workspace/types";
 
 const envOptions: { value: EnvironmentType; label: string; icon: string }[] = [
   { value: "development", label: "Dev", icon: "code" },
@@ -17,10 +18,19 @@ const nodeTypeItems: { type: NodeType; icon: string; label: string; defaultLabel
   { type: "source-table", icon: "database", label: "Source", defaultLabel: "New Source" },
   { type: "transform", icon: "transform", label: "Transform", defaultLabel: "New Transform" },
   { type: "exposure", icon: "cloud_upload", label: "Target", defaultLabel: "New Target" },
-  { type: "model", icon: "view_in_ar", label: "Model", defaultLabel: "New Model" },
+  { type: "model", icon: "view_in_ar", label: "Semantic Models", defaultLabel: "New Semantic Model" },
   { type: "test", icon: "bug_report", label: "Test", defaultLabel: "New Test" },
   { type: "snapshot", icon: "photo_camera", label: "Snapshot", defaultLabel: "New Snapshot" },
 ];
+
+const nodeTypeToSidebarTab: Partial<Record<NodeType, SidebarTab>> = {
+  "source-table": "source",
+  transform: "transform",
+  exposure: "target",
+  model: "semantic-models",
+  test: "test",
+  snapshot: "snapshot",
+};
 
 export function WorkspaceTopBar() {
   const {
@@ -30,9 +40,9 @@ export function WorkspaceTopBar() {
     branch,
     selectedNodeIds,
     startExecution,
-    setSourceModalOpen,
-    setTransformModalOpen,
-    setTargetModalOpen,
+    setSidebarTab,
+    sidebarOpen,
+    sidebarTab,
     addNode, nodes,
   } = useWorkspaceStore();
 
@@ -62,23 +72,13 @@ export function WorkspaceTopBar() {
     setEditing(false);
   };
 
-  /** When a node-type button is clicked, open the appropriate modal or show coming soon */
-  const handleNodeTypeClick = useCallback((type: NodeType, defaultLabel: string) => {
-    if (type === "source-table") {
-      setSourceModalOpen(true);
-      return;
+  /** When a node-type button is clicked, open the corresponding sidebar tab */
+  const handleNodeTypeClick = useCallback((type: NodeType) => {
+    const tab = nodeTypeToSidebarTab[type];
+    if (tab) {
+      setSidebarTab(tab);
     }
-    if (type === "transform") {
-      setTransformModalOpen(true);
-      return;
-    }
-    if (type === "exposure") {
-      setTargetModalOpen(true);
-      return;
-    }
-    // model, test, snapshot — coming soon
-    showComingSoon(defaultLabel.replace("New ", ""));
-  }, [setSourceModalOpen, setTransformModalOpen, setTargetModalOpen, showComingSoon]);
+  }, [setSidebarTab]);
 
   const selectedCount = selectedNodeIds.size;
 
@@ -88,6 +88,16 @@ export function WorkspaceTopBar() {
       <div className="h-12 flex items-center justify-between px-4 border-b border-outline-variant bg-surface-container-lowest">
         {/* Left section */}
         <div className="flex items-center gap-4">
+          {/* Back to Pipelines */}
+          <button
+            type="button"
+            onClick={() => usePipelineBuilderStore.getState().closePipeline()}
+            className="p-1.5 text-on-surface-variant hover:text-primary transition-colors"
+            aria-label="Back to Pipelines"
+          >
+            <Icon name="arrow_back" size={18} />
+          </button>
+
           {/* View toggle */}
           <div className="flex border border-outline-variant">
             {(["canvas", "file-tree"] as ViewMode[]).map((mode) => (
@@ -199,8 +209,12 @@ export function WorkspaceTopBar() {
           <button
             key={item.type}
             type="button"
-            onClick={() => handleNodeTypeClick(item.type, item.defaultLabel)}
-            className="flex items-center gap-1.5 px-3 py-1 border border-outline-variant bg-surface-container-lowest font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-primary hover:border-primary transition-colors"
+            onClick={() => handleNodeTypeClick(item.type)}
+            className={`flex items-center gap-1.5 px-3 py-1 border border-outline-variant font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+              sidebarOpen && sidebarTab === nodeTypeToSidebarTab[item.type]
+                ? "bg-primary text-on-primary"
+                : "bg-surface-container-lowest text-on-surface-variant hover:text-primary hover:border-primary"
+            }`}
           >
             <Icon name={item.icon} size={14} />
             {item.label}
@@ -210,8 +224,12 @@ export function WorkspaceTopBar() {
         {/* Browse button */}
         <button
           type="button"
-          onClick={() => showComingSoon("Browse")}
-          className="flex items-center gap-1.5 px-3 py-1 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest hover:opacity-90 transition-opacity"
+          onClick={() => setSidebarTab("browse")}
+          className={`flex items-center gap-1.5 px-3 py-1 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+            sidebarOpen && sidebarTab === "browse"
+              ? "bg-primary text-on-primary"
+              : "bg-primary text-on-primary hover:opacity-90"
+          }`}
         >
           <Icon name="add" size={14} />
           Browse

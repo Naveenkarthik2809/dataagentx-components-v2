@@ -344,3 +344,5 @@ joined_data AS (
 )
 
 SELECT * FROM joined_data;`;
+
+

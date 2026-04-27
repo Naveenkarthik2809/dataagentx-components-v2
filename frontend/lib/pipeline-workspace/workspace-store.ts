@@ -16,6 +16,7 @@ import type {
   EnvironmentType,
   LoadType,
   ColumnMapping,
+  SidebarTab,
 } from "./types";
 import {
   defaultNodes,
@@ -88,9 +89,6 @@ interface WorkspaceState {
   viewMode: ViewMode;
   inspectorOpen: boolean;
   inspectorNodeId: string | null;
-  sourceModalOpen: boolean;
-  transformModalOpen: boolean;
-  targetModalOpen: boolean;
   destinationModalOpen: boolean;
   columnMapperOpen: boolean;
   runnerOpen: boolean;
@@ -100,6 +98,8 @@ interface WorkspaceState {
   runnerElapsed: number;
   showOnboarding: boolean;
   showMinimap: boolean;
+  sidebarOpen: boolean;
+  sidebarTab: SidebarTab | null;
 
   // File navigation
   pendingFileNavigation: string | null;
@@ -140,13 +140,12 @@ interface WorkspaceActions {
   // UI toggles
   setViewMode: (mode: ViewMode) => void;
   toggleInspector: (nodeId?: string) => void;
-  setSourceModalOpen: (open: boolean) => void;
-  setTransformModalOpen: (open: boolean) => void;
-  setTargetModalOpen: (open: boolean) => void;
   setDestinationModalOpen: (open: boolean) => void;
   setColumnMapperOpen: (open: boolean) => void;
   setShowMinimap: (show: boolean) => void;
   setShowOnboarding: (show: boolean) => void;
+  setSidebarTab: (tab: SidebarTab) => void;
+  closeSidebar: () => void;
   navigateToFile: (fileName: string) => void;
 
   // Canvas navigation
@@ -200,9 +199,6 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   viewMode: "canvas",
   inspectorOpen: false,
   inspectorNodeId: null,
-  sourceModalOpen: false,
-  transformModalOpen: false,
-  targetModalOpen: false,
   destinationModalOpen: false,
   columnMapperOpen: false,
   runnerOpen: false,
@@ -212,6 +208,8 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   runnerElapsed: 0,
   showOnboarding: false,
   showMinimap: true,
+  sidebarOpen: false,
+  sidebarTab: null,
   pendingFileNavigation: null,
   execution: null,
 
@@ -348,16 +346,21 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       if (s.inspectorNodeId === nodeId && s.inspectorOpen) {
         return { inspectorOpen: false, inspectorNodeId: null };
       }
-      return { inspectorOpen: true, inspectorNodeId: nodeId };
+      return { inspectorOpen: true, inspectorNodeId: nodeId, sidebarOpen: false, sidebarTab: null };
     }),
 
-  setSourceModalOpen: (open) => set({ sourceModalOpen: open }),
-  setTransformModalOpen: (open) => set({ transformModalOpen: open }),
-  setTargetModalOpen: (open) => set({ targetModalOpen: open }),
   setDestinationModalOpen: (open) => set({ destinationModalOpen: open }),
   setColumnMapperOpen: (open) => set({ columnMapperOpen: open }),
   setShowMinimap: (show) => set({ showMinimap: show }),
   setShowOnboarding: (show) => set({ showOnboarding: show }),
+  setSidebarTab: (tab) =>
+    set((s) => {
+      if (s.sidebarTab === tab && s.sidebarOpen) {
+        return { sidebarOpen: false, sidebarTab: null };
+      }
+      return { sidebarOpen: true, sidebarTab: tab, inspectorOpen: false, inspectorNodeId: null };
+    }),
+  closeSidebar: () => set({ sidebarOpen: false, sidebarTab: null }),
   navigateToFile: (fileName) => set({ viewMode: "file-tree", pendingFileNavigation: fileName, inspectorOpen: false, inspectorNodeId: null }),
 
   panCanvas: (dx, dy) =>
