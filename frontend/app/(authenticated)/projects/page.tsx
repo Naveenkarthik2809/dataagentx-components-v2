@@ -1,17 +1,17 @@
 "use client";
 
-import { useMemo, useState, useCallback } from "react";
+import { useMemo, useCallback } from "react";
 import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { Icon } from "@/components/ui/icon";
 import { Pagination } from "@/components/ui/pagination";
 import { ProjectsSearchFilterBar } from "@/components/projects/search-filter-bar";
 import { ProjectCard } from "@/components/projects/project-card";
-import { CreateProjectModal } from "@/components/projects/create-project-modal";
 import { useProjectsStore } from "@/stores/projects-store";
+import { useCreateProjectStore } from "@/stores/create-project-store";
 import type { Project } from "@/lib/mock/generators";
 
 export default function ProjectsPage() {
-  const [modalOpen, setModalOpen] = useState(false);
+  const openCreateProject = useCreateProjectStore((s) => s.open);
 
   const data = useProjectsStore((s) => s.data);
   const searchQuery = useProjectsStore((s) => s.searchQuery);
@@ -104,7 +104,7 @@ export default function ProjectsPage() {
         </h1>
         <button
           type="button"
-          onClick={() => setModalOpen(true)}
+          onClick={() => openCreateProject()}
           className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2.5 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
         >
           <Icon name="add" size={20} />
@@ -138,8 +138,6 @@ export default function ProjectsPage() {
         onPageChange={handlePageChange}
         onPageSizeChange={handlePageSizeChange}
       />
-
-      <CreateProjectModal open={modalOpen} onClose={() => setModalOpen(false)} />
     </div>
   );
 }
