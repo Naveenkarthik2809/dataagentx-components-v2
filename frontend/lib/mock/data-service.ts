@@ -50,6 +50,8 @@ const routes: Record<string, RouteHandler> = {
   // Models section
   "/api/v1/models/schemas": (p) => paginate(gen.schemas, p),
   "/api/v1/models/contracts": (p) => paginate(gen.contracts, p),
+  "/api/v1/models/domain-models": (p) => paginate(gen.domainModels, p),
+  "/api/v1/models/domain-models/:id": (p) => findById(gen.domainModels, p),
 
   // Pipelines section
   "/api/v1/pipelines": (p) => paginate(gen.pipelines, p),

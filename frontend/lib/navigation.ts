@@ -57,6 +57,7 @@ export const navigationItems: NavItem[] = [
       { label: "Contracts", href: "/models/contracts", resource: "models.contracts" },
       { label: "Semantic", href: "/models/semantic", resource: "models.semantic" },
       { label: "Lineage", href: "/models/lineage", resource: "models.lineage" },
+      { label: "Domain Models", href: "/models/domain-models", resource: "models.domain-models" },
     ],
   },
   {
