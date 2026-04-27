@@ -9,6 +9,7 @@ import {
   suggestedQueries,
   historicalContexts,
 } from "@/lib/mock/generators/copilot";
+import { ProjectNavigatorIcon } from "@/components/project-navigator/project-navigator-icon";
 
 const STORAGE_KEY = "dataagentx-copilot-collapsed";
 
@@ -26,7 +27,8 @@ export function AICopilotDrawer() {
 
   if (collapsed) {
     return (
-      <aside className="fixed top-[var(--topbar-height)] right-0 bottom-0 w-12 z-20 flex flex-col items-center pt-3 bg-surface-container border-l border-outline-variant">
+      <aside className="fixed top-[var(--topbar-height)] right-0 bottom-0 w-12 z-20 flex flex-col items-center pt-3 gap-2 bg-surface-container border-l border-outline-variant">
+        <ProjectNavigatorIcon />
         <button
           onClick={handleToggle}
           className="p-1.5 hover:bg-surface-dim transition-colors"

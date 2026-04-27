@@ -28,3 +28,12 @@ export {
   suggestedQueries, historicalContexts,
   type SuggestedQuery, type HistoricalContext,
 } from "./copilot";
+export {
+  navigatorPipelines, navigatorAgents, navigatorAIModels, navigatorSemanticModels, navigatorDataSources,
+  type NavigatorPipeline, type NavigatorPipelineNode, type NavigatorAgent, type NavigatorAIModel,
+  type NavigatorSemanticModel, type NavigatorDataSource,
+} from "./project-navigator";
+export {
+  projects,
+  type Project, type ProjectDetailTab, type ResourceDrawerItem,
+} from "./projects";

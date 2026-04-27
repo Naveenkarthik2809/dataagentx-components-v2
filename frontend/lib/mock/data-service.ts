@@ -92,6 +92,10 @@ const routes: Record<string, RouteHandler> = {
   // Copilot
   "/api/v1/copilot/suggestions": () => ({ data: gen.suggestedQueries }),
   "/api/v1/copilot/history": (p) => paginate(gen.historicalContexts, p),
+
+  // Projects section
+  "/api/v1/projects": (p) => paginate(gen.projects, p),
+  "/api/v1/projects/:id": (p) => findById(gen.projects, p),
 };
 
 /**
