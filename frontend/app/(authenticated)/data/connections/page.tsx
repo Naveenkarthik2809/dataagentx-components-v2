@@ -1,18 +1,17 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { Icon } from "@/components/ui/icon";
 import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
 import { Pagination } from "@/components/ui/pagination";
 import { PermissionGate } from "@/components/ui/permission-gate";
 import { SourcesSearchFilterBar } from "@/components/data/sources-search-filter-bar";
+import { DataPreviewDrawer } from "@/components/data/data-preview-drawer";
 import { useDataSourcesStore } from "@/stores/data-sources-store";
-import { useRouter } from "next/navigation";
+import type { Source } from "@/lib/mock/generators";
 
-export default function SourcesPage() {
-  const router = useRouter();
-
+export default function ConnectionsPage() {
   const data = useDataSourcesStore((s) => s.data);
   const searchQuery = useDataSourcesStore((s) => s.searchQuery);
   const filters = useDataSourcesStore((s) => s.filters);
@@ -23,17 +22,25 @@ export default function SourcesPage() {
   const setPageSize = useDataSourcesStore((s) => s.setPageSize);
   const remove = useDataSourcesStore((s) => s.remove);
 
-  // Client-side filter pipeline: search → categorical filters → sort
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewSource, setPreviewSource] = useState<Source | null>(null);
+
+  const openPreview = useCallback((source: Source) => {
+    setPreviewSource(source);
+    setPreviewOpen(true);
+  }, []);
+
+  const closePreview = useCallback(() => {
+    setPreviewOpen(false);
+  }, []);
+
   const filteredSorted = useMemo(() => {
     let result = [...data];
 
-    // 1. Search filter (name, case-insensitive)
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
       result = result.filter((s) => s.name.toLowerCase().includes(q));
     }
-
-    // 2. Categorical filters
     if (filters.status && filters.status !== "all") {
       result = result.filter((s) => s.status === filters.status);
     }
@@ -44,7 +51,6 @@ export default function SourcesPage() {
       result = result.filter((s) => s.owner === filters.owner);
     }
 
-    // 3. Sort
     result.sort((a, b) => {
       switch (sortBy) {
         case "nameAsc":
@@ -62,7 +68,6 @@ export default function SourcesPage() {
     return result;
   }, [data, searchQuery, filters, sortBy]);
 
-  // 4. Pagination slice
   const paginatedData = useMemo(() => {
     const start = (page - 1) * pageSize;
     return filteredSorted.slice(start, start + pageSize);
@@ -80,15 +85,14 @@ export default function SourcesPage() {
 
       <div className="flex items-center justify-between mb-6">
         <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface">
-          Sources
+          Connections
         </h1>
         <button
           type="button"
-          onClick={() => router.push("/data/sources")}
           className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2.5 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
         >
           <Icon name="add" size={20} />
-          New Source
+          New Connection
         </button>
       </div>
 
@@ -104,31 +108,25 @@ export default function SourcesPage() {
 
       <SourcesSearchFilterBar />
 
-      {/* Section header */}
       <h2 className="border-l-4 border-primary pl-3 py-2 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface mb-4">
-        Active Sources
+        Active Connections
       </h2>
 
       {filteredSorted.length === 0 ? (
         <div className="text-center py-12 text-on-surface-variant font-body text-[length:var(--text-body-md)]">
-          No sources match the current criteria.
+          No connections match the current criteria.
         </div>
       ) : (
         <>
-          {/* Card grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-4">
             {paginatedData.map((source) => (
               <div
                 key={source.id}
-                className={`bg-surface-container-lowest p-5 flex flex-col gap-3 hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform cursor-pointer ${
+                className={`bg-surface-container-lowest p-5 flex flex-col gap-3 ${
                   source.status === "failed"
-                    ? "border border-error-container hover:border-error shadow-[var(--shadow-error)]"
+                    ? "border border-error-container shadow-[var(--shadow-error)]"
                     : "shadow-brutalist"
                 }`}
-                onClick={() => router.push(`/data/sources/${source.id}`)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => { if (e.key === "Enter") router.push(`/data/sources/${source.id}`); }}
               >
                 <div className="flex items-center justify-between">
                   <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
@@ -151,13 +149,12 @@ export default function SourcesPage() {
                 </div>
 
                 {/* Action buttons */}
-                <div className="flex gap-2 mt-auto pt-2 border-t border-outline-variant/50">
+                <div className="flex items-center gap-2 mt-auto pt-2 border-t border-outline-variant/50">
                   <PermissionGate resource="data.sources" action="edit">
                     <button
                       type="button"
-                      onClick={(e) => { e.stopPropagation(); }}
                       className="p-1.5 text-on-surface-variant hover:text-primary transition-colors"
-                      aria-label="Edit source"
+                      aria-label="Edit connection"
                     >
                       <Icon name="edit" size={16} />
                     </button>
@@ -165,9 +162,9 @@ export default function SourcesPage() {
                   <PermissionGate resource="data.sources" action="delete">
                     <button
                       type="button"
-                      onClick={(e) => { e.stopPropagation(); remove(source.id); }}
+                      onClick={() => remove(source.id)}
                       className="p-1.5 text-on-surface-variant hover:text-error transition-colors"
-                      aria-label="Delete source"
+                      aria-label="Delete connection"
                     >
                       <Icon name="delete" size={16} />
                     </button>
@@ -175,20 +172,28 @@ export default function SourcesPage() {
                   <PermissionGate resource="data.sources" action="execute">
                     <button
                       type="button"
-                      onClick={(e) => { e.stopPropagation(); }}
                       className="p-1.5 text-on-surface-variant hover:text-primary transition-colors"
-                      aria-label="Sync source"
+                      aria-label="Sync connection"
                     >
                       <Icon name="sync" size={16} />
                     </button>
                   </PermissionGate>
+
+                  {/* Preview button */}
+                  <button
+                    type="button"
+                    onClick={() => openPreview(source)}
+                    className="ml-auto flex items-center gap-1 px-2.5 py-1 bg-surface-container-high text-on-surface-variant font-label text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-surface-dim hover:text-on-surface transition-colors"
+                    aria-label={`Preview data for ${source.name}`}
+                  >
+                    <Icon name="visibility" size={14} />
+                    Preview
+                  </button>
                 </div>
               </div>
             ))}
-
           </div>
 
-          {/* Pagination */}
           <Pagination
             page={page}
             pageSize={pageSize}
@@ -199,6 +204,12 @@ export default function SourcesPage() {
         </>
       )}
 
+      <DataPreviewDrawer
+        open={previewOpen}
+        onClose={closePreview}
+        title={previewSource?.name ?? ""}
+        filterKey={previewSource?.connectorType ?? ""}
+      />
     </div>
   );
 }
