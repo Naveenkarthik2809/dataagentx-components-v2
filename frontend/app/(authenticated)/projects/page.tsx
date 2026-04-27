@@ -116,7 +116,7 @@ export default function ProjectsPage() {
       <BreadcrumbNav />
       <div className="flex items-center justify-between mb-6">
         <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface">
-          Projects
+          Workspaces
         </h1>
         <button
           type="button"
@@ -124,7 +124,7 @@ export default function ProjectsPage() {
           className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2.5 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
         >
           <Icon name="add" size={20} />
-          New Project
+          New Workspace
         </button>
       </div>
 
@@ -144,7 +144,7 @@ export default function ProjectsPage() {
 
       {paginatedData.length === 0 && (
         <div className="text-center py-12 text-on-surface-variant font-body text-[length:var(--text-body-md)]">
-          No projects found matching your criteria.
+          No workspaces found matching your criteria.
         </div>
       )}
 

@@ -16,7 +16,7 @@ export interface NavItem {
 }
 
 /** Index of the first "System" section (Operations) — used for divider rendering. */
-export const SYSTEM_DIVIDER_INDEX = 9;
+export const SYSTEM_DIVIDER_INDEX = 8;
 
 export const navigationItems: NavItem[] = [
   {
@@ -29,6 +29,16 @@ export const navigationItems: NavItem[] = [
       { label: "Welcome", href: "/overview/welcome", resource: "overview.welcome" },
       { label: "Dashboard", href: "/overview/dashboard", resource: "overview.dashboard" },
       { label: "Workspace Setup", href: "/overview/workspace-setup", resource: "overview.workspace-setup" },
+    ],
+  },
+  {
+    label: "Workspaces",
+    icon: "folder_special",
+    href: "/projects",
+    section: "projects",
+    resource: "projects.*",
+    children: [
+      { label: "All Workspaces", href: "/projects", resource: "projects.list" },
     ],
   },
   {
@@ -45,19 +55,24 @@ export const navigationItems: NavItem[] = [
     ],
   },
   {
-    label: "Models",
-    icon: "account_tree",
-    href: "/models/objects",
+    label: "Semantic Models",
+    icon: "schema",
+    href: "/models/semantic",
     section: "models",
     resource: "models.*",
     children: [
-      { label: "Objects", href: "/models/objects", resource: "models.objects" },
-      { label: "Relationships", href: "/models/relationships", resource: "models.relationships" },
-      { label: "Schema", href: "/models/schema", resource: "models.schema" },
-      { label: "Contracts", href: "/models/contracts", resource: "models.contracts" },
-      { label: "Semantic", href: "/models/semantic", resource: "models.semantic" },
-      { label: "Lineage", href: "/models/lineage", resource: "models.lineage" },
-      { label: "Domain Models", href: "/models/domain-models", resource: "models.domain-models" },
+      { label: "Dashboard", href: "/models/semantic", resource: "models.semantic" },
+      { label: "Builder", href: "/models/semantic/builder", resource: "models.semantic" },
+    ],
+  },
+  {
+    label: "Domain Models",
+    icon: "category",
+    href: "/models/domain-models",
+    section: "models",
+    resource: "models.*",
+    children: [
+      { label: "All Models", href: "/models/domain-models", resource: "models.domain-models" },
     ],
   },
   {
@@ -84,17 +99,8 @@ export const navigationItems: NavItem[] = [
       { label: "RAG", href: "/agents/rag", resource: "agents.rag" },
       { label: "Tools", href: "/agents/tools", resource: "agents.tools" },
       { label: "Monitoring", href: "/agents/monitoring", resource: "agents.monitoring" },
-    ],
-  },
-  {
-    label: "AI Models",
-    icon: "psychology",
-    href: "/ai-models/registry",
-    section: "ai-models",
-    resource: "ai-models.*",
-    children: [
-      { label: "Registry", href: "/ai-models/registry", resource: "ai-models.registry" },
-      { label: "Evaluation", href: "/ai-models/evaluation", resource: "ai-models.evaluation" },
+      { label: "AI Models – Registry", href: "/ai-models/registry", resource: "ai-models.registry" },
+      { label: "AI Models – Evaluation", href: "/ai-models/evaluation", resource: "ai-models.evaluation" },
     ],
   },
   {
@@ -111,33 +117,7 @@ export const navigationItems: NavItem[] = [
       { label: "Insights", href: "/reports/insights", resource: "reports.insights" },
     ],
   },
-  {
-    label: "Rules",
-    icon: "rule",
-    href: "/rules/library",
-    section: "rules",
-    resource: "rules.*",
-    children: [
-      { label: "Library", href: "/rules/library", resource: "rules.library" },
-      { label: "Builder", href: "/rules/builder", resource: "rules.builder" },
-      { label: "Attachments", href: "/rules/attachments", resource: "rules.attachments" },
-      { label: "Monitoring", href: "/rules/monitoring", resource: "rules.monitoring" },
-      { label: "Policies", href: "/rules/policies", resource: "rules.policies" },
-      { label: "Governance", href: "/rules/governance", resource: "rules.governance" },
-      { label: "Simulation", href: "/rules/simulation", resource: "rules.simulation" },
-    ],
-  },
   // ── System section ──
-  {
-    label: "Projects",
-    icon: "folder_special",
-    href: "/projects",
-    section: "projects",
-    resource: "projects.*",
-    children: [
-      { label: "All Projects", href: "/projects", resource: "projects.list" },
-    ],
-  },
   {
     label: "Operations",
     icon: "settings_applications",

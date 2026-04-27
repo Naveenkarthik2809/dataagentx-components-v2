@@ -48,8 +48,6 @@ const routes: Record<string, RouteHandler> = {
   "/api/v1/data/relationships": (p) => paginate(gen.relationships, p),
 
   // Models section
-  "/api/v1/models/schemas": (p) => paginate(gen.schemas, p),
-  "/api/v1/models/contracts": (p) => paginate(gen.contracts, p),
   "/api/v1/models/domain-models": (p) => paginate(gen.domainModels, p),
   "/api/v1/models/domain-models/:id": (p) => findById(gen.domainModels, p),
 
@@ -75,10 +73,6 @@ const routes: Record<string, RouteHandler> = {
   "/api/v1/reports": (p) => paginate(gen.reports, p),
   "/api/v1/reports/dashboards": (p) => paginate(gen.dashboards, p),
   "/api/v1/reports/charts": () => ({ data: gen.chartData }),
-
-  // Rules section
-  "/api/v1/rules": (p) => paginate(gen.rules, p),
-  "/api/v1/rules/policies": (p) => paginate(gen.policies, p),
 
   // Operations section
   "/api/v1/operations/alerts": (p) => paginate(gen.alerts, p),
