@@ -29,6 +29,8 @@ const emptyForm = {
   expression: "",
 };
 
+const LINE_NUMBERS = Array.from({ length: 20 }, (_, i) => i + 1);
+
 export default function SemanticWizardMetricsPage() {
   const wizardModelId = useSemanticModelStore((s) => s.wizardModelId);
   const wizardActive = useSemanticModelStore((s) => s.wizardActive);
@@ -47,6 +49,8 @@ export default function SemanticWizardMetricsPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [search, setSearch] = useState("");
+  const [previewOpen, setPreviewOpen] = useState(true);
+  const [editorHover, setEditorHover] = useState(false);
 
   useEffect(() => {
     if (!wizardActive || !id) return;
@@ -89,10 +93,7 @@ export default function SemanticWizardMetricsPage() {
     if (selectedId) {
       updateMetric(id, selectedId, { ...form });
     } else {
-      const newMetric: Metric = {
-        id: `sm-metric-${Date.now()}`,
-        ...form,
-      };
+      const newMetric: Metric = { id: `sm-metric-${Date.now()}`, ...form };
       addMetric(id, newMetric);
     }
     resetForm();
@@ -106,6 +107,10 @@ export default function SemanticWizardMetricsPage() {
     [id, selectedId, removeMetric, resetForm],
   );
 
+  const handleCopy = useCallback(() => {
+    navigator.clipboard.writeText(form.expression);
+  }, [form.expression]);
+
   if (!model) return <div className="p-8 text-on-surface-variant">Loading...</div>;
 
   return (
@@ -115,55 +120,50 @@ export default function SemanticWizardMetricsPage() {
       </div>
       <div className="flex-1 overflow-y-auto">
         <div className="p-[var(--content-padding)]">
-          <div className="grid grid-cols-12 gap-6">
-            {/* Left: Metrics List */}
-            <div className="col-span-3">
-              <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)]">
+          <div className="flex gap-6">
+            {/* ── Left Sidebar (w-72) ── */}
+            <aside className="w-72 shrink-0">
+              <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
                 <div className="p-4 border-b border-outline-variant/15">
                   <div className="flex items-center justify-between mb-3">
-                    <h3 className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface">
+                    <h3 className="font-headline font-bold text-sm uppercase text-on-surface">
                       Defined Metrics
                     </h3>
                     <button
                       type="button"
                       onClick={handleAdd}
-                      className="bg-primary text-on-primary font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest px-3 py-1.5 shadow-brutalist flex items-center gap-1"
+                      className="w-8 h-8 flex items-center justify-center bg-primary text-on-primary shadow-[2px_2px_0px_0px_rgba(196,197,216,0.3)]"
                     >
-                      <Icon name="add" size={16} /> Add
+                      <Icon name="add" size={18} />
                     </button>
                   </div>
-                  <input
-                    type="text"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search metrics..."
-                    className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
-                  />
+                  <div className="relative">
+                    <Icon name="search" size={16} className="absolute left-2 top-1/2 -translate-y-1/2 text-on-surface-variant" />
+                    <input
+                      type="text"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder="Filter metrics..."
+                      className="w-full bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm pl-8 pr-2 py-2 outline-none transition-colors"
+                    />
+                  </div>
                 </div>
-                <div className="p-3 flex flex-col gap-2">
+                <div className="p-3 flex flex-col gap-2 max-h-[calc(100vh-340px)] overflow-y-auto">
                   {filtered.map((m) => (
                     <button
                       key={m.id}
                       type="button"
                       onClick={() => handleSelect(m)}
-                      className={`w-full text-left p-3 border transition-colors ${
+                      className={`w-full text-left p-3 transition-colors ${
                         selectedId === m.id
                           ? "border-l-4 border-primary bg-surface-container-high"
-                          : "border-outline-variant/15 bg-surface-container-lowest hover:border-outline-variant/40"
+                          : "border border-outline-variant/15 border-l-4 border-l-transparent hover:bg-surface-container-low"
                       }`}
                     >
-                      <div className="flex items-center gap-2 mb-1">
-                        <Icon name="functions" size={16} className="text-primary" />
-                        <span className="font-bold text-sm text-on-surface">{m.name}</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
-                          {m.entity}
-                        </span>
-                        <span className="bg-primary/10 text-primary px-1.5 py-0.5 font-label text-[10px] uppercase tracking-widest">
-                          {m.aggregation}
-                        </span>
-                      </div>
+                      <span className="font-label font-bold text-sm text-on-surface block">{m.name}</span>
+                      <span className="font-label text-xs uppercase tracking-widest text-on-surface-variant">
+                        {m.entity} · {m.aggregation}
+                      </span>
                     </button>
                   ))}
                   {filtered.length === 0 && (
@@ -176,54 +176,52 @@ export default function SemanticWizardMetricsPage() {
                   )}
                 </div>
               </div>
-            </div>
+            </aside>
 
-            {/* Right: Editor */}
-            <div className="col-span-9 flex flex-col gap-6">
+            {/* ── Main Content ── */}
+            <div className="flex-1 min-w-0 flex flex-col gap-6">
               {/* Editor Header */}
-              <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)] p-6">
-                <div className="flex items-center justify-between mb-4">
-                  <div className="flex items-center gap-3 flex-1">
-                    <input
-                      type="text"
-                      value={form.name}
-                      onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-                      placeholder="Metric Name"
-                      className="bg-transparent border-0 border-b-2 border-outline focus:border-primary text-on-surface font-headline text-[length:var(--text-title-lg)] p-1 outline-none transition-colors flex-1"
-                    />
-                    {form.entity && (
-                      <span className="bg-surface-container-high px-2 py-1 font-label text-[10px] uppercase tracking-widest text-on-surface-variant shrink-0">
-                        {form.entity}
-                      </span>
-                    )}
+              <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)] p-6">
+                <div className="flex items-center gap-4 mb-4">
+                  <div className="w-10 h-10 flex items-center justify-center bg-primary/10 text-primary shrink-0">
+                    <Icon name="functions" size={22} />
                   </div>
-                  <div className="flex gap-2 shrink-0 ml-4">
-                    <button
-                      type="button"
-                      className="border border-outline-variant/15 text-on-surface font-label text-[length:var(--text-label-sm)] uppercase tracking-widest px-4 py-2 hover:bg-surface-container-low transition-colors flex items-center gap-2"
-                    >
-                      <Icon name="check_circle" size={16} /> Validate
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSave}
-                      className="bg-primary text-on-primary font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest px-5 py-2 shadow-brutalist"
-                    >
-                      Save Metric
-                    </button>
-                  </div>
+                  <input
+                    type="text"
+                    value={form.name}
+                    onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+                    placeholder="Metric Name"
+                    className="bg-transparent border-0 border-b-2 border-outline focus:border-primary text-on-surface font-headline text-2xl font-bold p-1 outline-none transition-colors flex-1"
+                  />
+                  {form.entity && (
+                    <span className="bg-surface-container-high px-2 py-1 font-label text-[10px] uppercase tracking-widest text-on-surface-variant shrink-0">
+                      {form.entity}
+                    </span>
+                  )}
+                  <span className="text-on-surface-variant text-xs shrink-0">Last modified: just now</span>
+                  <button
+                    type="button"
+                    className="border border-outline-variant/15 text-on-surface font-label text-sm uppercase tracking-widest px-4 py-2 hover:bg-surface-container-low transition-colors flex items-center gap-2"
+                  >
+                    <Icon name="check_circle" size={16} /> Validate
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSave}
+                    className="bg-primary text-on-primary font-label text-sm uppercase tracking-widest px-5 py-2 shadow-[2px_2px_0px_0px_rgba(196,197,216,0.3)] font-bold"
+                  >
+                    Save Metric
+                  </button>
                 </div>
 
                 {/* Properties Bar */}
-                <div className="grid grid-cols-3 gap-4">
-                  <div>
-                    <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">
-                      Entity
-                    </label>
+                <div className="flex items-center gap-4 bg-surface p-3">
+                  <div className="flex-1">
+                    <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Entity</label>
                     <select
                       value={form.entity}
                       onChange={(e) => setForm((p) => ({ ...p, entity: e.target.value }))}
-                      className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
+                      className="w-full appearance-none bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
                     >
                       <option value="">Select entity...</option>
                       {MOCK_ENTITIES.map((e) => (
@@ -231,28 +229,24 @@ export default function SemanticWizardMetricsPage() {
                       ))}
                     </select>
                   </div>
-                  <div>
-                    <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">
-                      Aggregation
-                    </label>
+                  <div className="flex-1">
+                    <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Aggregation</label>
                     <select
                       value={form.aggregation}
                       onChange={(e) => setForm((p) => ({ ...p, aggregation: e.target.value as AggregationType }))}
-                      className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
+                      className="w-full appearance-none bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
                     >
                       {AGGREGATIONS.map((a) => (
                         <option key={a} value={a}>{a}</option>
                       ))}
                     </select>
                   </div>
-                  <div>
-                    <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">
-                      Data Type
-                    </label>
+                  <div className="flex-1">
+                    <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Data Type</label>
                     <select
                       value={form.dataType}
                       onChange={(e) => setForm((p) => ({ ...p, dataType: e.target.value as MetricDataType }))}
-                      className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
+                      className="w-full appearance-none bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
                     >
                       {DATA_TYPES.map((d) => (
                         <option key={d} value={d}>{d.charAt(0).toUpperCase() + d.slice(1)}</option>
@@ -262,56 +256,85 @@ export default function SemanticWizardMetricsPage() {
                 </div>
               </div>
 
-              {/* Code Editor */}
-              <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)]">
-                <div className="p-3 border-b border-outline-variant/15 flex items-center gap-2">
-                  <Icon name="code" size={16} className="text-on-surface-variant" />
-                  <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-                    Expression Editor
-                  </span>
+              {/* Dark Code Editor */}
+              <div
+                className="border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)] relative"
+                onMouseEnter={() => setEditorHover(true)}
+                onMouseLeave={() => setEditorHover(false)}
+              >
+                <div className="flex">
+                  {/* Line numbers gutter */}
+                  <div className="bg-[#252526] text-[#858585] text-right select-none py-4 px-3 font-mono text-sm leading-6 shrink-0">
+                    {LINE_NUMBERS.map((n) => (
+                      <div key={n}>{n}</div>
+                    ))}
+                  </div>
+                  {/* Editor area */}
+                  <div className="flex-1 relative">
+                    <textarea
+                      value={form.expression}
+                      onChange={(e) => setForm((p) => ({ ...p, expression: e.target.value }))}
+                      placeholder={"-- Define your metric expression\n-- e.g. SUM(orders.revenue_amount) * (1 + tax_rate)"}
+                      className="w-full bg-[#1E1E1E] text-[#cdd6f4] font-mono text-sm p-4 outline-none min-h-[480px] border-0 resize-none leading-6"
+                      spellCheck={false}
+                    />
+                    {/* Floating buttons on hover */}
+                    {editorHover && (
+                      <div className="absolute top-3 right-3 flex gap-2">
+                        <button
+                          type="button"
+                          onClick={handleCopy}
+                          className="bg-[#252526] text-[#858585] hover:text-white px-2 py-1 text-xs font-mono border border-[#3e3e42] transition-colors"
+                        >
+                          Copy
+                        </button>
+                        <button
+                          type="button"
+                          className="bg-[#252526] text-[#858585] hover:text-white px-2 py-1 text-xs font-mono border border-[#3e3e42] transition-colors"
+                        >
+                          Format
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
-                <textarea
-                  value={form.expression}
-                  onChange={(e) => setForm((p) => ({ ...p, expression: e.target.value }))}
-                  placeholder="-- Define your metric expression&#10;-- e.g. SUM(orders.revenue_amount) * (1 + tax_rate)"
-                  className="w-full bg-[#1e1e2e] text-[#cdd6f4] font-mono text-sm p-4 outline-none min-h-[200px] border-0"
-                />
               </div>
 
-              {/* Data Preview */}
+              {/* Data Preview (collapsible) */}
               <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)]">
-                <div className="p-3 border-b border-outline-variant/15 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPreviewOpen((p) => !p)}
+                  className="w-full p-3 border-b border-outline-variant/15 flex items-center gap-2 hover:bg-surface-container-low transition-colors"
+                >
+                  <Icon name={previewOpen ? "expand_less" : "expand_more"} size={16} className="text-on-surface-variant" />
                   <Icon name="preview" size={16} className="text-on-surface-variant" />
-                  <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+                  <span className="font-label text-xs uppercase tracking-widest text-on-surface-variant">
                     Data Preview
                   </span>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full">
-                    <thead>
-                      <tr className="border-b border-outline-variant/15">
-                        <th className="text-left p-3 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-                          Entity ID
-                        </th>
-                        <th className="text-left p-3 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-                          Base Amount
-                        </th>
-                        <th className="text-left p-3 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-                          Calculated Result
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {MOCK_PREVIEW.map((row) => (
-                        <tr key={row.entityId} className="border-b border-outline-variant/10 hover:bg-surface-container-low transition-colors">
-                          <td className="p-3 font-mono text-sm text-on-surface">{row.entityId}</td>
-                          <td className="p-3 font-mono text-sm text-on-surface-variant">{row.baseAmount}</td>
-                          <td className="p-3 font-mono text-sm text-primary font-bold">{row.result}</td>
+                </button>
+                {previewOpen && (
+                  <div className="overflow-x-auto">
+                    <table className="w-full">
+                      <thead>
+                        <tr className="border-b border-outline-variant/15">
+                          <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Entity ID</th>
+                          <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Base Amount</th>
+                          <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Calculated Result</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody>
+                        {MOCK_PREVIEW.map((row) => (
+                          <tr key={row.entityId} className="border-b border-outline-variant/10 hover:bg-surface-container-low transition-colors">
+                            <td className="p-3 font-mono text-sm text-on-surface">{row.entityId}</td>
+                            <td className="p-3 font-mono text-sm text-on-surface-variant">{row.baseAmount}</td>
+                            <td className="p-3 font-mono text-sm text-primary font-bold">{row.result}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
             </div>
           </div>
