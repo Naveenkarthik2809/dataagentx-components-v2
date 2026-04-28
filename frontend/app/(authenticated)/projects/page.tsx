@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { Icon } from "@/components/ui/icon";
+import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { WorkspaceSetupForm } from "@/components/workspaces/workspace-setup-form";
 import { WorkspaceCard } from "@/components/workspaces/workspace-card";
-import { useWorkspaceSetupStore } from "@/stores/workspace-store";
+import { useWorkspaceSetupStore, type Workspace } from "@/stores/workspace-store";
 
 export default function ProjectsPage() {
   const workspaces = useWorkspaceSetupStore((s) => s.workspaces);
@@ -15,6 +16,16 @@ export default function ProjectsPage() {
   const closeSetupForm = useWorkspaceSetupStore((s) => s.closeSetupForm);
   const startEdit = useWorkspaceSetupStore((s) => s.startEdit);
   const cancelEdit = useWorkspaceSetupStore((s) => s.cancelEdit);
+  const removeWorkspace = useWorkspaceSetupStore((s) => s.removeWorkspace);
+
+  const [deleteTarget, setDeleteTarget] = useState<Workspace | null>(null);
+
+  const handleDeleteConfirm = useCallback(() => {
+    if (deleteTarget) {
+      removeWorkspace(deleteTarget.id);
+      setDeleteTarget(null);
+    }
+  }, [deleteTarget, removeWorkspace]);
 
   // Always land on listing when navigating to this page
   useEffect(() => {
@@ -87,6 +98,7 @@ export default function ProjectsPage() {
               key={ws.id}
               workspace={ws}
               onEdit={() => startEdit(ws)}
+              onDelete={() => setDeleteTarget(ws)}
             />
           ))}
         </div>
@@ -106,6 +118,16 @@ export default function ProjectsPage() {
           </button>
         </div>
       )}
+
+      <ConfirmationDialog
+        open={!!deleteTarget}
+        title="Delete Workspace"
+        message={`Are you sure you want to permanently delete "${deleteTarget?.name}"? This action cannot be undone.`}
+        confirmLabel="Delete"
+        variant="danger"
+        onConfirm={handleDeleteConfirm}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

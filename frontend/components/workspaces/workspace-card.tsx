@@ -14,9 +14,10 @@ const regionIconMap: Record<string, string> = {
 interface WorkspaceCardProps {
   workspace: Workspace;
   onEdit: () => void;
+  onDelete: () => void;
 }
 
-export function WorkspaceCard({ workspace, onEdit }: WorkspaceCardProps) {
+export function WorkspaceCard({ workspace, onEdit, onDelete }: WorkspaceCardProps) {
   const iconName = regionIconMap[workspace.region] ?? "folder_special";
 
   return (
@@ -52,13 +53,23 @@ export function WorkspaceCard({ workspace, onEdit }: WorkspaceCardProps) {
             </span>
           )}
         </div>
-        <button
-          type="button"
-          onClick={onEdit}
-          className="border border-outline-variant text-on-surface font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest px-4 py-2 hover:bg-primary hover:text-on-primary hover:border-primary transition-colors"
-        >
-          Edit
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); onDelete(); }}
+            className="text-on-surface-variant hover:text-error p-1 transition-colors"
+            aria-label="Delete workspace"
+          >
+            <Icon name="delete_outline" size={18} />
+          </button>
+          <button
+            type="button"
+            onClick={onEdit}
+            className="border border-outline-variant text-on-surface font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest px-4 py-2 hover:bg-primary hover:text-on-primary hover:border-primary transition-colors"
+          >
+            Edit
+          </button>
+        </div>
       </div>
     </article>
   );
