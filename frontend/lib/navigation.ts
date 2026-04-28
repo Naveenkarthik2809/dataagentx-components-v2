@@ -96,8 +96,6 @@ export const navigationItems: NavItem[] = [
       { label: "RAG", href: "/agents/rag", resource: "agents.rag" },
       { label: "Tools", href: "/agents/tools", resource: "agents.tools" },
       { label: "Monitoring", href: "/agents/monitoring", resource: "agents.monitoring" },
-      { label: "AI Models – Registry", href: "/ai-models/registry", resource: "ai-models.registry" },
-      { label: "AI Models – Evaluation", href: "/ai-models/evaluation", resource: "ai-models.evaluation" },
     ],
   },
   {

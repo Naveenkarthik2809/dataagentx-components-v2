@@ -4,6 +4,7 @@ import { useState, useMemo } from "react";
 import { Icon } from "@/components/ui/icon";
 import { usePromptsStore } from "@/stores/prompts-store";
 import { mockId } from "@/lib/mock/generators/helpers";
+import { toast } from "sonner";
 
 const defaultTemplate = `You are a {{role}} specializing in {{domain}}.
 
@@ -58,6 +59,7 @@ export function PromptDesignerForm({ onSuccess }: PromptDesignerFormProps) {
     };
 
     usePromptsStore.setState((s) => ({ data: [newPrompt, ...s.data] }));
+    toast.success(`Prompt "${name.trim()}" created successfully!`);
     onSuccess?.();
   };
 

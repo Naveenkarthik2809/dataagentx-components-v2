@@ -10,6 +10,7 @@ import { useAgentsStore } from "@/stores/agents-store";
 import { usePromptsStore } from "@/stores/prompts-store";
 import { useToolsStore } from "@/stores/tools-store";
 import { mockId } from "@/lib/mock/generators/helpers";
+import { toast } from "sonner";
 
 interface AgentBuilderFormProps {
   onSuccess?: () => void;
@@ -55,6 +56,7 @@ export function AgentBuilderForm({ onSuccess }: AgentBuilderFormProps) {
       owner: "user@dataagentx.io",
     };
     useAgentsStore.setState((s) => ({ data: [newAgent, ...s.data] }));
+    toast.success(`Agent "${data.name}" created successfully!`);
     onSuccess?.();
   };
 

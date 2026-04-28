@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useToolsStore } from "@/stores/tools-store";
 import { mockId } from "@/lib/mock/generators/helpers";
+import { toast } from "sonner";
 
 interface NewToolFormProps {
   onSuccess?: () => void;
@@ -92,6 +93,7 @@ export function NewToolForm({ onSuccess, onCancel }: NewToolFormProps) {
     // Prepend to store data
     useToolsStore.setState({ data: [newTool, ...toolsStore.data] });
 
+    toast.success(`Tool "${name.trim()}" created successfully!`);
     onSuccess?.();
   };
 
