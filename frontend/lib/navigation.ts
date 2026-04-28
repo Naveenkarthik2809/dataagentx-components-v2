@@ -81,7 +81,6 @@ export const navigationItems: NavItem[] = [
     resource: "pipelines.*",
     children: [
       { label: "Dashboard", href: "/pipelines/dashboard", resource: "pipelines.dashboard" },
-      { label: "Builder", href: "/pipelines/builder", resource: "pipelines.builder" },
       { label: "Scheduling", href: "/pipelines/scheduling", resource: "pipelines.scheduling" },
     ],
   },
