@@ -8,16 +8,6 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { useDataSourcesStore } from "@/stores/data-sources-store";
 import { sources, pipelines, agents, pipelineRuns } from "@/lib/mock/generators";
 
-/* ── Quick-action definitions ── */
-const quickActions = [
-  { label: "Create Pipeline", icon: "add_circle", href: "/pipelines/builder", color: "bg-primary text-on-primary" },
-  { label: "Add Source", icon: "database", href: "/data/connections", color: "bg-secondary text-on-primary" },
-  { label: "Add Semantic Model", icon: "schema", href: "/models/semantic/builder", color: "bg-tertiary-container text-on-primary" },
-  { label: "Add Domain Model", icon: "category", href: "/models/domain-models", color: "bg-primary-container text-on-primary-container" },
-  { label: "Deploy Agent", icon: "smart_toy", href: "/agents/builder", color: "bg-primary text-on-primary" },
-  { label: "View Reports", icon: "assessment", href: "/reports/explorer", color: "bg-secondary text-on-primary" },
-];
-
 /* ── Mock weekly pipeline-run data for the chart ── */
 const weeklyRuns = [
   { day: "Mon", success: 42, failed: 3 },
@@ -194,28 +184,6 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* ── Quick Actions ── */}
-      <div className="mb-8">
-        <h2 className="border-l-4 border-primary pl-3 py-2 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface mb-4">
-          Quick Actions
-        </h2>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-          {quickActions.map((action) => (
-            <a
-              key={action.label}
-              href={action.href}
-              className="group flex flex-col items-center gap-3 p-5 bg-surface-container-lowest border border-outline-variant shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 hover:shadow-none transition-all"
-            >
-              <span className={`flex items-center justify-center w-11 h-11 ${action.color} transition-transform group-hover:scale-110`}>
-                <Icon name={action.icon} size={24} />
-              </span>
-              <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface text-center leading-snug">
-                {action.label}
-              </span>
-            </a>
-          ))}
-        </div>
-      </div>
     </div>
   );
 }
