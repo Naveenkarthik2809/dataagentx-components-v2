@@ -1,179 +1,111 @@
 "use client";
 
-import { useMemo, useState, useCallback } from "react";
+import { useEffect, useState } from "react";
 import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { Icon } from "@/components/ui/icon";
-import { Pagination } from "@/components/ui/pagination";
-import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
-import { ProjectsSearchFilterBar } from "@/components/projects/search-filter-bar";
-import { ProjectCard } from "@/components/projects/project-card";
-import { useProjectsStore } from "@/stores/projects-store";
-import { useCreateProjectStore } from "@/stores/create-project-store";
-import type { Project } from "@/lib/mock/generators";
+import { WorkspaceSetupForm } from "@/components/workspaces/workspace-setup-form";
+import { WorkspaceCard } from "@/components/workspaces/workspace-card";
+import { useWorkspaceSetupStore } from "@/stores/workspace-store";
 
 export default function ProjectsPage() {
-  const openCreateProject = useCreateProjectStore((s) => s.open);
-  const openEditProject = useCreateProjectStore((s) => s.openEdit);
+  const workspaces = useWorkspaceSetupStore((s) => s.workspaces);
+  const editingWorkspace = useWorkspaceSetupStore((s) => s.editingWorkspace);
+  const showSetupForm = useWorkspaceSetupStore((s) => s.showSetupForm);
+  const openSetupForm = useWorkspaceSetupStore((s) => s.openSetupForm);
+  const closeSetupForm = useWorkspaceSetupStore((s) => s.closeSetupForm);
+  const startEdit = useWorkspaceSetupStore((s) => s.startEdit);
+  const cancelEdit = useWorkspaceSetupStore((s) => s.cancelEdit);
 
-  const data = useProjectsStore((s) => s.data);
-  const searchQuery = useProjectsStore((s) => s.searchQuery);
-  const filters = useProjectsStore((s) => s.filters);
-  const sortBy = useProjectsStore((s) => s.sortBy);
-  const page = useProjectsStore((s) => s.page);
-  const pageSize = useProjectsStore((s) => s.pageSize);
-  const setPage = useProjectsStore((s) => s.setPage);
-  const setPageSize = useProjectsStore((s) => s.setPageSize);
-  const archiveProject = useProjectsStore((s) => s.archiveProject);
-  const remove = useProjectsStore((s) => s.remove);
+  // Always land on listing when navigating to this page
+  useEffect(() => {
+    closeSetupForm();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Confirmation dialog state
-  const [confirmAction, setConfirmAction] = useState<{
-    type: "archive" | "delete";
-    project: Project;
-  } | null>(null);
-
-  // Client-side filtering, sorting, pagination
-  const filteredSorted = useMemo(() => {
-    let result = [...data];
-
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
-      result = result.filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          p.description.toLowerCase().includes(q)
-      );
-    }
-
-    if (filters.status !== "all") {
-      result = result.filter((p) => p.status === filters.status);
-    }
-    if (filters.owner !== "all") {
-      result = result.filter((p) => p.owner === filters.owner);
-    }
-    if (filters.environment !== "all") {
-      result = result.filter((p) => p.environment === filters.environment);
-    }
-
-    result.sort((a, b) => {
-      switch (sortBy) {
-        case "nameAsc":
-          return a.name.localeCompare(b.name);
-        case "nameDesc":
-          return b.name.localeCompare(a.name);
-        case "mostResources": {
-          const totalA = a.resources.pipelines + a.resources.agents + a.resources.semanticModels + a.resources.dataSources;
-          const totalB = b.resources.pipelines + b.resources.agents + b.resources.semanticModels + b.resources.dataSources;
-          return totalB - totalA;
-        }
-        case "lastUpdated":
-        default:
-          return new Date(b.lastUpdated).getTime() - new Date(a.lastUpdated).getTime();
-      }
+  // Wait for Zustand persist rehydration before rendering
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => {
+    const unsub = useWorkspaceSetupStore.persist.onFinishHydration(() => {
+      setHydrated(true);
     });
-
-    return result;
-  }, [data, searchQuery, filters, sortBy]);
-
-  const paginatedData = useMemo(() => {
-    const start = (page - 1) * pageSize;
-    return filteredSorted.slice(start, start + pageSize);
-  }, [filteredSorted, page, pageSize]);
-
-  const handlePageChange = useCallback((p: number) => setPage(p), [setPage]);
-  const handlePageSizeChange = useCallback(
-    (size: number) => setPageSize(size),
-    [setPageSize]
-  );
-
-  const handleEdit = useCallback(
-    (project: Project) => openEditProject(project),
-    [openEditProject]
-  );
-
-  const handleArchive = useCallback(
-    (project: Project) => setConfirmAction({ type: "archive", project }),
-    []
-  );
-
-  const handleDelete = useCallback(
-    (project: Project) => setConfirmAction({ type: "delete", project }),
-    []
-  );
-
-  const handleConfirm = useCallback(async () => {
-    if (!confirmAction) return;
-    if (confirmAction.type === "archive") {
-      await archiveProject(confirmAction.project.id);
-    } else {
-      await remove(confirmAction.project.id);
+    if (useWorkspaceSetupStore.persist.hasHydrated()) {
+      setHydrated(true);
     }
-    setConfirmAction(null);
-  }, [confirmAction, archiveProject, remove]);
+    return unsub;
+  }, []);
 
+  if (!hydrated) {
+    return (
+      <div className="flex h-64 items-center justify-center">
+        <p className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface-variant">
+          Loading…
+        </p>
+      </div>
+    );
+  }
+
+  // Editing or creating a new workspace
+  if (showSetupForm) {
+    return (
+      <div className="p-[var(--content-padding)]">
+        <BreadcrumbNav />
+        <WorkspaceSetupForm
+          editingWorkspace={editingWorkspace}
+          onCancel={editingWorkspace ? cancelEdit : closeSetupForm}
+        />
+      </div>
+    );
+  }
+
+  // Always show listing page
   return (
     <div className="p-[var(--content-padding)]">
       <BreadcrumbNav />
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface">
-          Workspaces
-        </h1>
+
+      <header className="mb-12 max-w-5xl flex items-start justify-between">
+        <div>
+          <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface tracking-tight leading-none mb-4">
+            Workspaces
+          </h1>
+          <p className="text-lg text-on-surface-variant font-body max-w-2xl border-l-4 border-primary pl-4">
+            Manage your configured workspaces, update settings, or create new ones.
+          </p>
+        </div>
         <button
           type="button"
-          onClick={() => openCreateProject()}
-          className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2.5 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
+          onClick={openSetupForm}
+          className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2.5 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform shrink-0"
         >
           <Icon name="add" size={20} />
           New Workspace
         </button>
-      </div>
+      </header>
 
-      <ProjectsSearchFilterBar />
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-4">
-        {paginatedData.map((project) => (
-          <ProjectCard
-            key={project.id}
-            project={project}
-            onEdit={handleEdit}
-            onArchive={handleArchive}
-            onDelete={handleDelete}
-          />
-        ))}
-      </div>
-
-      {paginatedData.length === 0 && (
-        <div className="text-center py-12 text-on-surface-variant font-body text-[length:var(--text-body-md)]">
-          No workspaces found matching your criteria.
+      {workspaces.length > 0 ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-8">
+          {workspaces.map((ws) => (
+            <WorkspaceCard
+              key={ws.id}
+              workspace={ws}
+              onEdit={() => startEdit(ws)}
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="flex flex-col items-center justify-center py-20 text-center">
+          <Icon name="folder_special" size={48} className="text-on-surface-variant/40 mb-4" />
+          <p className="font-body text-[length:var(--text-body-lg)] text-on-surface-variant mb-6">
+            No workspaces yet. Create your first one to get started.
+          </p>
+          <button
+            type="button"
+            onClick={openSetupForm}
+            className="flex items-center gap-2 bg-primary text-on-primary px-5 py-3 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
+          >
+            <Icon name="add" size={20} />
+            Create Workspace
+          </button>
         </div>
       )}
-
-      <Pagination
-        page={page}
-        pageSize={pageSize}
-        totalCount={filteredSorted.length}
-        onPageChange={handlePageChange}
-        onPageSizeChange={handlePageSizeChange}
-      />
-
-      {/* Confirmation Dialog for Archive / Delete */}
-      <ConfirmationDialog
-        open={!!confirmAction}
-        title={
-          confirmAction?.type === "archive"
-            ? "Archive Project"
-            : "Delete Project"
-        }
-        message={
-          confirmAction?.type === "archive"
-            ? `Are you sure you want to archive "${confirmAction.project.name}"? You can restore it later.`
-            : `Are you sure you want to permanently delete "${confirmAction?.project.name}"? This action cannot be undone.`
-        }
-        confirmLabel={confirmAction?.type === "archive" ? "Archive" : "Delete"}
-        variant={confirmAction?.type === "archive" ? "warning" : "danger"}
-        onConfirm={handleConfirm}
-        onCancel={() => setConfirmAction(null)}
-      />
     </div>
   );
 }

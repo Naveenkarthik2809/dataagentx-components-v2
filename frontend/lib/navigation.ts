@@ -28,7 +28,6 @@ export const navigationItems: NavItem[] = [
     children: [
       { label: "Welcome", href: "/overview/welcome", resource: "overview.welcome" },
       { label: "Dashboard", href: "/overview/dashboard", resource: "overview.dashboard" },
-      { label: "Workspace Setup", href: "/overview/workspace-setup", resource: "overview.workspace-setup" },
     ],
   },
   {
