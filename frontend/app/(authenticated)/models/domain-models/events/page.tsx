@@ -183,7 +183,7 @@ export default function EventsPage() {
                 {isActive && <div className="absolute left-0 top-0 bottom-0 w-1 bg-primary" />}
                 <div className="flex justify-between items-start gap-2 mb-2">
                   <h4 className={`font-bold text-sm truncate min-w-0 ${isActive ? "text-primary" : "text-on-surface"}`}>{event.name}</h4>
-                  <span className="px-2 py-0.5 bg-surface-container-high font-label text-[10px] font-bold uppercase tracking-wider text-on-surface shrink-0">v{event.version}</span>
+                  {"version" in event && <span className="px-2 py-0.5 bg-surface-container-high font-label text-[10px] font-bold uppercase tracking-wider text-on-surface shrink-0">v{event.version}</span>}
                 </div>
                 <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant line-clamp-2">{event.description || "No description"}</p>
               </button>

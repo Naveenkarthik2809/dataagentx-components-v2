@@ -112,7 +112,6 @@ export default function ProjectsPage() {
             <WorkspaceCard
               key={ws.id}
               workspace={ws}
-              onView={() => viewWorkspace(ws)}
               onEdit={() => startEdit(ws)}
               onDelete={() => setDeleteTarget(ws)}
             />
