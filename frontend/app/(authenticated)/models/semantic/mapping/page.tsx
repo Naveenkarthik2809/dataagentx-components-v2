@@ -68,6 +68,11 @@ export default function SemanticWizardMappingPage() {
   const [form, setForm] = useState(emptyForm);
   const [activeTab, setActiveTab] = useState<EditorTab>("calculation");
   const [schemaSearch, setSchemaSearch] = useState("");
+  const [selectedTable, setSelectedTable] = useState<string | null>(null);
+  /** Custom columns added per table: { tableName: ["col_name", ...] } */
+  const [customColumns, setCustomColumns] = useState<Record<string, string[]>>({});
+  /** The index of the custom column currently being edited (in the form) */
+  const [editingCustomCol, setEditingCustomCol] = useState<{ table: string; index: number } | null>(null);
 
   useEffect(() => {
     if (!wizardActive || !id) return;
@@ -84,7 +89,7 @@ export default function SemanticWizardMappingPage() {
   const tables: SemanticTable[] = modelTables[id] ?? [];
 
   // Build schema from saved tables or use fallback
-  const schema = useMemo(() => {
+  const baseSchema = useMemo(() => {
     if (tables.length > 0) {
       return tables.map((t) => ({
         table: t.name,
@@ -93,6 +98,14 @@ export default function SemanticWizardMappingPage() {
     }
     return FALLBACK_SCHEMA;
   }, [tables]);
+
+  // Merge custom columns into schema
+  const schema = useMemo(() => {
+    return baseSchema.map((tbl) => ({
+      ...tbl,
+      columns: [...tbl.columns, ...(customColumns[tbl.table] ?? [])],
+    }));
+  }, [baseSchema, customColumns]);
 
   // Filter schema by search
   const filteredSchema = useMemo(() => {
@@ -107,6 +120,7 @@ export default function SemanticWizardMappingPage() {
   const resetForm = useCallback(() => {
     setForm(emptyForm);
     setEditingId(null);
+    setEditingCustomCol(null);
     setActiveTab("calculation");
   }, []);
 
@@ -151,11 +165,61 @@ export default function SemanticWizardMappingPage() {
 
   const handleColumnClick = (table: string, col: string) => {
     const fullCol = `${table}.${col}`;
+    setSelectedTable(table);
     setForm((prev) => ({
       ...prev,
       sourceColumn: fullCol,
       businessName: prev.businessName || col.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
     }));
+  };
+
+  const handleAddCustomColumn = () => {
+    const targetTable = selectedTable || (schema.length > 0 ? schema[0].table : "custom");
+    const colName = `new_column_${Date.now() % 10000}`;
+
+    // Add the custom column to the table's column list
+    setCustomColumns((prev) => ({
+      ...prev,
+      [targetTable]: [...(prev[targetTable] ?? []), colName],
+    }));
+
+    const newIndex = (customColumns[targetTable] ?? []).length;
+    setEditingCustomCol({ table: targetTable, index: newIndex });
+    setSelectedTable(targetTable);
+    setEditingId(null);
+    setForm({
+      ...emptyForm,
+      sourceColumn: `${targetTable}.${colName}`,
+      businessName: "",
+      entityType: "measure",
+    });
+    setActiveTab("calculation");
+  };
+
+  /** When the user renames the custom column in the form, sync it back to the schema */
+  const handleCustomColNameChange = (newName: string) => {
+    if (!editingCustomCol) return;
+    const { table, index } = editingCustomCol;
+    const cleanName = newName.toLowerCase().replace(/\s+/g, "_").replace(/[^a-z0-9_]/g, "");
+    setCustomColumns((prev) => {
+      const cols = [...(prev[table] ?? [])];
+      cols[index] = cleanName;
+      return { ...prev, [table]: cols };
+    });
+    setForm((prev) => ({
+      ...prev,
+      sourceColumn: `${table}.${cleanName}`,
+    }));
+  };
+
+  const handleDeleteCustomCol = (table: string, colName: string) => {
+    setCustomColumns((prev) => ({
+      ...prev,
+      [table]: (prev[table] ?? []).filter((c) => c !== colName),
+    }));
+    if (form.sourceColumn === `${table}.${colName}`) {
+      resetForm();
+    }
   };
 
   // SQL expression line count for line numbers
@@ -178,7 +242,7 @@ export default function SemanticWizardMappingPage() {
                 Translate raw database columns into business-friendly dimensions and measures. Define custom calculated columns to enhance semantic meaning.
               </p>
             </div>
-            <button type="button" onClick={resetForm}
+            <button type="button" onClick={handleAddCustomColumn}
               className="bg-surface-container-lowest text-primary font-label text-sm font-bold uppercase tracking-widest px-4 py-2 border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.4)] flex items-center gap-2 hover:bg-surface-container-low transition-colors shrink-0">
               <Icon name="add" size={18} />
               Add Custom Column
@@ -188,11 +252,11 @@ export default function SemanticWizardMappingPage() {
           {/* Mapping Workspace Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 flex-1">
             {/* Left Panel: Raw Schema */}
-            <div className="lg:col-span-3 flex flex-col gap-4">
-              <div className="bg-surface-container-lowest p-4 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)] flex-1">
+            <div className="lg:col-span-3 flex flex-col gap-4 min-w-0">
+              <div className="bg-surface-container-lowest p-4 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)] flex-1 overflow-hidden">
                 <div className="flex items-center justify-between mb-6">
-                  <h3 className="font-headline font-bold text-lg tracking-tight uppercase">Raw Schema</h3>
-                  <Icon name="filter_list" size={20} className="text-outline" />
+                  <h3 className="font-headline font-bold text-lg tracking-tight uppercase truncate">Raw Schema</h3>
+                  <Icon name="filter_list" size={20} className="text-outline shrink-0" />
                 </div>
                 <div className="relative mb-6">
                   <Icon name="search" size={18} className="absolute left-3 top-2.5 text-outline" />
@@ -201,32 +265,64 @@ export default function SemanticWizardMappingPage() {
                     className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary pl-10 pr-3 py-2 font-body text-sm outline-none transition-colors placeholder:text-outline" />
                 </div>
 
-                {filteredSchema.map((tbl) => (
-                  <div key={tbl.table} className="mb-4">
-                    <div className="flex items-center gap-2 font-label text-sm font-bold uppercase tracking-widest text-on-surface mb-3 p-2 bg-surface-container-low">
-                      <Icon name="table_chart" size={18} />
-                      {tbl.table}
+                <div className="overflow-y-auto max-h-[calc(100vh-380px)]">
+                  {filteredSchema.map((tbl) => (
+                    <div key={tbl.table} className="mb-4">
+                      <div
+                        onClick={() => setSelectedTable(tbl.table)}
+                        className={`flex items-center gap-2 font-label text-xs font-bold uppercase tracking-widest mb-2 p-2 cursor-pointer overflow-hidden transition-colors ${
+                          selectedTable === tbl.table
+                            ? "bg-primary/10 text-primary"
+                            : "bg-surface-container-low text-on-surface hover:bg-surface-container"
+                        }`}>
+                        <Icon name="table_chart" size={16} className="shrink-0" />
+                        <span className="truncate">{tbl.table}</span>
+                      </div>
+                      <ul className="flex flex-col gap-0.5 pl-2">
+                        {tbl.columns.map((col) => {
+                          const isActive = form.sourceColumn === `${tbl.table}.${col}`;
+                          const isCustom = (customColumns[tbl.table] ?? []).includes(col);
+                          const isEditingThis = editingCustomCol?.table === tbl.table
+                            && (customColumns[tbl.table] ?? [])[editingCustomCol.index] === col;
+                          return (
+                            <li key={col}
+                              onClick={() => handleColumnClick(tbl.table, col)}
+                              className={`flex items-center gap-2 p-1.5 cursor-pointer transition-colors border-l-2 min-w-0 group/col ${
+                                isActive
+                                  ? "bg-surface-container border-primary"
+                                  : "border-transparent hover:bg-surface-container hover:border-outline"
+                              }`}>
+                              <Icon name={isCustom ? "add_circle" : getColumnIcon(col)} size={14}
+                                className={`shrink-0 ${isActive ? "text-primary" : isCustom ? "text-tertiary" : "text-outline"}`} />
+                              {isEditingThis ? (
+                                <input
+                                  type="text"
+                                  value={col}
+                                  onChange={(e) => handleCustomColNameChange(e.target.value)}
+                                  onClick={(e) => e.stopPropagation()}
+                                  autoFocus
+                                  className="font-body text-xs bg-surface-container-low border-0 border-b border-primary px-1 py-0.5 outline-none w-full min-w-0"
+                                />
+                              ) : (
+                                <span className={`font-body text-xs truncate ${isActive ? "font-bold text-on-surface" : "text-on-surface-variant"}`}>
+                                  {col}
+                                  {isCustom && <span className="text-tertiary ml-1">*</span>}
+                                </span>
+                              )}
+                              {isCustom && !isEditingThis && (
+                                <button type="button"
+                                  onClick={(e) => { e.stopPropagation(); handleDeleteCustomCol(tbl.table, col); }}
+                                  className="ml-auto shrink-0 text-outline hover:text-error opacity-0 group-hover/col:opacity-100 transition-opacity">
+                                  <Icon name="close" size={12} />
+                                </button>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
                     </div>
-                    <ul className="flex flex-col gap-1 pl-2">
-                      {tbl.columns.map((col) => {
-                        const isActive = form.sourceColumn === `${tbl.table}.${col}`;
-                        return (
-                          <li key={col}
-                            onClick={() => handleColumnClick(tbl.table, col)}
-                            className={`flex items-center gap-3 p-2 cursor-pointer transition-colors border-l-2 ${
-                              isActive
-                                ? "bg-surface-container border-primary"
-                                : "border-transparent hover:bg-surface-container hover:border-outline"
-                            }`}>
-                            <Icon name={getColumnIcon(col)} size={16}
-                              className={isActive ? "text-primary" : "text-outline"} />
-                            <span className={`font-body text-sm ${isActive ? "font-bold" : ""}`}>{col}</span>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -263,6 +359,27 @@ export default function SemanticWizardMappingPage() {
                 {/* Tab Content: Custom Calculation */}
                 {activeTab === "calculation" && (
                   <div className="p-6 flex flex-col gap-6">
+                    {/* Source entity indicator */}
+                    {form.sourceColumn && (
+                      <div className="flex items-center gap-2 px-3 py-2 bg-surface-container-low border-l-4 border-primary">
+                        <Icon name="table_chart" size={16} className="text-primary shrink-0" />
+                        <span className="font-label text-xs uppercase tracking-widest text-on-surface-variant">Source:</span>
+                        <span className="font-label text-xs uppercase tracking-widest text-primary font-bold truncate">{form.sourceColumn}</span>
+                      </div>
+                    )}
+
+                    {/* Editable column name for custom columns */}
+                    {editingCustomCol && (
+                      <div>
+                        <label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Column Name (in schema)</label>
+                        <input type="text"
+                          value={(customColumns[editingCustomCol.table] ?? [])[editingCustomCol.index] ?? ""}
+                          onChange={(e) => handleCustomColNameChange(e.target.value)}
+                          placeholder="e.g. net_revenue"
+                          className="w-full bg-surface-container-low border-0 border-b-2 border-primary focus:border-primary px-3 py-2 font-mono text-sm outline-none transition-colors" />
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-2 gap-6">
                       <div>
                         <label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Business Name</label>
