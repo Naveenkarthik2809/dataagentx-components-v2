@@ -41,14 +41,19 @@ export function AgentSidebar() {
 
   return (
     <aside className="fixed top-0 left-0 bottom-0 z-40 w-[var(--sidenav-width)] flex flex-col bg-surface-container-lowest border-r border-outline-variant shadow-brutalist">
-      {/* Back button */}
-      <div className="h-[var(--topbar-height)] flex items-center px-4 border-b border-outline-variant/30 shrink-0">
+      {/* App brand — matches main sidebar */}
+      <div className="flex items-center gap-2 px-4 h-[var(--topbar-height)] shrink-0 border-b border-outline-variant/30">
+        <Icon name="hub" className="text-primary" size={24} />
+        <span className="font-headline text-[length:var(--text-headline-md)] font-bold text-on-surface truncate">DataAgentX</span>
+      </div>
+      {/* Back */}
+      <div className="px-4 py-2 border-b border-outline-variant/30 shrink-0">
         <button
           type="button"
           onClick={() => router.push("/overview/dashboard")}
           className="flex items-center gap-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-primary transition-colors"
         >
-          <Icon name="arrow_back" size={18} />
+          <Icon name="arrow_back" size={16} />
           Back
         </button>
       </div>
