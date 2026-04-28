@@ -1,2 +1,0 @@
-# Pipelines URL patterns
-urlpatterns = []

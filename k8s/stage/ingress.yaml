@@ -30,7 +30,7 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: django-ingress
+  name: fastapi-ingress
   namespace: dataagentx-stage
   annotations:
     kubernetes.io/ingress.class: nginx
@@ -41,7 +41,7 @@ spec:
   tls:
     - hosts:
         - api-stage.dataagentx.ai
-      secretName: django-tls
+      secretName: fastapi-tls
   rules:
     - host: api-stage.dataagentx.ai
       http:
@@ -50,7 +50,7 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: django-service
+                name: fastapi-service
                 port:
                   number: 8000
 ---

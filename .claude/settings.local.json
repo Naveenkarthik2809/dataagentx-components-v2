@@ -1,0 +1,27 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(///wsl.localhost/Ubuntu/home/**)",
+      "Read(///wsl.localhost/Ubuntu//**)",
+      "Bash(xargs grep *)",
+      "Read(//home/steephan/dataagentx-backend/backend/config/**)",
+      "Read(///wsl.localhost/Ubuntu/home/steephan/dataagentx-backend/backend/config/**)",
+      "Read(//home/steephan/dataagentx-backend/backend/core/middleware/**)",
+      "Read(///wsl.localhost/Ubuntu/home/steephan/dataagentx-backend/backend/core/middleware/**)",
+      "Read(//home/steephan/dataagentx-backend/backend/core/api/**)",
+      "Read(///wsl.localhost/Ubuntu/home/steephan/dataagentx-backend/backend/core/api/**)",
+      "Read(//home/steephan/dataagentx-backend/backend/core/auth/**)",
+      "Read(///wsl.localhost/Ubuntu/home/steephan/dataagentx-backend/backend/core/auth/**)",
+      "Read(//home/steephan/dataagentx-backend/backend/core/auth/providers/**)",
+      "Read(///wsl.localhost/Ubuntu/home/steephan/dataagentx-backend/backend/core/auth/providers/**)",
+      "Read(//home/steephan/dataagentx-backend/backend/agents/**)",
+      "Read(///wsl.localhost/Ubuntu/home/steephan/dataagentx-backend/backend/agents/**)",
+      "Read(//home/steephan/dataagentx-backend/backend/workspaces/**)",
+      "Read(///wsl.localhost/Ubuntu/home/steephan/dataagentx-backend/backend/workspaces/**)",
+      "Read(//home/steephan/dataagentx-backend/backend/personas/**)",
+      "Read(///wsl.localhost/Ubuntu/home/steephan/dataagentx-backend/backend/personas/**)",
+      "Read(//home/steephan/dataagentx-backend/backend/api_keys/**)",
+      "Read(///wsl.localhost/Ubuntu/home/steephan/dataagentx-backend/backend/api_keys/**)"
+    ]
+  }
+}
