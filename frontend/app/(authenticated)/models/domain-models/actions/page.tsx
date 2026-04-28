@@ -231,6 +231,8 @@ function StepConfig({ step, index }: { step: ActionStep; index: number }) {
 export default function ActionsPage() {
   const searchParams = useSearchParams();
   const isNewMode = searchParams.get("mode") === "new";
+  const isEditMode = searchParams.get("mode") === "edit";
+  const isWizardMode = isNewMode || isEditMode;
 
   const actions = useModelCreationStore((s) => s.actions);
   const addAction = useModelCreationStore((s) => s.addAction);
@@ -242,7 +244,7 @@ export default function ActionsPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      {isNewMode && <CreationStepper currentStep={3} />}
+      {isWizardMode && <CreationStepper currentStep={3} />}
 
       <header className="border-b border-outline-variant/15 pb-6 mb-8">
         <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface mb-2">Define Actions</h1>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { useSideNavState } from "@/components/layout/app-shell";
 import { DomainModelerSidebar } from "@/components/domain-modeler/domain-modeler-sidebar";
 
@@ -22,7 +22,9 @@ export default function DomainModelsLayout({
 
   return (
     <>
-      <DomainModelerSidebar />
+      <Suspense>
+        <DomainModelerSidebar />
+      </Suspense>
       {children}
     </>
   );

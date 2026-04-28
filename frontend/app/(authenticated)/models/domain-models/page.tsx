@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { DomainModelCard } from "@/components/domain-modeler/domain-model-card";
@@ -40,8 +40,6 @@ export default function DomainModelsListingPage() {
   const [urlState, setUrlState] = useUrlState(urlSchema);
   const router = useRouter();
   const allModels = useDomainModelerStore((s) => s.data);
-  const createModel = useDomainModelerStore((s) => s.create);
-  const [creating, setCreating] = useState(false);
 
   // Draft state
   const draftActive = useModelCreationStore((s) => s.active);
@@ -50,11 +48,20 @@ export default function DomainModelsListingPage() {
   const draftStep = useModelCreationStore((s) => s.currentStep);
   const draftDeployed = useModelCreationStore((s) => s.deployed);
 
-  const stepHrefs = [
-    "/models/domain-models/entities?mode=new",
-    "/models/domain-models/events?mode=new",
-    "/models/domain-models/actions?mode=new",
-  ];
+  const draftMode = useModelCreationStore((s) => s.mode);
+  const draftModelId = useModelCreationStore((s) => s.modelId);
+
+  const stepHrefs = draftMode === "edit" && draftModelId
+    ? [
+        `/models/domain-models/entities?mode=edit&id=${draftModelId}`,
+        `/models/domain-models/events?mode=edit&id=${draftModelId}`,
+        `/models/domain-models/actions?mode=edit&id=${draftModelId}`,
+      ]
+    : [
+        "/models/domain-models/entities?mode=new",
+        "/models/domain-models/events?mode=new",
+        "/models/domain-models/actions?mode=new",
+      ];
 
   const filteredAndSorted = useMemo(() => {
     let result = [...allModels];
@@ -114,20 +121,10 @@ export default function DomainModelsListingPage() {
   );
 
   const handleNewModel = useCallback(async () => {
-    setCreating(true);
-    await createModel({
-      name: "New Domain Model",
-      description: "A new domain model. Click to configure.",
-      industry: "healthcare",
-      version: "1.0.0",
-    });
-    const latest = useDomainModelerStore.getState().data;
-    const newModel = latest[latest.length - 1];
-    setCreating(false);
-    if (newModel) {
-      router.push(`/models/domain-models/${newModel.id}`);
-    }
-  }, [createModel, router]);
+    // Reset creation store for fresh start
+    useModelCreationStore.getState().reset();
+    router.push("/models/domain-models/entities?mode=new");
+  }, [router]);
 
   return (
     <div className="p-[var(--content-padding)]">

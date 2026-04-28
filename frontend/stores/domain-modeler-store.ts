@@ -128,11 +128,15 @@ export const useDomainModelerStore = create<DomainModelerStore>((set, get) => ({
   },
 
   update: async (id, item) => {
-    set((s) => ({
-      data: s.data.map((d) =>
+    set((s) => {
+      const updatedData = s.data.map((d) =>
         d.id === id ? { ...d, ...item, updatedAt: new Date().toISOString() } : d,
-      ),
-    }));
+      );
+      const updatedSelected = s.selectedItem?.id === id
+        ? { ...s.selectedItem, ...item, updatedAt: new Date().toISOString() }
+        : s.selectedItem;
+      return { data: updatedData, selectedItem: updatedSelected } as Partial<DomainModelerStore>;
+    });
   },
 
   remove: async (id) => {
