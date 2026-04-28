@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { SourceTableCard } from "@/components/domain-modeler/source-table-card";
 import { SemanticModelCard } from "@/components/domain-modeler/semantic-model-card";
@@ -81,12 +81,13 @@ export default function EntitiesPage() {
   const selectedTableIds = isNewModel ? storeTableIds : localTableIds;
   const modelName = isNewModel ? storeModelName : "New Domain Model";
 
-  // Start creation flow if new mode
-  const startedRef = useRef(false);
-  if (isNewModel && !startedRef.current) {
-    startedRef.current = true;
-    if (!creationStore.active) creationStore.startCreation();
-  }
+  // Start creation flow if new mode (in useEffect to avoid setState during render)
+  const creationActive = useModelCreationStore((s) => s.active);
+  useEffect(() => {
+    if (isNewModel && !creationActive) {
+      creationStore.startCreation();
+    }
+  }, [isNewModel, creationActive, creationStore]);
 
   const activeModel = allModels[0] ?? null;
 

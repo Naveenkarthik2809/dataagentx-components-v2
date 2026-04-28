@@ -3,48 +3,55 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/icon";
-
-const navItems = [
-  { label: "Overview", icon: "dashboard", href: "/models/domain-models", filled: true },
-  { label: "Entities", icon: "database", href: "/models/domain-models/entities" },
-  { label: "Events", icon: "bolt", href: "/models/domain-models/events" },
-  { label: "Actions", icon: "play_circle", href: "/models/domain-models/actions" },
-];
-
-const bottomItems = [
-  { label: "Versioning", icon: "history_edu", href: "/models/domain-models/versioning" },
-  { label: "Documentation", icon: "menu_book", href: "/models/domain-models/docs" },
-];
+import { useDomainModelerStore } from "@/stores/domain-modeler-store";
 
 export function DomainModelerSidebar() {
   const pathname = usePathname();
   const router = useRouter();
+  const selectedModel = useDomainModelerStore((s) => s.selectedItem);
+
+  // Detect if viewing a specific model
+  const idMatch = pathname.match(/\/models\/domain-models\/([a-zA-Z0-9_-]+)/);
+  const modelId = idMatch?.[1];
+  const reservedSegments = ["entities", "events", "actions", "versioning", "docs"];
+  const isModelView = !!modelId && !reservedSegments.includes(modelId);
+
+  // Also detect creation mode (entities?mode=new, events?mode=new, actions?mode=new)
+  const isCreationMode = pathname.includes("/entities") || pathname.includes("/events") || pathname.includes("/actions");
+  const showModelNav = isModelView || isCreationMode;
+
+  const baseHref = isModelView ? `/models/domain-models/${modelId}` : "/models/domain-models";
+
+  const navItems = [
+    { label: "Overview", icon: "dashboard", href: isModelView ? baseHref : "/models/domain-models" },
+    { label: "Entities", icon: "database", href: `${baseHref}/entities` },
+    { label: "Events", icon: "bolt", href: `${baseHref}/events` },
+    { label: "Actions", icon: "play_circle", href: `${baseHref}/actions` },
+  ];
+
+  const bottomItems = [
+    { label: "Versioning", icon: "history_edu", href: `${baseHref}/versioning` },
+    { label: "Documentation", icon: "menu_book", href: `${baseHref}/docs` },
+  ];
 
   const isActive = (href: string) => {
-    if (href === "/models/domain-models") {
-      return pathname === href;
-    }
+    if (href === baseHref || href === "/models/domain-models") return pathname === href;
     return pathname.startsWith(href);
   };
 
   return (
-    <aside
-      className="fixed top-0 left-0 bottom-0 z-40 w-[var(--sidenav-width)] flex flex-col bg-surface-container-lowest border-r border-outline-variant shadow-brutalist"
-    >
-      {/* Back button — top area aligned with topbar height */}
+    <aside className="fixed top-0 left-0 bottom-0 z-40 w-[var(--sidenav-width)] flex flex-col bg-surface-container-lowest border-r border-outline-variant shadow-brutalist">
+      {/* Back button */}
       <div className="h-[var(--topbar-height)] flex items-center px-4 border-b border-outline-variant/30 shrink-0">
-        <button
-          type="button"
-          onClick={() => router.push("/overview/dashboard")}
-          className="flex items-center gap-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-primary transition-colors"
-        >
+        <button type="button" onClick={() => router.push("/overview/dashboard")}
+          className="flex items-center gap-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-primary transition-colors">
           <Icon name="arrow_back" size={18} />
           Back
         </button>
       </div>
 
       {/* Branding block */}
-      <div className="px-6 py-8 border-b border-outline-variant/30 mb-4">
+      <div className="px-6 py-6 border-b border-outline-variant/30">
         <div className="w-12 h-12 bg-primary text-on-primary flex items-center justify-center font-headline font-bold text-xl mb-4">
           DM
         </div>
@@ -54,45 +61,62 @@ export function DomainModelerSidebar() {
         <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mt-1">
           V2.4.0-Stable
         </p>
-        <button
-          type="button"
-          onClick={() => router.push("/models/domain-models/entities?mode=new")}
-          className="mt-6 w-full bg-primary text-on-primary font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest py-3 hover:opacity-90 transition-opacity flex items-center justify-center gap-2"
-        >
+        <button type="button" onClick={() => router.push("/models/domain-models/entities?mode=new")}
+          className="mt-6 w-full bg-primary text-on-primary font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest py-3 hover:opacity-90 transition-opacity flex items-center justify-center gap-2">
           <Icon name="add" size={18} />
           New Model
         </button>
       </div>
 
-      {/* Main nav */}
-      <nav className="flex-1 flex flex-col gap-1 px-2" aria-label="Domain Modeler navigation">
+      {/* Models link — goes to listing */}
+      <div className="px-2 pt-4 pb-2">
+        <Link href="/models/domain-models"
+          className={`px-4 py-3 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+            pathname === "/models/domain-models"
+              ? "bg-surface-container-low text-primary border-l-4 border-primary"
+              : "text-on-surface hover:bg-surface-container-low border-l-4 border-transparent"
+          }`}>
+          <Icon name="view_module" size={20} filled={pathname === "/models/domain-models"} />
+          Models
+        </Link>
+      </div>
+
+      {/* Selected model name — only when viewing a specific model */}
+      {showModelNav && isModelView && selectedModel && (
+        <div className="px-6 py-3 border-b border-outline-variant/15">
+          <p className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant mb-1">Selected Model</p>
+          <h3 className="font-headline font-bold text-sm text-on-surface truncate">{selectedModel.name}</h3>
+        </div>
+      )}
+
+      {/* Nav items — only when a model is selected or in creation mode */}
+      {showModelNav && (
+      <nav className="flex-1 flex flex-col gap-1 px-2 pt-2" aria-label="Domain Modeler navigation">
         {navItems.map((item) => {
           const active = isActive(item.href);
           return (
-            <Link
-              key={item.href}
-              href={item.href}
+            <Link key={item.href} href={item.href}
               className={`px-4 py-3 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
                 active
                   ? "bg-surface-container-low text-primary border-l-4 border-primary"
                   : "text-on-surface hover:bg-surface-container-low border-l-4 border-transparent"
-              }`}
-            >
+              }`}>
               <Icon name={item.icon} size={20} filled={active} />
               {item.label}
             </Link>
           );
         })}
       </nav>
+      )}
+
+      {/* Spacer when nav is hidden */}
+      {!showModelNav && <div className="flex-1" />}
 
       {/* Bottom links */}
       <div className="mt-auto border-t border-outline-variant/30 p-2">
         {bottomItems.map((item) => (
-          <Link
-            key={item.href}
-            href={item.href}
-            className="text-on-surface px-4 py-3 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-surface-container-low transition-colors"
-          >
+          <Link key={item.href} href={item.href}
+            className="text-on-surface px-4 py-3 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-surface-container-low transition-colors">
             <Icon name={item.icon} size={20} />
             {item.label}
           </Link>
