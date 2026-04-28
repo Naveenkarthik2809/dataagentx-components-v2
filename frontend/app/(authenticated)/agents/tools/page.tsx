@@ -146,7 +146,7 @@ export default function ToolsPage() {
                   <ToolCard
                     key={tool.id}
                     tool={tool}
-                    onOpen={() => router.push("/agents/tools/new")}
+                    onOpen={() => router.push(`/agents/tools/${tool.id}`)}
                     onDelete={() => setDeleteTarget(tool)}
                   />
                 ))}
@@ -174,7 +174,7 @@ export default function ToolsPage() {
           onPageSizeChange={handlePageSizeChange}
           emptyMessage="No tools configured"
           emptyIcon="build"
-          onRowClick={() => router.push("/agents/tools/new")}
+          onRowClick={(row) => router.push(`/agents/tools/${row.id}`)}
           renderRowActions={(row) => (
             <button
               type="button"

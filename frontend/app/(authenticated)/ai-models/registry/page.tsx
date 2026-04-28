@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { type ColumnDef } from "@tanstack/react-table";
 import { AiModelCard } from "@/components/ai-models/ai-model-card";
 import { ViewSwitcher, type ViewMode } from "@/components/pipelines/view-switcher";
@@ -21,6 +22,7 @@ const statusMap: Record<string, StatusType> = {
 
 export default function ModelRegistryPage() {
   const [view, setView] = useState<ViewMode>("grid");
+  const router = useRouter();
   const [deleteTarget, setDeleteTarget] = useState<AiModel | null>(null);
   const data = useAiModelsStore((s) => s.data);
   const searchQuery = useAiModelsStore((s) => s.searchQuery);
@@ -145,7 +147,7 @@ export default function ModelRegistryPage() {
                   <AiModelCard
                     key={model.id}
                     model={model}
-                    onOpen={() => {}}
+                    onOpen={() => router.push(`/ai-models/registry/${model.id}`)}
                     onDelete={() => setDeleteTarget(model)}
                   />
                 ))}

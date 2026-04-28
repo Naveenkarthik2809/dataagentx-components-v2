@@ -5,19 +5,22 @@ import { toast } from "sonner";
 import { mockId } from "@/lib/mock/generators/helpers";
 import { agents } from "@/lib/mock/generators";
 import { useAgentRunsStore } from "@/stores/agent-runs-store";
+import type { AgentRun } from "@/lib/mock/generators/agents";
 
 interface NewRunFormProps {
   onSuccess?: () => void;
   onCancel?: () => void;
+  initialData?: AgentRun;
 }
 
 const statusOptions = ["success", "failed", "running"] as const;
 
-export function NewRunForm({ onSuccess, onCancel }: NewRunFormProps) {
-  const [agentName, setAgentName] = useState(agents[0]?.name ?? "");
-  const [status, setStatus] = useState<(typeof statusOptions)[number]>("running");
-  const [duration, setDuration] = useState("2.5s");
-  const [tokensUsed, setTokensUsed] = useState(1500);
+export function NewRunForm({ onSuccess, onCancel, initialData }: NewRunFormProps) {
+  const isEdit = !!initialData;
+  const [agentName, setAgentName] = useState(initialData?.agentName ?? agents[0]?.name ?? "");
+  const [status, setStatus] = useState<(typeof statusOptions)[number]>((initialData?.status as (typeof statusOptions)[number]) ?? "running");
+  const [duration, setDuration] = useState(initialData?.duration ?? "2.5s");
+  const [tokensUsed, setTokensUsed] = useState(initialData?.tokensUsed ?? 1500);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const validate = (): boolean => {
@@ -33,17 +36,16 @@ export function NewRunForm({ onSuccess, onCancel }: NewRunFormProps) {
     e.preventDefault();
     if (!validate()) return;
 
-    const newRun = {
-      id: mockId("run"),
-      agentName,
-      status,
-      duration: duration.trim(),
-      tokensUsed,
-      timestamp: new Date().toISOString(),
-    };
-
-    useAgentRunsStore.setState((s) => ({ data: [newRun, ...s.data] }));
-    toast.success(`Run for "${agentName}" triggered successfully!`);
+    if (isEdit && initialData) {
+      useAgentRunsStore.setState((s) => ({
+        data: s.data.map((r) => r.id === initialData.id ? { ...r, agentName, status, duration: duration.trim(), tokensUsed } : r),
+      }));
+      toast.success(`Run for "${agentName}" updated successfully!`);
+    } else {
+      const newRun = { id: mockId("run"), agentName, status, duration: duration.trim(), tokensUsed, timestamp: new Date().toISOString() };
+      useAgentRunsStore.setState((s) => ({ data: [newRun, ...s.data] }));
+      toast.success(`Run for "${agentName}" triggered successfully!`);
+    }
     onSuccess?.();
   };
 
@@ -90,7 +92,7 @@ export function NewRunForm({ onSuccess, onCancel }: NewRunFormProps) {
           Cancel
         </button>
         <button type="submit" className="bg-primary text-on-primary px-6 py-2.5 font-label text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform">
-          Trigger Run
+          {isEdit ? "Save Run" : "Trigger Run"}
         </button>
       </div>
     </form>

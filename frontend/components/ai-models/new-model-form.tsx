@@ -5,25 +5,28 @@ import { Icon } from "@/components/ui/icon";
 import { useAiModelsStore } from "@/stores/ai-models-store";
 import { mockId } from "@/lib/mock/generators/helpers";
 import { toast } from "sonner";
+import type { AiModel } from "@/lib/mock/generators/ai-models";
 
 interface NewModelFormProps {
   onSuccess?: () => void;
   onCancel?: () => void;
+  initialData?: AiModel;
 }
 
 const typeOptions = ["llm", "embedding", "vision", "audio", "multimodal"] as const;
 const statusOptions = ["available", "deployed", "deprecated"] as const;
 const providerOptions = ["OpenAI", "Anthropic", "Google", "Meta", "Mistral", "Cohere", "DeepSeek", "Alibaba", "Voyage AI"] as const;
 
-export function NewModelForm({ onSuccess, onCancel }: NewModelFormProps) {
-  const [name, setName] = useState("");
-  const [provider, setProvider] = useState<string>(providerOptions[0]);
-  const [type, setType] = useState<(typeof typeOptions)[number]>("llm");
-  const [version, setVersion] = useState("2026.1");
-  const [status, setStatus] = useState<(typeof statusOptions)[number]>("available");
-  const [contextWindow, setContextWindow] = useState(128000);
-  const [costPer1kTokens, setCostPer1kTokens] = useState(0.01);
-  const [latencyMs, setLatencyMs] = useState(200);
+export function NewModelForm({ onSuccess, onCancel, initialData }: NewModelFormProps) {
+  const isEdit = !!initialData;
+  const [name, setName] = useState(initialData?.name ?? "");
+  const [provider, setProvider] = useState<string>(initialData?.provider ?? providerOptions[0]);
+  const [type, setType] = useState<(typeof typeOptions)[number]>((initialData?.type as (typeof typeOptions)[number]) ?? "llm");
+  const [version, setVersion] = useState(initialData?.version ?? "2026.1");
+  const [status, setStatus] = useState<(typeof statusOptions)[number]>((initialData?.status as (typeof statusOptions)[number]) ?? "available");
+  const [contextWindow, setContextWindow] = useState(initialData?.contextWindow ?? 128000);
+  const [costPer1kTokens, setCostPer1kTokens] = useState(initialData?.costPer1kTokens ?? 0.01);
+  const [latencyMs, setLatencyMs] = useState(initialData?.latencyMs ?? 200);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const validate = (): boolean => {
@@ -38,21 +41,16 @@ export function NewModelForm({ onSuccess, onCancel }: NewModelFormProps) {
     e.preventDefault();
     if (!validate()) return;
 
-    const newModel = {
-      id: mockId("aim"),
-      name: name.trim(),
-      provider,
-      version: version.trim(),
-      type,
-      status,
-      contextWindow,
-      costPer1kTokens,
-      latencyMs,
-      createdAt: new Date().toISOString(),
-    };
-
-    useAiModelsStore.setState((s) => ({ data: [newModel, ...s.data] }));
-    toast.success(`Model "${name.trim()}" registered successfully!`);
+    if (isEdit && initialData) {
+      useAiModelsStore.setState((s) => ({
+        data: s.data.map((m) => m.id === initialData.id ? { ...m, name: name.trim(), provider, version: version.trim(), type, status, contextWindow, costPer1kTokens, latencyMs } : m),
+      }));
+      toast.success(`Model "${name.trim()}" updated successfully!`);
+    } else {
+      const newModel = { id: mockId("aim"), name: name.trim(), provider, version: version.trim(), type, status, contextWindow, costPer1kTokens, latencyMs, createdAt: new Date().toISOString() };
+      useAiModelsStore.setState((s) => ({ data: [newModel, ...s.data] }));
+      toast.success(`Model "${name.trim()}" registered successfully!`);
+    }
     onSuccess?.();
   };
 
@@ -126,7 +124,7 @@ export function NewModelForm({ onSuccess, onCancel }: NewModelFormProps) {
           Cancel
         </button>
         <button type="submit" className="bg-primary text-on-primary px-6 py-2.5 font-label text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform">
-          Register Model
+          {isEdit ? "Save Model" : "Register Model"}
         </button>
       </div>
     </form>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { type ColumnDef } from "@tanstack/react-table";
 import { BenchmarkCard, type BenchmarkResult } from "@/components/ai-models/benchmark-card";
@@ -44,6 +45,7 @@ const sortOptions = [
 
 export default function EvaluationPage() {
   const [urlState, setUrlState] = useUrlState(urlSchema);
+  const router = useRouter();
   const [view, setView] = useState<ViewMode>("grid");
   const [benchmarks, setBenchmarks] = useState(initialBenchmarks);
   const [deleteTarget, setDeleteTarget] = useState<BenchmarkResult | null>(null);
@@ -168,7 +170,7 @@ export default function EvaluationPage() {
                   <BenchmarkCard
                     key={b.id}
                     benchmark={b}
-                    onOpen={() => {}}
+                    onOpen={() => router.push(`/ai-models/evaluation/${b.id}`)}
                     onDelete={() => setDeleteTarget(b)}
                   />
                 ))}

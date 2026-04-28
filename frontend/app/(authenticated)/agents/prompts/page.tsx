@@ -133,7 +133,7 @@ export default function PromptsPage() {
                   <PromptCard
                     key={prompt.id}
                     prompt={prompt}
-                    onOpen={() => router.push("/agents/prompt-designer")}
+                    onOpen={() => router.push(`/agents/prompts/${prompt.id}`)}
                     onDelete={() => setDeleteTarget(prompt)}
                   />
                 ))}
@@ -161,7 +161,7 @@ export default function PromptsPage() {
           onPageSizeChange={handlePageSizeChange}
           emptyMessage="No prompts found"
           emptyIcon="description"
-          onRowClick={() => router.push("/agents/prompt-designer")}
+          onRowClick={(row) => router.push(`/agents/prompts/${row.id}`)}
           renderRowActions={(row) => (
             <button
               type="button"

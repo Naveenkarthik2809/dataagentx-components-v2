@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { type ColumnDef } from "@tanstack/react-table";
 import { AgentRunCard } from "@/components/agents/agent-run-card";
@@ -50,6 +51,7 @@ const sortOptions = [
 
 export default function AgentMonitoringPage() {
   const [urlState, setUrlState] = useUrlState(urlSchema);
+  const router = useRouter();
   const [view, setView] = useState<ViewMode>("grid");
   const [deleteTarget, setDeleteTarget] = useState<AgentRun | null>(null);
   const runsData = useAgentRunsStore((s) => s.data);
@@ -177,7 +179,7 @@ export default function AgentMonitoringPage() {
                   <AgentRunCard
                     key={run.id}
                     run={run}
-                    onOpen={() => {}}
+                    onOpen={() => router.push(`/agents/monitoring/${run.id}`)}
                     onDelete={() => setDeleteTarget(run)}
                   />
                 ))}

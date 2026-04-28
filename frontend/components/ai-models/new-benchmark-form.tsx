@@ -9,16 +9,18 @@ import type { BenchmarkResult } from "@/components/ai-models/benchmark-card";
 interface NewBenchmarkFormProps {
   onSuccess?: (benchmark: BenchmarkResult) => void;
   onCancel?: () => void;
+  initialData?: BenchmarkResult;
 }
 
 const llmModels = aiModels.filter((m) => m.type === "llm");
 
-export function NewBenchmarkForm({ onSuccess, onCancel }: NewBenchmarkFormProps) {
-  const [modelName, setModelName] = useState(llmModels[0]?.name ?? "");
-  const [accuracy, setAccuracy] = useState(90);
-  const [f1Score, setF1Score] = useState(0.88);
-  const [latencyMs, setLatencyMs] = useState(200);
-  const [throughput, setThroughput] = useState(150);
+export function NewBenchmarkForm({ onSuccess, onCancel, initialData }: NewBenchmarkFormProps) {
+  const isEdit = !!initialData;
+  const [modelName, setModelName] = useState(initialData?.modelName ?? llmModels[0]?.name ?? "");
+  const [accuracy, setAccuracy] = useState(initialData?.accuracy ?? 90);
+  const [f1Score, setF1Score] = useState(initialData?.f1Score ?? 0.88);
+  const [latencyMs, setLatencyMs] = useState(initialData?.latencyMs ?? 200);
+  const [throughput, setThroughput] = useState(initialData?.throughput ?? 150);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const selectedModel = llmModels.find((m) => m.name === modelName);
@@ -37,7 +39,7 @@ export function NewBenchmarkForm({ onSuccess, onCancel }: NewBenchmarkFormProps)
     if (!validate()) return;
 
     const benchmark: BenchmarkResult = {
-      id: mockId("bench"),
+      id: initialData?.id ?? mockId("bench"),
       modelName,
       provider: selectedModel?.provider ?? "Unknown",
       accuracy,
@@ -46,7 +48,7 @@ export function NewBenchmarkForm({ onSuccess, onCancel }: NewBenchmarkFormProps)
       throughput,
     };
 
-    toast.success(`Benchmark for "${modelName}" created successfully!`);
+    toast.success(isEdit ? `Benchmark for "${modelName}" updated!` : `Benchmark for "${modelName}" created successfully!`);
     onSuccess?.(benchmark);
   };
 
@@ -101,7 +103,7 @@ export function NewBenchmarkForm({ onSuccess, onCancel }: NewBenchmarkFormProps)
           Cancel
         </button>
         <button type="submit" className="bg-primary text-on-primary px-6 py-2.5 font-label text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform">
-          Run Benchmark
+          {isEdit ? "Save Benchmark" : "Run Benchmark"}
         </button>
       </div>
     </form>

@@ -135,7 +135,7 @@ export default function AgentLibraryPage() {
                   <AgentCard
                     key={agent.id}
                     agent={agent}
-                    onOpen={() => router.push("/agents/builder")}
+                    onOpen={() => router.push(`/agents/library/${agent.id}`)}
                     onDelete={() => setDeleteTarget(agent)}
                   />
                 ))}
@@ -164,7 +164,7 @@ export default function AgentLibraryPage() {
           onPageSizeChange={handlePageSizeChange}
           emptyMessage="No agents found"
           emptyIcon="smart_toy"
-          onRowClick={() => router.push("/agents/builder")}
+          onRowClick={(row) => router.push(`/agents/library/${row.id}`)}
           renderRowActions={(row) => (
             <button
               type="button"
