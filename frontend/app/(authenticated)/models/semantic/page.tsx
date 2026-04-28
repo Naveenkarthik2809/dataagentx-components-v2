@@ -1,108 +1,148 @@
 "use client";
 
-import { useMemo } from "react";
-import Link from "next/link";
-import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
-import { PermissionGate } from "@/components/ui/permission-gate";
-import { Icon } from "@/components/ui/icon";
-import { useSemanticArchitectStore } from "@/lib/semantic-architect/store";
-import { FeaturedModelCard } from "@/components/semantic-architect/featured-model-card";
-import { ModelCardGrid } from "@/components/semantic-architect/model-card-grid";
-import { ActivityFeed } from "@/components/semantic-architect/activity-feed";
-import { SemanticSearchFilterBar } from "@/components/models/semantic-search-filter-bar";
+import { useCallback, useMemo } from "react";
+import { useRouter } from "next/navigation";
+import { z } from "zod";
+import { SemanticModelListingCard } from "@/components/semantic-architect/semantic-model-listing-card";
+import { Pagination } from "@/components/ui/pagination";
+import { SearchFilterBar, SelectFilter } from "@/components/ui/search-filter";
+import { useUrlState } from "@/hooks/use-url-state";
+import { useSemanticModelStore } from "@/stores/semantic-model-store";
 
-export default function SemanticArchitectDashboardPage() {
-  const featuredModel = useSemanticArchitectStore((s) => s.featuredModel);
-  const models = useSemanticArchitectStore((s) => s.models);
-  const activityFeed = useSemanticArchitectStore((s) => s.activityFeed);
-  const searchQuery = useSemanticArchitectStore((s) => s.searchQuery);
-  const sortBy = useSemanticArchitectStore((s) => s.sortBy);
-  const draftSavedAt = useSemanticArchitectStore((s) => s.draftSavedAt);
+const urlSchema = z.object({
+  page: z.coerce.number().int().positive().default(1),
+  pageSize: z.coerce.number().int().positive().default(12),
+  search: z.string().default(""),
+  status: z.string().default(""),
+  sort: z.string().default("name"),
+});
 
-  const filteredSortedModels = useMemo(() => {
-    let result = [...models];
+const statusOptions = [
+  { label: "Active", value: "active" },
+  { label: "Draft", value: "draft" },
+  { label: "Deprecated", value: "deprecated" },
+];
 
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
-      result = result.filter((m) => m.name.toLowerCase().includes(q));
+const sortOptions = [
+  { label: "Name", value: "name" },
+  { label: "Version", value: "version" },
+  { label: "Entities", value: "entities" },
+];
+
+export default function SemanticModelsListingPage() {
+  const [urlState, setUrlState] = useUrlState(urlSchema);
+  const router = useRouter();
+  const allModels = useSemanticModelStore((s) => s.data);
+
+  const filteredAndSorted = useMemo(() => {
+    let result = [...allModels];
+
+    if (urlState.search) {
+      const q = urlState.search.toLowerCase();
+      result = result.filter(
+        (m) =>
+          m.name.toLowerCase().includes(q) ||
+          m.description.toLowerCase().includes(q),
+      );
+    }
+
+    if (urlState.status) {
+      result = result.filter((m) => m.status === urlState.status);
     }
 
     result.sort((a, b) => {
-      switch (sortBy) {
-        case "nameAsc":
-          return a.name.localeCompare(b.name);
-        case "nameDesc":
-          return b.name.localeCompare(a.name);
+      switch (urlState.sort) {
+        case "version":
+          return a.version.localeCompare(b.version);
+        case "entities":
+          return b.entityCount - a.entityCount;
+        case "name":
         default:
-          return 0;
+          return a.name.localeCompare(b.name);
       }
     });
 
     return result;
-  }, [models, searchQuery, sortBy]);
+  }, [allModels, urlState.search, urlState.status, urlState.sort]);
+
+  const paginatedModels = useMemo(() => {
+    const start = (urlState.page - 1) * urlState.pageSize;
+    return filteredAndSorted.slice(start, start + urlState.pageSize);
+  }, [filteredAndSorted, urlState.page, urlState.pageSize]);
+
+  const handleSearchChange = useCallback(
+    (search: string) => setUrlState({ search, page: 1 }),
+    [setUrlState],
+  );
+  const handleStatusChange = useCallback(
+    (status: string) => setUrlState({ status, page: 1 }),
+    [setUrlState],
+  );
+  const handleSortChange = useCallback(
+    (sort: string) => setUrlState({ sort, page: 1 }),
+    [setUrlState],
+  );
+  const handlePageChange = useCallback(
+    (page: number) => setUrlState({ page }),
+    [setUrlState],
+  );
+  const handlePageSizeChange = useCallback(
+    (pageSize: number) => setUrlState({ pageSize, page: 1 }),
+    [setUrlState],
+  );
 
   return (
-    <PermissionGate resource="models.semantic" action="view">
-      <div className="p-[var(--content-padding)]">
-        <BreadcrumbNav />
+    <div className="p-[var(--content-padding)]">
+      {/* Page Header */}
+      <header className="mb-12 max-w-5xl">
+        <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface tracking-tight leading-none mb-4">
+          Semantic Models
+        </h1>
+        <p className="text-lg text-on-surface-variant font-body max-w-2xl border-l-4 border-primary pl-4">
+          Manage and deploy enterprise data schemas with full governance, metrics, and security controls.
+        </p>
+      </header>
 
-        <div className="flex items-start justify-between mb-8">
-          <div>
-            <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface">
-              Data Model Management
-            </h1>
-            <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant mt-1">
-              Manage and deploy enterprise data schemas
-            </p>
-          </div>
+      {/* Search & Filters */}
+      <SearchFilterBar
+        searchValue={urlState.search}
+        onSearchChange={handleSearchChange}
+        searchPlaceholder="Search semantic models…"
+        className="mb-8"
+      >
+        <SelectFilter
+          label="Status"
+          value={urlState.status}
+          options={statusOptions}
+          onChange={handleStatusChange}
+        />
+        <SelectFilter
+          label="Sort"
+          value={urlState.sort}
+          options={sortOptions}
+          onChange={handleSortChange}
+        />
+      </SearchFilterBar>
 
-          <PermissionGate resource="models.semantic" action="create">
-            <Link
-              href="/models/semantic/builder"
-              className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist hover:opacity-90 transition-opacity"
-            >
-              <Icon name="add" size={18} />
-              Create New Model
-            </Link>
-          </PermissionGate>
-        </div>
-
-        {/* Draft indicator */}
-        {draftSavedAt && (
-          <div className="mb-4 flex items-center gap-2 bg-primary/10 border-l-4 border-primary px-4 py-3">
-            <Icon name="edit_note" size={18} className="text-primary" />
-            <span className="font-label text-[length:var(--text-label-sm)] text-on-surface">
-              You have an unsaved draft — last saved {new Date(draftSavedAt).toLocaleString()}
-            </span>
-            <Link href="/models/semantic/builder"
-              className="ml-auto font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-primary hover:underline">
-              CONTINUE EDITING →
-            </Link>
-          </div>
-        )}
-
-        <section className="mb-8">
-          <FeaturedModelCard model={featuredModel} />
-        </section>
-
-        <section className="mb-8">
-          <SemanticSearchFilterBar />
-          {filteredSortedModels.length > 0 ? (
-            <ModelCardGrid models={filteredSortedModels} />
-          ) : (
-            <p className="text-on-surface-variant text-center py-8">
-              No models match the current criteria.
-            </p>
-          )}
-        </section>
-
-        <section>
-          <h2 className="font-headline text-[length:var(--text-title-md)] text-on-surface mb-4">
-            Recent Activity
-          </h2>
-          <ActivityFeed entries={activityFeed} />
-        </section>
+      {/* Card Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-8 mb-6">
+        {paginatedModels.map((model) => (
+          <SemanticModelListingCard
+            key={model.id}
+            model={model}
+            onOpen={() => router.push(`/models/semantic/${model.id}`)}
+          />
+        ))}
       </div>
-    </PermissionGate>
+
+      {/* Pagination */}
+      <Pagination
+        page={urlState.page}
+        pageSize={urlState.pageSize}
+        totalCount={filteredAndSorted.length}
+        onPageChange={handlePageChange}
+        onPageSizeChange={handlePageSizeChange}
+      />
+    </div>
   );
 }
