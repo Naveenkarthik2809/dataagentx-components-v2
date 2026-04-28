@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { useSearchParams } from "next/navigation";
 import { Icon } from "@/components/ui/icon";
 import {
   useSemanticModelStore,
@@ -32,9 +31,6 @@ const emptyForm = {
 };
 
 export default function SemanticWizardRulesPage() {
-  const searchParams = useSearchParams();
-  const urlMode = searchParams.get("mode");
-
   const wizardModelId = useSemanticModelStore((s) => s.wizardModelId);
   const wizardActive = useSemanticModelStore((s) => s.wizardActive);
   const wizardModelName = useSemanticModelStore((s) => s.wizardModelName);
