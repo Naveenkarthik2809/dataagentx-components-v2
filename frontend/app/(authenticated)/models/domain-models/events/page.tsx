@@ -31,6 +31,8 @@ export default function EventsPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const isNewMode = searchParams.get("mode") === "new";
+  const isEditMode = searchParams.get("mode") === "edit";
+  const isWizardMode = isNewMode || isEditMode;
 
   // Existing model store (view mode)
   const allModels = useDomainModelerStore((s) => s.data);
@@ -53,19 +55,19 @@ export default function EventsPage() {
   const cRemoveTrigger = useModelCreationStore((s) => s.removeTrigger);
 
   // Unified state
-  const events = isNewMode ? creationEvents : existingEvents;
+  const events = isWizardMode ? creationEvents : existingEvents;
   const [viewSelectedId, setViewSelectedId] = useState<string | null>(existingEvents[0]?.id ?? null);
-  const selectedEventId = isNewMode ? creationSelectedId : viewSelectedId;
+  const selectedEventId = isWizardMode ? creationSelectedId : viewSelectedId;
 
   const selectedEvent = useMemo(() => {
-    if (isNewMode) return creationEvents.find((e) => e.id === selectedEventId) ?? null;
+    if (isWizardMode) return creationEvents.find((e) => e.id === selectedEventId) ?? null;
     return existingEvents.find((e) => e.id === selectedEventId) ?? null;
-  }, [isNewMode, creationEvents, existingEvents, selectedEventId]);
+  }, [isWizardMode, creationEvents, existingEvents, selectedEventId]);
 
-  const editName = isNewMode && selectedEvent ? (selectedEvent as any).name : "";
-  const editClassification = isNewMode && selectedEvent ? (selectedEvent as any).classification : "business";
-  const editDescription = isNewMode && selectedEvent ? (selectedEvent as any).description : "";
-  const triggerRows = isNewMode && selectedEvent ? (selectedEvent as any).triggers ?? [] : [];
+  const editName = isWizardMode && selectedEvent ? (selectedEvent as any).name : "";
+  const editClassification = isWizardMode && selectedEvent ? (selectedEvent as any).classification : "business";
+  const editDescription = isWizardMode && selectedEvent ? (selectedEvent as any).description : "";
+  const triggerRows = isWizardMode && selectedEvent ? (selectedEvent as any).triggers ?? [] : [];
 
   // View mode local editing state
   const [viewEditName, setViewEditName] = useState("");
@@ -74,7 +76,7 @@ export default function EventsPage() {
   const [viewTriggerRows, setViewTriggerRows] = useState<TriggerRow[]>([]);
 
   const lastSelectedId = useRef(viewSelectedId);
-  if (!isNewMode && viewSelectedId !== lastSelectedId.current) {
+  if (!isWizardMode && viewSelectedId !== lastSelectedId.current) {
     lastSelectedId.current = viewSelectedId;
     const evt = existingEvents.find((e) => e.id === viewSelectedId);
     if (evt) {
@@ -86,12 +88,12 @@ export default function EventsPage() {
   }
 
   const handleSelectEvent = useCallback((id: string) => {
-    if (isNewMode) cSelectEvent(id);
+    if (isWizardMode) cSelectEvent(id);
     else setViewSelectedId(id);
-  }, [isNewMode, cSelectEvent]);
+  }, [isWizardMode, cSelectEvent]);
 
   const handleNewEvent = useCallback(() => {
-    if (isNewMode) {
+    if (isWizardMode) {
       cAddEvent();
     } else if (activeModel) {
       const newEvent: DomainEvent = {
@@ -103,10 +105,10 @@ export default function EventsPage() {
       addEventToModel(activeModel.id, newEvent);
       setViewSelectedId(newEvent.id);
     }
-  }, [isNewMode, cAddEvent, activeModel, addEventToModel]);
+  }, [isWizardMode, cAddEvent, activeModel, addEventToModel]);
 
   const handleSave = useCallback(() => {
-    if (isNewMode && selectedEventId) {
+    if (isWizardMode && selectedEventId) {
       // Already auto-saved via store
     } else if (activeModel && viewSelectedId) {
       updateEventInModel(activeModel.id, viewSelectedId, {
@@ -114,10 +116,10 @@ export default function EventsPage() {
         description: viewEditDescription,
       });
     }
-  }, [isNewMode, selectedEventId, activeModel, viewSelectedId, viewEditName, viewEditClassification, viewEditDescription, updateEventInModel]);
+  }, [isWizardMode, selectedEventId, activeModel, viewSelectedId, viewEditName, viewEditClassification, viewEditDescription, updateEventInModel]);
 
   const handleDiscard = useCallback(() => {
-    if (!isNewMode) {
+    if (!isWizardMode) {
       const evt = existingEvents.find((e) => e.id === viewSelectedId);
       if (evt) {
         setViewEditName(evt.name);
@@ -126,28 +128,28 @@ export default function EventsPage() {
         setViewTriggerRows([]);
       }
     }
-  }, [isNewMode, existingEvents, viewSelectedId]);
+  }, [isWizardMode, existingEvents, viewSelectedId]);
 
   // Trigger handlers for new mode
   const addTriggerRow = useCallback(() => {
-    if (isNewMode && selectedEventId) cAddTrigger(selectedEventId);
+    if (isWizardMode && selectedEventId) cAddTrigger(selectedEventId);
     else setViewTriggerRows((prev) => [...prev, { id: mockId("tr"), entity: "", field: "", operator: "EQUALS", value: "" }]);
-  }, [isNewMode, selectedEventId, cAddTrigger]);
+  }, [isWizardMode, selectedEventId, cAddTrigger]);
 
   const updateTriggerRow = useCallback((triggerId: string, field: string, value: string) => {
-    if (isNewMode && selectedEventId) cUpdateTrigger(selectedEventId, triggerId, field, value);
+    if (isWizardMode && selectedEventId) cUpdateTrigger(selectedEventId, triggerId, field, value);
     else setViewTriggerRows((prev) => prev.map((r) => (r.id === triggerId ? { ...r, [field]: value } : r)));
-  }, [isNewMode, selectedEventId, cUpdateTrigger]);
+  }, [isWizardMode, selectedEventId, cUpdateTrigger]);
 
   const removeTriggerRow = useCallback((triggerId: string) => {
-    if (isNewMode && selectedEventId) cRemoveTrigger(selectedEventId, triggerId);
+    if (isWizardMode && selectedEventId) cRemoveTrigger(selectedEventId, triggerId);
     else setViewTriggerRows((prev) => prev.filter((r) => r.id !== triggerId));
-  }, [isNewMode, selectedEventId, cRemoveTrigger]);
+  }, [isWizardMode, selectedEventId, cRemoveTrigger]);
 
   return (
     <div className="p-[var(--content-padding)]">
-      {/* Stepper — new mode only, above everything */}
-      {isNewMode && <CreationStepper currentStep={2} />}
+      {/* Stepper — wizard mode only, above everything */}
+      {isWizardMode && <CreationStepper currentStep={2} />}
 
       {/* Header */}
       <header className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-6 border-b border-outline-variant/15 pb-6 mb-8">
@@ -212,22 +214,22 @@ export default function EventsPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="flex flex-col gap-2">
                 <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Event Name</label>
-                <input type="text" value={isNewMode ? editName : viewEditName}
-                  onChange={(e) => { if (isNewMode && selectedEventId) cUpdateEvent(selectedEventId, { name: e.target.value }); else setViewEditName(e.target.value); }}
+                <input type="text" value={isWizardMode ? editName : viewEditName}
+                  onChange={(e) => { if (isWizardMode && selectedEventId) cUpdateEvent(selectedEventId, { name: e.target.value }); else setViewEditName(e.target.value); }}
                   className="bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-[length:var(--text-body-md)] p-3 outline-none transition-colors" />
               </div>
               <div className="flex flex-col gap-2">
                 <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Classification</label>
-                <select value={isNewMode ? editClassification : viewEditClassification}
-                  onChange={(e) => { if (isNewMode && selectedEventId) cUpdateEvent(selectedEventId, { classification: e.target.value }); else setViewEditClassification(e.target.value); }}
+                <select value={isWizardMode ? editClassification : viewEditClassification}
+                  onChange={(e) => { if (isWizardMode && selectedEventId) cUpdateEvent(selectedEventId, { classification: e.target.value }); else setViewEditClassification(e.target.value); }}
                   className="bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-[length:var(--text-body-md)] p-3 outline-none transition-colors">
                   {classificationOptions.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
                 </select>
               </div>
               <div className="flex flex-col gap-2 md:col-span-2">
                 <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Description</label>
-                <textarea value={isNewMode ? editDescription : viewEditDescription}
-                  onChange={(e) => { if (isNewMode && selectedEventId) cUpdateEvent(selectedEventId, { description: e.target.value }); else setViewEditDescription(e.target.value); }}
+                <textarea value={isWizardMode ? editDescription : viewEditDescription}
+                  onChange={(e) => { if (isWizardMode && selectedEventId) cUpdateEvent(selectedEventId, { description: e.target.value }); else setViewEditDescription(e.target.value); }}
                   rows={3}
                   className="bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-[length:var(--text-body-md)] p-3 outline-none transition-colors resize-none" />
               </div>
@@ -243,10 +245,10 @@ export default function EventsPage() {
                 </button>
               </div>
 
-              {(isNewMode ? triggerRows : viewTriggerRows).length > 0 ? (
+              {(isWizardMode ? triggerRows : viewTriggerRows).length > 0 ? (
                 <div className="bg-surface-container-low p-6 flex flex-col gap-4 border border-outline-variant/15 relative">
                   <div className="absolute left-0 top-0 bottom-0 w-1 bg-primary" />
-                  {(isNewMode ? triggerRows : viewTriggerRows).map((row: any, index: number) => (
+                  {(isWizardMode ? triggerRows : viewTriggerRows).map((row: any, index: number) => (
                     <div key={row.id}>
                       {index > 0 && (
                         <div className="flex items-center gap-4 my-3">

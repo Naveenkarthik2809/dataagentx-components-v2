@@ -6,6 +6,7 @@ import { Icon } from "@/components/ui/icon";
 import { SourceTableCard } from "@/components/domain-modeler/source-table-card";
 import { SemanticModelCard } from "@/components/domain-modeler/semantic-model-card";
 import { useDomainModelerStore } from "@/stores/domain-modeler-store";
+import { ModelStepper } from "@/components/domain-modeler/model-stepper";
 import type { SourceTable } from "@/lib/mock/generators/domain-models";
 
 export default function ModelEntitiesPage() {
@@ -35,6 +36,7 @@ export default function ModelEntitiesPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
+      <ModelStepper modelId={model.id} />
       <header className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-6 border-b border-outline-variant/15 pb-6 mb-8">
         <div>
           <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-primary block mb-1">

@@ -5,22 +5,27 @@ import { Icon } from "@/components/ui/icon";
 import { useModelCreationStore, type CreationStep } from "@/stores/model-creation-store";
 import { toast } from "sonner";
 
-const steps = [
-  { num: 1 as CreationStep, label: "Entities", href: "/models/domain-models/entities?mode=new" },
-  { num: 2 as CreationStep, label: "Events", href: "/models/domain-models/events?mode=new" },
-  { num: 3 as CreationStep, label: "Actions", href: "/models/domain-models/actions?mode=new" },
-];
-
 interface CreationStepperProps {
   currentStep: CreationStep;
 }
 
 export function CreationStepper({ currentStep }: CreationStepperProps) {
   const router = useRouter();
+  const mode = useModelCreationStore((s) => s.mode);
+  const modelId = useModelCreationStore((s) => s.modelId);
   const validateStep = useModelCreationStore((s) => s.validateStep);
   const saveDraft = useModelCreationStore((s) => s.saveDraft);
   const deploy = useModelCreationStore((s) => s.deploy);
   const draftSavedAt = useModelCreationStore((s) => s.draftSavedAt);
+
+  const isEdit = mode === "edit";
+  const modeParam = isEdit ? `edit&id=${modelId}` : "new";
+
+  const steps = [
+    { num: 1 as CreationStep, label: "Entities", href: `/models/domain-models/entities?mode=${modeParam}` },
+    { num: 2 as CreationStep, label: "Events", href: `/models/domain-models/events?mode=${modeParam}` },
+    { num: 3 as CreationStep, label: "Actions", href: `/models/domain-models/actions?mode=${modeParam}` },
+  ];
 
   const prevStep = currentStep > 1 ? steps[currentStep - 2] : null;
   const nextStep = currentStep < 3 ? steps[currentStep] : null;
@@ -41,7 +46,7 @@ export function CreationStepper({ currentStep }: CreationStepperProps) {
       toast.error(result.message, { duration: 4000 });
       return;
     }
-    toast.success("Model deployed successfully!");
+    toast.success(isEdit ? "Model saved successfully!" : "Model deployed successfully!");
     router.push("/models/domain-models");
   };
 
@@ -84,10 +89,12 @@ export function CreationStepper({ currentStep }: CreationStepperProps) {
 
       {/* Navigation + actions */}
       <div className="flex items-center gap-3">
-        <button type="button" onClick={handleSaveDraft}
-          className="px-4 py-2 border border-outline-variant/40 text-on-surface font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-surface-container-low transition-colors">
-          Save Draft
-        </button>
+        {!isEdit && (
+          <button type="button" onClick={handleSaveDraft}
+            className="px-4 py-2 border border-outline-variant/40 text-on-surface font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-surface-container-low transition-colors">
+            Save Draft
+          </button>
+        )}
         {prevStep && (
           <button type="button" onClick={() => router.push(prevStep.href)}
             className="px-4 py-2 border border-outline-variant/40 text-on-surface font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-surface-container-low transition-colors">
@@ -104,8 +111,8 @@ export function CreationStepper({ currentStep }: CreationStepperProps) {
         {currentStep === 3 && (
           <button type="button" onClick={handleDeploy}
             className="px-5 py-2 bg-primary text-on-primary font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist flex items-center gap-2">
-            Deploy Model
-            <Icon name="rocket_launch" size={16} />
+            {isEdit ? "Save Model" : "Deploy Model"}
+            <Icon name={isEdit ? "save" : "rocket_launch"} size={16} />
           </button>
         )}
       </div>

@@ -59,6 +59,8 @@ export default function EntitiesPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const isNewModel = searchParams.get("mode") === "new";
+  const isEditModel = searchParams.get("mode") === "edit";
+  const isWizardMode = isNewModel || isEditModel;
 
   const connections = useDataSourcesStore((s) => s.data);
   const allModels = useDomainModelerStore((s) => s.data);
@@ -77,9 +79,9 @@ export default function EntitiesPage() {
   const [tableSearch, setTableSearch] = useState("");
   const [localTableIds, setLocalTableIds] = useState<Set<string>>(new Set());
 
-  const selectedConnectionId = isNewModel ? storeConnectionId : localConnectionId;
-  const selectedTableIds = isNewModel ? storeTableIds : localTableIds;
-  const modelName = isNewModel ? storeModelName : "New Domain Model";
+  const selectedConnectionId = isWizardMode ? storeConnectionId : localConnectionId;
+  const selectedTableIds = isWizardMode ? storeTableIds : localTableIds;
+  const modelName = isWizardMode ? storeModelName : "New Domain Model";
 
   // Start creation flow if new mode (in useEffect to avoid setState during render)
   const creationActive = useModelCreationStore((s) => s.active);
@@ -87,6 +89,7 @@ export default function EntitiesPage() {
     if (isNewModel && !creationActive) {
       creationStore.startCreation();
     }
+    // Edit mode: store is loaded from the overview page via loadForEdit
   }, [isNewModel, creationActive, creationStore]);
 
   const activeModel = allModels[0] ?? null;
@@ -118,7 +121,7 @@ export default function EntitiesPage() {
   }, [mockTables, tableSearch]);
 
   const toggleTable = useCallback((id: string) => {
-    if (isNewModel) {
+    if (isWizardMode) {
       creationStore.toggleTable(id);
     } else {
       setLocalTableIds((prev) => {
@@ -128,7 +131,7 @@ export default function EntitiesPage() {
         return next;
       });
     }
-  }, [isNewModel, creationStore]);
+  }, [isWizardMode, creationStore]);
 
   // Existing model source tables
   const existingSourceTables: SourceTable[] = useMemo(() => {
@@ -145,7 +148,7 @@ export default function EntitiesPage() {
   );
 
   // ── VIEW MODE: existing model ──────────────────────────────────────────
-  if (!isNewModel) {
+  if (!isWizardMode) {
     return (
       <div className="p-[var(--content-padding)]">
         <header className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-6 border-b border-outline-variant/30 pb-6 mb-8">
@@ -252,7 +255,7 @@ export default function EntitiesPage() {
                 key={conn.id}
                 type="button"
                 onClick={() => {
-                  if (isNewModel) { creationStore.setSelectedConnection(conn.id); } else { setLocalConnectionId(conn.id); }
+                  if (isWizardMode) { creationStore.setSelectedConnection(conn.id); } else { setLocalConnectionId(conn.id); }
                   setTableSearch("");
                 }}
                 className={`w-full text-left bg-surface-container-lowest p-4 cursor-pointer transition-all relative ${

@@ -7,7 +7,11 @@
 import { create } from "zustand";
 import { mockId } from "@/lib/mock/generators/helpers";
 import { useDomainModelerStore } from "./domain-modeler-store";
-import type { DomainModel } from "@/lib/mock/generators";
+import type {
+  DomainModel, DomainEvent, EventAction, ActionType,
+  EventClassification, ConditionOperator, DatabaseType,
+  SourceTable, Entity,
+} from "@/lib/mock/generators";
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -62,8 +66,11 @@ export interface ActionStep {
 
 export type CreationStep = 1 | 2 | 3;
 
+export type CreationMode = "new" | "edit";
+
 interface ModelCreationState {
   active: boolean;
+  mode: CreationMode;
   currentStep: CreationStep;
   modelId: string | null;
   modelName: string;
@@ -78,6 +85,7 @@ interface ModelCreationState {
 
 interface ModelCreationActions {
   startCreation: () => void;
+  loadForEdit: (model: DomainModel) => void;
   reset: () => void;
   setStep: (step: CreationStep) => void;
   setModelName: (name: string) => void;
@@ -107,6 +115,7 @@ interface ModelCreationActions {
 
 const initialState: ModelCreationState = {
   active: false,
+  mode: "new",
   currentStep: 1,
   modelId: null,
   modelName: "New Domain Model",
@@ -127,7 +136,57 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
 
     startCreation: () => {
       const id = mockId("dm");
-      set({ ...initialState, active: true, modelId: id, selectedTableIds: new Set(), draftSavedAt: new Date().toISOString() });
+      set({ ...initialState, active: true, mode: "new", modelId: id, selectedTableIds: new Set(), draftSavedAt: new Date().toISOString() });
+    },
+    loadForEdit: (model: DomainModel) => {
+      const events: CreationEvent[] = model.events.map((e) => ({
+        id: e.id,
+        name: e.name,
+        classification: e.classification,
+        description: e.description,
+        triggers: e.triggerLogic.conditions.map((c) => ({
+          id: c.id,
+          entity: "",
+          field: c.field,
+          operator: c.operator.toUpperCase().replace(/_/g, " "),
+          value: c.value,
+        })),
+      }));
+
+      // Actions are stored on events in the domain model — flatten them all
+      const actions: ActionStep[] = model.events.flatMap((e) =>
+        e.actions.map((a) => ({
+          id: a.id,
+          type: a.type,
+          icon: a.type === "apply_rule" ? "rule"
+            : a.type === "update_query" ? "database"
+            : a.type === "trigger_event" ? "notifications_active"
+            : a.type === "execute_python" ? "code"
+            : "webhook",
+          label: a.label,
+          ruleName: (a.config as any)?.ruleName ?? "",
+          ruleConditions: [],
+          query: (a.config as any)?.query ?? "",
+          eventName: (a.config as any)?.eventName ?? "",
+          pythonCode: (a.config as any)?.pythonCode ?? "",
+          webhookUrl: (a.config as any)?.webhookUrl ?? "",
+          webhookMethod: (a.config as any)?.webhookMethod ?? "POST",
+          webhookHeaders: [],
+        })),
+      );
+
+      set({
+        ...initialState,
+        active: true,
+        mode: "edit",
+        modelId: model.id,
+        modelName: model.name,
+        selectedTableIds: new Set(),
+        events,
+        selectedEventId: events[0]?.id ?? null,
+        actions,
+        draftSavedAt: new Date().toISOString(),
+      });
     },
     reset: () => set({ ...initialState, selectedTableIds: new Set() }),
     setStep: (step) => set({ currentStep: step, ...autoDraft() }),
@@ -226,7 +285,8 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
       switch (step) {
         case 1:
           if (!s.modelName.trim()) return { valid: false, message: "Model name is required" };
-          if (s.selectedTableIds.size === 0) return { valid: false, message: "Select at least 1 table" };
+          // In edit mode, tables may already exist on the model
+          if (s.mode === "new" && s.selectedTableIds.size === 0) return { valid: false, message: "Select at least 1 table" };
           return { valid: true, message: "" };
         case 2:
           if (s.events.length === 0) return { valid: false, message: "Create at least 1 event" };
@@ -248,24 +308,86 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
       const existing = dmStore.data.find((m) => m.id === s.modelId);
       const now = new Date().toISOString();
 
+      // Convert creation actions → DomainModel EventAction[]
+      const domainActions: EventAction[] = s.actions.map((a, i) => ({
+        id: a.id,
+        type: a.type as ActionType,
+        label: a.label,
+        config: {
+          ...(a.ruleName ? { ruleName: a.ruleName } : {}),
+          ...(a.query ? { query: a.query } : {}),
+          ...(a.eventName ? { eventName: a.eventName } : {}),
+          ...(a.pythonCode ? { pythonCode: a.pythonCode } : {}),
+          ...(a.webhookUrl ? { webhookUrl: a.webhookUrl, webhookMethod: a.webhookMethod } : {}),
+        },
+        order: i + 1,
+      }));
+
+      // Convert creation events → DomainModel DomainEvent[]
+      const domainEvents: DomainEvent[] = s.events.map((e) => {
+        // Preserve existing event data if editing
+        const existingEvent = existing?.events.find((ex) => ex.id === e.id);
+        return {
+          id: e.id,
+          name: e.name,
+          classification: e.classification as EventClassification,
+          description: e.description,
+          version: existingEvent?.version ?? "1.0",
+          dataSelection: existingEvent?.dataSelection ?? [],
+          triggerLogic: {
+            id: existingEvent?.triggerLogic.id ?? mockId("cg"),
+            logicalOperator: "AND" as const,
+            conditions: e.triggers.map((t) => ({
+              id: t.id,
+              field: t.field,
+              operator: (t.operator.toLowerCase().replace(/\s+/g, "_") as ConditionOperator),
+              value: t.value,
+            })),
+          },
+          // Attach all actions to the first event (or distribute as needed)
+          actions: existingEvent?.actions ?? [],
+        };
+      });
+
+      // Attach creation actions to the first event (matching how view pages read them)
+      if (domainEvents.length > 0 && domainActions.length > 0) {
+        domainEvents[0] = { ...domainEvents[0], actions: domainActions };
+      }
+
+      // Build entities from selected tables (new mode) or preserve existing
+      let entities: Entity[] = existing?.entities ?? [];
+      if (s.mode === "new" && s.selectedTableIds.size > 0) {
+        const tableIds = Array.from(s.selectedTableIds) as string[];
+        const sourceTables: SourceTable[] = tableIds.map((tid) => ({
+          id: tid,
+          name: tid.replace(/^tbl-[^-]+-/, "table_"),
+          databaseType: "PostgreSQL" as DatabaseType,
+          columnCount: 12,
+          linkedSemanticModelId: null,
+        }));
+        entities = [{
+          id: mockId("ent"),
+          name: s.modelName || "Default Entity",
+          description: "Auto-generated entity from selected tables",
+          sourceTables,
+        }];
+      }
+
       const model: DomainModel = {
         id: s.modelId ?? mockId("dm"),
         name: s.modelName || "Untitled Model",
-        description: status === "draft" ? "Draft — in progress" : `Domain model with ${s.events.length} events and ${s.actions.length} actions`,
-        industry: "healthcare",
-        version: status === "draft" ? "0.1.0" : "1.0.0",
-        icon: "domain",
-        tags: status === "draft" ? ["DRAFT"] : ["DEPLOYED"],
-        entities: [],
-        events: s.events.map((e) => ({
-          id: e.id, name: e.name, classification: e.classification as any,
-          description: e.description, version: "1.0",
-          dataSelection: [], triggerLogic: { id: mockId("cg"), logicalOperator: "AND" as const, conditions: [] },
-          actions: [],
-        })),
-        rules: [],
-        semanticModels: [],
-        versionHistory: [],
+        description: status === "draft"
+          ? "Draft — in progress"
+          : `Domain model with ${s.events.length} events and ${s.actions.length} actions`,
+        industry: existing?.industry ?? "healthcare",
+        version: existing?.version ?? (status === "draft" ? "0.1.0" : "1.0.0"),
+        icon: existing?.icon ?? "domain",
+        tags: status === "draft" ? ["DRAFT"] : (existing?.tags.filter((t) => t !== "DRAFT") ?? ["DEPLOYED"]),
+        entities,
+        events: domainEvents,
+        rules: existing?.rules ?? [],
+        semanticModels: existing?.semanticModels ?? [],
+        versionHistory: existing?.versionHistory ?? [],
         createdAt: existing?.createdAt ?? now,
         updatedAt: now,
       };
@@ -273,7 +395,6 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
       if (existing) {
         dmStore.update(model.id, model);
       } else {
-        // Directly push into the store data array
         useDomainModelerStore.setState((prev) => ({ data: [...prev.data, model] }));
       }
     },
@@ -284,13 +405,14 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
     },
 
     deploy: () => {
-      const s = get();
       for (const step of [1, 2, 3] as CreationStep[]) {
         const result = get().validateStep(step);
         if (!result.valid) return result;
       }
       set({ deployed: true, ...autoDraft() });
       get()._pushToListing("deployed");
+      // Reset store so next creation starts fresh
+      setTimeout(() => get().reset(), 0);
       return { valid: true, message: "Model deployed successfully!" };
     },
   }),
