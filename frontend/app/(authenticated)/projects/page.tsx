@@ -6,17 +6,21 @@ import { Icon } from "@/components/ui/icon";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { WorkspaceSetupForm } from "@/components/workspaces/workspace-setup-form";
 import { WorkspaceCard } from "@/components/workspaces/workspace-card";
+import { WorkspaceDetailView } from "@/components/workspaces/workspace-detail-view";
 import { useWorkspaceSetupStore, type Workspace } from "@/stores/workspace-store";
 
 export default function ProjectsPage() {
   const workspaces = useWorkspaceSetupStore((s) => s.workspaces);
   const editingWorkspace = useWorkspaceSetupStore((s) => s.editingWorkspace);
   const showSetupForm = useWorkspaceSetupStore((s) => s.showSetupForm);
+  const viewingWorkspace = useWorkspaceSetupStore((s) => s.viewingWorkspace);
   const openSetupForm = useWorkspaceSetupStore((s) => s.openSetupForm);
   const closeSetupForm = useWorkspaceSetupStore((s) => s.closeSetupForm);
   const startEdit = useWorkspaceSetupStore((s) => s.startEdit);
   const cancelEdit = useWorkspaceSetupStore((s) => s.cancelEdit);
   const removeWorkspace = useWorkspaceSetupStore((s) => s.removeWorkspace);
+  const viewWorkspace = useWorkspaceSetupStore((s) => s.viewWorkspace);
+  const closeView = useWorkspaceSetupStore((s) => s.closeView);
 
   const [deleteTarget, setDeleteTarget] = useState<Workspace | null>(null);
 
@@ -30,6 +34,7 @@ export default function ProjectsPage() {
   // Always land on listing when navigating to this page
   useEffect(() => {
     closeSetupForm();
+    closeView();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Wait for Zustand persist rehydration before rendering
@@ -54,6 +59,16 @@ export default function ProjectsPage() {
     );
   }
 
+  // Workspace detail view
+  if (viewingWorkspace) {
+    return (
+      <div className="p-[var(--content-padding)]">
+        <BreadcrumbNav />
+        <WorkspaceDetailView workspace={viewingWorkspace} onBack={closeView} />
+      </div>
+    );
+  }
+
   // Editing or creating a new workspace
   if (showSetupForm) {
     return (
@@ -67,7 +82,7 @@ export default function ProjectsPage() {
     );
   }
 
-  // Always show listing page
+  // Listing page
   return (
     <div className="p-[var(--content-padding)]">
       <BreadcrumbNav />
@@ -97,6 +112,7 @@ export default function ProjectsPage() {
             <WorkspaceCard
               key={ws.id}
               workspace={ws}
+              onView={() => viewWorkspace(ws)}
               onEdit={() => startEdit(ws)}
               onDelete={() => setDeleteTarget(ws)}
             />

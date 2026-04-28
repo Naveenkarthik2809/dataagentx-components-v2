@@ -11,6 +11,19 @@ import { persist } from "zustand/middleware";
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
+export interface WorkspaceResource {
+  id: string;
+  name: string;
+  status?: string;
+}
+
+export interface WorkspaceResources {
+  pipelines: WorkspaceResource[];
+  agents: WorkspaceResource[];
+  semanticModels: WorkspaceResource[];
+  domainModels: WorkspaceResource[];
+}
+
 export interface Workspace {
   id: string;
   name: string;
@@ -19,6 +32,7 @@ export interface Workspace {
   region: string;
   timezone: string;
   sourceStorage: "github" | "gitlab" | null;
+  resources: WorkspaceResources;
   createdAt: string;
   updatedAt: string;
 }
@@ -36,6 +50,7 @@ interface WorkspaceState {
   setupComplete: boolean;
   editingWorkspace: Workspace | null;
   showSetupForm: boolean;
+  viewingWorkspace: Workspace | null;
 }
 
 interface WorkspaceActions {
@@ -46,9 +61,127 @@ interface WorkspaceActions {
   cancelEdit: () => void;
   openSetupForm: () => void;
   closeSetupForm: () => void;
+  viewWorkspace: (workspace: Workspace) => void;
+  closeView: () => void;
 }
 
-let counter = 0;
+// ── Mock seed data ──────────────────────────────────────────────────────────
+
+const EMPTY_RESOURCES: WorkspaceResources = {
+  pipelines: [],
+  agents: [],
+  semanticModels: [],
+  domainModels: [],
+};
+
+const seedWorkspaces: Workspace[] = [
+  {
+    id: "ws-seed-1",
+    name: "Healthcare Analytics",
+    slug: "healthcare-analytics",
+    description: "Clinical data pipelines and patient analytics platform",
+    region: "us-east-1",
+    timezone: "America/New_York",
+    sourceStorage: "github",
+    resources: {
+      pipelines: [
+        { id: "p-1", name: "Patient ETL Pipeline", status: "ACTIVE" },
+        { id: "p-2", name: "Claims Streaming", status: "ACTIVE" },
+        { id: "p-3", name: "Lab Results Ingestion", status: "DRAFT" },
+      ],
+      agents: [
+        { id: "a-1", name: "Data Quality Checker", status: "ACTIVE" },
+        { id: "a-2", name: "Anomaly Detector", status: "ACTIVE" },
+      ],
+      semanticModels: [
+        { id: "sm-1", name: "Core Patient Schema", status: "ACTIVE" },
+        { id: "sm-2", name: "Clinical Events Model", status: "DRAFT" },
+      ],
+      domainModels: [
+        { id: "dm-1", name: "Healthcare Domain v2.4", status: "ACTIVE" },
+      ],
+    },
+    createdAt: "2025-10-15T08:00:00Z",
+    updatedAt: "2026-04-25T14:30:00Z",
+  },
+  {
+    id: "ws-seed-2",
+    name: "Finance Ops",
+    slug: "finance-ops",
+    description: "Financial operations data processing and reporting",
+    region: "eu-west-1",
+    timezone: "Europe/London",
+    sourceStorage: "gitlab",
+    resources: {
+      pipelines: [
+        { id: "p-4", name: "Invoice Ingestion", status: "ACTIVE" },
+      ],
+      agents: [
+        { id: "a-3", name: "Report Generator", status: "ACTIVE" },
+      ],
+      semanticModels: [
+        { id: "sm-3", name: "Global Invoice Model", status: "ACTIVE" },
+      ],
+      domainModels: [
+        { id: "dm-2", name: "Finance Domain v1.1", status: "ACTIVE" },
+      ],
+    },
+    createdAt: "2025-11-20T10:00:00Z",
+    updatedAt: "2026-04-20T09:15:00Z",
+  },
+  {
+    id: "ws-seed-3",
+    name: "Supply Chain",
+    slug: "supply-chain",
+    description: "Supply chain data integration and inventory tracking",
+    region: "us-west-2",
+    timezone: "America/Los_Angeles",
+    sourceStorage: "github",
+    resources: {
+      pipelines: [
+        { id: "p-5", name: "Stock Sync Pipeline", status: "ACTIVE" },
+        { id: "p-6", name: "Vendor Feed Ingestion", status: "DRAFT" },
+      ],
+      agents: [],
+      semanticModels: [
+        { id: "sm-4", name: "Inventory Ledger", status: "ACTIVE" },
+      ],
+      domainModels: [],
+    },
+    createdAt: "2025-12-01T12:00:00Z",
+    updatedAt: "2026-04-22T16:45:00Z",
+  },
+  {
+    id: "ws-seed-4",
+    name: "Customer Data Platform",
+    slug: "customer-data-platform",
+    description: "Unified customer data management and segmentation",
+    region: "eu-central-1",
+    timezone: "Europe/Berlin",
+    sourceStorage: null,
+    resources: {
+      pipelines: [
+        { id: "p-7", name: "User Identity Transform", status: "ACTIVE" },
+      ],
+      agents: [
+        { id: "a-4", name: "Schema Validator", status: "ACTIVE" },
+        { id: "a-5", name: "Query Optimizer", status: "INACTIVE" },
+      ],
+      semanticModels: [
+        { id: "sm-5", name: "Customer Dimension", status: "ACTIVE" },
+        { id: "sm-6", name: "Sales Fact Model", status: "ACTIVE" },
+      ],
+      domainModels: [
+        { id: "dm-3", name: "Retail Domain v3.0", status: "ACTIVE" },
+        { id: "dm-4", name: "CRM Domain v1.0", status: "DRAFT" },
+      ],
+    },
+    createdAt: "2026-01-10T09:00:00Z",
+    updatedAt: "2026-04-18T11:20:00Z",
+  },
+];
+
+let counter = 100;
 function genId() {
   return `ws-${Date.now()}-${++counter}`;
 }
@@ -58,10 +191,11 @@ function genId() {
 export const useWorkspaceSetupStore = create<WorkspaceState & WorkspaceActions>()(
   persist(
     (set) => ({
-      workspaces: [],
-      setupComplete: false,
+      workspaces: seedWorkspaces,
+      setupComplete: true,
       editingWorkspace: null,
       showSetupForm: false,
+      viewingWorkspace: null,
 
       addWorkspace: (data, sourceStorage) => {
         const now = new Date().toISOString();
@@ -73,6 +207,7 @@ export const useWorkspaceSetupStore = create<WorkspaceState & WorkspaceActions>(
           region: data.region,
           timezone: data.timezone,
           sourceStorage,
+          resources: { ...EMPTY_RESOURCES },
           createdAt: now,
           updatedAt: now,
         };
@@ -111,18 +246,32 @@ export const useWorkspaceSetupStore = create<WorkspaceState & WorkspaceActions>(
         }));
       },
 
-      startEdit: (workspace) => set({ editingWorkspace: workspace, showSetupForm: true }),
+      startEdit: (workspace) => set({ editingWorkspace: workspace, showSetupForm: true, viewingWorkspace: null }),
       cancelEdit: () => set({ editingWorkspace: null, showSetupForm: false }),
-      openSetupForm: () => set({ showSetupForm: true, editingWorkspace: null }),
+      openSetupForm: () => set({ showSetupForm: true, editingWorkspace: null, viewingWorkspace: null }),
       closeSetupForm: () => set({ showSetupForm: false, editingWorkspace: null }),
+      viewWorkspace: (workspace) => set({ viewingWorkspace: workspace, showSetupForm: false, editingWorkspace: null }),
+      closeView: () => set({ viewingWorkspace: null }),
     }),
     {
       name: "dataagentx-workspaces",
-      // Only persist the data fields, not transient UI state
       partialize: (state) => ({
         workspaces: state.workspaces,
         setupComplete: state.setupComplete,
       }),
+      // Merge persisted data with seed — if persisted workspaces have resources use them, otherwise use seed
+      merge: (persisted, current) => {
+        const p = persisted as Partial<WorkspaceState> | undefined;
+        if (p && p.workspaces && p.workspaces.length > 0) {
+          // Check if persisted workspaces have the resources field (migration guard)
+          const hasResources = p.workspaces.every((w) => w.resources != null);
+          if (hasResources) {
+            return { ...current, ...p };
+          }
+        }
+        // No valid persisted data — use seed defaults
+        return current;
+      },
     },
   ),
 );
