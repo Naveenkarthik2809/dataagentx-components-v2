@@ -4,7 +4,6 @@ import { useEffect, useCallback, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { Icon } from "@/components/ui/icon";
 import { useDomainModelerStore } from "@/stores/domain-modeler-store";
-import { ModelStepper } from "@/components/domain-modeler/model-stepper";
 import type { DomainEvent } from "@/lib/mock/generators";
 import { mockId } from "@/lib/mock/generators/helpers";
 
@@ -77,7 +76,6 @@ export default function ModelEventsPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <ModelStepper modelId={model.id} />
       <header className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-6 border-b border-outline-variant/15 pb-6 mb-8">
         <div>
           <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-primary block mb-1">{model.name}</span>

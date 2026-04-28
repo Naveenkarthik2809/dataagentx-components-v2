@@ -6,7 +6,6 @@ import Link from "next/link";
 import { Icon } from "@/components/ui/icon";
 import { useDomainModelerStore } from "@/stores/domain-modeler-store";
 import { useModelCreationStore } from "@/stores/model-creation-store";
-import { ModelStepper } from "@/components/domain-modeler/model-stepper";
 
 export default function DomainModelDetailPage() {
   const params = useParams();
@@ -52,9 +51,6 @@ export default function DomainModelDetailPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      {/* Stepper */}
-      <ModelStepper modelId={model.id} />
-
       {/* Page Header */}
       <div className="mb-10 max-w-5xl">
         <div className="flex items-center gap-3 mb-4">
