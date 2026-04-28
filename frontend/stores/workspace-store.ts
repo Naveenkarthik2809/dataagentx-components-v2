@@ -15,6 +15,9 @@ export interface WorkspaceResource {
   id: string;
   name: string;
   status?: string;
+  owner?: string;
+  contributors?: string[];
+  version?: string;
 }
 
 export interface WorkspaceResources {
@@ -85,20 +88,20 @@ const seedWorkspaces: Workspace[] = [
     sourceStorage: "github",
     resources: {
       pipelines: [
-        { id: "p-1", name: "Patient ETL Pipeline", status: "ACTIVE" },
-        { id: "p-2", name: "Claims Streaming", status: "ACTIVE" },
-        { id: "p-3", name: "Lab Results Ingestion", status: "DRAFT" },
+        { id: "p-1", name: "Patient ETL Pipeline", status: "ACTIVE", owner: "Sarah Chen", contributors: ["Sarah Chen", "Mike Ross", "Priya Patel"], version: "v2.1" },
+        { id: "p-2", name: "Claims Streaming", status: "ACTIVE", owner: "James Wilson", contributors: ["James Wilson", "Anna Lee"], version: "v1.4" },
+        { id: "p-3", name: "Lab Results Ingestion", status: "DRAFT", owner: "Priya Patel", contributors: ["Priya Patel"], version: "v0.3" },
       ],
       agents: [
-        { id: "a-1", name: "Data Quality Checker", status: "ACTIVE" },
-        { id: "a-2", name: "Anomaly Detector", status: "ACTIVE" },
+        { id: "a-1", name: "Data Quality Checker", status: "ACTIVE", owner: "Mike Ross", contributors: ["Mike Ross", "Sarah Chen", "Tom Baker"], version: "v3.0" },
+        { id: "a-2", name: "Anomaly Detector", status: "ACTIVE", owner: "Anna Lee", contributors: ["Anna Lee", "James Wilson"], version: "v1.2" },
       ],
       semanticModels: [
-        { id: "sm-1", name: "Core Patient Schema", status: "ACTIVE" },
-        { id: "sm-2", name: "Clinical Events Model", status: "DRAFT" },
+        { id: "sm-1", name: "Core Patient Schema", status: "ACTIVE", owner: "Tom Baker", contributors: ["Tom Baker", "Sarah Chen", "Priya Patel", "Mike Ross"], version: "v2.4.1" },
+        { id: "sm-2", name: "Clinical Events Model", status: "DRAFT", owner: "Sarah Chen", contributors: ["Sarah Chen"], version: "v0.9" },
       ],
       domainModels: [
-        { id: "dm-1", name: "Healthcare Domain v2.4", status: "ACTIVE" },
+        { id: "dm-1", name: "Healthcare Domain v2.4", status: "ACTIVE", owner: "Priya Patel", contributors: ["Priya Patel", "Tom Baker"], version: "v2.4" },
       ],
     },
     createdAt: "2025-10-15T08:00:00Z",
@@ -114,16 +117,16 @@ const seedWorkspaces: Workspace[] = [
     sourceStorage: "gitlab",
     resources: {
       pipelines: [
-        { id: "p-4", name: "Invoice Ingestion", status: "ACTIVE" },
+        { id: "p-4", name: "Invoice Ingestion", status: "ACTIVE", owner: "Lana Sparks", contributors: ["Lana Sparks", "Oliver Nash"], version: "v1.0" },
       ],
       agents: [
-        { id: "a-3", name: "Report Generator", status: "ACTIVE" },
+        { id: "a-3", name: "Report Generator", status: "ACTIVE", owner: "Oliver Nash", contributors: ["Oliver Nash"], version: "v2.1" },
       ],
       semanticModels: [
-        { id: "sm-3", name: "Global Invoice Model", status: "ACTIVE" },
+        { id: "sm-3", name: "Global Invoice Model", status: "ACTIVE", owner: "Lana Sparks", contributors: ["Lana Sparks", "Oliver Nash", "Jarek Owczarek"], version: "v1.1" },
       ],
       domainModels: [
-        { id: "dm-2", name: "Finance Domain v1.1", status: "ACTIVE" },
+        { id: "dm-2", name: "Finance Domain v1.1", status: "ACTIVE", owner: "Jarek Owczarek", contributors: ["Jarek Owczarek", "Lana Sparks"], version: "v1.1" },
       ],
     },
     createdAt: "2025-11-20T10:00:00Z",
@@ -139,12 +142,12 @@ const seedWorkspaces: Workspace[] = [
     sourceStorage: "github",
     resources: {
       pipelines: [
-        { id: "p-5", name: "Stock Sync Pipeline", status: "ACTIVE" },
-        { id: "p-6", name: "Vendor Feed Ingestion", status: "DRAFT" },
+        { id: "p-5", name: "Stock Sync Pipeline", status: "ACTIVE", owner: "Derek Huang", contributors: ["Derek Huang", "Nina Volkov"], version: "v1.3" },
+        { id: "p-6", name: "Vendor Feed Ingestion", status: "DRAFT", owner: "Nina Volkov", contributors: ["Nina Volkov"], version: "v0.1" },
       ],
       agents: [],
       semanticModels: [
-        { id: "sm-4", name: "Inventory Ledger", status: "ACTIVE" },
+        { id: "sm-4", name: "Inventory Ledger", status: "ACTIVE", owner: "Derek Huang", contributors: ["Derek Huang", "Nina Volkov", "Raj Mehta"], version: "v3.0.2" },
       ],
       domainModels: [],
     },
@@ -161,19 +164,19 @@ const seedWorkspaces: Workspace[] = [
     sourceStorage: null,
     resources: {
       pipelines: [
-        { id: "p-7", name: "User Identity Transform", status: "ACTIVE" },
+        { id: "p-7", name: "User Identity Transform", status: "ACTIVE", owner: "Alex Admin", contributors: ["Alex Admin", "Barte Member"], version: "v1.0" },
       ],
       agents: [
-        { id: "a-4", name: "Schema Validator", status: "ACTIVE" },
-        { id: "a-5", name: "Query Optimizer", status: "INACTIVE" },
+        { id: "a-4", name: "Schema Validator", status: "ACTIVE", owner: "Barte Member", contributors: ["Barte Member", "Alex Admin"], version: "v2.0" },
+        { id: "a-5", name: "Query Optimizer", status: "INACTIVE", owner: "Ewelina Krol", contributors: ["Ewelina Krol"], version: "v0.8" },
       ],
       semanticModels: [
-        { id: "sm-5", name: "Customer Dimension", status: "ACTIVE" },
-        { id: "sm-6", name: "Sales Fact Model", status: "ACTIVE" },
+        { id: "sm-5", name: "Customer Dimension", status: "ACTIVE", owner: "Alex Admin", contributors: ["Alex Admin", "Patt Member", "Barte Member"], version: "v2.0" },
+        { id: "sm-6", name: "Sales Fact Model", status: "ACTIVE", owner: "Patt Member", contributors: ["Patt Member", "Alex Admin"], version: "v1.5" },
       ],
       domainModels: [
-        { id: "dm-3", name: "Retail Domain v3.0", status: "ACTIVE" },
-        { id: "dm-4", name: "CRM Domain v1.0", status: "DRAFT" },
+        { id: "dm-3", name: "Retail Domain v3.0", status: "ACTIVE", owner: "Alex Admin", contributors: ["Alex Admin", "Barte Member", "Ewelina Krol"], version: "v3.0" },
+        { id: "dm-4", name: "CRM Domain v1.0", status: "DRAFT", owner: "Patt Member", contributors: ["Patt Member"], version: "v1.0" },
       ],
     },
     createdAt: "2026-01-10T09:00:00Z",
@@ -255,21 +258,27 @@ export const useWorkspaceSetupStore = create<WorkspaceState & WorkspaceActions>(
     }),
     {
       name: "dataagentx-workspaces",
+      version: 2,
       partialize: (state) => ({
         workspaces: state.workspaces,
         setupComplete: state.setupComplete,
       }),
-      // Merge persisted data with seed — if persisted workspaces have resources use them, otherwise use seed
+      migrate: () => {
+        // v1 → v2: seed data changed (added contributors/owner/version).
+        // Discard old persisted data so fresh seed takes effect.
+        return { workspaces: seedWorkspaces, setupComplete: true };
+      },
       merge: (persisted, current) => {
         const p = persisted as Partial<WorkspaceState> | undefined;
         if (p && p.workspaces && p.workspaces.length > 0) {
-          // Check if persisted workspaces have the resources field (migration guard)
-          const hasResources = p.workspaces.every((w) => w.resources != null);
-          if (hasResources) {
+          // Check seed workspaces have contributors (v2 schema)
+          const isV2 = p.workspaces.some(
+            (w) => w.resources?.pipelines?.some((r) => r.contributors != null),
+          );
+          if (isV2) {
             return { ...current, ...p };
           }
         }
-        // No valid persisted data — use seed defaults
         return current;
       },
     },
