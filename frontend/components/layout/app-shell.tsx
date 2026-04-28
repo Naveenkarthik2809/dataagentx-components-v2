@@ -30,11 +30,15 @@ export const useCopilotState = () => useContext(CopilotContext);
 type SideNavContextType = {
   collapsed: boolean;
   toggle: () => void;
+  hidden: boolean;
+  setHidden: (hidden: boolean) => void;
 };
 
 const SideNavContext = createContext<SideNavContextType>({
   collapsed: false,
   toggle: () => {},
+  hidden: false,
+  setHidden: () => {},
 });
 
 export const useSideNavState = () => useContext(SideNavContext);
@@ -53,6 +57,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 
   const [sideNavCollapsed, setSideNavCollapsed] = useState(false);
+  const [sideNavHidden, setSideNavHidden] = useState(false);
 
   // Sync with localStorage / mobile after first mount to avoid hydration mismatch
   useEffect(() => {
@@ -108,14 +113,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <SideNavContext.Provider
-      value={{ collapsed: sideNavCollapsed, toggle: toggleSideNav }}
+      value={{ collapsed: sideNavCollapsed, toggle: toggleSideNav, hidden: sideNavHidden, setHidden: setSideNavHidden }}
     >
       <CopilotContext.Provider
         value={{ collapsed: copilotCollapsed, toggle: toggleCopilot }}
       >
         <div className="h-screen overflow-hidden bg-surface">
           <SkipNav />
-          <SideNav />
+          {!sideNavHidden && <SideNav />}
           <TopBar />
           <main
             id="main-content"

@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { Icon } from "@/components/ui/icon";
 import { Pagination } from "@/components/ui/pagination";
 import { MarketplaceSearchFilterBar } from "@/components/data/marketplace-search-filter-bar";
+import { DataPreviewDrawer } from "@/components/data/data-preview-drawer";
 import { useConnectorsStore } from "@/stores/connectors-store";
+import type { Connector } from "@/lib/mock/generators/connectors";
 
 export default function MarketplacePage() {
   const data = useConnectorsStore((s) => s.data);
@@ -16,6 +18,18 @@ export default function MarketplacePage() {
   const pageSize = useConnectorsStore((s) => s.pageSize);
   const setPage = useConnectorsStore((s) => s.setPage);
   const setPageSize = useConnectorsStore((s) => s.setPageSize);
+
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewConnector, setPreviewConnector] = useState<Connector | null>(null);
+
+  const openPreview = useCallback((connector: Connector) => {
+    setPreviewConnector(connector);
+    setPreviewOpen(true);
+  }, []);
+
+  const closePreview = useCallback(() => {
+    setPreviewOpen(false);
+  }, []);
 
   // Client-side filter pipeline: search → categorical filters → sort
   const filteredSorted = useMemo(() => {
@@ -85,7 +99,7 @@ export default function MarketplacePage() {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-4 mb-4">
             {paginatedData.map((connector) => (
               <div
                 key={connector.id}
@@ -121,12 +135,21 @@ export default function MarketplacePage() {
                   >
                     {connector.status}
                   </span>
-                  <button
-                    type="button"
-                    className="px-3 py-1 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest hover:opacity-90 transition-opacity"
-                  >
-                    {connector.status === "installed" ? "Configure" : "Install"}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openPreview(connector)}
+                      className="px-3 py-1 bg-surface-container-high text-on-surface-variant font-label text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-surface-dim hover:text-on-surface transition-colors"
+                    >
+                      Preview
+                    </button>
+                    <button
+                      type="button"
+                      className="px-3 py-1 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest hover:opacity-90 transition-opacity"
+                    >
+                      {connector.status === "installed" ? "Configure" : "Install"}
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
@@ -141,6 +164,13 @@ export default function MarketplacePage() {
           />
         </>
       )}
+
+      <DataPreviewDrawer
+        open={previewOpen}
+        onClose={closePreview}
+        title={previewConnector?.name ?? ""}
+        filterKey={previewConnector?.name ?? ""}
+      />
     </div>
   );
 }

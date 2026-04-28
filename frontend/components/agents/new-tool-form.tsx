@@ -4,10 +4,13 @@ import { useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useToolsStore } from "@/stores/tools-store";
 import { mockId } from "@/lib/mock/generators/helpers";
+import { toast } from "sonner";
+import type { AgentTool } from "@/lib/mock/generators/agents";
 
 interface NewToolFormProps {
   onSuccess?: () => void;
   onCancel?: () => void;
+  initialData?: AgentTool;
 }
 
 const toolTypes = ["mcp", "function", "api", "webhook"] as const;
@@ -34,15 +37,16 @@ const authLabels: Record<string, string> = {
   oauth2: "OAuth2",
 };
 
-export function NewToolForm({ onSuccess, onCancel }: NewToolFormProps) {
-  const [name, setName] = useState("");
-  const [type, setType] = useState<(typeof toolTypes)[number]>("mcp");
-  const [description, setDescription] = useState("");
-  const [endpoint, setEndpoint] = useState("");
-  const [auth, setAuth] = useState<(typeof authOptions)[number]>("none");
-  const [timeoutMs, setTimeoutMs] = useState(5000);
+export function NewToolForm({ onSuccess, onCancel, initialData }: NewToolFormProps) {
+  const isEdit = !!initialData;
+  const [name, setName] = useState(initialData?.name ?? "");
+  const [type, setType] = useState<(typeof toolTypes)[number]>((initialData?.type as (typeof toolTypes)[number]) ?? "mcp");
+  const [description, setDescription] = useState(initialData?.description ?? "");
+  const [endpoint, setEndpoint] = useState(initialData?.endpoint ?? "");
+  const [auth, setAuth] = useState<(typeof authOptions)[number]>((initialData?.auth as (typeof authOptions)[number]) ?? "none");
+  const [timeoutMs, setTimeoutMs] = useState(initialData?.timeoutMs ?? 5000);
   const [tagInput, setTagInput] = useState("");
-  const [tags, setTags] = useState<string[]>([]);
+  const [tags, setTags] = useState<string[]>(initialData?.tags ?? []);
 
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -76,22 +80,27 @@ export function NewToolForm({ onSuccess, onCancel }: NewToolFormProps) {
     e.preventDefault();
     if (!validate()) return;
 
-    const newTool = {
-      id: mockId("tool"),
-      name: name.trim(),
-      type,
-      description: description.trim(),
-      endpoint: endpoint.trim(),
-      agentId: "",
-      createdAt: new Date().toISOString(),
-      auth,
-      timeoutMs,
-      tags: tags.length > 0 ? tags : undefined,
-    };
-
-    // Prepend to store data
-    useToolsStore.setState({ data: [newTool, ...toolsStore.data] });
-
+    if (isEdit && initialData) {
+      useToolsStore.setState((s) => ({
+        data: s.data.map((t) => t.id === initialData.id ? { ...t, name: name.trim(), type, description: description.trim(), endpoint: endpoint.trim(), auth, timeoutMs, tags: tags.length > 0 ? tags : undefined } : t),
+      }));
+      toast.success(`Tool "${name.trim()}" updated successfully!`);
+    } else {
+      const newTool = {
+        id: mockId("tool"),
+        name: name.trim(),
+        type,
+        description: description.trim(),
+        endpoint: endpoint.trim(),
+        agentId: "",
+        createdAt: new Date().toISOString(),
+        auth,
+        timeoutMs,
+        tags: tags.length > 0 ? tags : undefined,
+      };
+      useToolsStore.setState({ data: [newTool, ...toolsStore.data] });
+      toast.success(`Tool "${name.trim()}" created successfully!`);
+    }
     onSuccess?.();
   };
 
@@ -245,7 +254,7 @@ export function NewToolForm({ onSuccess, onCancel }: NewToolFormProps) {
           type="submit"
           className="bg-primary text-on-primary px-6 py-2.5 font-label text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
         >
-          Create Tool
+          {isEdit ? "Save Tool" : "Create Tool"}
         </button>
       </div>
     </form>

@@ -14,7 +14,7 @@ export function SourceTableCard({ table, onDelete }: SourceTableCardProps) {
       <div className="flex items-center gap-3">
         <Icon name="table_chart" className="text-primary" size={20} />
         <div>
-          <span className="font-headline text-[length:var(--text-body-md)] text-on-surface">
+          <span className="font-headline text-[length:var(--text-body-md)] text-on-surface truncate block">
             {table.name}
           </span>
           <div className="flex items-center gap-2 mt-0.5">

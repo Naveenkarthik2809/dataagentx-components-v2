@@ -1,14 +1,14 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
-import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { DomainModelCard } from "@/components/domain-modeler/domain-model-card";
 import { Pagination } from "@/components/ui/pagination";
 import { SearchFilterBar, SelectFilter } from "@/components/ui/search-filter";
 import { Icon } from "@/components/ui/icon";
 import { useUrlState } from "@/hooks/use-url-state";
+import { useModelCreationStore } from "@/stores/model-creation-store";
 import { useDomainModelerStore } from "@/stores/domain-modeler-store";
 
 const urlSchema = z.object({
@@ -40,8 +40,28 @@ export default function DomainModelsListingPage() {
   const [urlState, setUrlState] = useUrlState(urlSchema);
   const router = useRouter();
   const allModels = useDomainModelerStore((s) => s.data);
-  const createModel = useDomainModelerStore((s) => s.create);
-  const [creating, setCreating] = useState(false);
+
+  // Draft state
+  const draftActive = useModelCreationStore((s) => s.active);
+  const draftSavedAt = useModelCreationStore((s) => s.draftSavedAt);
+  const draftModelName = useModelCreationStore((s) => s.modelName);
+  const draftStep = useModelCreationStore((s) => s.currentStep);
+  const draftDeployed = useModelCreationStore((s) => s.deployed);
+
+  const draftMode = useModelCreationStore((s) => s.mode);
+  const draftModelId = useModelCreationStore((s) => s.modelId);
+
+  const stepHrefs = draftMode === "edit" && draftModelId
+    ? [
+        `/models/domain-models/entities?mode=edit&id=${draftModelId}`,
+        `/models/domain-models/events?mode=edit&id=${draftModelId}`,
+        `/models/domain-models/actions?mode=edit&id=${draftModelId}`,
+      ]
+    : [
+        "/models/domain-models/entities?mode=new",
+        "/models/domain-models/events?mode=new",
+        "/models/domain-models/actions?mode=new",
+      ];
 
   const filteredAndSorted = useMemo(() => {
     let result = [...allModels];
@@ -101,55 +121,48 @@ export default function DomainModelsListingPage() {
   );
 
   const handleNewModel = useCallback(async () => {
-    setCreating(true);
-    await createModel({
-      name: "New Domain Model",
-      description: "A new domain model. Click to configure.",
-      industry: "healthcare",
-      version: "1.0.0",
-    });
-    // Navigate to the newly created model (last item in the store)
-    const latest = useDomainModelerStore.getState().data;
-    const newModel = latest[latest.length - 1];
-    setCreating(false);
-    if (newModel) {
-      router.push(`/models/domain-models/${newModel.id}`);
-    }
-  }, [createModel, router]);
+    // Reset creation store for fresh start
+    useModelCreationStore.getState().reset();
+    router.push("/models/domain-models/entities?mode=new");
+  }, [router]);
 
   return (
     <div className="p-[var(--content-padding)]">
-      <BreadcrumbNav />
-
       {/* Page Header */}
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface mb-2">
-            Industry Domain Models
-          </h1>
-          <div className="border-l-4 border-primary pl-4">
-            <p className="font-body text-[length:var(--text-body-md)] text-on-surface-variant">
-              Explore curated, production-ready data architectures and rule sets tailored for specific vertical markets.
-            </p>
+      <header className="mb-12 max-w-5xl">
+        <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface tracking-tight leading-none mb-4">
+          Industry Domain Models
+        </h1>
+        <p className="text-lg text-on-surface-variant font-body max-w-2xl border-l-4 border-primary pl-4">
+          Explore curated, production-ready data architectures and rule sets tailored for specific vertical markets.
+        </p>
+      </header>
+
+      {/* Draft continuation banner */}
+      {draftActive && !draftDeployed && draftSavedAt && (
+        <div className="mb-6 flex items-center gap-3 bg-primary/10 border-l-4 border-primary px-5 py-4">
+          <Icon name="edit_note" size={20} className="text-primary shrink-0" />
+          <div className="flex-1">
+            <span className="font-label text-[length:var(--text-label-sm)] text-on-surface">
+              You have an unsaved draft — <span className="font-bold">{draftModelName}</span> · Last saved {new Date(draftSavedAt).toLocaleString()}
+            </span>
           </div>
+          <button
+            type="button"
+            onClick={() => router.push(stepHrefs[draftStep - 1])}
+            className="px-4 py-2 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shrink-0"
+          >
+            Continue Draft
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={handleNewModel}
-          disabled={creating}
-          className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2.5 font-label text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform shrink-0"
-        >
-          <Icon name="add" size={20} />
-          NEW MODEL
-        </button>
-      </div>
+      )}
 
       {/* Search & Filters */}
       <SearchFilterBar
         searchValue={urlState.search}
         onSearchChange={handleSearchChange}
         searchPlaceholder="Search domain models…"
-        className="mb-6"
+        className="mb-8"
       >
         <SelectFilter
           label="Industry"
@@ -166,7 +179,7 @@ export default function DomainModelsListingPage() {
       </SearchFilterBar>
 
       {/* Card Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-8 mb-6">
         {paginatedModels.map((model) => (
           <DomainModelCard
             key={model.id}

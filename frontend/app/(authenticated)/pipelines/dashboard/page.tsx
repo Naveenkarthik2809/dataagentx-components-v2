@@ -1,48 +1,116 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { type ColumnDef } from "@tanstack/react-table";
-import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
-import { MetricCard } from "@/components/ui/metric-card";
+import { PipelineCard } from "@/components/pipelines/pipeline-card";
+import { ViewSwitcher, type ViewMode } from "@/components/pipelines/view-switcher";
+import { Pagination } from "@/components/ui/pagination";
+import { SearchFilterBar, SelectFilter } from "@/components/ui/search-filter";
 import { DataTable } from "@/components/ui/data-table";
 import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Icon } from "@/components/ui/icon";
 import { useUrlState } from "@/hooks/use-url-state";
-import { pipelines, pipelineRuns } from "@/lib/mock/generators";
+import { usePipelineListingStore } from "@/stores/pipeline-listing-store";
+import type { Pipeline } from "@/lib/mock/generators/pipelines";
 
 const statusMap: Record<string, StatusType> = {
-  success: "healthy",
+  active: "healthy",
+  paused: "stopped",
   failed: "failed",
-  running: "running",
-  cancelled: "stopped",
+  draft: "pending",
 };
 
 const urlSchema = z.object({
   page: z.coerce.number().int().positive().default(1),
-  pageSize: z.coerce.number().int().positive().default(20),
+  pageSize: z.coerce.number().int().positive().default(12),
+  search: z.string().default(""),
+  status: z.string().default(""),
+  sort: z.string().default("name"),
 });
+
+const statusOptions = [
+  { label: "Active", value: "active" },
+  { label: "Paused", value: "paused" },
+  { label: "Failed", value: "failed" },
+  { label: "Draft", value: "draft" },
+];
+
+const sortOptions = [
+  { label: "Name", value: "name" },
+  { label: "Success Rate", value: "successRate" },
+  { label: "Last Run", value: "lastRun" },
+];
 
 export default function PipelinesDashboardPage() {
   const [urlState, setUrlState] = useUrlState(urlSchema);
+  const [view, setView] = useState<ViewMode>("grid");
+  const [deleteTarget, setDeleteTarget] = useState<Pipeline | null>(null);
+  const router = useRouter();
+  const allPipelines = usePipelineListingStore((s) => s.pipelines);
+  const removePipeline = usePipelineListingStore((s) => s.removePipeline);
 
-  const totalPipelines = pipelines.length;
-  const activeRuns = pipelineRuns.filter((r) => r.status === "running").length;
-  const successRate = Math.round(
-    (pipelineRuns.filter((r) => r.status === "success").length / pipelineRuns.length) * 100,
-  );
-  const avgDurationMin = Math.round(
-    pipelineRuns.reduce((sum, r) => sum + parseInt(r.duration), 0) / pipelineRuns.length,
-  );
+  const filteredAndSorted = useMemo(() => {
+    let result = [...allPipelines];
+    if (urlState.search) {
+      const q = urlState.search.toLowerCase();
+      result = result.filter(
+        (p) =>
+          p.name.toLowerCase().includes(q) ||
+          p.description.toLowerCase().includes(q),
+      );
+    }
+    if (urlState.status) {
+      result = result.filter((p) => p.status === urlState.status);
+    }
+    result.sort((a, b) => {
+      switch (urlState.sort) {
+        case "successRate":
+          return b.successRate - a.successRate;
+        case "lastRun":
+          return new Date(b.lastRunAt).getTime() - new Date(a.lastRunAt).getTime();
+        default:
+          return a.name.localeCompare(b.name);
+      }
+    });
+    return result;
+  }, [allPipelines, urlState.search, urlState.status, urlState.sort]);
 
-  const paginatedData = useMemo(() => {
+  const paginated = useMemo(() => {
     const start = (urlState.page - 1) * urlState.pageSize;
-    return pipelineRuns.slice(start, start + urlState.pageSize);
-  }, [urlState.page, urlState.pageSize]);
+    return filteredAndSorted.slice(start, start + urlState.pageSize);
+  }, [filteredAndSorted, urlState.page, urlState.pageSize]);
 
-  const columns: ColumnDef<(typeof pipelineRuns)[number], unknown>[] = useMemo(
+  const handleSearchChange = useCallback(
+    (search: string) => setUrlState({ search, page: 1 }),
+    [setUrlState],
+  );
+  const handleStatusChange = useCallback(
+    (status: string) => setUrlState({ status, page: 1 }),
+    [setUrlState],
+  );
+  const handleSortChange = useCallback(
+    (sort: string) => setUrlState({ sort, page: 1 }),
+    [setUrlState],
+  );
+  const handlePageChange = useCallback(
+    (page: number) => setUrlState({ page }),
+    [setUrlState],
+  );
+  const handlePageSizeChange = useCallback(
+    (pageSize: number) => setUrlState({ pageSize, page: 1 }),
+    [setUrlState],
+  );
+
+  const handleOpen = (pipeline: Pipeline) => {
+    router.push("/pipelines/builder");
+  };
+
+  const tableColumns: ColumnDef<Pipeline, unknown>[] = useMemo(
     () => [
-      { accessorKey: "pipelineName", header: "Pipeline" },
+      { accessorKey: "name", header: "Pipeline" },
       {
         accessorKey: "status",
         header: "Status",
@@ -51,85 +119,111 @@ export default function PipelinesDashboardPage() {
           return <StatusBadge status={statusMap[s] ?? "pending"} label={s} />;
         },
       },
+      { accessorKey: "schedule", header: "Schedule" },
       {
-        accessorKey: "startedAt",
-        header: "Started",
-        cell: ({ getValue }) => new Date(getValue() as string).toLocaleString(),
+        accessorKey: "successRate",
+        header: "Success Rate",
+        cell: ({ getValue }) => `${getValue()}%`,
       },
-      { accessorKey: "duration", header: "Duration" },
+      { accessorKey: "avgDuration", header: "Avg Duration" },
       {
-        accessorKey: "recordsProcessed",
-        header: "Records",
-        cell: ({ getValue }) => (getValue() as number).toLocaleString(),
+        accessorKey: "lastRunAt",
+        header: "Last Run",
+        cell: ({ getValue }) =>
+          new Date(getValue() as string).toLocaleDateString(),
       },
-      {
-        accessorKey: "triggeredBy",
-        header: "Trigger",
-        cell: ({ getValue }) => (
-          <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-            {getValue() as string}
-          </span>
-        ),
-      },
+      { accessorKey: "owner", header: "Owner" },
     ],
     [],
   );
 
-  const handlePageChange = useCallback((page: number) => setUrlState({ page }), [setUrlState]);
-  const handlePageSizeChange = useCallback(
-    (pageSize: number) => setUrlState({ pageSize, page: 1 }),
-    [setUrlState],
-  );
-
   return (
     <div className="p-[var(--content-padding)]">
-      <BreadcrumbNav />
-      <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface mb-8">
-        Pipeline Dashboard
-      </h1>
+      <header className="mb-12 max-w-5xl">
+        <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface tracking-tight leading-none mb-4">
+          Pipeline Dashboard
+        </h1>
+        <p className="text-lg text-on-surface-variant font-body max-w-2xl border-l-4 border-primary pl-4">
+          Monitor and manage all your data pipelines in one place.
+        </p>
+      </header>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        <MetricCard
-          label="Total Pipelines"
-          value={totalPipelines}
-          trend="up"
-          trendValue="+3"
-          sparklineData={[15, 17, 18, 19, 20, totalPipelines]}
-        />
-        <MetricCard
-          label="Active Runs"
-          value={activeRuns}
-          trend="neutral"
-          sparklineData={[2, 3, 4, 3, 2, activeRuns]}
-        />
-        <MetricCard
-          label="Success Rate"
-          value={`${successRate}%`}
-          trend="up"
-          trendValue="+2%"
-          sparklineData={[88, 90, 91, 92, 93, successRate]}
-        />
-        <MetricCard
-          label="Avg Duration"
-          value={`${avgDurationMin}m`}
-          trend="down"
-          trendValue="-0.5m"
-          sparklineData={[6, 5.5, 5, 4.8, 4.5, avgDurationMin]}
-        />
+      {/* Search, Filters & View Switcher */}
+      <div className="flex items-end gap-4 mb-8 flex-wrap">
+        <div className="flex-1 min-w-0">
+          <SearchFilterBar
+            searchValue={urlState.search}
+            onSearchChange={handleSearchChange}
+            searchPlaceholder="Search pipelines…"
+          >
+            <SelectFilter label="Status" value={urlState.status} options={statusOptions} onChange={handleStatusChange} />
+            <SelectFilter label="Sort" value={urlState.sort} options={sortOptions} onChange={handleSortChange} />
+          </SearchFilterBar>
+        </div>
+        <ViewSwitcher view={view} onChange={setView} />
       </div>
 
-      {/* Pipeline Runs Table */}
-      <DataTable
-        title="Pipeline Runs"
-        columns={columns}
-        data={paginatedData}
-        totalCount={pipelineRuns.length}
-        page={urlState.page}
-        pageSize={urlState.pageSize}
-        onPageChange={handlePageChange}
-        onPageSizeChange={handlePageSizeChange}
-        emptyMessage="No pipeline runs found"
-        emptyIcon="history"
+      {/* Grid View */}
+      {view === "grid" && (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-8 mb-6">
+            {paginated.map((pipeline) => (
+              <PipelineCard
+                key={pipeline.id}
+                pipeline={pipeline}
+                onOpen={() => handleOpen(pipeline)}
+                onDelete={() => setDeleteTarget(pipeline)}
+              />
+            ))}
+          </div>
+          <Pagination
+            page={urlState.page}
+            pageSize={urlState.pageSize}
+            totalCount={filteredAndSorted.length}
+            onPageChange={handlePageChange}
+            onPageSizeChange={handlePageSizeChange}
+          />
+        </>
+      )}
+
+      {/* Table View */}
+      {view === "table" && (
+        <DataTable<Pipeline>
+          columns={tableColumns}
+          data={paginated}
+          totalCount={filteredAndSorted.length}
+          page={urlState.page}
+          pageSize={urlState.pageSize}
+          onPageChange={handlePageChange}
+          onPageSizeChange={handlePageSizeChange}
+          emptyMessage="No pipelines found"
+          emptyIcon="hub"
+          onRowClick={handleOpen}
+          renderRowActions={(row) => (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); setDeleteTarget(row); }}
+              className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/10 transition-colors"
+              aria-label={`Delete ${row.name}`}
+            >
+              <Icon name="delete" size={16} />
+            </button>
+          )}
+        />
+      )}
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="Delete Pipeline"
+        description={`Are you sure you want to delete "${deleteTarget?.name ?? ""}"? This action cannot be undone.`}
+        confirmLabel="Delete"
+        cancelLabel="Cancel"
+        variant="danger"
+        onConfirm={() => {
+          if (deleteTarget) removePipeline(deleteTarget.id);
+          setDeleteTarget(null);
+        }}
+        onCancel={() => setDeleteTarget(null)}
       />
     </div>
   );

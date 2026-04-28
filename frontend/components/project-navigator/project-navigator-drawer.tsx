@@ -238,7 +238,7 @@ export function ProjectNavigatorDrawer() {
           router.push("/models/semantic");
           break;
         case "data-source":
-          router.push("/data/sources");
+          router.push("/data/connections");
           break;
       }
     },

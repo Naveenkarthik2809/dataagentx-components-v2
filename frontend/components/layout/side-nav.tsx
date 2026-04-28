@@ -19,7 +19,12 @@ export function SideNav() {
 
   const { collapsed, toggle } = useSideNavState();
 
-  const isActive = (item: NavItem) => pathname.startsWith(`/${item.section}`);
+  const isActive = (item: NavItem) => {
+    // For items whose children span multiple route prefixes (e.g. Agents includes /ai-models/*)
+    if (item.children?.some((c) => pathname.startsWith(c.href))) return true;
+    // Default: match on the item's own href prefix
+    return pathname.startsWith(item.href);
+  };
 
   // Filter sections by RBAC
   const visibleItems = navigationItems.filter((item) =>
@@ -70,7 +75,7 @@ export function SideNav() {
         <ul className="space-y-0.5">
           {mainItems.map((item) => (
             <NavItemRow
-              key={item.section}
+              key={item.href}
               item={item}
               active={isActive(item)}
               collapsed={collapsed}
@@ -92,7 +97,7 @@ export function SideNav() {
             <ul className="space-y-0.5">
               {systemItems.map((item) => (
                 <NavItemRow
-                  key={item.section}
+                  key={item.href}
                   item={item}
                   active={isActive(item)}
                   collapsed={collapsed}
