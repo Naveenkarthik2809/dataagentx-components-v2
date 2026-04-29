@@ -8,17 +8,10 @@ import {
   type RuleStatus,
 } from "@/stores/semantic-model-store";
 import { SemanticWizardStepper } from "@/components/semantic-architect/semantic-wizard-stepper";
+import { RULE_STATUS_BADGE, MOCK_OPERATORS, ACTION_TYPES } from "@/lib/semantic-architect/constants";
+import { FALLBACK_ENTITIES, FALLBACK_FIELDS } from "@/lib/semantic-architect/mock-data/wizard-pages";
 
-const MOCK_ENTITIES = ["orders", "customers", "products", "line_items"];
-const MOCK_FIELDS = ["order_id", "revenue_amount", "order_date", "customer_id", "status"];
-const MOCK_OPERATORS = ["equals", "not equals", "greater than", "less than", "is null", "is not null", "contains"];
-const ACTION_TYPES = ["Reject Record", "Flag for Review", "Set Default Value", "Log Warning"];
-
-const statusBadge: Record<RuleStatus, string> = {
-  active: "bg-primary/10 text-primary",
-  failing: "bg-error/10 text-error",
-  disabled: "bg-surface-container-high text-on-surface-variant",
-};
+const statusBadge = RULE_STATUS_BADGE;
 
 const emptyForm = {
   name: "",
@@ -41,6 +34,7 @@ export default function SemanticWizardRulesPage() {
   const selectedItem = useSemanticModelStore((s) => s.selectedItem);
   const create = useSemanticModelStore((s) => s.create);
   const modelRules = useSemanticModelStore((s) => s.modelRules);
+  const modelTables = useSemanticModelStore((s) => s.modelTables);
   const addRule = useSemanticModelStore((s) => s.addRule);
   const updateRule = useSemanticModelStore((s) => s.updateRule);
   const removeRule = useSemanticModelStore((s) => s.removeRule);
@@ -66,6 +60,12 @@ export default function SemanticWizardRulesPage() {
 
   const model = selectedItem;
   const rules: ValidationRule[] = modelRules[id] ?? [];
+  const tables = modelTables[id] ?? [];
+  const entityNames = tables.length > 0 ? tables.map((t) => t.name) : FALLBACK_ENTITIES;
+  const entityFields = (entity: string) => {
+    const t = tables.find((t) => t.name === entity);
+    return t?.columns && t.columns.length > 0 ? t.columns : FALLBACK_FIELDS;
+  };
 
   const resetForm = useCallback(() => {
     setForm(emptyForm);
@@ -125,94 +125,76 @@ export default function SemanticWizardRulesPage() {
       <div className="px-8 pt-4 shrink-0">
         <SemanticWizardStepper currentStep={4} />
       </div>
-      <div className="flex-1 overflow-y-auto">
-        <div className="p-[var(--content-padding)]">
-          <div className="grid grid-cols-3 gap-6">
-            {/* Left: Rule List */}
-            <div className="col-span-1">
-              <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)]">
-                <div className="p-4 border-b border-outline-variant/15 flex items-center justify-between">
-                  <h3 className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface">
-                    Active Rules
-                  </h3>
-                  <button type="button" className="text-on-surface-variant hover:text-primary p-1 transition-colors">
-                    <Icon name="filter_list" size={18} />
-                  </button>
-                </div>
-                <div className="p-3 flex flex-col gap-2">
-                  <button
-                    type="button"
-                    onClick={resetForm}
-                    className="w-full border-2 border-dashed border-outline-variant/30 p-3 text-center font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:border-primary hover:text-primary transition-colors"
-                  >
-                    <Icon name="add" size={16} className="inline mr-1" /> New Rule
-                  </button>
-                  {rules.map((r) => (
-                    <button
-                      key={r.id}
-                      type="button"
-                      onClick={() => handleSelect(r)}
-                      className={`w-full text-left p-3 border transition-colors ${
-                        selectedId === r.id
-                          ? "border-l-4 border-primary bg-surface-container-high"
-                          : "border-outline-variant/15 bg-surface-container-lowest hover:border-outline-variant/40"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="font-bold text-sm text-on-surface">{r.name}</span>
-                        <span className={`px-1.5 py-0.5 font-label text-[10px] uppercase tracking-widest ${statusBadge[r.status]}`}>
-                          {r.status}
-                        </span>
-                      </div>
-                      <p className="font-body text-xs text-on-surface-variant line-clamp-2 mb-1">
-                        {r.description}
-                      </p>
-                      <span className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
-                        {r.targetEntity}
-                      </span>
-                    </button>
-                  ))}
-                  {rules.length === 0 && (
-                    <div className="p-6 text-center">
-                      <Icon name="rule" size={32} className="text-on-surface-variant/40 mb-2 mx-auto" />
-                      <p className="font-body text-xs text-on-surface-variant">No rules defined</p>
-                    </div>
-                  )}
-                </div>
-              </div>
+      <div className="flex-1 flex overflow-hidden">
+        {/* Left: Rule List */}
+        <aside className="w-72 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
+          <div className="p-6 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
+            <h2 className="font-headline text-lg font-bold mb-4 text-on-surface">Active Rules</h2>
+            <button
+              type="button"
+              onClick={resetForm}
+              className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-sm uppercase tracking-wider"
+            >
+              <Icon name="add" size={16} /> New Rule
+            </button>
+          </div>
+          <div className="p-4 flex flex-col gap-2">
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+                Rules
+              </span>
+              <button type="button" className="text-on-surface-variant hover:text-primary p-1 transition-colors">
+                <Icon name="filter_list" size={18} />
+              </button>
             </div>
-
-            {/* Right: Editor */}
-            <div className="col-span-2">
-              <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)] p-6">
-                {/* Rule Name + Actions */}
-                <div className="flex items-start justify-between mb-4">
-                  <input
-                    type="text"
-                    value={form.name}
-                    onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-                    placeholder="Rule Name"
-                    className="bg-transparent border-0 border-b-2 border-outline focus:border-primary text-on-surface font-headline text-[length:var(--text-title-lg)] p-1 outline-none transition-colors flex-1 mr-4"
-                  />
-                  <div className="flex gap-2 shrink-0">
-                    {selectedId && (
-                      <button
-                        type="button"
-                        onClick={handleDelete}
-                        className="border border-outline-variant/15 text-error font-label text-[length:var(--text-label-sm)] uppercase tracking-widest px-4 py-2 hover:bg-error/5 transition-colors"
-                      >
-                        Delete
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={handleSave}
-                      className="bg-primary text-on-primary font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest px-5 py-2 shadow-brutalist"
-                    >
-                      Save Rule
-                    </button>
-                  </div>
+            {rules.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => handleSelect(r)}
+                className={`w-full text-left p-3 border transition-colors ${
+                  selectedId === r.id
+                    ? "border-l-4 border-primary bg-surface-container-high"
+                    : "border-outline-variant/15 bg-surface-container-lowest hover:border-outline-variant/40"
+                }`}
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <span className="font-bold text-sm text-on-surface">{r.name}</span>
+                  <span className={`px-1.5 py-0.5 font-label text-[10px] uppercase tracking-widest ${statusBadge[r.status]}`}>
+                    {r.status}
+                  </span>
                 </div>
+                <p className="font-body text-xs text-on-surface-variant line-clamp-2 mb-1">
+                  {r.description}
+                </p>
+                <span className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
+                  {r.targetEntity}
+                </span>
+              </button>
+            ))}
+            {rules.length === 0 && (
+              <div className="p-6 text-center">
+                <Icon name="rule" size={32} className="text-on-surface-variant/40 mb-2 mx-auto" />
+                <p className="font-body text-xs text-on-surface-variant">No rules defined</p>
+              </div>
+            )}
+          </div>
+        </aside>
+
+        {/* Right: Editor */}
+        <div className="flex-1 overflow-y-auto">
+          <div className="p-8 md:p-12 max-w-5xl mx-auto w-full flex flex-col gap-12">
+            <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)] p-6">
+              {/* Rule Name */}
+              <div className="flex items-start justify-between mb-4">
+                <input
+                  type="text"
+                  value={form.name}
+                  onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+                  placeholder="Rule Name"
+                  className="bg-transparent border-0 border-b-2 border-outline focus:border-primary text-on-surface font-headline text-[length:var(--text-title-lg)] p-1 outline-none transition-colors flex-1"
+                />
+              </div>
 
                 <textarea
                   value={form.description}
@@ -254,7 +236,7 @@ export default function SemanticWizardRulesPage() {
                     className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
                   >
                     <option value="">Select entity...</option>
-                    {MOCK_ENTITIES.map((e) => (
+                    {entityNames.map((e) => (
                       <option key={e} value={e}>{e}</option>
                     ))}
                   </select>
@@ -277,7 +259,7 @@ export default function SemanticWizardRulesPage() {
                             className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
                           >
                             <option value="">Field...</option>
-                            {MOCK_FIELDS.map((f) => (
+                            {entityFields(form.targetEntity).map((f) => (
                               <option key={f} value={f}>{f}</option>
                             ))}
                           </select>
@@ -370,11 +352,38 @@ export default function SemanticWizardRulesPage() {
                     </p>
                   </div>
                 )}
+              
+              {/* Bottom Actions */}
+              <div className="flex justify-end gap-4 pt-6 border-t border-outline-variant/15 mt-6">
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  className="px-6 py-2 border border-outline-variant bg-transparent text-on-surface font-label text-sm uppercase tracking-wider hover:bg-surface-container-low transition-colors"
+                >
+                  Cancel
+                </button>
+                {selectedId && (
+                  <button
+                    type="button"
+                    onClick={handleDelete}
+                    className="px-6 py-2 border border-outline-variant text-error font-label text-sm uppercase tracking-wider hover:bg-error/5 transition-colors"
+                  >
+                    Delete
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  className="px-8 py-2 bg-primary text-on-primary font-label text-sm uppercase tracking-wider shadow-[4px_4px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-1 hover:translate-y-1 active:translate-x-1 active:translate-y-1 transition-all"
+                >
+                  Save Rule
+                </button>
               </div>
-            </div>
+              </div>
           </div>
         </div>
       </div>
-    </div>
+      </div>
+    // </div>
   );
 }

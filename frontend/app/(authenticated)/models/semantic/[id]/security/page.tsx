@@ -8,11 +8,11 @@ import {
   type RlsRule,
   type ColumnMasking,
 } from "@/stores/semantic-model-store";
+import { MASKING_PATTERNS_UI, MOCK_DATA_TYPES_UI, MOCK_ROLES } from "@/lib/semantic-architect/constants";
+import { MOCK_ENTITIES } from "@/lib/semantic-architect/mock-data/wizard-pages";
 
-const MOCK_ENTITIES = ["orders", "customers", "products", "line_items"];
-const MOCK_ROLES = ["Admin", "Analyst", "Viewer", "Data Engineer", "Manager"];
-const MASKING_PATTERNS = ["Full Mask", "Partial Mask", "Hash", "Redact", "None"];
-const MOCK_DATA_TYPES = ["string", "integer", "email", "phone", "ssn"];
+const MASKING_PATTERNS = MASKING_PATTERNS_UI;
+const MOCK_DATA_TYPES = MOCK_DATA_TYPES_UI;
 
 const emptyRlsForm = { name: "", entity: "", condition: "", roles: "" };
 const emptyMaskingForm = { column: "", entity: "", dataType: "", pattern: "", exemptRoles: "" };
@@ -140,9 +140,6 @@ export default function SemanticModelSecurityPage() {
             {model.name}
           </span>
           <h1 className="font-headline text-3xl text-on-surface">Security Definitions</h1>
-          <p className="font-body text-sm text-on-surface-variant mt-2">
-            Configure row-level security, role assignments, and column-level masking policies.
-          </p>
         </div>
         <div className="flex gap-3">
           <button

@@ -9,30 +9,15 @@ import {
   type GovernanceTag,
   type SemanticTable,
 } from "@/stores/semantic-model-store";
-
-const DATA_TYPES = ["Currency (USD)", "Decimal", "Integer", "Percentage", "String", "Date"];
-const RETENTION_OPTIONS = ["Indefinite", "30 Days", "90 Days", "1 Year", "3 Years"];
-const ACCESS_LEVELS = ["Internal", "Public", "Restricted", "Confidential"];
-const GOV_TAGS: GovernanceTag[] = ["PII", "PHI", "Sensitive", "General"];
-
-const COLUMN_ICONS: Record<string, string> = {
-  id: "key", _id: "key", date: "calendar_today", _date: "calendar_today",
-  amount: "numbers", revenue: "numbers", price: "numbers", count: "numbers",
-  name: "badge", email: "alternate_email",
-};
-
-function getColumnIcon(col: string): string {
-  for (const [key, icon] of Object.entries(COLUMN_ICONS)) {
-    if (col.toLowerCase().includes(key)) return icon;
-  }
-  return "tag";
-}
-
-const FALLBACK_SCHEMA = [
-  { table: "fact_sales", columns: ["order_id", "order_date", "revenue_amount", "discount_amount", "customer_id"] },
-  { table: "dim_customers", columns: ["customer_id", "customer_name", "email", "region", "segment"] },
-  { table: "dim_products", columns: ["product_id", "product_name", "category", "unit_price"] },
-];
+import {
+  DATA_TYPES,
+  RETENTION_OPTIONS,
+  ACCESS_LEVELS,
+  GOV_TAGS,
+  COLUMN_ICONS,
+  getColumnIcon,
+} from "@/lib/semantic-architect/constants";
+import { FALLBACK_SCHEMA } from "@/lib/semantic-architect/mock-data/wizard-pages";
 
 type EditorTab = "calculation" | "properties" | "governance";
 
@@ -95,7 +80,6 @@ export default function SemanticModelMappingPage() {
         <div>
           <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-primary block mb-1">{model.name}</span>
           <h2 className="font-headline text-4xl font-bold tracking-tighter text-on-surface mb-2">Business Mapping</h2>
-          <p className="font-body text-on-surface-variant max-w-2xl">Translate raw database columns into business-friendly dimensions and measures.</p>
         </div>
         <button type="button" onClick={resetForm} className="bg-surface-container-lowest text-primary font-label text-sm font-bold uppercase tracking-widest px-4 py-2 border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.4)] flex items-center gap-2 hover:bg-surface-container-low transition-colors shrink-0">
           <Icon name="add" size={18} /> Add Custom Column

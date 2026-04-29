@@ -10,28 +10,11 @@ import {
   type SemanticTable,
 } from "@/stores/semantic-model-store";
 import { SemanticWizardStepper } from "@/components/semantic-architect/semantic-wizard-stepper";
+import { CARDINALITIES, JOIN_TYPES_OPTIONS } from "@/lib/semantic-architect/constants";
+import { FALLBACK_RELATION_ENTITIES } from "@/lib/semantic-architect/mock-data/wizard-pages";
 
-const CARDINALITIES: Cardinality[] = ["1:1", "1:N", "N:1", "N:M"];
-const JOIN_TYPES: { value: JoinType; label: string; icon: string }[] = [
-  { value: "inner", label: "Inner Join", icon: "join_inner" },
-  { value: "left", label: "Left Join", icon: "join_left" },
-  { value: "right", label: "Right Join", icon: "join_right" },
-];
-
-const FALLBACK_ENTITIES = [
-  { name: "Patient", icon: "person", columns: [
-    { name: "patient_id", type: "PK" }, { name: "first_name", type: "VARCHAR" }, { name: "date_of_birth", type: "DATE" },
-  ]},
-  { name: "Encounter", icon: "medical_services", columns: [
-    { name: "encounter_id", type: "PK" }, { name: "patient_id", type: "FK" }, { name: "encounter_date", type: "DATETIME" },
-  ]},
-  { name: "Provider", icon: "badge", columns: [
-    { name: "provider_id", type: "PK" }, { name: "provider_name", type: "VARCHAR" }, { name: "specialty_id", type: "FK" },
-  ]},
-  { name: "Location", icon: "location_on", columns: [
-    { name: "location_id", type: "PK" }, { name: "location_name", type: "VARCHAR" }, { name: "region", type: "VARCHAR" },
-  ]},
-];
+const JOIN_TYPES = JOIN_TYPES_OPTIONS;
+const FALLBACK_ENTITIES = FALLBACK_RELATION_ENTITIES;
 
 const emptyForm = {
   sourceEntity: "",
@@ -82,11 +65,10 @@ export default function SemanticWizardRelationsPage() {
       return tables.map((t) => ({
         name: t.name,
         icon: "table_chart",
-        columns: [
-          { name: `${t.name}_id`, type: "PK" },
-          { name: `${t.name}_name`, type: "VARCHAR" },
-          { name: "created_at", type: "DATETIME" },
-        ],
+        columns: (t.columns && t.columns.length > 0 ? t.columns : [`${t.name}_id`, "name", "created_at"]).map((col, i) => ({
+          name: col,
+          type: i === 0 ? "PK" : col.endsWith("_id") ? "FK" : (col.includes("date") || col.includes("_at") ? "DATETIME" : "VARCHAR"),
+        })),
       }));
     }
     return FALLBACK_ENTITIES;

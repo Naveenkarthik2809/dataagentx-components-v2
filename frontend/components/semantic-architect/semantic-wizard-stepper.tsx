@@ -3,10 +3,11 @@
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/icon";
 import { useSemanticModelStore } from "@/stores/semantic-model-store";
+import { useSemanticArchitectStore } from "@/lib/semantic-architect/store";
 import { toast } from "sonner";
 
 const STEPS = [
-  { num: 1, label: "Tables", path: "tables" },
+  { num: 1, label: "Entities", path: "tables" },
   { num: 2, label: "Mapping", path: "mapping" },
   { num: 3, label: "Relations", path: "relations" },
   { num: 4, label: "Rules", path: "rules" },
@@ -26,6 +27,8 @@ export function SemanticWizardStepper({ currentStep }: SemanticWizardStepperProp
   const setWizardStep = useSemanticModelStore((s) => s.setWizardStep);
   const deployWizard = useSemanticModelStore((s) => s.deployWizard);
   const resetWizard = useSemanticModelStore((s) => s.resetWizard);
+  const markStepComplete = useSemanticArchitectStore((s) => s.markStepComplete);
+  const setArchitectStep = useSemanticArchitectStore((s) => s.setStep);
 
   const isEdit = wizardMode === "edit";
   const modeParam = isEdit ? `edit&id=${wizardModelId}` : "new";
@@ -33,7 +36,11 @@ export function SemanticWizardStepper({ currentStep }: SemanticWizardStepperProp
   const isFirst = currentStep === 1;
 
   const goToStep = (step: number) => {
+    if (step > currentStep) {
+      markStepComplete(currentStep as 1 | 2 | 3 | 4 | 5 | 6 | 7);
+    }
     setWizardStep(step);
+    setArchitectStep(step as 1 | 2 | 3 | 4 | 5 | 6 | 7);
     router.push(`/models/semantic/${STEPS[step - 1].path}?mode=${modeParam}`);
   };
 

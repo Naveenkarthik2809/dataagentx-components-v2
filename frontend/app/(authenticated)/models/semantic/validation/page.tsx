@@ -5,19 +5,35 @@ import { Icon } from "@/components/ui/icon";
 import { useSemanticModelStore } from "@/stores/semantic-model-store";
 import { SemanticWizardStepper } from "@/components/semantic-architect/semantic-wizard-stepper";
 
-const MOCK_DATA = [
-  { id: "CUST-88392", name: "Eleanor Vance", segment: "Enterprise", firstOrder: "2023-11-04", ltv: "$45,290.00", risk: "0.05", status: "Active" },
-  { id: "CUST-10495", name: "Marcus Sterling", segment: "SMB", firstOrder: "2024-01-15", ltv: "$8,450.50", risk: "0.82", status: "At Risk" },
-  { id: "CUST-33201", name: "Aisha Patel", segment: "Mid-Market", firstOrder: "2023-08-22", ltv: "$12,900.00", risk: "0.12", status: "Active" },
-  { id: "CUST-99214", name: null, segment: "Enterprise", firstOrder: "2024-03-10", ltv: "--", risk: "0.02", status: "Pending" },
-  { id: "CUST-45882", name: "David Chen", segment: "SMB", firstOrder: "2022-11-30", ltv: "$3,210.25", risk: "0.45", status: "Active" },
-];
-
 const statusStyle: Record<string, string> = {
   Active: "bg-surface-container-high border border-outline-variant/50 text-on-surface",
   "At Risk": "bg-tertiary-fixed text-tertiary border border-tertiary-fixed-dim",
   Pending: "bg-surface-container-highest border border-outline-variant text-outline",
 };
+
+/** Generate synthesized preview rows from actual stored table columns */
+function generatePreviewRows(
+  tables: Array<{ name: string; columns: string[] }>,
+  count: number,
+): Array<Record<string, string>> {
+  if (tables.length === 0) return [];
+  const base = tables[0];
+  const cols = base.columns.length > 0 ? base.columns : ["id", "name", "status"];
+  const statuses = ["Active", "At Risk", "Pending"];
+  return Array.from({ length: count }, (_, i) => {
+    const row: Record<string, string> = {};
+    cols.forEach((col) => {
+      if (col.endsWith("_id") || col === "id") row[col] = `${base.name.slice(0, 3).toUpperCase()}-${(10000 + i * 137 + 1).toString().padStart(5, "0")}`;
+      else if (col.includes("date") || col.includes("_at")) row[col] = `2024-${String(((i * 3 + 1) % 12) + 1).padStart(2, "0")}-${String(((i * 7 + 4) % 28) + 1).padStart(2, "0")}`;
+      else if (col.includes("amount") || col.includes("price") || col.includes("revenue") || col.includes("ltv")) row[col] = `$${(1000 + i * 1237.5).toFixed(2)}`;
+      else if (col.includes("status") || col === "active") row[col] = statuses[i % statuses.length];
+      else if (col.includes("score") || col.includes("probability") || col.includes("risk")) row[col] = (0.05 + (i * 0.17) % 0.95).toFixed(2);
+      else if (col.includes("count") || col.includes("quantity") || col.includes("num")) row[col] = String(Math.floor(1 + (i * 13) % 99));
+      else row[col] = `${col}_sample_${i + 1}`;
+    });
+    return row;
+  });
+}
 
 export default function SemanticWizardValidationPage() {
   const wizardModelId = useSemanticModelStore((s) => s.wizardModelId);
@@ -47,15 +63,23 @@ export default function SemanticWizardValidationPage() {
   }, [id, wizardActive, wizardModelName, data, create, setSelected]);
 
   const model = selectedItem;
-  const tablesCount = (modelTables[id] ?? []).length;
+  const tables = modelTables[id] ?? [];
+  const tablesCount = tables.length;
   const mappingsCount = (modelMappings[id] ?? []).length;
   const relationsCount = (modelRelations[id] ?? []).length;
   const rulesCount = (modelRules[id] ?? []).length;
   const metricsCount = (modelMetrics[id] ?? []).length;
-  const allValid = tablesCount > 0 && mappingsCount > 0;
+  const allValid = tablesCount > 0;
 
-  const filteredData = MOCK_DATA.filter((r) =>
-    !previewSearch || (r.name ?? "").toLowerCase().includes(previewSearch.toLowerCase()) || r.id.toLowerCase().includes(previewSearch.toLowerCase()),
+  // Generate preview from actual tables
+  const previewRows = generatePreviewRows(
+    tables.map((t) => ({ name: t.name, columns: t.columns ?? [] })),
+    10,
+  );
+  const previewCols = previewRows.length > 0 ? Object.keys(previewRows[0]) : [];
+
+  const filteredData = previewRows.filter((r) =>
+    !previewSearch || Object.values(r).some((v) => v.toLowerCase().includes(previewSearch.toLowerCase())),
   );
   const totalPages = Math.ceil(filteredData.length / pageSize);
   const pagedData = filteredData.slice((page - 1) * pageSize, page * pageSize);
@@ -67,20 +91,31 @@ export default function SemanticWizardValidationPage() {
       <div className="px-8 pt-4 shrink-0">
         <SemanticWizardStepper currentStep={7} />
       </div>
-      <div className="flex-1 overflow-y-auto">
-        <div className="p-8 lg:p-12 max-w-[1600px] mx-auto">
-          {/* Page Header */}
-          <div className="mb-10 max-w-5xl">
-            <h1 className="font-display text-5xl md:text-6xl font-bold tracking-tighter text-on-surface mb-4 uppercase">
-              Model Blueprint Preview
-            </h1>
-            <p className="font-body text-lg text-on-surface-variant max-w-2xl border-l-4 border-primary pl-4">
-              Final validation stage. Review the entity-relationship topology and verify the synthesized data preview before deploying.
-            </p>
+      <div className="flex-1 flex overflow-hidden">
+        <aside className="w-72 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
+          <div className="p-6 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
+            <h2 className="font-headline text-lg font-bold mb-4 text-on-surface">Validation</h2>
+            <button
+              type="button"
+              disabled
+              className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-primary/10 text-primary border border-primary/20 font-label text-sm uppercase tracking-wider opacity-50 cursor-not-allowed"
+            >
+              <Icon name="check_circle" size={16} /> Run Validation
+            </button>
           </div>
+        </aside>
 
-          {/* Bento Grid */}
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-8">
+        <div className="flex-1 overflow-y-auto">
+          <div className="p-8 md:p-12 max-w-5xl mx-auto w-full flex flex-col gap-12">
+            {/* Page Header */}
+            <div>
+              <h1 className="font-display text-5xl md:text-6xl font-bold tracking-tighter text-on-surface uppercase">
+                Model Blueprint Preview
+              </h1>
+            </div>
+
+            {/* Bento Grid */}
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-8">
             {/* ER Diagram Canvas (Span 9) */}
             <section className="xl:col-span-9 bg-surface-container-lowest border border-outline-variant/15 flex flex-col relative h-[500px]">
               <div className="border-b border-outline-variant/15 px-6 py-3 flex justify-between items-center bg-surface-container-low">
@@ -198,41 +233,52 @@ export default function SemanticWizardValidationPage() {
 
               {/* Table */}
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse whitespace-nowrap">
-                  <thead>
-                    <tr className="bg-surface border-b-2 border-on-surface">
-                      <th className="px-6 py-4 font-headline text-xs font-bold uppercase tracking-widest text-on-surface sticky left-0 bg-surface z-10 border-r border-outline-variant/15">Customer ID</th>
-                      <th className="px-6 py-4 font-label text-xs font-bold uppercase tracking-wider text-outline-variant">Full Name</th>
-                      <th className="px-6 py-4 font-label text-xs font-bold uppercase tracking-wider text-outline-variant">Segment</th>
-                      <th className="px-6 py-4 font-label text-xs font-bold uppercase tracking-wider text-outline-variant">First Order</th>
-                      <th className="px-6 py-4 font-label text-xs font-bold uppercase tracking-wider text-primary bg-primary/5 border-l border-primary/20">LTV (Computed)</th>
-                      <th className="px-6 py-4 font-label text-xs font-bold uppercase tracking-wider text-primary bg-primary/5 border-r border-primary/20">Risk Score</th>
-                      <th className="px-6 py-4 font-label text-xs font-bold uppercase tracking-wider text-outline-variant">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="font-body text-sm text-on-surface divide-y divide-outline-variant/15">
-                    {pagedData.map((row) => (
-                      <tr key={row.id} className="hover:bg-surface-container-low transition-colors group">
-                        <td className="px-6 py-4 font-mono text-xs text-outline sticky left-0 bg-surface-container-lowest group-hover:bg-surface-container-low border-r border-outline-variant/15">{row.id}</td>
-                        <td className={`px-6 py-4 ${row.name ? "font-medium" : "opacity-50 italic text-outline"}`}>{row.name ?? "Null"}</td>
-                        <td className="px-6 py-4">{row.segment}</td>
-                        <td className="px-6 py-4 text-on-surface-variant text-xs">{row.firstOrder}</td>
-                        <td className={`px-6 py-4 font-mono bg-primary/5 border-l border-primary/20 ${row.ltv === "--" ? "text-outline" : ""}`}>{row.ltv}</td>
-                        <td className={`px-6 py-4 font-mono bg-primary/5 border-r border-primary/20 ${parseFloat(row.risk) > 0.7 ? "text-tertiary-container" : ""}`}>{row.risk}</td>
-                        <td className="px-6 py-4">
-                          <span className={`inline-block px-2 py-1 text-[10px] font-label uppercase tracking-widest ${statusStyle[row.status] ?? "bg-surface-container-high text-on-surface"}`}>
-                            {row.status}
-                          </span>
-                        </td>
+                {previewCols.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center py-16 text-on-surface-variant">
+                    <Icon name="table_view" size={40} className="mb-3" />
+                    <p className="font-body text-sm">Select tables in Step 1 to see synthesized data preview.</p>
+                  </div>
+                ) : (
+                  <table className="w-full text-left border-collapse whitespace-nowrap">
+                    <thead>
+                      <tr className="bg-surface border-b-2 border-on-surface">
+                        {previewCols.map((col, i) => (
+                          <th key={col} className={`px-4 py-3 font-label text-xs font-bold uppercase tracking-wider ${
+                            i === 0 ? "sticky left-0 bg-surface z-10 border-r border-outline-variant/15 text-on-surface" : "text-outline-variant"
+                          }`}>
+                            {col.replace(/_/g, " ")}
+                          </th>
+                        ))}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="font-body text-sm text-on-surface divide-y divide-outline-variant/15">
+                      {pagedData.map((row, ri) => (
+                        <tr key={ri} className="hover:bg-surface-container-low transition-colors group">
+                          {previewCols.map((col, ci) => (
+                            <td key={col} className={`px-4 py-3 ${
+                              ci === 0
+                                ? "font-mono text-xs text-outline sticky left-0 bg-surface-container-lowest group-hover:bg-surface-container-low border-r border-outline-variant/15"
+                                : col.includes("status") || col === "active"
+                                ? ""
+                                : "font-mono text-xs"
+                            }`}>
+                              {col.includes("status") || col === "active" ? (
+                                <span className={`inline-block px-2 py-0.5 text-[10px] font-label uppercase tracking-widest ${statusStyle[row[col]] ?? "bg-surface-container-high text-on-surface"}`}>
+                                  {row[col]}
+                                </span>
+                              ) : row[col]}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
               </div>
 
               {/* Pagination */}
               <div className="p-3 border-t border-outline-variant/15 flex justify-between items-center text-xs font-label text-outline bg-surface-container-low">
-                <span>Showing {(page - 1) * pageSize + 1}-{Math.min(page * pageSize, filteredData.length)} of {filteredData.length} sample rows</span>
+                <span>Showing {filteredData.length > 0 ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, filteredData.length)} of {filteredData.length} sample rows</span>
                 <div className="flex gap-1">
                   <button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}
                     className="w-6 h-6 flex items-center justify-center border border-outline-variant/50 hover:bg-surface-container-highest transition-colors disabled:opacity-30">
@@ -251,5 +297,6 @@ export default function SemanticWizardValidationPage() {
         </div>
       </div>
     </div>
+  </div>
   );
 }
