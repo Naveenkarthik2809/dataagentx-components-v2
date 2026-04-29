@@ -17,7 +17,7 @@ const statusColorMap: Record<string, string> = {
 
 export function AgentCard({ agent, onOpen, onDelete }: AgentCardProps) {
   return (
-    <article className="bg-surface-container-lowest border border-outline-variant/30 p-8 flex flex-col shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform relative overflow-hidden group">
+    <article className="bg-surface-container-lowest border border-outline-variant/30 p-8 flex flex-col shadow-[var(--shadow-brutalist-soft)] hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform relative overflow-hidden group">
       <div className="absolute top-0 right-0 w-24 h-24 bg-surface-container-low -mr-4 -mt-4 rotate-12 transition-transform group-hover:rotate-45" />
 
       <div className="w-14 h-14 bg-surface-container-low flex items-center justify-center mb-6 border border-outline-variant/15 relative z-10">
@@ -25,21 +25,21 @@ export function AgentCard({ agent, onOpen, onDelete }: AgentCardProps) {
       </div>
 
       <div className="flex items-center gap-2 mb-3 relative z-10">
-        <h3 className="font-headline text-[length:var(--text-headline-md)] text-on-surface tracking-tight break-words">
+        <h3 className="font-headline text-[length:var(--text-headline-md)] text-on-surface tracking-tight break-words line-clamp-2">
           {agent.name}
         </h3>
         <span
-          className={`px-2 py-0.5 font-label text-[10px] font-bold uppercase tracking-wider shrink-0 ${statusColorMap[agent.status] ?? ""}`}
+          className={`px-2 py-0.5 font-label text-[10px] font-bold uppercase tracking-wider shrink-0 truncate ${statusColorMap[agent.status] ?? ""}`}
         >
           {agent.status}
         </span>
       </div>
 
-      <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant mb-4 relative z-10">
+      <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant mb-4 relative z-10 line-clamp-2">
         {agent.description}
       </p>
 
-      <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant self-start mb-8 relative z-10">
+      <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant self-start mb-8 relative z-10 truncate">
         {agent.modelName}
       </span>
 

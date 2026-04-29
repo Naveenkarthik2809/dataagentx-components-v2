@@ -14,8 +14,6 @@ const createActions: Record<string, CreateAction> = {
   "/agents/prompts": { label: "New Prompt", href: "/agents/prompt-designer" },
   "/agents/tools": { label: "New Tool", href: "/agents/tools/new" },
   "/agents/monitoring": { label: "New Run", href: "/agents/monitoring/new" },
-  "/ai-models/registry": { label: "New Model", href: "/ai-models/registry/new" },
-  "/ai-models/evaluation": { label: "New Benchmark", href: "/ai-models/evaluation/new" },
 };
 
 export function AgentSidebar() {
@@ -28,8 +26,6 @@ export function AgentSidebar() {
     { label: "RAG", icon: "folder_open", href: "/agents/rag" },
     { label: "Tools", icon: "build", href: "/agents/tools" },
     { label: "Monitoring", icon: "monitoring", href: "/agents/monitoring" },
-    { label: "AI Registry", icon: "model_training", href: "/ai-models/registry" },
-    { label: "AI Evaluation", icon: "analytics", href: "/ai-models/evaluation" },
   ];
 
   const isActive = (href: string) => pathname.startsWith(href);

@@ -14,11 +14,12 @@ const regionLabelMap: Record<string, string> = {
 
 interface WorkspaceCardProps {
   workspace: Workspace;
+  isActive?: boolean;
   onEdit: () => void;
   onDelete: () => void;
 }
 
-export function WorkspaceCard({ workspace, onEdit, onDelete }: WorkspaceCardProps) {
+export function WorkspaceCard({ workspace, isActive, onEdit, onDelete }: WorkspaceCardProps) {
   const regionLabel = regionLabelMap[workspace.region] ?? workspace.region;
   const totalResources =
     workspace.resources.pipelines.length +
@@ -27,7 +28,7 @@ export function WorkspaceCard({ workspace, onEdit, onDelete }: WorkspaceCardProp
     workspace.resources.domainModels.length;
 
   return (
-    <article className="bg-surface-container-lowest border border-outline-variant/30 flex flex-col shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform relative overflow-hidden group">
+    <article className={`bg-surface-container-lowest flex flex-col shadow-[var(--shadow-brutalist-soft)] hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform relative overflow-hidden group ${isActive ? "border-2 border-primary" : "border border-outline-variant/30"}`}>
       {/* Decorative corner */}
       <div className="absolute top-0 right-0 w-20 h-20 bg-surface-container-low -mr-3 -mt-3 rotate-12 transition-transform group-hover:rotate-45" />
 
@@ -35,11 +36,11 @@ export function WorkspaceCard({ workspace, onEdit, onDelete }: WorkspaceCardProp
       <div className="p-6 flex flex-col flex-1 relative z-10">
         {/* Top row: region badge + source badge */}
         <div className="flex items-center justify-between mb-4">
-          <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+          <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant truncate">
             {regionLabel}
           </span>
           {workspace.sourceStorage && (
-            <span className="flex items-center gap-1 font-label text-[length:var(--text-label-sm)] text-primary">
+            <span className="flex items-center gap-1 font-label text-[length:var(--text-label-sm)] text-primary truncate">
               <Icon name="check_circle" size={12} filled />
               {workspace.sourceStorage === "github" ? "GitHub" : "GitLab"}
             </span>
@@ -47,7 +48,7 @@ export function WorkspaceCard({ workspace, onEdit, onDelete }: WorkspaceCardProp
         </div>
 
         {/* Title */}
-        <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface mb-2 tracking-tight break-words leading-snug">
+        <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface mb-2 tracking-tight break-words line-clamp-2 leading-snug">
           {workspace.name}
         </h3>
 
@@ -67,9 +68,16 @@ export function WorkspaceCard({ workspace, onEdit, onDelete }: WorkspaceCardProp
 
       {/* Footer */}
       <div className="flex items-center justify-between border-t border-outline-variant/15 px-6 py-4 relative z-10">
-        <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
-          {totalResources} resources
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
+            {totalResources} resources
+          </span>
+          {isActive && (
+            <span className="px-2 py-0.5 bg-primary text-on-primary font-label text-[10px] font-bold uppercase tracking-wider">
+              Active
+            </span>
+          )}
+        </div>
         <div className="flex items-center gap-2">
           <button
             type="button"

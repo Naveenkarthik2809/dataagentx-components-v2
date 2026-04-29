@@ -120,7 +120,11 @@ export function SideNav() {
       </button>
 
       {/* User profile card */}
-      <div className="border-t border-outline-variant px-3 py-3 flex items-center gap-3">
+      <Link
+        href="/profile"
+        className="border-t border-outline-variant px-3 py-3 flex items-center gap-3 hover:bg-surface-dim transition-colors"
+        title={collapsed ? user?.name ?? "Profile" : undefined}
+      >
         <div className="w-8 h-8 bg-primary text-on-primary flex items-center justify-center font-label text-[length:var(--text-label-sm)] font-bold shrink-0">
           {initials}
         </div>
@@ -134,7 +138,7 @@ export function SideNav() {
             </div>
           </div>
         )}
-      </div>
+      </Link>
     </aside>
   );
 }

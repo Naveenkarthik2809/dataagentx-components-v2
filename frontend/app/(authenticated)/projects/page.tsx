@@ -11,6 +11,9 @@ import { useWorkspaceSetupStore, type Workspace } from "@/stores/workspace-store
 
 export default function ProjectsPage() {
   const workspaces = useWorkspaceSetupStore((s) => s.workspaces);
+  const activeWorkspaceId = useWorkspaceSetupStore((s) => s.activeWorkspaceId);
+  // Fall back to first workspace when no active workspace is explicitly set
+  const effectiveActiveId = activeWorkspaceId ?? (workspaces.length > 0 ? workspaces[0].id : null);
   const editingWorkspace = useWorkspaceSetupStore((s) => s.editingWorkspace);
   const showSetupForm = useWorkspaceSetupStore((s) => s.showSetupForm);
   const viewingWorkspace = useWorkspaceSetupStore((s) => s.viewingWorkspace);
@@ -112,6 +115,7 @@ export default function ProjectsPage() {
             <WorkspaceCard
               key={ws.id}
               workspace={ws}
+              isActive={ws.id === effectiveActiveId}
               onEdit={() => startEdit(ws)}
               onDelete={() => setDeleteTarget(ws)}
             />

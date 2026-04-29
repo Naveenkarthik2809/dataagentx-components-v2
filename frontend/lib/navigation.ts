@@ -127,6 +127,17 @@ export const navigationItems: NavItem[] = [
     ],
   },
   {
+    label: "AI Models",
+    icon: "model_training",
+    href: "/ai-models/registry",
+    section: "ai-models",
+    resource: "ai-models.*",
+    children: [
+      { label: "Registry", href: "/ai-models/registry", resource: "ai-models.registry" },
+      { label: "Evaluation", href: "/ai-models/evaluation", resource: "ai-models.evaluation" },
+    ],
+  },
+  {
     label: "Admin",
     icon: "admin_panel_settings",
     href: "/admin/users",

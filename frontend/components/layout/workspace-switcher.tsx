@@ -1,0 +1,87 @@
+"use client";
+
+import { useState } from "react";
+import { Icon } from "@/components/ui/icon";
+import { useWorkspaceSetupStore } from "@/stores/workspace-store";
+
+interface WorkspaceSwitcherProps {
+  className?: string;
+}
+
+export function WorkspaceSwitcher({ className = "" }: WorkspaceSwitcherProps) {
+  const { workspaces, activeWorkspaceId, setActiveWorkspace } =
+    useWorkspaceSetupStore();
+  const [open, setOpen] = useState(false);
+
+  const activeWorkspace = activeWorkspaceId
+    ? workspaces.find((ws) => ws.id === activeWorkspaceId)
+    : null;
+
+  // Fall back to first workspace when no active workspace is set
+  const displayedWorkspace = activeWorkspace ?? workspaces[0] ?? null;
+
+  const handleSelect = (id: string) => {
+    setActiveWorkspace(id);
+    setOpen(false);
+  };
+
+  if (!displayedWorkspace) {
+    return (
+      <span
+        className={`text-sm text-on-surface-variant ${className}`.trim()}
+      >
+        No workspaces
+      </span>
+    );
+  }
+
+  return (
+    <div className={`relative ${className}`.trim()}>
+      <button
+        onClick={() => setOpen((prev) => !prev)}
+        className="flex items-center gap-1.5 px-2 py-1 text-sm font-medium text-on-surface hover:bg-surface-dim transition-colors"
+        aria-label="Switch workspace"
+        aria-expanded={open}
+      >
+        <span className="truncate max-w-[180px]">
+          {displayedWorkspace.name}
+        </span>
+        <Icon
+          name={open ? "expand_less" : "expand_more"}
+          size={18}
+          className="text-on-surface-variant shrink-0"
+        />
+      </button>
+
+      {open && (
+        <>
+          {/* Backdrop to close dropdown */}
+          <div
+            className="fixed inset-0 z-40"
+            onClick={() => setOpen(false)}
+          />
+          <div className="absolute right-0 top-full mt-1 z-50 w-56 bg-surface-container border border-outline-variant shadow-brutalist py-1">
+            {workspaces.map((ws) => {
+              const isSelected = ws.id === (activeWorkspaceId ?? workspaces[0]?.id);
+              return (
+                <button
+                  key={ws.id}
+                  onClick={() => handleSelect(ws.id)}
+                  className={`flex items-center gap-2 w-full px-3 py-2 text-sm text-on-surface hover:bg-surface-dim transition-colors ${
+                    isSelected ? "bg-surface-dim font-medium" : ""
+                  }`}
+                >
+                  <Icon name="workspaces" size={18} className="shrink-0" />
+                  <span className="truncate flex-1 text-left">{ws.name}</span>
+                  {isSelected && (
+                    <Icon name="check" size={16} className="text-primary shrink-0" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

@@ -10,6 +10,8 @@ import {
   historicalContexts,
 } from "@/lib/mock/generators/copilot";
 import { ProjectNavigatorIcon } from "@/components/project-navigator/project-navigator-icon";
+import { ModelSelector } from "@/components/layout/model-selector";
+import { useAiModelsStore } from "@/stores/ai-models-store";
 
 const STORAGE_KEY = "dataagentx-copilot-collapsed";
 
@@ -19,6 +21,10 @@ export function AICopilotDrawer() {
   const { collapsed, toggle } = useCopilotState();
   const [activeTab, setActiveTab] = useState<Tab>("copilot");
   const [chatInput, setChatInput] = useState("");
+  const { data: models } = useAiModelsStore();
+  const [selectedModelId, setSelectedModelId] = useState<string | null>(
+    models.length > 0 ? models[0].id : null
+  );
 
   const handleToggle = () => {
     toggle();
@@ -32,7 +38,7 @@ export function AICopilotDrawer() {
         <button
           onClick={handleToggle}
           className="p-1.5 hover:bg-surface-dim transition-colors"
-          aria-label="Open AI Copilot"
+          aria-label="Open DataAgentX AI"
         >
           <Icon name="auto_awesome" className="text-primary" size={20} />
         </button>
@@ -52,13 +58,13 @@ export function AICopilotDrawer() {
         <div className="flex items-center gap-2">
           <Icon name="auto_awesome" className="text-primary" size={20} />
           <span className="font-headline font-bold text-on-surface text-sm">
-            AI Copilot
+            DataAgentX AI
           </span>
         </div>
         <button
           onClick={handleToggle}
           className="p-1 hover:bg-surface-dim transition-colors"
-          aria-label="Close AI Copilot"
+          aria-label="Close DataAgentX AI"
         >
           <Icon name="close" size={18} />
         </button>
@@ -171,11 +177,15 @@ export function AICopilotDrawer() {
       {/* Chat input */}
       <div className="border-t border-outline-variant px-4 py-3 shrink-0">
         <div className="flex items-center gap-2">
+          <ModelSelector
+            selectedModelId={selectedModelId}
+            onSelect={setSelectedModelId}
+          />
           <input
             type="text"
             value={chatInput}
             onChange={(e) => setChatInput(e.target.value)}
-            placeholder="Ask AI Copilot…"
+            placeholder="Ask DataAgentX AI…"
             className="flex-1 bg-transparent border-b-2 border-outline text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none transition-colors py-1"
           />
           <button

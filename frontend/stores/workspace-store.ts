@@ -54,6 +54,7 @@ interface WorkspaceState {
   editingWorkspace: Workspace | null;
   showSetupForm: boolean;
   viewingWorkspace: Workspace | null;
+  activeWorkspaceId: string | null;
 }
 
 interface WorkspaceActions {
@@ -66,6 +67,7 @@ interface WorkspaceActions {
   closeSetupForm: () => void;
   viewWorkspace: (workspace: Workspace) => void;
   closeView: () => void;
+  setActiveWorkspace: (id: string) => void;
 }
 
 // ── Mock seed data ──────────────────────────────────────────────────────────
@@ -199,6 +201,7 @@ export const useWorkspaceSetupStore = create<WorkspaceState & WorkspaceActions>(
       editingWorkspace: null,
       showSetupForm: false,
       viewingWorkspace: null,
+      activeWorkspaceId: null,
 
       addWorkspace: (data, sourceStorage) => {
         const now = new Date().toISOString();
@@ -255,6 +258,7 @@ export const useWorkspaceSetupStore = create<WorkspaceState & WorkspaceActions>(
       closeSetupForm: () => set({ showSetupForm: false, editingWorkspace: null }),
       viewWorkspace: (workspace) => set({ viewingWorkspace: workspace, showSetupForm: false, editingWorkspace: null }),
       closeView: () => set({ viewingWorkspace: null }),
+      setActiveWorkspace: (id) => set({ activeWorkspaceId: id }),
     }),
     {
       name: "dataagentx-workspaces",
@@ -262,11 +266,12 @@ export const useWorkspaceSetupStore = create<WorkspaceState & WorkspaceActions>(
       partialize: (state) => ({
         workspaces: state.workspaces,
         setupComplete: state.setupComplete,
+        activeWorkspaceId: state.activeWorkspaceId,
       }),
       migrate: () => {
         // v1 → v2: seed data changed (added contributors/owner/version).
         // Discard old persisted data so fresh seed takes effect.
-        return { workspaces: seedWorkspaces, setupComplete: true };
+        return { workspaces: seedWorkspaces, setupComplete: true, activeWorkspaceId: null };
       },
       merge: (persisted, current) => {
         const p = persisted as Partial<WorkspaceState> | undefined;
