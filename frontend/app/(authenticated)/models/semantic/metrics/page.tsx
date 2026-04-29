@@ -108,8 +108,8 @@ export default function SemanticWizardMetricsPage() {
   if (!model) return <div className="p-8 text-on-surface-variant">Loading...</div>;
 
   return (
-    <div className="flex flex-col h-[calc(100vh-var(--topbar-height))] overflow-hidden">
-      <div className="px-8 pt-4 shrink-0">
+    <div className="flex flex-col h-[calc(100vh-var(--topbar-height))] overflow-hidden -mx-[var(--content-padding)] -mb-[var(--content-padding)]">
+      <div className="shrink-0">
         <SemanticWizardStepper currentStep={5} />
       </div>
       <div className="flex-1 flex overflow-hidden">

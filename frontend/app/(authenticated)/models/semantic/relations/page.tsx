@@ -131,8 +131,8 @@ export default function SemanticWizardRelationsPage() {
   const showEditor = isAdding || selectedId !== null;
 
   return (
-    <div className="flex flex-col h-[calc(100vh-var(--topbar-height))] overflow-hidden">
-      <div className="px-8 pt-4 shrink-0">
+    <div className="flex flex-col h-[calc(100vh-var(--topbar-height))] overflow-hidden -mx-[var(--content-padding)] -mb-[var(--content-padding)]">
+      <div className="shrink-0">
         <SemanticWizardStepper currentStep={3} />
       </div>
       <div className="flex-1 flex overflow-hidden">

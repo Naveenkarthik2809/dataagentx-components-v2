@@ -7,7 +7,6 @@ import {
   type RlsRule,
 } from "@/stores/semantic-model-store";
 import { SemanticWizardStepper } from "@/components/semantic-architect/semantic-wizard-stepper";
-import { MOCK_ROLES } from "@/lib/semantic-architect/constants";
 import { FALLBACK_ENTITIES } from "@/lib/semantic-architect/mock-data/wizard-pages";
 
 const emptyRlsForm = { name: "", entity: "", condition: "", roles: "" };
@@ -30,9 +29,6 @@ export default function SemanticWizardSecurityPage() {
   const [rlsForm, setRlsForm] = useState(emptyRlsForm);
   const [editingRlsId, setEditingRlsId] = useState<string | null>(null);
   const [showRlsForm, setShowRlsForm] = useState(false);
-
-  const [selectedRole, setSelectedRole] = useState("");
-  const [entityAccess, setEntityAccess] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (!wizardActive || !id) return;
@@ -81,15 +77,11 @@ export default function SemanticWizardSecurityPage() {
   );
 
 
-  const toggleEntityAccess = (entity: string) => {
-    setEntityAccess((prev) => ({ ...prev, [entity]: !prev[entity] }));
-  };
-
   if (!model) return <div className="p-8 text-on-surface-variant">Loading...</div>;
 
   return (
-    <div className="flex flex-col h-[calc(100vh-var(--topbar-height))] overflow-hidden">
-      <div className="px-8 pt-4 shrink-0">
+    <div className="flex flex-col h-[calc(100vh-var(--topbar-height))] overflow-hidden -mx-[var(--content-padding)] -mb-[var(--content-padding)]">
+      <div className="shrink-0">
         <SemanticWizardStepper currentStep={6} />
       </div>
       <div className="flex-1 flex overflow-hidden">
@@ -113,9 +105,9 @@ export default function SemanticWizardSecurityPage() {
             </div>
 
             {/* Bento Grid */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-            {/* ── Row-Level Security (col-span-2) ── */}
-            <div className="lg:col-span-2 bg-surface-container-lowest border border-outline-variant/15 shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
+            <div className="grid grid-cols-1 gap-8">
+            {/* ── Row-Level Security ── */}
+            <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
               <div className="p-4 border-b border-outline-variant/15 flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Icon name="filter_alt" size={18} className="text-primary" />
@@ -197,9 +189,14 @@ export default function SemanticWizardSecurityPage() {
                           Applied to: {rule.entity}
                         </span>
                       </div>
-                      <button type="button" onClick={() => handleDeleteRls(rule.id)} className="text-on-surface-variant hover:text-error p-1 transition-colors">
-                        <Icon name="delete" size={16} />
-                      </button>
+                      <div className="flex items-center gap-1">
+                        <button type="button" onClick={() => handleEditRls(rule)} className="text-on-surface-variant hover:text-primary p-1 transition-colors">
+                          <Icon name="edit" size={16} />
+                        </button>
+                        <button type="button" onClick={() => handleDeleteRls(rule.id)} className="text-on-surface-variant hover:text-error p-1 transition-colors">
+                          <Icon name="delete" size={16} />
+                        </button>
+                      </div>
                     </div>
                     <div className="bg-surface-container-low border-l-2 border-primary p-3 mb-2">
                       <code className="font-mono text-xs text-on-surface">{rule.condition}</code>
@@ -218,60 +215,6 @@ export default function SemanticWizardSecurityPage() {
                     <p className="font-body text-xs text-on-surface-variant">No RLS rules defined</p>
                   </div>
                 )}
-              </div>
-            </div>
-
-            {/* ── Role Assignments (col-span-1) ── */}
-            <div className="lg:col-span-1 bg-surface-container-lowest border border-outline-variant/15 shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
-              <div className="p-4 border-b border-outline-variant/15 flex items-center gap-2">
-                <Icon name="badge" size={18} className="text-primary" />
-                <h3 className="font-label text-sm uppercase tracking-widest font-bold text-on-surface">
-                  Role Assignments
-                </h3>
-              </div>
-              <div className="p-4">
-                <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-2">Select Role</label>
-                <select
-                  value={selectedRole}
-                  onChange={(e) => setSelectedRole(e.target.value)}
-                  className="w-full appearance-none bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors mb-4"
-                >
-                  <option value="">Choose role...</option>
-                  {MOCK_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
-                </select>
-
-                {selectedRole && (
-                  <div>
-                    <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-3">Entity Access</label>
-                    <div className="flex flex-col gap-2">
-                      {entityNames.map((entity) => (
-                        <label key={entity} className="flex items-center gap-3 p-2 hover:bg-surface-container-low transition-colors cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={entityAccess[entity] ?? false}
-                            onChange={() => toggleEntityAccess(entity)}
-                            className="w-4 h-4 accent-primary"
-                          />
-                          <span className="font-body text-sm text-on-surface">{entity}</span>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {!selectedRole && (
-                  <div className="text-center py-6">
-                    <Icon name="person" size={28} className="text-on-surface-variant/40 mb-2 mx-auto" />
-                    <p className="font-body text-xs text-on-surface-variant">Select a role to configure access</p>
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  className="w-full mt-4 border border-outline-variant/15 text-on-surface font-label text-sm uppercase tracking-widest px-4 py-2 hover:bg-surface-container-low transition-colors text-center"
-                >
-                  Manage Roles
-                </button>
               </div>
             </div>
 
