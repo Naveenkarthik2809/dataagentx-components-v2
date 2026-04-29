@@ -61,7 +61,7 @@ def delete_persona(persona_id: UUID, db: Session = Depends(get_db)):
     persona = db.query(Persona).filter(Persona.id == persona_id).first()
     if not persona:
         return error_response(message=f"Persona {persona_id} not found", status_code=404)
-    if persona.is_system:
+    if persona.key_scope == "system":
         return error_response(message="System personas cannot be deleted", status_code=403)
     db.delete(persona)
     db.commit()

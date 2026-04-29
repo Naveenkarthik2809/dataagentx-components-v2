@@ -3,6 +3,23 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.config.settings import settings
+
+# ── Import ALL models so Base.metadata knows every table before create_all ──
+from app.models import (  # noqa: F401
+    api_key,
+    connector,
+    data_source,
+    flow,
+    job,
+    node_definition,
+    persona,
+    sources_subscription,
+    subscription,
+    user_profile,
+    workspace,
+    workspace_connector_detail,
+)
+
 from app.routers import (
     agents,
     api_keys,
@@ -44,7 +61,14 @@ else:
     )
 
 
-# Global exception handler — return envelope format
+@app.on_event("startup")
+def create_tables():
+    """Create all tables that don't yet exist in the database."""
+    from app.core.database import engine
+    from app.models.base import Base
+    Base.metadata.create_all(bind=engine)
+
+
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
     return JSONResponse(
