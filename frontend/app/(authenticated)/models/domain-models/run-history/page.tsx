@@ -193,7 +193,7 @@ export default function DomainModelsRunHistoryPage() {
   );
 
   const openModel = useCallback(
-    (id: string) => router.push(`/models/domain-models/${id}`),
+    (id: string) => router.push(`/models/domain-models/run-history/${id}`),
     [router],
   );
 
@@ -249,9 +249,9 @@ export default function DomainModelsRunHistoryPage() {
                 event.stopPropagation();
                 openModel(row.id);
               }}
-              className="border border-outline-variant text-on-surface font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest px-3 py-1.5 hover:bg-primary hover:text-on-primary hover:border-primary transition-colors"
+              className="border border-outline-variant text-on-surface font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest px-3 py-1.5 hover:bg-primary hover:text-on-primary hover:border-primary transition-colors flex items-center gap-1"
             >
-              Open
+              <Icon name="visibility" size={14} /> View
             </button>
           )}
         />

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useCallback, useMemo } from "react";
-import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/icon";
 import { CreationStepper } from "@/components/domain-modeler/creation-stepper";
 import {
@@ -494,15 +493,12 @@ function EventEditor({ event }: { event: CreationEvent }) {
 // ── Main Page ───────────────────────────────────────────────────────────────
 
 export default function EventsActionsPage() {
-  const router = useRouter();
   // Events state
   const events = useModelCreationStore((s) => s.events);
   const selectedEventId = useModelCreationStore((s) => s.selectedEventId);
   const addEvent = useModelCreationStore((s) => s.addEvent);
   const removeEvent = useModelCreationStore((s) => s.removeEvent);
   const selectEvent = useModelCreationStore((s) => s.selectEvent);
-  const saveDraft = useModelCreationStore((s) => s.saveDraft);
-  const reset = useModelCreationStore((s) => s.reset);
 
   const selectedEvent = useMemo(
     () => events.find((e) => e.id === selectedEventId) ?? null,
@@ -520,37 +516,12 @@ export default function EventsActionsPage() {
     [removeEvent]
   );
 
-  const handleResetToStart = useCallback(() => {
-    reset();
-    router.push("/models/domain-models/entities?mode=new");
-  }, [reset, router]);
-
-  const handleSaveDraft = useCallback(() => {
-    saveDraft();
-    handleResetToStart();
-  }, [saveDraft, handleResetToStart]);
 
   return (
     <div className="flex flex-col h-[calc(100vh-var(--topbar-height))] overflow-hidden -mx-[var(--content-padding)] -mb-[var(--content-padding)]">
       {/* Compact stepper bar */}
-      <div className="shrink-0 flex items-center justify-between gap-3 pr-3">
+      <div className="shrink-0">
         <CreationStepper currentStep={2} />
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleSaveDraft}
-            className="px-3 py-1.5 border border-outline-variant/30 text-on-surface font-label font-bold text-[10px] uppercase tracking-widest hover:bg-surface-container-low transition-colors"
-          >
-            Save
-          </button>
-          <button
-            type="button"
-            onClick={handleResetToStart}
-            className="px-3 py-1.5 border border-outline-variant/30 text-on-surface-variant font-label font-bold text-[10px] uppercase tracking-widest hover:bg-surface-container-low transition-colors"
-          >
-            Cancel
-          </button>
-        </div>
       </div>
 
       {/* Left-right split */}

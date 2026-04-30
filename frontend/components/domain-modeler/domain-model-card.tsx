@@ -74,9 +74,10 @@ export function DomainModelCard({ model, onOpen, onEdit }: DomainModelCardProps)
           <button
             type="button"
             onClick={onOpen}
-            className="border border-outline-variant text-on-surface font-label font-bold text-[10px] uppercase tracking-widest px-3 py-1.5 hover:bg-primary hover:text-on-primary hover:border-primary transition-colors"
+            className="border border-outline-variant text-on-surface font-label font-bold text-[10px] uppercase tracking-widest px-3 py-1.5 hover:bg-primary hover:text-on-primary hover:border-primary transition-colors flex items-center gap-1"
           >
-            Open
+            <Icon name="visibility" size={13} />
+            View
           </button>
         </div>
       </div>
