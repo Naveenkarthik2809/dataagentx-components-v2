@@ -130,11 +130,7 @@ export default function SemanticWizardSecurityPage() {
               </div>
             </div>
           ) : (
-          <div className="p-8 md:p-12 max-w-5xl mx-auto w-full flex flex-col gap-12">
-            <div>
-              <h2 className="font-headline text-3xl text-on-surface">Security Definitions</h2>
-            </div>
-
+          <div className="p-[5px] w-full flex flex-col gap-3">
             {/* RLS Editor Card */}
             <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
 

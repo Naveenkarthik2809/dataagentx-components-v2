@@ -190,7 +190,7 @@ export default function SemanticTablesPage() {
 
         {/* Table selection canvas */}
         <section className="flex-1 overflow-y-auto bg-surface">
-          <div className="max-w-5xl mx-auto w-full p-8 md:p-12 flex flex-col gap-12">
+          <div className="w-full p-[5px] flex flex-col gap-3">
             {selectedConnection ? (
               <>
                 <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">

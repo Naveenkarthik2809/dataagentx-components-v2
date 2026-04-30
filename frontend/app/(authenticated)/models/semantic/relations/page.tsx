@@ -472,7 +472,7 @@ export default function SemanticWizardRelationsPage() {
         {/* Main canvas */}
         <div className="flex-1 overflow-y-auto bg-[#FAFAFC]">
           {showEditor ? (
-            <div className="h-full flex flex-col p-6 gap-4">
+            <div className="h-full flex flex-col p-[5px] gap-2">
               {/* Header */}
               <div className="flex items-center justify-between shrink-0">
                 <div>

@@ -217,7 +217,7 @@ export default function SemanticWizardRulesPage() {
               </div>
             </div>
           ) : (
-          <div className="p-8 md:p-12 max-w-5xl mx-auto w-full flex flex-col gap-12">
+          <div className="p-[5px] w-full flex flex-col gap-3">
             <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)]">
               {/* Tab bar — top right */}
               <div className="flex items-center justify-end border-b border-outline-variant/15 px-4">

@@ -108,113 +108,119 @@ export function SemanticSidebar() {
         </button>
       </div>
 
-      {/* Models link */}
-      <div className="px-2 pt-3 pb-1">
-        <Link href="/models/semantic"
-          className={`px-4 py-2.5 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
-            pathname === "/models/semantic"
-              ? "bg-surface-container-low text-primary border-l-4 border-primary"
-              : "text-on-surface hover:bg-surface-container-low border-l-4 border-transparent"
-          }`}>
-          <Icon name="view_module" size={20} filled={pathname === "/models/semantic"} />
-          Models
-        </Link>
-      </div>
+      {/* Scrollable body — everything below the fixed header/branding */}
+      <div className="flex-1 overflow-y-auto flex flex-col min-h-0">
 
-      {/* Selected model name — view mode */}
-      {showModelNav && selectedModel && (
-        <div className="px-4 py-2 border-b border-outline-variant/15">
-          <p className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant mb-0.5">Selected Model</p>
-          <h3 className="font-headline font-bold text-sm text-on-surface truncate">{selectedModel.name}</h3>
+        {/* Models link */}
+        <div className="px-2 pt-3 pb-1 shrink-0">
+          <Link href="/models/semantic"
+            className={`px-4 py-2.5 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+              pathname === "/models/semantic"
+                ? "bg-surface-container-low text-primary border-l-4 border-primary"
+                : "text-on-surface hover:bg-surface-container-low border-l-4 border-transparent"
+            }`}>
+            <Icon name="view_module" size={20} filled={pathname === "/models/semantic"} />
+            Models
+          </Link>
         </div>
-      )}
 
-      {/* Wizard mode label + step nav */}
-      {showWizardNav && wizardActive && (
-        <div className="border-b border-outline-variant/15">
-          <div className="px-4 py-2">
-            <p className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant mb-0.5">
-              {wizardMode === "edit" ? "Editing Model" : "Creating Model"}
-            </p>
-            <h3 className="font-headline font-bold text-sm text-primary truncate">{wizardModelName}</h3>
+        {/* Selected model name — view mode */}
+        {showModelNav && selectedModel && (
+          <div className="px-4 py-2 border-b border-outline-variant/15 shrink-0">
+            <p className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant mb-0.5">Selected Model</p>
+            <h3 className="font-headline font-bold text-sm text-on-surface truncate">{selectedModel.name}</h3>
           </div>
-          {doneSteps.length > 0 && (
-            <nav className="flex flex-col gap-0.5 px-2 pb-2" aria-label="Wizard steps">
-              {doneSteps.map((s) => {
-                const isCurrentStep = s.step === currentStep;
-                return (
-                  <div
-                    key={s.step}
-                    className={`px-4 py-2.5 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
-                      isCurrentStep
-                        ? "bg-surface-container-low text-primary border-l-4 border-primary"
-                        : "text-on-surface border-l-4 border-transparent"
-                    }`}
-                  >
-                    <Icon name={WIZARD_STEP_ICONS[s.step] ?? "circle"} size={18} filled={isCurrentStep} />
-                    {s.label}
-                  </div>
-                );
-              })}
+        )}
+
+        {/* Wizard mode label + step nav */}
+        {showWizardNav && wizardActive && (
+          <div className="border-b border-outline-variant/15 shrink-0">
+            <div className="px-4 py-2">
+              <p className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant mb-0.5">
+                {wizardMode === "edit" ? "Editing Model" : "Creating Model"}
+              </p>
+              <h3 className="font-headline font-bold text-sm text-primary truncate">{wizardModelName}</h3>
+            </div>
+            {doneSteps.length > 0 && (
+              <nav className="flex flex-col gap-0.5 px-2 pb-2" aria-label="Wizard steps">
+                {doneSteps.map((s) => {
+                  const isCurrentStep = s.step === currentStep;
+                  return (
+                    <div
+                      key={s.step}
+                      className={`px-4 py-2.5 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+                        isCurrentStep
+                          ? "bg-surface-container-low text-primary border-l-4 border-primary"
+                          : "text-on-surface border-l-4 border-transparent"
+                      }`}
+                    >
+                      <Icon name={WIZARD_STEP_ICONS[s.step] ?? "circle"} size={18} filled={isCurrentStep} />
+                      {s.label}
+                    </div>
+                  );
+                })}
+              </nav>
+            )}
+          </div>
+        )}
+
+        {/* Completed steps on builder page */}
+        {isBuilderPage && completedSteps.size > 0 && (
+          <div className="border-b border-outline-variant/15 shrink-0">
+            <div className="px-4 py-2">
+              <p className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant mb-1">
+                Completed Steps
+              </p>
+            </div>
+            <nav className="flex flex-col gap-0.5 px-2 pb-2">
+              {doneSteps.map((s) => (
+                <div
+                  key={s.step}
+                  className="px-4 py-2.5 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface border-l-4 border-transparent"
+                >
+                  <Icon name={WIZARD_STEP_ICONS[s.step] ?? "circle"} size={18} />
+                  {s.label}
+                </div>
+              ))}
             </nav>
-          )}
-        </div>
-      )}
-
-      {/* Completed steps on builder page */}
-      {isBuilderPage && completedSteps.size > 0 && (
-        <div className="border-b border-outline-variant/15">
-          <div className="px-4 py-2">
-            <p className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant mb-1">
-              Completed Steps
-            </p>
           </div>
-          <nav className="flex flex-col gap-0.5 px-2 pb-2">
-            {doneSteps.map((s) => (
-              <div
-                key={s.step}
-                className="px-4 py-2.5 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface border-l-4 border-transparent"
-              >
-                <Icon name={WIZARD_STEP_ICONS[s.step] ?? "circle"} size={18} />
-                {s.label}
-              </div>
-            ))}
+        )}
+
+        {/* Nav items — model view */}
+        {showModelNav && (
+          <nav className="flex flex-col gap-0.5 px-2 pt-2" aria-label="Semantic Architect navigation">
+            {navItems.map((item) => {
+              const active = isActive(item.href);
+              return (
+                <Link key={item.href} href={item.href}
+                  className={`px-4 py-2.5 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+                    active
+                      ? "bg-surface-container-low text-primary border-l-4 border-primary"
+                      : "text-on-surface hover:bg-surface-container-low border-l-4 border-transparent"
+                  }`}>
+                  <Icon name={item.icon} size={18} filled={active} />
+                  {item.label}
+                </Link>
+              );
+            })}
           </nav>
+        )}
+
+        {/* Spacer pushes bottom link down */}
+        <div className="flex-1" />
+
+        {/* Bottom links */}
+        <div className="border-t border-outline-variant/30 p-2 shrink-0">
+          <Link href="/models/semantic/builder"
+            className={`text-on-surface px-4 py-2.5 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+              isBuilderPage ? "bg-surface-container-low text-primary" : "hover:bg-surface-container-low"
+            }`}>
+            <Icon name="construction" size={18} />
+            Builder
+          </Link>
         </div>
-      )}
 
-      {/* Nav items — model view */}
-      {showModelNav && (
-        <nav className="flex-1 flex flex-col gap-0.5 px-2 pt-2 overflow-auto" aria-label="Semantic Architect navigation">
-          {navItems.map((item) => {
-            const active = isActive(item.href);
-            return (
-              <Link key={item.href} href={item.href}
-                className={`px-4 py-2.5 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
-                  active
-                    ? "bg-surface-container-low text-primary border-l-4 border-primary"
-                    : "text-on-surface hover:bg-surface-container-low border-l-4 border-transparent"
-                }`}>
-                <Icon name={item.icon} size={18} filled={active} />
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
-      )}
-
-      {!showModelNav && <div className="flex-1" />}
-
-      {/* Bottom links */}
-      <div className="mt-auto border-t border-outline-variant/30 p-2">
-        <Link href="/models/semantic/builder"
-          className={`text-on-surface px-4 py-2.5 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
-            isBuilderPage ? "bg-surface-container-low text-primary" : "hover:bg-surface-container-low"
-          }`}>
-          <Icon name="construction" size={18} />
-          Builder
-        </Link>
-      </div>
+      </div>{/* end scrollable body */}
     </aside>
   );
 }
