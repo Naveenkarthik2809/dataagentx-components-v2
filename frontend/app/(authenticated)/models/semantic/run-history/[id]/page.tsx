@@ -100,9 +100,6 @@ export default function RunHistoryDetailPage({ params }: { params: Promise<{ id:
                 {model.status}
               </span>
             </div>
-            <p className="font-body text-[length:var(--text-body-md)] text-on-surface-variant">
-              {model.description}
-            </p>
           </div>
           {/* Deploy meta */}
           <div className="flex items-end gap-8 shrink-0">

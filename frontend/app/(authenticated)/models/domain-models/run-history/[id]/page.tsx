@@ -112,9 +112,6 @@ export default function DomainModelRunHistoryDetailPage({ params }: { params: Pr
                   {model.industry}
                 </span>
               </div>
-              <p className="font-body text-[length:var(--text-body-md)] text-on-surface-variant">
-                {model.description}
-              </p>
             </div>
           </div>
 
