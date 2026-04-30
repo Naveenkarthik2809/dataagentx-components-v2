@@ -7,6 +7,7 @@ import { useSemanticModelStore } from "@/stores/semantic-model-store";
 interface SemanticModelListingCardProps {
   model: DataModel;
   onOpen: () => void;
+  showRunTime?: boolean;
 }
 
 const statusColorMap: Record<string, string> = {
@@ -15,7 +16,7 @@ const statusColorMap: Record<string, string> = {
   deprecated: "bg-error text-on-primary",
 };
 
-export function SemanticModelListingCard({ model, onOpen }: SemanticModelListingCardProps) {
+export function SemanticModelListingCard({ model, onOpen, showRunTime = false }: SemanticModelListingCardProps) {
   const removeModel = useSemanticModelStore((s) => s.remove);
 
   return (
@@ -35,9 +36,18 @@ export function SemanticModelListingCard({ model, onOpen }: SemanticModelListing
         </span>
       </div>
 
-      <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant mb-3 flex-1 relative z-10 line-clamp-2">
-        {model.description}
-      </p>
+      {showRunTime ? (
+        <div className="flex items-center gap-1.5 mb-3 flex-1 relative z-10">
+          <Icon name="schedule" size={13} className="text-on-surface-variant shrink-0" />
+          <span className="font-label text-xs text-on-surface-variant uppercase tracking-widest">
+            Last run: {model.lastActivity || "—"}
+          </span>
+        </div>
+      ) : (
+        <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant mb-3 flex-1 relative z-10 line-clamp-2">
+          {model.description}
+        </p>
+      )}
 
       <div className="flex items-center justify-between border-t border-outline-variant/15 pt-3 mt-auto relative z-10">
         <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">

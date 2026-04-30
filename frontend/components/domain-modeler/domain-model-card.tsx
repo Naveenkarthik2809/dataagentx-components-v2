@@ -8,6 +8,7 @@ interface DomainModelCardProps {
   model: DomainModel;
   onOpen: () => void;
   onEdit?: () => void;
+  showRunTime?: boolean;
 }
 
 const industryIconMap: Record<string, string> = {
@@ -21,7 +22,7 @@ const industryIconMap: Record<string, string> = {
   telecommunications: "cell_tower",
 };
 
-export function DomainModelCard({ model, onOpen, onEdit }: DomainModelCardProps) {
+export function DomainModelCard({ model, onOpen, onEdit, showRunTime = false }: DomainModelCardProps) {
   const iconName = industryIconMap[model.industry] ?? "account_tree";
   const removeModel = useDomainModelerStore((s) => s.remove);
 
@@ -52,10 +53,19 @@ export function DomainModelCard({ model, onOpen, onEdit }: DomainModelCardProps)
         )}
       </div>
 
-      {/* Description */}
-      <p className="font-body text-xs text-on-surface-variant mb-4 flex-1 relative z-10 line-clamp-2">
-        {model.description}
-      </p>
+      {/* Description / Last run */}
+      {showRunTime ? (
+        <div className="flex items-center gap-1.5 mb-4 flex-1 relative z-10">
+          <Icon name="schedule" size={13} className="text-on-surface-variant shrink-0" />
+          <span className="font-label text-xs text-on-surface-variant uppercase tracking-widest">
+            Last run: {model.updatedAt ? new Date(model.updatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "—"}
+          </span>
+        </div>
+      ) : (
+        <p className="font-body text-xs text-on-surface-variant mb-4 flex-1 relative z-10 line-clamp-2">
+          {model.description}
+        </p>
+      )}
 
       {/* Footer */}
       <div className="flex items-center justify-between border-t border-outline-variant/15 pt-3 mt-auto relative z-10">

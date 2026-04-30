@@ -118,12 +118,13 @@ export default function SemanticModelsRunHistoryPage() {
         accessorKey: "name",
         header: "Model",
         cell: ({ row }) => (
-          <div className="flex flex-col">
+          <div className="flex flex-col gap-0.5">
             <span className="font-headline text-[length:var(--text-title-sm)] text-on-surface">
               {row.original.name}
             </span>
-            <span className="text-[length:var(--text-body-sm)] text-on-surface-variant line-clamp-1">
-              {row.original.description}
+            <span className="flex items-center gap-1 text-[length:var(--text-body-sm)] text-on-surface-variant">
+              <Icon name="schedule" size={11} />
+              {row.original.lastActivity || "—"}
             </span>
           </div>
         ),
@@ -143,17 +144,8 @@ export default function SemanticModelsRunHistoryPage() {
       },
       {
         accessorKey: "lastActivity",
-        header: "Last Activity",
-        cell: ({ row }) => row.original.lastActivity || "-",
-      },
-      {
-        accessorKey: "status",
-        header: "Status",
-        cell: ({ row }) => (
-          <span className={`px-2 py-0.5 font-label text-[10px] font-bold uppercase tracking-wider ${statusColorMap[row.original.status] ?? ""}`}>
-            {row.original.status}
-          </span>
-        ),
+        header: "Last Run",
+        cell: ({ row }) => row.original.lastActivity || "—",
       },
     ],
     [],
@@ -259,6 +251,7 @@ export default function SemanticModelsRunHistoryPage() {
                   key={model.id}
                   model={model}
                   onOpen={() => openModel(model.id)}
+                  showRunTime
                 />
               ))}
             </div>

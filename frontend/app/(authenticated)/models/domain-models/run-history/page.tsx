@@ -118,12 +118,15 @@ export default function DomainModelsRunHistoryPage() {
         accessorKey: "name",
         header: "Model",
         cell: ({ row }) => (
-          <div className="flex flex-col">
+          <div className="flex flex-col gap-0.5">
             <span className="font-headline text-[length:var(--text-title-sm)] text-on-surface">
               {row.original.name}
             </span>
-            <span className="text-[length:var(--text-body-sm)] text-on-surface-variant line-clamp-1">
-              {row.original.description}
+            <span className="flex items-center gap-1 text-[length:var(--text-body-sm)] text-on-surface-variant">
+              <Icon name="schedule" size={11} />
+              {row.original.updatedAt
+                ? new Date(row.original.updatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                : "—"}
             </span>
           </div>
         ),
@@ -138,33 +141,12 @@ export default function DomainModelsRunHistoryPage() {
         cell: ({ row }) => row.original.entities.length.toLocaleString(),
       },
       {
-        accessorKey: "industry",
-        header: "Industry",
-        cell: ({ row }) => (
-          <span className="font-label text-[10px] uppercase tracking-widest">
-            {row.original.industry}
-          </span>
-        ),
-      },
-      {
         accessorKey: "updatedAt",
-        header: "Last Activity",
+        header: "Last Run",
         cell: ({ row }) => {
           const d = row.original.updatedAt;
-          if (!d) return "-";
-          try { return new Date(d).toLocaleDateString(); } catch { return d; }
-        },
-      },
-      {
-        accessorKey: "tags",
-        header: "Status",
-        cell: ({ row }) => {
-          const tag = row.original.tags[0] ?? "DEPLOYED";
-          return (
-            <span className={`px-2 py-0.5 font-label text-[10px] font-bold uppercase tracking-wider ${statusColorMap[tag] ?? "bg-tertiary text-on-primary"}`}>
-              {tag}
-            </span>
-          );
+          if (!d) return "—";
+          try { return new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); } catch { return d; }
         },
       },
     ],
@@ -271,6 +253,7 @@ export default function DomainModelsRunHistoryPage() {
                   key={model.id}
                   model={model}
                   onOpen={() => openModel(model.id)}
+                  showRunTime
                 />
               ))}
             </div>
