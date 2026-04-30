@@ -114,7 +114,7 @@ export default function DomainModelRunHistoryDetailPage({ params }: { params: Pr
 
   const kpis = [
     { icon: "table_rows",    label: "Rows Processed", value: stats.rowsProcessed.toLocaleString(), sub: "total records" },
-    { icon: "check_circle",  label: "Status",         value: statusLabel,                          sub: "model state" },
+    { icon: "check_circle",  label: "Status",         value: stats.errorCount === 0 ? "Success" : "Failed", sub: "run result" },
     { icon: "timer",         label: "Total Runtime",  value: `${stats.runtimeSec}s`,               sub: "last execution" },
     { icon: "error_outline", label: "Errors",         value: stats.errorCount.toString(),          sub: "total errors" },
     { icon: "schedule",      label: "Last Run",       value: `${stats.lastRunMins}m ago`,          sub: "most recent" },
