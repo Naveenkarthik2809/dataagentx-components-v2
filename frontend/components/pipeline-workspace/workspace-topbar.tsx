@@ -10,13 +10,12 @@ import { RUNTIME_CONFIGS } from "@/lib/pipeline-workspace/types";
 
 /** Toolbar items — clicking opens the respective sidebar tab */
 const toolbarItems: { icon: string; label: string; sidebarTab: SidebarTab; iconColor?: string }[] = [
-  { icon: "database", label: "Source", sidebarTab: "source" },
+  { icon: "swap_horiz", label: "Source / Target", sidebarTab: "source-target" },
   { icon: "transform", label: "Transform", sidebarTab: "transform" },
   { icon: "circle", label: "Prepare", sidebarTab: "prepare", iconColor: "text-purple-600" },
   { icon: "favorite", label: "Join", sidebarTab: "join", iconColor: "text-purple-600" },
   { icon: "change_history", label: "Parse", sidebarTab: "parse", iconColor: "text-green-600" },
   { icon: "warning", label: "Report", sidebarTab: "report", iconColor: "text-orange-600" },
-  { icon: "cloud_upload", label: "Target", sidebarTab: "target" },
   { icon: "view_in_ar", label: "Semantic Models", sidebarTab: "semantic-models" },
   { icon: "account_tree", label: "Domain Models", sidebarTab: "domain-models" },
   { icon: "pentagon", label: "Custom", sidebarTab: "custom", iconColor: "text-pink-600" },

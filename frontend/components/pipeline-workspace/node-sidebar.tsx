@@ -3,6 +3,7 @@
 import { useCallback } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
+import { SourceTargetPicker } from "./source-target-picker";
 import { SourceConnectorPicker } from "./source-connector-picker";
 import { TargetConnectorPicker } from "./target-connector-picker";
 import { TransformPicker } from "./transform-picker";
@@ -10,84 +11,113 @@ import { SemanticModelsPicker } from "./semantic-models-picker";
 import { DomainModelsPicker } from "./domain-models-picker";
 import { AITransformDrawer } from "./ai-transform-drawer";
 
-// ── Category item definitions ───────────────────────────────────────────────
+// ── Category item definitions (with descriptions for grid cards) ────────────
 
-const prepareItems = [
-  { icon: "cleaning_services", label: "DataCleansing" },
-  { icon: "shield", label: "DataMasking" },
-  { icon: "filter_list", label: "Deduplicate" },
-  { icon: "filter_alt", label: "Filter" },
-  { icon: "find_replace", label: "FindDuplicates" },
-  { icon: "add_box", label: "GenerateRows" },
-  { icon: "vertical_align_bottom", label: "Limit" },
-  { icon: "edit_note", label: "MultiColumnEdit" },
-  { icon: "drive_file_rename_outline", label: "MultiColumnRename" },
-  { icon: "sort", label: "OrderBy" },
-  { icon: "tag", label: "RecordID" },
-  { icon: "code", label: "Reformat" },
+interface CategoryItem {
+  icon: string;
+  label: string;
+  description: string;
+}
+
+const prepareItems: CategoryItem[] = [
+  { icon: "cleaning_services", label: "DataCleansing", description: "Clean and standardize data values" },
+  { icon: "shield", label: "DataMasking", description: "Mask sensitive data fields" },
+  { icon: "filter_list", label: "Deduplicate", description: "Remove duplicate rows" },
+  { icon: "filter_alt", label: "Filter", description: "Filter rows by condition" },
+  { icon: "find_replace", label: "FindDuplicates", description: "Identify duplicate records" },
+  { icon: "add_box", label: "GenerateRows", description: "Generate synthetic rows" },
+  { icon: "vertical_align_bottom", label: "Limit", description: "Limit output row count" },
+  { icon: "edit_note", label: "MultiColumnEdit", description: "Edit multiple columns at once" },
+  { icon: "drive_file_rename_outline", label: "MultiColumnRename", description: "Rename multiple columns" },
+  { icon: "sort", label: "OrderBy", description: "Sort rows by column" },
+  { icon: "tag", label: "RecordID", description: "Add a unique record identifier" },
+  { icon: "code", label: "Reformat", description: "Reformat column values" },
 ];
 
-const joinItems = [
-  { icon: "remove", label: "Except" },
-  { icon: "filter_none", label: "Intersect" },
-  { icon: "merge_type", label: "Join" },
-  { icon: "add", label: "Union" },
-  { icon: "playlist_add", label: "UnionByName" },
+const joinItems: CategoryItem[] = [
+  { icon: "remove", label: "Except", description: "Rows in first but not second" },
+  { icon: "filter_none", label: "Intersect", description: "Rows common to both sets" },
+  { icon: "merge_type", label: "Join", description: "Join two datasets on a key" },
+  { icon: "add", label: "Union", description: "Combine rows from two sets" },
+  { icon: "playlist_add", label: "UnionByName", description: "Union matching column names" },
 ];
 
-const parseItems = [
-  { icon: "content_cut", label: "Regex" },
-  { icon: "view_column", label: "TextToColumns" },
+const parseItems: CategoryItem[] = [
+  { icon: "content_cut", label: "Regex", description: "Extract values with regex" },
+  { icon: "view_column", label: "TextToColumns", description: "Split text into columns" },
 ];
 
-const reportItems = [
-  { icon: "email", label: "Email" },
-  { icon: "bar_chart", label: "PowerBIWrite" },
-  { icon: "auto_graph", label: "TableauWrite" },
-  { icon: "monitoring", label: "Visualize" },
+const reportItems: CategoryItem[] = [
+  { icon: "email", label: "Email", description: "Send data via email" },
+  { icon: "bar_chart", label: "PowerBIWrite", description: "Write to Power BI dataset" },
+  { icon: "auto_graph", label: "TableauWrite", description: "Write to Tableau server" },
+  { icon: "monitoring", label: "Visualize", description: "Create inline visualizations" },
 ];
 
-const customItems = [
-  { icon: "call_split", label: "Condition" },
-  { icon: "folder_open", label: "Directory" },
-  { icon: "dynamic_feed", label: "DynamicInput" },
-  { icon: "memory", label: "Macro" },
-  { icon: "device_hub", label: "Pipeline" },
-  { icon: "api", label: "RestAPI" },
-  { icon: "storage", label: "RunStoredProcedure" },
-  { icon: "terminal", label: "Script" },
-  { icon: "data_object", label: "SQLStatement" },
-  { icon: "checklist", label: "ToDo" },
+const customItems: CategoryItem[] = [
+  { icon: "call_split", label: "Condition", description: "Branch flow by condition" },
+  { icon: "folder_open", label: "Directory", description: "Read from a directory" },
+  { icon: "dynamic_feed", label: "DynamicInput", description: "Dynamic input source" },
+  { icon: "memory", label: "Macro", description: "Reusable macro logic" },
+  { icon: "device_hub", label: "Pipeline", description: "Embed a sub-pipeline" },
+  { icon: "api", label: "RestAPI", description: "Call an external REST API" },
+  { icon: "storage", label: "RunStoredProcedure", description: "Execute a stored procedure" },
+  { icon: "terminal", label: "Script", description: "Run a custom script" },
+  { icon: "data_object", label: "SQLStatement", description: "Execute raw SQL" },
+  { icon: "checklist", label: "ToDo", description: "Add a task placeholder" },
 ];
 
-// ── NodeItemList component ──────────────────────────────────────────────────
+// ── NodeCardGrid component — 2-column grid with icon + label + description ──
 
-function NodeItemList({ items, iconColor }: { items: Array<{ icon: string; label: string }>; iconColor: string }) {
+function NodeCardGrid({
+  items,
+  iconColor,
+}: {
+  items: CategoryItem[];
+  iconColor: string;
+}) {
   const { addNode, closeSidebar } = useWorkspaceStore();
 
   const handleClick = useCallback(
     (label: string) => {
-      addNode("transform", { x: 400 + Math.random() * 200, y: 200 + Math.random() * 200 }, label);
+      addNode(
+        "transform",
+        { x: 400 + Math.random() * 200, y: 200 + Math.random() * 200 },
+        label,
+      );
       closeSidebar();
     },
     [addNode, closeSidebar],
   );
 
   return (
-    <div className="flex flex-col py-1">
-      {items.map((item) => (
-        <button
-          key={item.label}
-          type="button"
-          onClick={() => handleClick(item.label)}
-          className="flex items-center gap-3 px-4 py-2.5 text-left hover:bg-surface-container-high transition-colors group"
-        >
-          <Icon name={item.icon} size={20} className={iconColor} />
-          <span className="font-body text-sm text-on-surface group-hover:text-primary transition-colors">
-            {item.label}
-          </span>
-        </button>
-      ))}
+    <div className="flex flex-col h-full">
+      <div className="flex-1 overflow-y-auto p-4">
+        <div className="grid grid-cols-2 gap-2">
+          {items.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              onClick={() => handleClick(item.label)}
+              className="flex items-start gap-3 p-3 border border-outline-variant text-left transition-colors hover:border-outline hover:bg-surface-container-high"
+            >
+              <Icon
+                name={item.icon}
+                size={20}
+                className={`${iconColor} shrink-0 mt-0.5`}
+              />
+              <div className="min-w-0">
+                <span className="font-headline text-sm text-on-surface block">
+                  {item.label}
+                </span>
+                <span className="text-xs text-on-surface-variant block mt-0.5">
+                  {item.description}
+                </span>
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
@@ -107,6 +137,7 @@ export function NodeSidebar() {
     parse: "Parse",
     report: "Report",
     target: "Target",
+    "source-target": "Source / Target",
     "semantic-models": "Semantic Models",
     "domain-models": "Domain Models",
     test: "Test",
@@ -140,15 +171,28 @@ export function NodeSidebar() {
         {sidebarTab === "source" && <SourceConnectorPicker />}
         {sidebarTab === "transform" && <TransformPicker />}
         {sidebarTab === "target" && <TargetConnectorPicker />}
+        {sidebarTab === "source-target" && <SourceTargetPicker />}
         {sidebarTab === "semantic-models" && <SemanticModelsPicker />}
         {sidebarTab === "domain-models" && <DomainModelsPicker />}
-        {sidebarTab === "prepare" && <NodeItemList items={prepareItems} iconColor="text-purple-600" />}
-        {sidebarTab === "join" && <NodeItemList items={joinItems} iconColor="text-purple-600" />}
-        {sidebarTab === "parse" && <NodeItemList items={parseItems} iconColor="text-green-600" />}
-        {sidebarTab === "report" && <NodeItemList items={reportItems} iconColor="text-orange-600" />}
-        {sidebarTab === "custom" && <NodeItemList items={customItems} iconColor="text-pink-600" />}
+        {sidebarTab === "prepare" && (
+          <NodeCardGrid items={prepareItems} iconColor="text-purple-600" />
+        )}
+        {sidebarTab === "join" && (
+          <NodeCardGrid items={joinItems} iconColor="text-purple-600" />
+        )}
+        {sidebarTab === "parse" && (
+          <NodeCardGrid items={parseItems} iconColor="text-green-600" />
+        )}
+        {sidebarTab === "report" && (
+          <NodeCardGrid items={reportItems} iconColor="text-orange-600" />
+        )}
+        {sidebarTab === "custom" && (
+          <NodeCardGrid items={customItems} iconColor="text-pink-600" />
+        )}
         {sidebarTab === "ai-transform" && <AITransformDrawer />}
-        {(sidebarTab === "test" || sidebarTab === "snapshot" || sidebarTab === "browse") && (
+        {(sidebarTab === "test" ||
+          sidebarTab === "snapshot" ||
+          sidebarTab === "browse") && (
           <div className="flex flex-col items-center justify-center gap-3 py-16 text-on-surface-variant">
             <Icon name="construction" size={48} className="opacity-40" />
             <span className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest">

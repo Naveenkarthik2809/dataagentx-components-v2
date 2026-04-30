@@ -6,106 +6,132 @@ import { Icon } from "@/components/ui/icon";
 import type { PipelineNodeProps } from "./types";
 import type { NodeMode } from "@/lib/pipeline-workspace/types";
 
+/** Semantic Model — Wide hexagon shape, deep purple */
 function SemanticModelFlowNodeComponent({ data, selected }: PipelineNodeProps) {
   const { canvasNode } = data;
 
-  const nodeMode: NodeMode =
-    canvasNode.config.nodeMode ?? "input-output";
+  const nodeMode: NodeMode = canvasNode.config.nodeMode ?? "input-output";
   const showLeftHandle = nodeMode === "input-only" || nodeMode === "input-output";
   const showRightHandle = nodeMode === "output-only" || nodeMode === "input-output";
 
   const entityCount = canvasNode.config.semanticModelEntities?.length ?? 0;
 
   return (
-    <div className="relative" style={{ width: canvasNode.width }}>
-      {showLeftHandle && (
-        <Handle
-          type="target"
-          position={Position.Left}
-          style={{
-            width: 12,
-            height: 12,
-            background: "var(--color-surface-container-highest)",
-            border: "2px solid var(--color-outline-variant)",
-            borderRadius: "50%",
-          }}
-        />
-      )}
-
-      <div
+    <div
+      className="relative flex flex-col items-center"
+      style={{ width: canvasNode.width, cursor: "grab" }}
+    >
+      {/* Label */}
+      <span
         style={{
-          background: "linear-gradient(135deg, var(--color-tertiary-container) 0%, var(--color-surface-container-lowest) 30%)",
-          boxShadow: "var(--shadow-brutalist)",
-          clipPath: "polygon(10% 0, 90% 0, 100% 50%, 90% 100%, 10% 100%, 0 50%)",
-          padding: "12px 20px",
-          cursor: "grab",
-          transition: "transform 0.1s ease",
-          outline: selected
-            ? "2px solid var(--color-tertiary-container)"
-            : "none",
-          outlineOffset: selected ? "2px" : undefined,
+          fontFamily: "var(--font-headline)",
+          fontSize: "var(--text-label-sm)",
+          color: "var(--color-on-surface)",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+          maxWidth: "100%",
+          textAlign: "center",
+          marginBottom: 4,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <Icon name="hub" size={16} className="text-on-surface-variant" />
-          <span
+        {canvasNode.label}
+      </span>
+
+      {/* Card wrapper */}
+      <div
+        style={{
+          position: "relative",
+          width: 96,
+          height: 96,
+          border: selected ? "2px solid var(--color-tertiary)" : "2px solid var(--color-outline-variant)",
+          borderRadius: 12,
+          background: "var(--color-surface-container-lowest)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          boxShadow: selected ? "0 0 0 2px var(--color-tertiary)" : undefined,
+        }}
+      >
+        {showLeftHandle && (
+          <Handle
+            type="target"
+            position={Position.Left}
             style={{
-              fontFamily: "var(--font-headline)",
-              fontSize: "var(--text-title-md)",
-              color: "var(--color-on-surface)",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-              flex: 1,
+              width: 10,
+              height: 10,
+              background: "var(--color-surface-container-highest)",
+              border: "2px solid var(--color-outline-variant)",
+              borderRadius: "50%",
             }}
-          >
-            {canvasNode.label}
-          </span>
-          {entityCount > 0 && (
-            <span
-              style={{
-                fontFamily: "var(--font-label)",
-                fontSize: "var(--text-label-sm)",
-                color: "var(--color-on-tertiary-container)",
-                background: "var(--color-tertiary-container)",
-                padding: "2px 6px",
-                fontWeight: 600,
-                minWidth: 20,
-                textAlign: "center",
-              }}
-            >
-              {entityCount}
-            </span>
-          )}
-        </div>
-        <span
+          />
+        )}
+
+        {/* Wide hexagon icon shape */}
+        <div
           style={{
-            fontFamily: "var(--font-label)",
-            fontSize: "var(--text-label-sm)",
-            color: "var(--color-on-surface-variant)",
-            textTransform: "uppercase",
-            letterSpacing: "0.1em",
-            display: "block",
-            marginTop: "2px",
+            width: 68,
+            height: 58,
+            background: "linear-gradient(135deg, #b388ff, #7c4dff)",
+            clipPath: "polygon(10% 0%, 90% 0%, 100% 50%, 90% 100%, 10% 100%, 0% 50%)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
           }}
         >
-          semantic model
-        </span>
+          <Icon name="hub" size={26} style={{ color: "#fff" }} />
+        </div>
+
+        {/* Entity count badge */}
+        {entityCount > 0 && (
+          <span
+            style={{
+              position: "absolute",
+              top: 4,
+              right: 4,
+              fontFamily: "var(--font-label)",
+              fontSize: 10,
+              color: "#fff",
+              background: "#7c4dff",
+              borderRadius: 8,
+              padding: "1px 5px",
+              fontWeight: 600,
+              minWidth: 16,
+              textAlign: "center",
+            }}
+          >
+            {entityCount}
+          </span>
+        )}
+
+        {showRightHandle && (
+          <Handle
+            type="source"
+            position={Position.Right}
+            style={{
+              width: 10,
+              height: 10,
+              background: "var(--color-surface-container-highest)",
+              border: "2px solid var(--color-outline-variant)",
+              borderRadius: "50%",
+            }}
+          />
+        )}
       </div>
 
-      {showRightHandle && (
-        <Handle
-          type="source"
-          position={Position.Right}
-          style={{
-            width: 12,
-            height: 12,
-            background: "var(--color-surface-container-highest)",
-            border: "2px solid var(--color-outline-variant)",
-            borderRadius: "50%",
-          }}
-        />
-      )}
+      {/* Type label */}
+      <span
+        style={{
+          fontFamily: "var(--font-label)",
+          fontSize: "var(--text-label-sm)",
+          color: "var(--color-on-surface-variant)",
+          textTransform: "uppercase",
+          letterSpacing: "0.1em",
+          marginTop: 4,
+        }}
+      >
+        Semantic Model
+      </span>
     </div>
   );
 }

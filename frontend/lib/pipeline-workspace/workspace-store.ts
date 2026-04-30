@@ -301,8 +301,8 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       type,
       label,
       position,
-      width: type === "transform" ? 200 : type === "virtual-object" ? 210 : 180,
-      height: 56,
+      width: 140,
+      height: 130,
       selected: false,
       config,
     };

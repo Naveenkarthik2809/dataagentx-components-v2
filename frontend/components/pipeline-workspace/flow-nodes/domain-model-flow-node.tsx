@@ -6,107 +6,133 @@ import { Icon } from "@/components/ui/icon";
 import type { PipelineNodeProps } from "./types";
 import type { NodeMode } from "@/lib/pipeline-workspace/types";
 
+/** Domain Model — Pentagon shape, deep teal */
 function DomainModelFlowNodeComponent({ data, selected }: PipelineNodeProps) {
   const { canvasNode } = data;
 
-  const nodeMode: NodeMode =
-    canvasNode.config.nodeMode ?? "input-output";
+  const nodeMode: NodeMode = canvasNode.config.nodeMode ?? "input-output";
   const showLeftHandle = nodeMode === "input-only" || nodeMode === "input-output";
   const showRightHandle = nodeMode === "output-only" || nodeMode === "input-output";
 
   const entityCount = canvasNode.config.domainModelEntities?.length ?? 0;
 
   return (
-    <div className="relative" style={{ width: canvasNode.width }}>
-      {showLeftHandle && (
-        <Handle
-          type="target"
-          position={Position.Left}
-          style={{
-            width: 12,
-            height: 12,
-            background: "var(--color-surface-container-highest)",
-            border: "2px solid var(--color-outline-variant)",
-            borderRadius: "50%",
-          }}
-        />
-      )}
-
-      <div
+    <div
+      className="relative flex flex-col items-center"
+      style={{ width: canvasNode.width, cursor: "grab" }}
+    >
+      {/* Label */}
+      <span
         style={{
-          background: "var(--color-surface-container-lowest)",
-          boxShadow: "var(--shadow-brutalist)",
-          borderLeft: "4px solid var(--color-secondary-container)",
-          clipPath: "polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%)",
-          padding: "12px",
-          cursor: "grab",
-          transition: "transform 0.1s ease",
-          outline: selected
-            ? "2px solid var(--color-secondary-container)"
-            : "none",
-          outlineOffset: selected ? "2px" : undefined,
+          fontFamily: "var(--font-headline)",
+          fontSize: "var(--text-label-sm)",
+          color: "var(--color-on-surface)",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+          maxWidth: "100%",
+          textAlign: "center",
+          marginBottom: 4,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <Icon name="account_tree" size={16} className="text-on-surface-variant" />
-          <span
+        {canvasNode.label}
+      </span>
+
+      {/* Card wrapper */}
+      <div
+        style={{
+          position: "relative",
+          width: 96,
+          height: 96,
+          border: selected ? "2px solid var(--color-primary)" : "2px solid var(--color-outline-variant)",
+          borderRadius: 12,
+          background: "var(--color-surface-container-lowest)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          boxShadow: selected ? "0 0 0 2px var(--color-primary)" : undefined,
+        }}
+      >
+        {showLeftHandle && (
+          <Handle
+            type="target"
+            position={Position.Left}
             style={{
-              fontFamily: "var(--font-headline)",
-              fontSize: "var(--text-title-md)",
-              color: "var(--color-on-surface)",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-              flex: 1,
+              width: 10,
+              height: 10,
+              background: "var(--color-surface-container-highest)",
+              border: "2px solid var(--color-outline-variant)",
+              borderRadius: "50%",
             }}
-          >
-            {canvasNode.label}
-          </span>
-          {entityCount > 0 && (
-            <span
-              style={{
-                fontFamily: "var(--font-label)",
-                fontSize: "var(--text-label-sm)",
-                color: "var(--color-on-secondary-container)",
-                background: "var(--color-secondary-container)",
-                padding: "2px 6px",
-                fontWeight: 600,
-                minWidth: 20,
-                textAlign: "center",
-              }}
-            >
-              {entityCount}
-            </span>
-          )}
-        </div>
-        <span
+          />
+        )}
+
+        {/* Pentagon icon shape */}
+        <div
           style={{
-            fontFamily: "var(--font-label)",
-            fontSize: "var(--text-label-sm)",
-            color: "var(--color-on-surface-variant)",
-            textTransform: "uppercase",
-            letterSpacing: "0.1em",
-            display: "block",
-            marginTop: "2px",
+            width: 64,
+            height: 62,
+            background: "linear-gradient(135deg, #4db6ac, #00695c)",
+            clipPath: "polygon(50% 0%, 100% 38%, 82% 100%, 18% 100%, 0% 38%)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            paddingTop: 6,
           }}
         >
-          domain model
-        </span>
+          <Icon name="account_tree" size={26} style={{ color: "#fff" }} />
+        </div>
+
+        {/* Entity count badge */}
+        {entityCount > 0 && (
+          <span
+            style={{
+              position: "absolute",
+              top: 4,
+              right: 4,
+              fontFamily: "var(--font-label)",
+              fontSize: 10,
+              color: "#fff",
+              background: "#00695c",
+              borderRadius: 8,
+              padding: "1px 5px",
+              fontWeight: 600,
+              minWidth: 16,
+              textAlign: "center",
+            }}
+          >
+            {entityCount}
+          </span>
+        )}
+
+        {showRightHandle && (
+          <Handle
+            type="source"
+            position={Position.Right}
+            style={{
+              width: 10,
+              height: 10,
+              background: "var(--color-surface-container-highest)",
+              border: "2px solid var(--color-outline-variant)",
+              borderRadius: "50%",
+            }}
+          />
+        )}
       </div>
 
-      {showRightHandle && (
-        <Handle
-          type="source"
-          position={Position.Right}
-          style={{
-            width: 12,
-            height: 12,
-            background: "var(--color-surface-container-highest)",
-            border: "2px solid var(--color-outline-variant)",
-            borderRadius: "50%",
-          }}
-        />
-      )}
+      {/* Type label */}
+      <span
+        style={{
+          fontFamily: "var(--font-label)",
+          fontSize: "var(--text-label-sm)",
+          color: "var(--color-on-surface-variant)",
+          textTransform: "uppercase",
+          letterSpacing: "0.1em",
+          marginTop: 4,
+        }}
+      >
+        Domain Model
+      </span>
     </div>
   );
 }
