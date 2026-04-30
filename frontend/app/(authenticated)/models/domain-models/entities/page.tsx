@@ -13,6 +13,8 @@ import { mockId } from "@/lib/mock/generators/helpers";
 import { useSearchParams, useRouter } from "next/navigation";
 import { CreationStepper } from "@/components/domain-modeler/creation-stepper";
 import { useModelCreationStore } from "@/stores/model-creation-store";
+import { useSemanticModelStore } from "@/stores/semantic-model-store";
+import { getSemanticModelTables, type SemanticModelTable } from "@/lib/mock/semantic-model-tables";
 
 // ── Mock table data per connection (simulated) ──────────────────────────────
 
@@ -78,6 +80,7 @@ export default function EntitiesPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [tableSearch, setTableSearch] = useState("");
   const [localTableIds, setLocalTableIds] = useState<Set<string>>(new Set());
+  const [selectedSemanticModelId, setSelectedSemanticModelId] = useState<string | null>(null);
 
   const selectedConnectionId = isWizardMode ? storeConnectionId : localConnectionId;
   const selectedTableIds = isWizardMode ? storeTableIds : localTableIds;
@@ -93,6 +96,30 @@ export default function EntitiesPage() {
   }, [isNewModel, creationActive, creationStore]);
 
   const activeModel = allModels[0] ?? null;
+
+  // Semantic models for the sidebar
+  const semanticModels = useSemanticModelStore((s) => s.data);
+  const deployedSemanticModels = useMemo(
+    () => semanticModels.filter((m) => m.status === "active"),
+    [semanticModels],
+  );
+
+  // Selected semantic model and its tables
+  const selectedSemanticModel = useMemo(
+    () => deployedSemanticModels.find((m) => m.id === selectedSemanticModelId) ?? null,
+    [deployedSemanticModels, selectedSemanticModelId],
+  );
+  const semanticModelTables = useMemo(
+    () => selectedSemanticModel ? getSemanticModelTables(selectedSemanticModel.name) : [],
+    [selectedSemanticModel],
+  );
+  const filteredSemanticTables = useMemo(() => {
+    if (!tableSearch) return semanticModelTables;
+    const q = tableSearch.toLowerCase();
+    return semanticModelTables.filter(
+      (t) => t.name.toLowerCase().includes(q) || t.schema.toLowerCase().includes(q),
+    );
+  }, [semanticModelTables, tableSearch]);
 
   const filteredConnections = useMemo(() => {
     if (!searchQuery) return connections;
@@ -132,6 +159,18 @@ export default function EntitiesPage() {
       });
     }
   }, [isWizardMode, creationStore]);
+
+  // Stable key for selected table IDs to use in effect dependency
+  const selectedTableKey = useMemo(() => Array.from(selectedTableIds).sort().join(","), [selectedTableIds]);
+
+  // Persist selected table names to the creation store so Step 2 can reference entities
+  useEffect(() => {
+    if (!isWizardMode || mockTables.length === 0 || !selectedTableKey) return;
+    const selectedMock = mockTables.filter((t) => selectedTableIds.has(t.id));
+    const names = selectedMock.map((t) => t.name);
+    useModelCreationStore.getState().setSelectedTableNames(names);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isWizardMode, selectedTableKey, mockTables]);
 
   // Existing model source tables
   const existingSourceTables: SourceTable[] = useMemo(() => {
@@ -215,9 +254,9 @@ export default function EntitiesPage() {
 
   // ── NEW MODEL MODE: connection picker + table selection ────────────────
   return (
-    <div className="flex flex-col h-[calc(100vh-var(--topbar-height))] overflow-hidden">
+    <div className="flex flex-col h-[calc(100vh-var(--topbar-height))] overflow-hidden -mx-[var(--content-padding)] -mb-[var(--content-padding)]">
       {/* Stepper — above everything */}
-      <div className="px-4 pt-4 shrink-0">
+      <div className="shrink-0">
         <CreationStepper currentStep={1} />
       </div>
 
@@ -236,72 +275,101 @@ export default function EntitiesPage() {
 
       {/* Two-column layout below */}
       <div className="flex flex-1 overflow-hidden">
-      {/* Left: Connections sidebar */}
-      <aside className="w-60 bg-surface-container-low border-r border-outline-variant/15 flex flex-col shrink-0 shadow-brutalist-left">
-        <div className="p-4 pb-3 border-b border-outline-variant/15">
-          <h2 className="font-headline font-bold text-xl tracking-tight text-on-surface uppercase mb-1">
-            Connections
-          </h2>
-          <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-            Active Data Sources
-          </p>
+      {/* Left: Connections + Semantic Models sidebar */}
+      <aside className="w-64 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
+        {/* ── Connections section ── */}
+        <div className="p-4 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
+          <h2 className="font-headline text-base font-bold mb-3 text-on-surface">Connections</h2>
+          <button
+            type="button"
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-xs uppercase tracking-wider"
+          >
+            <Icon name="add_link" size={16} /> Add Connection
+          </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 space-y-3">
+        <div className="flex flex-col p-3 gap-1.5">
           {filteredConnections.map((conn) => {
             const isActive = conn.id === selectedConnectionId;
             return (
-              <button
+              <div
                 key={conn.id}
-                type="button"
                 onClick={() => {
                   if (isWizardMode) { creationStore.setSelectedConnection(conn.id); } else { setLocalConnectionId(conn.id); }
+                  setSelectedSemanticModelId(null);
                   setTableSearch("");
                 }}
-                className={`w-full text-left bg-surface-container-lowest p-3 cursor-pointer transition-all relative ${
-                  isActive
-                    ? "border border-outline-variant/40 shadow-brutalist"
-                    : "border border-outline-variant/15 hover:border-outline-variant/40"
+                className={`flex items-start gap-2 p-3 cursor-pointer relative transition-colors border ${
+                  isActive ? "border-primary/40 bg-primary/5" : "border-outline-variant/20 hover:bg-surface-container-low"
                 }`}
               >
-                {isActive && <div className="absolute left-0 top-0 bottom-0 w-1 bg-primary" />}
-                <div className="flex items-start justify-between mb-2">
-                  <div className="flex items-center gap-2">
-                    <Icon name="storage" size={18} className={isActive ? "text-primary" : "text-on-surface-variant"} />
-                    <h3 className="font-bold text-sm text-on-surface truncate">{conn.name}</h3>
+                {isActive && <div className="absolute left-0 top-0 bottom-0 w-0.5 bg-primary" />}
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 mb-1">
+                    <Icon name="storage" size={14} className={isActive ? "text-primary" : "text-on-surface-variant"} />
+                    <span className="font-mono text-xs font-semibold text-on-surface truncate">{conn.name}</span>
                   </div>
-                  {isActive && <span className="w-2 h-2 bg-primary" />}
+                  <div className="flex items-center gap-1.5">
+                    <span className="bg-blue-100 text-blue-700 px-1.5 py-0.5 font-label text-[8px] font-bold uppercase tracking-wider">Source</span>
+                    <span className="font-label text-[9px] uppercase text-gray-400">{conn.connectorType}</span>
+                    <span className="font-mono text-[8px] text-gray-400">{conn.transferRate}</span>
+                  </div>
                 </div>
-                <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-2">
-                  {conn.connectorType} · {conn.owner.split("@")[0]}
-                </p>
-                <div className="flex items-center gap-2">
-                  <span className="px-2 py-0.5 bg-surface-container-high font-label text-[10px] font-bold uppercase tracking-wider text-on-surface">
-                    {mockTables.length > 0 && isActive ? mockTables.length : Math.floor(conn.recordCount / 5000) + 3} Tables
-                  </span>
-                  <span className="px-2 py-0.5 bg-surface-container-high font-label text-[10px] font-bold uppercase tracking-wider text-on-surface">
-                    {conn.transferRate}
-                  </span>
-                </div>
-              </button>
+              </div>
             );
           })}
+          {filteredConnections.length === 0 && (
+            <div className="py-4 text-center">
+              <Icon name="storage" size={20} className="text-on-surface-variant/30 mb-1 mx-auto" />
+              <p className="font-body text-xs text-on-surface-variant">No connections</p>
+            </div>
+          )}
         </div>
 
-        <div className="p-4 border-t border-outline-variant/15 bg-surface-container-low">
-          <button
-            type="button"
-            className="w-full py-2 border border-outline text-on-surface font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-surface-container-lowest transition-colors flex items-center justify-center gap-2"
-          >
-            <Icon name="add_link" size={18} />
-            Add Connection
-          </button>
+        {/* ── Semantic Models section ── */}
+        <div className="p-4 border-b border-outline-variant/15 border-t border-outline-variant/15 bg-surface-container-lowest">
+          <h2 className="font-headline text-base font-bold text-on-surface">Semantic Models</h2>
+        </div>
+
+        <div className="flex flex-col p-3 gap-1.5">
+          {deployedSemanticModels.map((sm) => (
+            <div
+              key={sm.id}
+              onClick={() => {
+                setSelectedSemanticModelId(sm.id);
+                if (isWizardMode) { creationStore.setSelectedConnection(null); } else { setLocalConnectionId(null); }
+                setTableSearch("");
+              }}
+              className={`flex items-start gap-2 p-3 cursor-pointer border transition-colors ${
+                selectedSemanticModelId === sm.id ? "border-primary/40 bg-primary/5 relative" : "border-outline-variant/20 hover:bg-surface-container-low"
+              }`}
+            >
+              {selectedSemanticModelId === sm.id && <div className="absolute left-0 top-0 bottom-0 w-0.5 bg-primary" />}
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 mb-1">
+                  <Icon name="schema" size={14} className={selectedSemanticModelId === sm.id ? "text-primary" : "text-tertiary"} />
+                  <span className="font-mono text-xs font-semibold text-on-surface truncate">{sm.name}</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="bg-purple-100 text-purple-700 px-1.5 py-0.5 font-label text-[8px] font-bold uppercase tracking-wider">Semantic</span>
+                  <span className="font-label text-[9px] uppercase text-gray-400">{sm.version}</span>
+                  <span className="font-mono text-[8px] text-gray-400">{sm.entityCount} entities</span>
+                </div>
+              </div>
+            </div>
+          ))}
+          {deployedSemanticModels.length === 0 && (
+            <div className="py-4 text-center">
+              <Icon name="schema" size={20} className="text-on-surface-variant/30 mb-1 mx-auto" />
+              <p className="font-body text-xs text-on-surface-variant">No semantic models</p>
+            </div>
+          )}
         </div>
       </aside>
 
       {/* Right: Table selection canvas */}
-      <section className="flex-1 overflow-y-auto bg-surface pb-24">
-        <div className="max-w-6xl mx-auto p-4">
+      <section className="flex-1 overflow-y-auto bg-[#FAFAFC]">
+        <div className="w-full p-4 md:p-6 flex flex-col gap-6">
           {selectedConnection ? (
             <>
               {/* Header & search */}
@@ -325,14 +393,11 @@ export default function EntitiesPage() {
                       className="bg-transparent border-none outline-none w-full text-sm font-body text-on-surface p-0 focus:ring-0"
                     />
                   </div>
-                  <button type="button" className="bg-surface-container-lowest p-2.5 border border-outline-variant/15 hover:bg-surface-container-low transition-colors">
-                    <Icon name="filter_list" size={20} />
-                  </button>
                 </div>
               </div>
 
               {/* Table cards grid */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
                 {filteredTables.map((table) => {
                   const isSelected = selectedTableIds.has(table.id);
                   return (
@@ -342,57 +407,141 @@ export default function EntitiesPage() {
                       role="button"
                       tabIndex={0}
                       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") toggleTable(table.id); }}
-                      className={`bg-surface-container-lowest p-4 relative cursor-pointer transition-all ${
+                      className={`bg-surface-container-lowest p-3 relative cursor-pointer transition-all ${
                         isSelected
                           ? "border border-primary shadow-[4px_4px_0px_0px_rgba(47,84,235,0.2)]"
                           : "border border-outline-variant/15 hover:border-outline-variant/40 hover:shadow-brutalist"
                       }`}
                     >
                       {/* Checkbox */}
-                      <div className="absolute top-4 right-4">
+                      <div className="absolute top-3 right-3">
                         <Icon
                           name={isSelected ? "check_box" : "check_box_outline_blank"}
-                          size={22}
+                          size={18}
                           className={isSelected ? "text-primary" : "text-outline-variant"}
                         />
                       </div>
 
-                      {/* Schema badge */}
-                      <div className="mb-4">
-                        <span className="inline-block px-2 py-0.5 bg-surface-container-low font-label text-[10px] font-bold uppercase tracking-wider text-on-surface-variant mb-3">
+                      {/* Schema badge + name */}
+                      <div className="mb-3 pr-6">
+                        <span className="inline-block px-1.5 py-0.5 bg-surface-container-low font-label text-[8px] font-bold uppercase tracking-wider text-on-surface-variant mb-1.5 truncate max-w-full">
                           Schema: {table.schema}
                         </span>
-                        <h3 className="font-headline font-bold text-[length:var(--text-title-md)] text-on-surface flex items-center gap-2 truncate">
-                          <Icon name="table" size={18} className={isSelected ? "text-primary" : "text-on-surface-variant"} />
-                          {table.name}
+                        <h3 className="font-headline font-bold text-sm text-on-surface flex items-center gap-1.5 truncate">
+                          <Icon name="table" size={14} className={`shrink-0 ${isSelected ? "text-primary" : "text-on-surface-variant"}`} />
+                          <span className="truncate">{table.name}</span>
                         </h3>
                       </div>
 
                       {/* Stats */}
-                      <div className="grid grid-cols-2 gap-4 pt-4 border-t border-outline-variant/15">
+                      <div className="grid grid-cols-2 gap-3 pt-2.5 border-t border-outline-variant/15">
                         <div>
-                          <p className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant mb-1">Rows</p>
-                          <p className="font-bold text-on-surface text-sm">{table.rows}</p>
+                          <p className="font-label text-[8px] uppercase tracking-widest text-on-surface-variant mb-0.5">Rows</p>
+                          <p className="font-bold text-on-surface text-xs">{table.rows}</p>
                         </div>
                         <div>
-                          <p className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant mb-1">Columns</p>
-                          <p className="font-bold text-on-surface text-sm">{table.columns}</p>
+                          <p className="font-label text-[8px] uppercase tracking-widest text-on-surface-variant mb-0.5">Columns</p>
+                          <p className="font-bold text-on-surface text-xs">{table.columns}</p>
                         </div>
                       </div>
 
                       {/* Column tags */}
                       {table.tags.length > 0 ? (
-                        <div className="mt-4 flex flex-wrap gap-2">
+                        <div className="mt-2.5 flex flex-wrap gap-1">
                           {table.tags.map((tag) => (
-                            <span key={tag} className="px-2 py-0.5 bg-surface-container-high font-label text-[10px] text-on-surface">
+                            <span key={tag} className="px-1.5 py-0.5 bg-surface-container-high font-label text-[8px] text-on-surface truncate">
                               {tag}
                             </span>
                           ))}
                         </div>
                       ) : (
-                        <p className="mt-4 font-label text-[10px] font-bold uppercase tracking-widest text-on-surface-variant">
+                        <p className="mt-2.5 font-label text-[8px] font-bold uppercase tracking-widest text-on-surface-variant">
                           Metadata obscured
                         </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          ) : selectedSemanticModel ? (
+            <>
+              {/* Semantic model tables header */}
+              <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-4">
+                <div>
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="bg-purple-100 text-purple-700 px-2 py-0.5 font-label text-[10px] font-bold uppercase tracking-wider">Semantic</span>
+                    <span className="font-label text-[9px] uppercase text-gray-400">{selectedSemanticModel.version}</span>
+                  </div>
+                  <h2 className="font-headline text-[length:var(--text-headline-md)] text-on-surface mb-1">
+                    {selectedSemanticModel.name}
+                  </h2>
+                  <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+                    {selectedSemanticModel.entityCount} entities · Select tables to include
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="relative bg-surface-container-lowest border-b-2 border-outline-variant focus-within:border-primary transition-colors flex items-center px-4 py-2.5 w-72">
+                    <Icon name="search" size={18} className="text-on-surface-variant mr-3" />
+                    <input
+                      type="text"
+                      value={tableSearch}
+                      onChange={(e) => setTableSearch(e.target.value)}
+                      placeholder="Filter tables…"
+                      className="bg-transparent border-none outline-none w-full text-sm font-body text-on-surface p-0 focus:ring-0"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Semantic model table cards */}
+              <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
+                {filteredSemanticTables.map((table) => {
+                  const isSelected = selectedTableIds.has(table.id);
+                  return (
+                    <div
+                      key={table.id}
+                      onClick={() => toggleTable(table.id)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") toggleTable(table.id); }}
+                      className={`bg-surface-container-lowest p-3 relative cursor-pointer transition-all ${
+                        isSelected
+                          ? "border border-primary shadow-[4px_4px_0px_0px_rgba(47,84,235,0.2)]"
+                          : "border border-outline-variant/15 hover:border-outline-variant/40 hover:shadow-brutalist"
+                      }`}
+                    >
+                      <div className="absolute top-3 right-3">
+                        <Icon name={isSelected ? "check_box" : "check_box_outline_blank"} size={18}
+                          className={isSelected ? "text-primary" : "text-outline-variant"} />
+                      </div>
+                      <div className="mb-3 pr-6">
+                        <span className="inline-block px-1.5 py-0.5 bg-surface-container-low font-label text-[8px] font-bold uppercase tracking-wider text-on-surface-variant mb-1.5 truncate max-w-full">
+                          Schema: {table.schema}
+                        </span>
+                        <h3 className="font-headline font-bold text-sm text-on-surface flex items-center gap-1.5 truncate">
+                          <Icon name="table" size={14} className={`shrink-0 ${isSelected ? "text-primary" : "text-on-surface-variant"}`} />
+                          <span className="truncate">{table.name}</span>
+                        </h3>
+                      </div>
+                      <div className="grid grid-cols-2 gap-3 pt-2.5 border-t border-outline-variant/15">
+                        <div>
+                          <p className="font-label text-[8px] uppercase tracking-widest text-on-surface-variant mb-0.5">Rows</p>
+                          <p className="font-bold text-on-surface text-xs">{table.rows}</p>
+                        </div>
+                        <div>
+                          <p className="font-label text-[8px] uppercase tracking-widest text-on-surface-variant mb-0.5">Columns</p>
+                          <p className="font-bold text-on-surface text-xs">{table.columns}</p>
+                        </div>
+                      </div>
+                      {table.tags.length > 0 ? (
+                        <div className="mt-2.5 flex flex-wrap gap-1">
+                          {table.tags.map((tag) => (
+                            <span key={tag} className="px-1.5 py-0.5 bg-surface-container-high font-label text-[8px] text-on-surface truncate">{tag}</span>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="mt-2.5 font-label text-[8px] font-bold uppercase tracking-widest text-on-surface-variant">Metadata obscured</p>
                       )}
                     </div>
                   );
@@ -404,7 +553,7 @@ export default function EntitiesPage() {
               <div className="text-center">
                 <Icon name="touch_app" size={48} className="text-on-surface-variant/40 mb-4 mx-auto" />
                 <p className="font-body text-[length:var(--text-body-md)] text-on-surface-variant">
-                  Select a connection from the left to browse its tables.
+                  Select a connection or semantic model from the left to browse its tables.
                 </p>
               </div>
             </div>

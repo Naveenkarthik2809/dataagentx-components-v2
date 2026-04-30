@@ -80,11 +80,15 @@ interface ModelCreationState {
   modelName: string;
   selectedConnectionId: string | null;
   selectedTableIds: Set<string>;
+  /** Table names persisted from Step 1 so Step 2 can reference entities */
+  selectedTableNames: string[];
   events: CreationEvent[];
   selectedEventId: string | null;
   actions: ActionStep[];
   draftSavedAt: string | null;
   deployed: boolean;
+  /** Version set at deploy time */
+  deployVersion: string;
 }
 
 interface ModelCreationActions {
@@ -95,6 +99,9 @@ interface ModelCreationActions {
   setModelName: (name: string) => void;
   setSelectedConnection: (id: string | null) => void;
   toggleTable: (id: string) => void;
+  /** Persist table names from Step 1 for use in Step 2 entity dropdowns */
+  setSelectedTableNames: (names: string[]) => void;
+  setDeployVersion: (version: string) => void;
   addEvent: () => string;
   updateEvent: (id: string, updates: Partial<CreationEvent>) => void;
   removeEvent: (id: string) => void;
@@ -129,11 +136,13 @@ const initialState: ModelCreationState = {
   modelName: "New Domain Model",
   selectedConnectionId: null,
   selectedTableIds: new Set(),
+  selectedTableNames: [],
   events: [],
   selectedEventId: null,
   actions: [],
   draftSavedAt: null,
   deployed: false,
+  deployVersion: "1.0.0",
 };
 
 const autoDraft = () => ({ draftSavedAt: new Date().toISOString() });
@@ -196,7 +205,7 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
         draftSavedAt: new Date().toISOString(),
       });
     },
-    reset: () => set({ ...initialState, selectedTableIds: new Set(), activeSubStep: "events", completedSteps: new Set() }),
+    reset: () => set({ ...initialState, selectedTableIds: new Set(), selectedTableNames: [], activeSubStep: "events", completedSteps: new Set() }),
     setStep: (step) => set({ currentStep: step, ...autoDraft() }),
 
     // Step 1
@@ -207,6 +216,8 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
       if (next.has(id)) next.delete(id); else next.add(id);
       set({ selectedTableIds: next, ...autoDraft() });
     },
+    setSelectedTableNames: (names) => set({ selectedTableNames: names }),
+    setDeployVersion: (version) => set({ deployVersion: version }),
 
     // Step 2
     addEvent: () => {
@@ -372,9 +383,10 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
       let entities: Entity[] = existing?.entities ?? [];
       if (s.mode === "new" && s.selectedTableIds.size > 0) {
         const tableIds = Array.from(s.selectedTableIds) as string[];
-        const sourceTables: SourceTable[] = tableIds.map((tid) => ({
+        const tableNames = s.selectedTableNames.length > 0 ? s.selectedTableNames : tableIds.map((tid) => tid.replace(/^tbl-[^-]+-/, "table_"));
+        const sourceTables: SourceTable[] = tableIds.map((tid, i) => ({
           id: tid,
-          name: tid.replace(/^tbl-[^-]+-/, "table_"),
+          name: tableNames[i] ?? tid.replace(/^tbl-[^-]+-/, "table_"),
           databaseType: "PostgreSQL" as DatabaseType,
           columnCount: 12,
           linkedSemanticModelId: null,
@@ -394,7 +406,7 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
           ? "Draft — in progress"
           : `Domain model with ${s.events.length} events and ${s.actions.length} actions`,
         industry: existing?.industry ?? "healthcare",
-        version: existing?.version ?? (status === "draft" ? "0.1.0" : "1.0.0"),
+        version: s.deployVersion || existing?.version || (status === "draft" ? "0.1.0" : "1.0.0"),
         icon: existing?.icon ?? "domain",
         tags: status === "draft" ? ["DRAFT"] : (existing?.tags.filter((t) => t !== "DRAFT") ?? ["DEPLOYED"]),
         entities,
