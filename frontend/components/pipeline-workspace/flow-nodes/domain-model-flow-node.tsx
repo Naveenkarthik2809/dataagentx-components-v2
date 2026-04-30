@@ -80,7 +80,7 @@ function DomainModelFlowNodeComponent({ data, selected }: PipelineNodeProps) {
             paddingTop: 6,
           }}
         >
-          <Icon name="account_tree" size={26} style={{ color: "#fff" }} />
+          <Icon name="account_tree" size={26} className="text-white" />
         </div>
 
         {/* Entity count badge */}

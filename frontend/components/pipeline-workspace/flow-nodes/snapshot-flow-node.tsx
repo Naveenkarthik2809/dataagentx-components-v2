@@ -77,7 +77,7 @@ function SnapshotFlowNodeComponent({ data, selected }: PipelineNodeProps) {
             justifyContent: "center",
           }}
         >
-          <Icon name="photo_camera" size={24} style={{ color: "#fff" }} />
+          <Icon name="photo_camera" size={24} className="text-white" />
         </div>
 
         {showRightHandle && (

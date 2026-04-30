@@ -77,7 +77,7 @@ function SourceFlowNodeComponent({ data, selected }: PipelineNodeProps) {
             justifyContent: "center",
           }}
         >
-          <Icon name="database" size={28} style={{ color: "#fff" }} />
+          <Icon name="database" size={28} className="text-white" />
         </div>
 
         {showRightHandle && (

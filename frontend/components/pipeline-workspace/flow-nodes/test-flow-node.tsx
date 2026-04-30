@@ -77,7 +77,7 @@ function TestFlowNodeComponent({ data, selected }: PipelineNodeProps) {
             justifyContent: "center",
           }}
         >
-          <Icon name="bug_report" size={26} style={{ color: "#fff" }} />
+          <Icon name="bug_report" size={26} className="text-white" />
         </div>
 
         {showRightHandle && (

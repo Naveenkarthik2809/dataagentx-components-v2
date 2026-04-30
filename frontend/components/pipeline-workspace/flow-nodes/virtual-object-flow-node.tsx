@@ -19,6 +19,35 @@ function VirtualObjectFlowNodeComponent({ data, selected }: PipelineNodeProps) {
       className="relative flex flex-col items-center"
       style={{ width: canvasNode.width, cursor: "grab" }}
     >
+      {showLeftHandle && (
+        <Handle
+          type="target"
+          position={Position.Left}
+          style={{
+            top: "50%",
+            width: 10,
+            height: 10,
+            background: "var(--color-surface-container-highest)",
+            border: "2px solid var(--color-outline-variant)",
+            borderRadius: "50%",
+          }}
+        />
+      )}
+      {showRightHandle && (
+        <Handle
+          type="source"
+          position={Position.Right}
+          style={{
+            top: "50%",
+            width: 10,
+            height: 10,
+            background: "var(--color-surface-container-highest)",
+            border: "2px solid var(--color-outline-variant)",
+            borderRadius: "50%",
+          }}
+        />
+      )}
+
       {/* Label */}
       <span
         style={{
@@ -51,20 +80,6 @@ function VirtualObjectFlowNodeComponent({ data, selected }: PipelineNodeProps) {
           boxShadow: selected ? "0 0 0 2px var(--color-primary)" : undefined,
         }}
       >
-        {showLeftHandle && (
-          <Handle
-            type="target"
-            position={Position.Left}
-            style={{
-              width: 10,
-              height: 10,
-              background: "var(--color-surface-container-highest)",
-              border: "2px solid var(--color-outline-variant)",
-              borderRadius: "50%",
-            }}
-          />
-        )}
-
         {/* Diamond icon shape */}
         <div
           style={{
@@ -77,22 +92,8 @@ function VirtualObjectFlowNodeComponent({ data, selected }: PipelineNodeProps) {
             justifyContent: "center",
           }}
         >
-          <Icon name="layers" size={24} style={{ color: "#fff" }} />
+          <Icon name="layers" size={24} className="text-white" />
         </div>
-
-        {showRightHandle && (
-          <Handle
-            type="source"
-            position={Position.Right}
-            style={{
-              width: 10,
-              height: 10,
-              background: "var(--color-surface-container-highest)",
-              border: "2px solid var(--color-outline-variant)",
-              borderRadius: "50%",
-            }}
-          />
-        )}
       </div>
 
       {/* Type label */}

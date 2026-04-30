@@ -197,7 +197,7 @@ export function CanvasNodeComponent({ node, zoom }: CanvasNodeProps) {
               justifyContent: "center",
             }}
           >
-            <Icon name={shape.icon} size={26} style={{ color: "#fff" }} />
+            <Icon name={shape.icon} size={26} className="text-white" />
           </div>
 
           {/* Right connector */}

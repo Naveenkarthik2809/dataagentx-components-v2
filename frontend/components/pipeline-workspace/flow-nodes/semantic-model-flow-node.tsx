@@ -79,7 +79,7 @@ function SemanticModelFlowNodeComponent({ data, selected }: PipelineNodeProps) {
             justifyContent: "center",
           }}
         >
-          <Icon name="hub" size={26} style={{ color: "#fff" }} />
+          <Icon name="hub" size={26} className="text-white" />
         </div>
 
         {/* Entity count badge */}

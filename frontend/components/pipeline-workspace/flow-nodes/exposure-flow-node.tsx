@@ -78,7 +78,7 @@ function ExposureFlowNodeComponent({ data, selected }: PipelineNodeProps) {
             paddingLeft: 8,
           }}
         >
-          <Icon name="visibility" size={24} style={{ color: "#fff" }} />
+          <Icon name="visibility" size={24} className="text-white" />
         </div>
 
         {showRightHandle && (

@@ -98,7 +98,7 @@ function TransformFlowNodeComponent({ data, selected }: PipelineNodeProps) {
             justifyContent: "center",
           }}
         >
-          <Icon name={icon} size={28} style={{ color: "#fff" }} />
+          <Icon name={icon} size={28} className="text-white" />
         </div>
 
         {showRightHandle && (

@@ -77,7 +77,7 @@ function SourceTableFlowNodeComponent({ data, selected }: PipelineNodeProps) {
             justifyContent: "center",
           }}
         >
-          <Icon name="table_chart" size={28} style={{ color: "#fff" }} />
+          <Icon name="table_chart" size={28} className="text-white" />
         </div>
 
         {showRightHandle && (
