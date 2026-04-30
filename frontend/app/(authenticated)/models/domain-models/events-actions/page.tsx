@@ -583,7 +583,7 @@ export default function EventsActionsPage() {
         {/* Right panel: Event editor (includes actions inline) */}
         <div className="flex-1 overflow-auto bg-[#FAFAFC]">
           {selectedEvent ? (
-            <div className="p-8 md:p-12 max-w-5xl mx-auto w-full">
+            <div className="p-[5px] w-full">
               <EventEditor event={selectedEvent} />
             </div>
           ) : (
