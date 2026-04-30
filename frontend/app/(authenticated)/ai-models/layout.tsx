@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect } from "react";
 import { useSideNavState } from "@/components/layout/app-shell";
-import { AgentSidebar } from "@/components/agents/agent-sidebar";
+import { AIModelsSidebar } from "@/components/ai-models/ai-models-sidebar";
 
 export default function AiModelsLayout({
   children,
@@ -19,7 +19,7 @@ export default function AiModelsLayout({
   return (
     <>
       <Suspense>
-        <AgentSidebar />
+        <AIModelsSidebar />
       </Suspense>
       {children}
     </>

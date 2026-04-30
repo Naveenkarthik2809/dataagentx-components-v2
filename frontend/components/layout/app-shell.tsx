@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useCallback, useEffect, useState } from "react";
+import { createContext, useContext, useCallback, useEffect, useMemo, useState } from "react";
 import { SideNav } from "@/components/layout/side-nav";
 import { TopBar } from "@/components/layout/top-bar";
 import { AICopilotDrawer } from "@/components/layout/ai-copilot-drawer";
@@ -107,13 +107,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   const rightOffset = copilotCollapsed && !navigatorIsOpen && !createProjectIsOpen ? "3rem" : "var(--copilot-width)";
-  const leftOffset = sideNavCollapsed
-    ? "var(--sidenav-collapsed-width)"
-    : "var(--sidenav-width)";
+  const leftOffset = sideNavHidden
+    ? "var(--sidenav-width)"
+    : sideNavCollapsed
+      ? "var(--sidenav-collapsed-width)"
+      : "var(--sidenav-width)";
+
+  const sideNavContextValue = useMemo(
+    () => ({ collapsed: sideNavCollapsed, toggle: toggleSideNav, hidden: sideNavHidden, setHidden: setSideNavHidden }),
+    [sideNavCollapsed, toggleSideNav, sideNavHidden],
+  );
 
   return (
     <SideNavContext.Provider
-      value={{ collapsed: sideNavCollapsed, toggle: toggleSideNav, hidden: sideNavHidden, setHidden: setSideNavHidden }}
+      value={sideNavContextValue}
     >
       <CopilotContext.Provider
         value={{ collapsed: copilotCollapsed, toggle: toggleCopilot }}

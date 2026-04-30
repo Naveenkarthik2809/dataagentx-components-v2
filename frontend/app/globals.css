@@ -48,6 +48,7 @@
 
   /* ---- Shadow tokens — Alabaster ---- */
   --shadow-brutalist: 8px 8px 0px 0px rgba(196, 197, 216, 0.4);
+  --shadow-brutalist-soft: 4px 4px 0px 0px rgba(196, 197, 216, 0.25);
   --shadow-brutalist-left: -8px 0px 0px 0px rgba(196, 197, 216, 0.2);
   --shadow-ambient: none;
   --shadow-error: 8px 8px 0px 0px #FFDAD6;
@@ -96,6 +97,7 @@
 
   /* ---- Shadow tokens — Obsidian ---- */
   --shadow-brutalist: 0px 0px 40px 0px rgba(228, 225, 230, 0.04);
+  --shadow-brutalist-soft: 0px 0px 20px 0px rgba(228, 225, 230, 0.02);
   --shadow-brutalist-left: -4px 0px 20px 0px rgba(228, 225, 230, 0.04);
   --shadow-ambient: 0px 0px 40px 0px rgba(228, 225, 230, 0.04);
   --shadow-error: 0px 0px 20px 0px rgba(186, 26, 26, 0.3);

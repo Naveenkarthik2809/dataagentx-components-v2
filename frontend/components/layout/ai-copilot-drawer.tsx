@@ -10,6 +10,8 @@ import {
   historicalContexts,
 } from "@/lib/mock/generators/copilot";
 import { ProjectNavigatorIcon } from "@/components/project-navigator/project-navigator-icon";
+import { ModelSelector } from "@/components/layout/model-selector";
+import { useAiModelsStore } from "@/stores/ai-models-store";
 
 const STORAGE_KEY = "dataagentx-copilot-collapsed";
 
@@ -19,6 +21,10 @@ export function AICopilotDrawer() {
   const { collapsed, toggle } = useCopilotState();
   const [activeTab, setActiveTab] = useState<Tab>("copilot");
   const [chatInput, setChatInput] = useState("");
+  const { data: models } = useAiModelsStore();
+  const [selectedModelId, setSelectedModelId] = useState<string | null>(
+    models.length > 0 ? models[0].id : null
+  );
 
   const handleToggle = () => {
     toggle();
@@ -32,7 +38,7 @@ export function AICopilotDrawer() {
         <button
           onClick={handleToggle}
           className="p-1.5 hover:bg-surface-dim transition-colors"
-          aria-label="Open AI Copilot"
+          aria-label="Open DataAgentX AI"
         >
           <Icon name="auto_awesome" className="text-primary" size={20} />
         </button>
@@ -52,13 +58,13 @@ export function AICopilotDrawer() {
         <div className="flex items-center gap-2">
           <Icon name="auto_awesome" className="text-primary" size={20} />
           <span className="font-headline font-bold text-on-surface text-sm">
-            AI Copilot
+            DataAgentX AI
           </span>
         </div>
         <button
           onClick={handleToggle}
           className="p-1 hover:bg-surface-dim transition-colors"
-          aria-label="Close AI Copilot"
+          aria-label="Close DataAgentX AI"
         >
           <Icon name="close" size={18} />
         </button>
@@ -169,17 +175,26 @@ export function AICopilotDrawer() {
       </div>
 
       {/* Chat input */}
-      <div className="border-t border-outline-variant px-4 py-3 shrink-0">
-        <div className="flex items-center gap-2">
-          <input
-            type="text"
+      <div className="border-t border-outline-variant px-4 py-3 shrink-0 space-y-2">
+        <ModelSelector
+          selectedModelId={selectedModelId}
+          onSelect={setSelectedModelId}
+        />
+        <div className="flex items-end gap-2">
+          <textarea
+            rows={1}
             value={chatInput}
             onChange={(e) => setChatInput(e.target.value)}
-            placeholder="Ask AI Copilot…"
-            className="flex-1 bg-transparent border-b-2 border-outline text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none transition-colors py-1"
+            onInput={(e) => {
+              const target = e.target as HTMLTextAreaElement;
+              target.style.height = "auto";
+              target.style.height = `${target.scrollHeight}px`;
+            }}
+            placeholder="Ask DataAgentX AI…"
+            className="flex-1 bg-transparent border-b-2 border-outline text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none transition-colors py-1 resize-none max-h-[120px] overflow-y-auto"
           />
           <button
-            className="p-1.5 text-primary hover:bg-surface-dim transition-colors"
+            className="p-1.5 text-primary hover:bg-surface-dim transition-colors shrink-0"
             aria-label="Send message"
           >
             <Icon name="send" size={18} />
