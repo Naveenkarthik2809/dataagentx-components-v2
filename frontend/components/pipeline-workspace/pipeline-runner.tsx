@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
-import type { TaskStatus } from "@/lib/pipeline-workspace/types";
+import type { TaskStatus, LogLine, ExecutionMetrics } from "@/lib/pipeline-workspace/types";
 
 // ── Task status visual config ───────────────────────────────────────────────
 
@@ -15,15 +15,15 @@ const taskStatusConfig: Record<TaskStatus, { icon: string; color: string; label:
   skipped: { icon: "skip_next", color: "text-on-surface-variant", label: "Skipped" },
 };
 
-// ── Timestamped log lines per task (simulating real Airflow logs) ────────────
+// ── Timestamped log lines per task (simulating real Airflow logs for dry-run) ─
 
-interface LogLine {
+interface LocalLogLine {
   timestamp: string;
   tag: "INFO" | "SUCC" | "WARN" | "ERR" | "DBT";
   message: string;
 }
 
-const taskLogs: Record<string, LogLine[]> = {
+const taskLogs: Record<string, LocalLogLine[]> = {
   "task-extract": [
     { timestamp: "14:02:10.123", tag: "INFO", message: "Starting execution run_7829a_b for pipeline Customer ETL Pipeline..." },
     { timestamp: "14:02:11.450", tag: "INFO", message: "Task 'Extract' queued." },
@@ -70,27 +70,6 @@ const taskLogs: Record<string, LogLine[]> = {
   ],
 };
 
-// ── Mock payload data ───────────────────────────────────────────────────────
-
-const mockPayload = {
-  pipeline_id: "pip-0001-0002-0003",
-  execution_id: "run_7829a_b",
-  mode: "full_run",
-  config: {
-    source: "production_db.public",
-    target: "warehouse_db.marts.dim_customers",
-    materialization: "table",
-    transforms: ["deduplication", "null_handling", "join", "pii_masking"],
-  },
-  stats: {
-    rows_extracted: 1037640,
-    rows_transformed: 889280,
-    rows_loaded: 142100,
-    pii_columns_masked: 3,
-    validations_passed: 3,
-  },
-};
-
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
 function formatElapsed(seconds: number): string {
@@ -102,11 +81,11 @@ function formatElapsed(seconds: number): string {
 }
 
 const tagColors: Record<string, string> = {
-  INFO: "text-on-surface-variant",
-  SUCC: "text-tertiary",
-  WARN: "text-tertiary-container",
-  ERR: "text-error",
-  DBT: "text-primary",
+  INFO: "text-blue-500",
+  SUCC: "text-green-500",
+  WARN: "text-amber-500",
+  ERR: "text-red-500",
+  DBT: "text-purple-500",
 };
 
 // ── Component ───────────────────────────────────────────────────────────────
@@ -116,16 +95,20 @@ type RunnerTab = "logs" | "metrics";
 export function PipelineRunner() {
   const {
     runnerOpen, runnerMode, execution,
-    closeRunner, stopExecution, toggleRunnerCollapsed,
+    closeRunner, stopExecution, startExecution, toggleRunnerCollapsed,
     runnerCollapsed, runnerHeight, setRunnerHeight, runnerElapsed,
+    executionLogs, executionMetrics, logFilter, setLogFilter,
   } = useWorkspaceStore();
 
   const [activeTab, setActiveTab] = useState<RunnerTab>("logs");
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
-  const [logFilter, setLogFilter] = useState("");
+  const [localLogFilter, setLocalLogFilter] = useState("");
   const [isDragging, setIsDragging] = useState(false);
   const logsEndRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  // Determine if we're in full-run mode (use store logs/metrics) or dry-run (use local mock)
+  const isFullRun = runnerMode === "run";
 
   // ── Drag-to-resize handle ───────────────────────────────────────────────
   const handleResizeStart = useCallback((e: React.MouseEvent) => {
@@ -156,7 +139,7 @@ export function PipelineRunner() {
     if (logsEndRef.current && activeTab === "logs") {
       logsEndRef.current.scrollIntoView({ behavior: "smooth" });
     }
-  }, [execution?.tasks, activeTab]);
+  }, [execution?.tasks, activeTab, executionLogs]);
 
   // Auto-select the running/latest task
   useEffect(() => {
@@ -182,20 +165,60 @@ export function PipelineRunner() {
 
   const executionId = execution.id.slice(0, 12);
 
-  // Gather all log lines (filtered by selected task or all)
-  const allLogs: LogLine[] = [];
-  for (const task of execution.tasks) {
-    if (task.status === "pending") continue;
-    const lines = taskLogs[task.id] ?? [];
-    allLogs.push(...lines);
+  // ── Logs: full-run uses store executionLogs; dry-run uses local taskLogs ──
+  const currentFilterValue = isFullRun ? logFilter : localLogFilter;
+
+  const allLogs: Array<{ timestamp: string; tag: string; message: string }> = [];
+  if (isFullRun) {
+    // Use store-driven execution logs
+    for (const log of executionLogs) {
+      allLogs.push({ timestamp: log.timestamp, tag: log.tag, message: log.message });
+    }
+  } else {
+    // Use local mock logs for dry-run
+    for (const task of execution.tasks) {
+      if (task.status === "pending") continue;
+      const lines = taskLogs[task.id] ?? [];
+      allLogs.push(...lines);
+    }
   }
-  const filteredLogs = logFilter
-    ? allLogs.filter((l) => l.message.toLowerCase().includes(logFilter.toLowerCase()) || l.tag.toLowerCase().includes(logFilter.toLowerCase()))
+
+  const filteredLogs = currentFilterValue
+    ? allLogs.filter((l) => l.message.toLowerCase().includes(currentFilterValue.toLowerCase()) || l.tag.toLowerCase().includes(currentFilterValue.toLowerCase()))
     : allLogs;
+
+  // ── Metrics: full-run uses store executionMetrics; dry-run uses hardcoded ──
+  const metricsData: ExecutionMetrics | null = isFullRun
+    ? executionMetrics
+    : {
+        rowsExtracted: 1037640,
+        rowsTransformed: 889280,
+        rowsLoaded: 142100,
+        stepDurations: execution.tasks.map((t) => ({
+          step: t.name,
+          durationMs: t.duration ? parseFloat(t.duration) * 1000 : 0,
+        })),
+      };
 
   // Status label
   const statusLabel = isComplete ? "Completed" : isFailed ? "Failed" : "Running";
   const statusDot = isComplete ? "bg-tertiary" : isFailed ? "bg-error" : "bg-primary animate-pulse";
+
+  // Handle filter change
+  const handleFilterChange = (value: string) => {
+    if (isFullRun) {
+      setLogFilter(value);
+    } else {
+      setLocalLogFilter(value);
+    }
+  };
+
+  // Re-run handler
+  const handleReRun = () => {
+    if (runnerMode) {
+      startExecution(runnerMode);
+    }
+  };
 
   return (
     <div
@@ -211,6 +234,7 @@ export function PipelineRunner() {
           role="separator"
           aria-orientation="horizontal"
           aria-label="Resize runner panel"
+          aria-valuenow={runnerHeight}
           tabIndex={0}
           onKeyDown={(e) => {
             if (e.key === "ArrowUp") { e.preventDefault(); setRunnerHeight(runnerHeight + 40); }
@@ -249,26 +273,17 @@ export function PipelineRunner() {
         </div>
 
         <div className="flex items-center gap-2">
-          {/* Dry Run label */}
-          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+          {/* Mode indicator */}
+          <span className={`font-label text-[length:var(--text-label-sm)] uppercase tracking-widest px-2 py-0.5 border ${
+            isFullRun
+              ? "text-primary border-primary bg-primary/5"
+              : "text-on-surface-variant border-outline-variant bg-surface-container-high"
+          }`}>
             {runnerMode === "dry-run" ? "Dry Run" : "Full Run"}
           </span>
 
           {/* Toolbar buttons */}
           <div className="flex items-center border border-outline-variant">
-            {/* Split view (placeholder) */}
-            <button type="button" className="p-1.5 hover:bg-surface-container-high transition-colors text-on-surface-variant" aria-label="Split view">
-              <Icon name="vertical_split" size={16} />
-            </button>
-            {/* Pause */}
-            <button
-              type="button"
-              disabled={!isRunning}
-              className="p-1.5 hover:bg-surface-container-high transition-colors text-on-surface-variant disabled:text-on-surface-variant/30 disabled:cursor-not-allowed"
-              aria-label="Pause execution"
-            >
-              <Icon name="pause" size={16} />
-            </button>
             {/* Stop */}
             <button
               type="button"
@@ -279,8 +294,14 @@ export function PipelineRunner() {
             >
               <Icon name="stop" size={16} />
             </button>
-            {/* Re-run (placeholder) */}
-            <button type="button" className="p-1.5 hover:bg-surface-container-high transition-colors text-on-surface-variant" aria-label="Re-run">
+            {/* Re-run */}
+            <button
+              type="button"
+              onClick={handleReRun}
+              disabled={isRunning}
+              className="p-1.5 hover:bg-surface-container-high transition-colors text-on-surface-variant disabled:text-on-surface-variant/30 disabled:cursor-not-allowed"
+              aria-label="Re-run execution"
+            >
               <Icon name="refresh" size={16} />
             </button>
           </div>
@@ -314,7 +335,7 @@ export function PipelineRunner() {
         </span>
       </div>
 
-      {/* ── Body: Task sidebar + Logs/Payload ──────────────────────────── */}
+      {/* ── Body: Task sidebar + Logs/Metrics ──────────────────────────── */}
       {!runnerCollapsed && (
         <div className="flex-1 flex overflow-hidden">
           {/* ── Left: Task Status sidebar ──────────────────────────────── */}
@@ -364,26 +385,32 @@ export function PipelineRunner() {
             </div>
           </div>
 
-          {/* ── Right: Logs / Payload panel ────────────────────────────── */}
+          {/* ── Right: Logs / Metrics panel ────────────────────────────── */}
           <div className="flex-1 flex flex-col overflow-hidden">
             {/* Tab bar */}
             <div className="flex items-center justify-between px-4 py-1.5 border-b border-outline-variant shrink-0">
               <div className="flex items-center gap-1">
-                {(["logs", "metrics"] as RunnerTab[]).map((tab) => (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setActiveTab(tab)}
-                    className={`flex items-center gap-1 px-3 py-1 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
-                      activeTab === tab
-                        ? "text-primary border-b-2 border-primary"
-                        : "text-on-surface-variant hover:text-on-surface"
-                    }`}
-                  >
-                    <Icon name={tab === "logs" ? "terminal" : "monitoring"} size={12} />
-                    {tab === "logs" ? "Live Logs" : "Metrics"}
-                  </button>
-                ))}
+                {(["logs", "metrics"] as RunnerTab[]).map((tab) => {
+                  // Show "Live Logs" label in full-run mode, "Logs" in dry-run
+                  const tabLabel = tab === "logs"
+                    ? (isFullRun ? "Live Logs" : "Logs")
+                    : "Metrics";
+                  return (
+                    <button
+                      key={tab}
+                      type="button"
+                      onClick={() => setActiveTab(tab)}
+                      className={`flex items-center gap-1 px-3 py-1 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+                        activeTab === tab
+                          ? "text-primary border-b-2 border-primary"
+                          : "text-on-surface-variant hover:text-on-surface"
+                      }`}
+                    >
+                      <Icon name={tab === "logs" ? "terminal" : "monitoring"} size={12} />
+                      {tabLabel}
+                    </button>
+                  );
+                })}
               </div>
 
               {/* Log toolbar */}
@@ -393,13 +420,14 @@ export function PipelineRunner() {
                   <div className="relative">
                     <Icon name="filter_list" size={14} className="absolute left-1.5 top-1/2 -translate-y-1/2 text-on-surface-variant" />
                     <input
-                      value={logFilter}
-                      onChange={(e) => setLogFilter(e.target.value)}
+                      value={currentFilterValue}
+                      onChange={(e) => handleFilterChange(e.target.value)}
                       placeholder="Filter logs..."
+                      aria-label="Filter log lines by message or tag"
                       className="pl-6 pr-2 py-0.5 w-36 bg-surface-container-low border border-outline-variant text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
                     />
                   </div>
-                  {/* Download */}
+                  {/* Copy logs */}
                   <button
                     type="button"
                     onClick={() => {
@@ -423,7 +451,7 @@ export function PipelineRunner() {
                     <div
                       key={i}
                       className={`flex gap-3 px-4 py-0.5 hover:bg-surface-container-high/50 transition-colors ${
-                        line.tag === "DBT" ? "border-l-2 border-primary bg-surface-container-low/30" : ""
+                        line.tag === "DBT" ? "border-l-2 border-purple-500 bg-surface-container-low/30" : ""
                       }`}
                     >
                       <span className="text-on-surface-variant shrink-0 select-none w-24">{line.timestamp}</span>
@@ -445,61 +473,66 @@ export function PipelineRunner() {
 
               {activeTab === "metrics" && (
                 <div className="p-4 space-y-4">
-                  {/* Summary row */}
-                  <div className="grid grid-cols-3 gap-3">
-                    <div className="border border-outline-variant p-3">
-                      <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Rows Extracted</span>
-                      <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">{(1037640).toLocaleString()}</span>
-                    </div>
-                    <div className="border border-outline-variant p-3">
-                      <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Rows Transformed</span>
-                      <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">{(889280).toLocaleString()}</span>
-                    </div>
-                    <div className="border border-outline-variant p-3">
-                      <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Rows Loaded</span>
-                      <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">{(142100).toLocaleString()}</span>
-                    </div>
-                  </div>
-
-                  {/* Per-step breakdown */}
-                  <div>
-                    <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-2">Step Breakdown</span>
-                    <div className="border border-outline-variant">
-                      {/* Header */}
-                      <div className="grid grid-cols-[1fr_100px_120px] gap-2 px-3 py-2 bg-surface-container-high border-b border-outline-variant">
-                        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Step</span>
-                        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant text-right">Duration</span>
-                        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant text-right">Rows</span>
+                  {metricsData ? (
+                    <>
+                      {/* Summary row */}
+                      <div className="grid grid-cols-3 gap-3">
+                        <div className="border border-outline-variant p-3">
+                          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Rows Extracted</span>
+                          <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">{metricsData.rowsExtracted.toLocaleString()}</span>
+                        </div>
+                        <div className="border border-outline-variant p-3">
+                          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Rows Transformed</span>
+                          <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">{metricsData.rowsTransformed.toLocaleString()}</span>
+                        </div>
+                        <div className="border border-outline-variant p-3">
+                          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Rows Loaded</span>
+                          <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">{metricsData.rowsLoaded.toLocaleString()}</span>
+                        </div>
                       </div>
-                      {/* Rows */}
-                      {execution.tasks.map((task) => {
-                        const stepRows: Record<string, string> = {
-                          "task-extract": "1,037,640",
-                          "task-transform": "889,280",
-                          "task-load": "142,100",
-                          "task-pii": "142,100",
-                          "task-validate": "142,100",
-                        };
-                        const cfg = taskStatusConfig[task.status];
-                        return (
-                          <div key={task.id} className="grid grid-cols-[1fr_100px_120px] gap-2 px-3 py-2 border-b border-outline-variant/50 last:border-b-0 items-center">
-                            <div className="flex items-center gap-2">
-                              <Icon name={cfg.icon} size={14} filled={task.status === "success" || task.status === "failed"} className={`${cfg.color} ${cfg.animate ?? ""}`} />
-                              <span className="text-sm text-on-surface">{task.name}</span>
-                            </div>
-                            <span className="font-mono text-sm text-on-surface-variant text-right">{task.duration ?? "—"}</span>
-                            <span className="font-mono text-sm text-on-surface text-right">{stepRows[task.id] ?? "—"}</span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
 
-                  {/* Total time */}
-                  <div className="flex items-center justify-between px-3 py-2 border border-outline-variant bg-surface-container-low">
-                    <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Total Elapsed</span>
-                    <span className="font-mono text-sm text-on-surface">{formatElapsed(runnerElapsed)}</span>
-                  </div>
+                      {/* Per-step duration breakdown */}
+                      <div>
+                        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-2">Per-Step Duration Breakdown</span>
+                        <div className="border border-outline-variant">
+                          {/* Header */}
+                          <div className="grid grid-cols-[1fr_120px_120px] gap-2 px-3 py-2 bg-surface-container-high border-b border-outline-variant">
+                            <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Step</span>
+                            <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant text-right">Duration</span>
+                            <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant text-right">% of Total</span>
+                          </div>
+                          {/* Rows */}
+                          {metricsData.stepDurations.map((step, idx) => {
+                            const totalMs = metricsData.stepDurations.reduce((sum, s) => sum + s.durationMs, 0);
+                            const pct = totalMs > 0 ? ((step.durationMs / totalMs) * 100).toFixed(1) : "0.0";
+                            const durationSec = (step.durationMs / 1000).toFixed(1);
+                            return (
+                              <div key={idx} className="grid grid-cols-[1fr_120px_120px] gap-2 px-3 py-2 border-b border-outline-variant/50 last:border-b-0 items-center">
+                                <span className="text-sm text-on-surface">{step.step}</span>
+                                <span className="font-mono text-sm text-on-surface-variant text-right">{durationSec}s</span>
+                                <span className="font-mono text-sm text-on-surface-variant text-right">{pct}%</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Total time */}
+                      <div className="flex items-center justify-between px-3 py-2 border border-outline-variant bg-surface-container-low">
+                        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Total Elapsed</span>
+                        <span className="font-mono text-sm text-on-surface">{formatElapsed(runnerElapsed)}</span>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="flex items-center justify-center h-32 text-on-surface-variant">
+                      <div className="text-center">
+                        <Icon name="monitoring" size={32} className="mx-auto mb-2 text-on-surface-variant/50" />
+                        <span className="font-label text-[length:var(--text-label-sm)]">
+                          {isRunning ? "Metrics will appear once execution completes..." : "No metrics available"}
+                        </span>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
