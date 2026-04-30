@@ -98,6 +98,7 @@ interface ModelCreationActions {
   setStep: (step: CreationStep) => void;
   setModelName: (name: string) => void;
   setSelectedConnection: (id: string | null) => void;
+  setSelectedTableIds: (ids: Iterable<string>) => void;
   toggleTable: (id: string) => void;
   /** Persist table names from Step 1 for use in Step 2 entity dropdowns */
   setSelectedTableNames: (names: string[]) => void;
@@ -211,6 +212,7 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
     // Step 1
     setModelName: (name) => set({ modelName: name, ...autoDraft() }),
     setSelectedConnection: (id) => set({ selectedConnectionId: id, selectedTableIds: new Set(), ...autoDraft() }),
+    setSelectedTableIds: (ids) => set({ selectedTableIds: new Set(ids), ...autoDraft() }),
     toggleTable: (id) => {
       const next = new Set(get().selectedTableIds);
       if (next.has(id)) next.delete(id); else next.add(id);

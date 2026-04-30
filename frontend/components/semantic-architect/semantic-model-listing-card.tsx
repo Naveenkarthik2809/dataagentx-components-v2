@@ -49,8 +49,9 @@ export function SemanticModelListingCard({ model, onOpen }: SemanticModelListing
             <Icon name="delete_outline" size={18} />
           </button>
           <button type="button" onClick={onOpen}
-            className="border border-outline-variant text-on-surface font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest px-4 py-2 hover:bg-primary hover:text-on-primary hover:border-primary transition-colors">
-            Open Model
+            className="border border-outline-variant text-on-surface font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest px-4 py-2 hover:bg-primary hover:text-on-primary hover:border-primary transition-colors flex items-center gap-1.5">
+            <Icon name="visibility" size={14} />
+            View
           </button>
         </div>
       </div>

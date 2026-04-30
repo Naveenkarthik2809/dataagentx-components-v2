@@ -286,15 +286,15 @@ export default function SemanticWizardMappingPage() {
       </div>
       <div className="flex-1 flex overflow-hidden">
         {/* Left Panel: Raw Schema */}
-        <aside className="w-72 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
-          <div className="p-6 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
-            <h2 className="font-headline text-lg font-bold mb-4 text-on-surface">Raw Schema</h2>
+        <aside className="w-64 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
+          <div className="px-4 pt-2 pb-3 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
+            <h2 className="font-headline text-base font-bold mb-3 text-on-surface">Raw Schema</h2>
             <button
               type="button"
               onClick={handleAddCustomColumnOnly}
-              className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-sm uppercase tracking-wider"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-xs uppercase tracking-wider"
             >
-              <Icon name="add" size={18} />
+              <Icon name="add" size={16} />
               Add Custom Column
             </button>
           </div>
@@ -420,10 +420,6 @@ export default function SemanticWizardMappingPage() {
             </div>
           ) : (
           <div className="p-[5px] w-full flex flex-col gap-3">
-            {/* Page Header */}
-            <div>
-              <h2 className="font-headline text-4xl font-bold tracking-tighter text-on-surface">Business Mapping</h2>
-            </div>
 
             {/* Editor + Mapped List */}
             <div className="flex flex-col gap-6">

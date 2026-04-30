@@ -413,7 +413,7 @@ export default function SemanticWizardRelationsPage() {
       <div className="flex-1 flex overflow-hidden">
         {/* Sidebar — relationship list */}
         <aside className="w-64 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
-          <div className="p-4 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
+          <div className="px-4 pt-2 pb-3 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
             <h2 className="font-headline text-base font-bold mb-3 text-on-surface">Relationships</h2>
             <button
               type="button"
@@ -479,18 +479,8 @@ export default function SemanticWizardRelationsPage() {
                   <h2 className="font-headline text-xl font-bold text-on-surface">
                     {selectedId ? "Edit Relationship" : "New Relationship"}
                   </h2>
-                  <p className="font-label text-xs text-gray-400 uppercase tracking-wider mt-0.5">
-                    Select entities · click columns to map keys · toggle cardinality & join type on the connector
-                  </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={resetForm}
-                    className="px-4 py-2 border border-outline-variant text-on-surface font-label text-xs uppercase tracking-wider hover:bg-surface-container-low transition-colors"
-                  >
-                    Cancel
-                  </button>
                   <button
                     type="button"
                     onClick={handleConfirm}
@@ -501,7 +491,7 @@ export default function SemanticWizardRelationsPage() {
                         : "bg-gray-100 text-gray-300 cursor-not-allowed"
                       }`}
                   >
-                    {selectedId ? "Update" : "Save Relation"}
+                    Save
                   </button>
                 </div>
               </div>

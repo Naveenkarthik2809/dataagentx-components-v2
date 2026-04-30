@@ -74,6 +74,8 @@ export default function EntitiesPage() {
   const storeModelName = useModelCreationStore((s) => s.modelName);
   const storeConnectionId = useModelCreationStore((s) => s.selectedConnectionId);
   const storeTableIds = useModelCreationStore((s) => s.selectedTableIds);
+  const setSelectedTableIds = useModelCreationStore((s) => s.setSelectedTableIds);
+  const setSelectedTableNames = useModelCreationStore((s) => s.setSelectedTableNames);
 
   // Use store state in new mode, local state otherwise
   const [localConnectionId, setLocalConnectionId] = useState<string | null>(null);
@@ -113,6 +115,7 @@ export default function EntitiesPage() {
     () => selectedSemanticModel ? getSemanticModelTables(selectedSemanticModel.name) : [],
     [selectedSemanticModel],
   );
+  const semanticTablesLocked = !!selectedSemanticModel;
   const filteredSemanticTables = useMemo(() => {
     if (!tableSearch) return semanticModelTables;
     const q = tableSearch.toLowerCase();
@@ -148,6 +151,7 @@ export default function EntitiesPage() {
   }, [mockTables, tableSearch]);
 
   const toggleTable = useCallback((id: string) => {
+    if (selectedSemanticModelId) return;
     if (isWizardMode) {
       creationStore.toggleTable(id);
     } else {
@@ -158,10 +162,31 @@ export default function EntitiesPage() {
         return next;
       });
     }
-  }, [isWizardMode, creationStore]);
+  }, [isWizardMode, creationStore, selectedSemanticModelId]);
 
   // Stable key for selected table IDs to use in effect dependency
   const selectedTableKey = useMemo(() => Array.from(selectedTableIds).sort().join(","), [selectedTableIds]);
+
+  useEffect(() => {
+    if (!selectedSemanticModel) return;
+    const semanticTableIds = semanticModelTables.map((t) => t.id).sort();
+    const semanticTableKey = semanticTableIds.join(",");
+    if (semanticTableKey === selectedTableKey) return;
+
+    if (isWizardMode) {
+      setSelectedTableIds(semanticTableIds);
+      setSelectedTableNames(semanticModelTables.map((t) => t.name));
+    } else {
+      setLocalTableIds(new Set(semanticTableIds));
+    }
+  }, [
+    selectedSemanticModel,
+    semanticModelTables,
+    isWizardMode,
+    selectedTableKey,
+    setSelectedTableIds,
+    setSelectedTableNames,
+  ]);
 
   // Persist selected table names to the creation store so Step 2 can reference entities
   useEffect(() => {
@@ -502,14 +527,18 @@ export default function EntitiesPage() {
                     <div
                       key={table.id}
                       onClick={() => toggleTable(table.id)}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") toggleTable(table.id); }}
-                      className={`bg-surface-container-lowest p-3 relative cursor-pointer transition-all ${
+                      role={semanticTablesLocked ? undefined : "button"}
+                      tabIndex={semanticTablesLocked ? -1 : 0}
+                      aria-disabled={semanticTablesLocked || undefined}
+                      onKeyDown={(e) => {
+                        if (semanticTablesLocked) return;
+                        if (e.key === "Enter" || e.key === " ") toggleTable(table.id);
+                      }}
+                      className={`bg-surface-container-lowest p-3 relative transition-all ${
                         isSelected
                           ? "border border-primary shadow-[4px_4px_0px_0px_rgba(47,84,235,0.2)]"
                           : "border border-outline-variant/15 hover:border-outline-variant/40 hover:shadow-brutalist"
-                      }`}
+                      } ${semanticTablesLocked ? "cursor-not-allowed opacity-80" : "cursor-pointer"}`}
                     >
                       <div className="absolute top-3 right-3">
                         <Icon name={isSelected ? "check_box" : "check_box_outline_blank"} size={18}

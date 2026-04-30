@@ -154,18 +154,28 @@ export function SemanticSidebar() {
               <nav className="flex flex-col gap-0.5 px-2 pb-2" aria-label="Wizard steps">
                 {doneSteps.map((s) => {
                   const isCurrentStep = s.step === currentStep;
+                  const stepPaths: Record<number, string> = {
+                    1: "tables", 2: "mapping", 3: "relations",
+                    4: "rules",  5: "metrics", 6: "security", 7: "validation",
+                  };
+                  const modeParam = wizardMode === "edit"
+                    ? `edit&id=${useSemanticModelStore.getState().wizardModelId}`
+                    : "new";
+                  const href = `/models/semantic/${stepPaths[s.step]}?mode=${modeParam}`;
                   return (
-                    <div
+                    <button
                       key={s.step}
-                      className={`px-4 py-2.5 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+                      type="button"
+                      onClick={() => router.push(href)}
+                      className={`w-full text-left px-4 py-2.5 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
                         isCurrentStep
                           ? "bg-surface-container-low text-primary border-l-4 border-primary"
-                          : "text-on-surface border-l-4 border-transparent"
+                          : "text-on-surface border-l-4 border-transparent hover:bg-surface-container-low hover:text-primary"
                       }`}
                     >
                       <Icon name={WIZARD_STEP_ICONS[s.step] ?? "circle"} size={18} filled={isCurrentStep} />
                       {s.label}
-                    </div>
+                    </button>
                   );
                 })}
               </nav>
