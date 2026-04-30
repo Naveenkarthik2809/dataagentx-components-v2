@@ -129,18 +129,18 @@ export default function DomainModelsListingPage() {
   return (
     <div className="p-[var(--content-padding)]">
       {/* Page Header */}
-      <header className="mb-12 max-w-5xl">
-        <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface tracking-tight leading-none mb-4">
+      <header className="mb-6 max-w-5xl">
+        <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface tracking-tight leading-none mb-2">
           Industry Domain Models
         </h1>
-        <p className="text-lg text-on-surface-variant font-body max-w-2xl border-l-4 border-primary pl-4">
+        <p className="text-sm text-on-surface-variant font-body max-w-2xl border-l-4 border-primary pl-4">
           Explore curated, production-ready data architectures and rule sets tailored for specific vertical markets.
         </p>
       </header>
 
       {/* Draft continuation banner */}
       {draftActive && !draftDeployed && draftSavedAt && (
-        <div className="mb-6 flex items-center gap-3 bg-primary/10 border-l-4 border-primary px-5 py-4">
+        <div className="mb-4 flex items-center gap-3 bg-primary/10 border-l-4 border-primary px-4 py-3">
           <Icon name="edit_note" size={20} className="text-primary shrink-0" />
           <div className="flex-1">
             <span className="font-label text-[length:var(--text-label-sm)] text-on-surface">
@@ -162,7 +162,7 @@ export default function DomainModelsListingPage() {
         searchValue={urlState.search}
         onSearchChange={handleSearchChange}
         searchPlaceholder="Search domain models…"
-        className="mb-8"
+        className="mb-4"
       >
         <SelectFilter
           label="Industry"
@@ -179,7 +179,7 @@ export default function DomainModelsListingPage() {
       </SearchFilterBar>
 
       {/* Card Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-8 mb-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-4 mb-4">
         {paginatedModels.map((model) => (
           <DomainModelCard
             key={model.id}
