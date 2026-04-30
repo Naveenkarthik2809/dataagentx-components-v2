@@ -112,7 +112,20 @@ This document specifies a set of UI/UX enhancements for the DataAgentX Next.js f
 6. WHEN the user selects a model from the Model_Selector, THE AI_Copilot_Drawer SHALL display the selected model name near the chat input.
 7. IF the AI_Models_Store contains no models, THEN THE Model_Selector SHALL display a disabled state with the text "No models available".
 
-### Requirement 8: AI Models Menu Restructuring
+### Requirement 8: Model Selector Text Overflow and Multi-line Chat Input
+
+**User Story:** As a user, I want the model selector name to be truncated when it's too long and the chat input to support multi-line text, so that the chat input area remains usable regardless of model name length and I can compose longer messages.
+
+#### Acceptance Criteria
+
+1. THE Model_Selector button text SHALL be constrained to a maximum width and truncated with an ellipsis when the model name exceeds the available space.
+2. THE Model_Selector SHALL have a fixed maximum width so that it does not overlap with the chat text input or the send button.
+3. THE AI_Copilot_Drawer chat input SHALL use a `<textarea>` element instead of an `<input>` element to support multi-line text entry.
+4. THE chat textarea SHALL auto-expand vertically as the user types additional lines, up to a maximum height.
+5. THE chat textarea SHALL start at a single-line height and grow to a maximum of 5 lines before scrolling.
+6. THE send button SHALL remain visible and non-overlapping at all times, regardless of model name length or textarea height.
+
+### Requirement 9: AI Models Menu Restructuring
 
 **User Story:** As a user, I want AI Models Registry and AI Models Evaluations grouped under a single "AI Models" menu in the sidebar system category, so that AI model management is organized in a dedicated section with its own sidebar.
 

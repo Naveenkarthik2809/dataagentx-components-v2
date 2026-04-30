@@ -175,21 +175,26 @@ export function AICopilotDrawer() {
       </div>
 
       {/* Chat input */}
-      <div className="border-t border-outline-variant px-4 py-3 shrink-0">
-        <div className="flex items-center gap-2">
-          <ModelSelector
-            selectedModelId={selectedModelId}
-            onSelect={setSelectedModelId}
-          />
-          <input
-            type="text"
+      <div className="border-t border-outline-variant px-4 py-3 shrink-0 space-y-2">
+        <ModelSelector
+          selectedModelId={selectedModelId}
+          onSelect={setSelectedModelId}
+        />
+        <div className="flex items-end gap-2">
+          <textarea
+            rows={1}
             value={chatInput}
             onChange={(e) => setChatInput(e.target.value)}
+            onInput={(e) => {
+              const target = e.target as HTMLTextAreaElement;
+              target.style.height = "auto";
+              target.style.height = `${target.scrollHeight}px`;
+            }}
             placeholder="Ask DataAgentX AI…"
-            className="flex-1 bg-transparent border-b-2 border-outline text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none transition-colors py-1"
+            className="flex-1 bg-transparent border-b-2 border-outline text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none transition-colors py-1 resize-none max-h-[120px] overflow-y-auto"
           />
           <button
-            className="p-1.5 text-primary hover:bg-surface-dim transition-colors"
+            className="p-1.5 text-primary hover:bg-surface-dim transition-colors shrink-0"
             aria-label="Send message"
           >
             <Icon name="send" size={18} />

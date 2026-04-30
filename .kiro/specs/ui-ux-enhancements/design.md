@@ -158,8 +158,9 @@ interface ModelSelectorProps {
 A dropdown that:
 - Reads `data` from `useAiModelsStore`
 - Displays each model's `name` and `provider` in the dropdown list
-- Shows the selected model name when closed
+- Shows the selected model name when closed, **truncated with ellipsis** via `truncate` and `max-w-[120px]` on the button label
 - Shows "No models available" in a disabled state when the store has no models
+- The button has a **fixed maximum width** (`max-w-[150px]`) so it never overlaps the textarea or send button
 
 Positioned adjacent to the chat input in the `AICopilotDrawer`.
 
@@ -171,7 +172,14 @@ Changes:
 - Header title: `"AI Copilot"` → `"DataAgentX AI"`
 - Collapsed button aria-label: `"Open AI Copilot"` → `"Open DataAgentX AI"`
 - Chat input placeholder: `"Ask AI Copilot…"` → `"Ask DataAgentX AI…"`
-- Add `ModelSelector` component to the left of the chat input in the footer area
+- **Replace the `<input>` element with a `<textarea>`** for multi-line chat input:
+  - Start at single-line height (`rows={1}`)
+  - Auto-expand vertically as the user types, up to a maximum of 5 lines (`max-h-[120px]`)
+  - Use `overflow-y-auto` to scroll when content exceeds max height
+  - Use `resize-none` to prevent manual resizing
+  - Auto-resize via a `useEffect` or `onInput` handler that sets `scrollHeight` on the element
+- Add `ModelSelector` component to the left of the chat textarea in the footer area
+- The footer layout uses `flex items-end gap-2` so the send button stays bottom-aligned as the textarea grows
 - Track `selectedModelId` in local component state (initialized to first model or null)
 
 ### 8. AIModelsSidebar Component (New)

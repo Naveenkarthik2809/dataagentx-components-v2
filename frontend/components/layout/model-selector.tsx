@@ -34,12 +34,12 @@ export function ModelSelector({ selectedModelId, onSelect }: ModelSelectorProps)
     <div className="relative">
       <button
         onClick={() => setOpen((prev) => !prev)}
-        className="flex items-center gap-1.5 px-2 py-1 text-sm font-medium text-on-surface hover:bg-surface-dim transition-colors"
+        className="flex items-center gap-1.5 px-2 py-1 text-sm font-medium text-on-surface hover:bg-surface-dim transition-colors max-w-[150px]"
         aria-label="Select AI model"
         aria-expanded={open}
       >
         <Icon name="model_training" size={18} className="shrink-0" />
-        <span className="truncate max-w-[160px]">
+        <span className="truncate max-w-[120px]">
           {selectedModel ? selectedModel.name : "Select model"}
         </span>
         <Icon

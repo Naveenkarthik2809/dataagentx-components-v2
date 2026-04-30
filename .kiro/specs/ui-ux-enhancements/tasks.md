@@ -139,6 +139,23 @@ This plan implements eight UI/UX enhancements for the DataAgentX Next.js fronten
     - Render `AIModelsSidebar` instead of `AgentSidebar`
     - _Requirements: 8.4_
 
+- [x] 10. Fix Model Selector text overflow and convert chat input to multi-line textarea
+  - [x] 10.1 Update `components/layout/model-selector.tsx` to truncate long model names
+    - Add `max-w-[150px]` to the ModelSelector button container so it has a fixed maximum width
+    - Add `truncate` and `max-w-[120px]` to the model name label inside the button so long names are truncated with ellipsis
+    - Ensure the button never overlaps the chat textarea or send button
+    - _Requirements: 8.1, 8.2_
+
+  - [x] 10.2 Update `components/layout/ai-copilot-drawer.tsx` to use a `<textarea>` for chat input
+    - Replace the `<input>` element with a `<textarea>` element
+    - Set `rows={1}` for initial single-line height
+    - Add `resize-none` class to prevent manual resizing
+    - Add auto-expand logic via `onInput` handler: reset height to `auto`, then set height to `scrollHeight`
+    - Set `max-h-[120px]` (approximately 5 lines) and `overflow-y-auto` so it scrolls after reaching max height
+    - Update the footer layout to use `flex items-end gap-2` so the send button stays bottom-aligned as the textarea grows
+    - Ensure the send button remains visible and non-overlapping at all times
+    - _Requirements: 8.3, 8.4, 8.5, 8.6_
+
 ## Notes
 
 - Each task references specific requirements for traceability
