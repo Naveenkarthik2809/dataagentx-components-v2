@@ -5,17 +5,10 @@ import { Icon } from "@/components/ui/icon";
 import {
   useSemanticModelStore,
   type RlsRule,
-  type ColumnMasking,
 } from "@/stores/semantic-model-store";
 import { SemanticWizardStepper } from "@/components/semantic-architect/semantic-wizard-stepper";
 
-const MOCK_ENTITIES = ["orders", "customers", "products", "line_items"];
-const MOCK_ROLES = ["Admin", "Analyst", "Viewer", "Data Engineer", "Manager"];
-const MASKING_PATTERNS = ["Full Mask", "Partial Mask", "Hash", "Redact", "None"];
-const MOCK_DATA_TYPES = ["string", "integer", "email", "phone", "ssn"];
-
 const emptyRlsForm = { name: "", entity: "", condition: "", roles: "" };
-const emptyMaskingForm = { column: "", entity: "", dataType: "", pattern: "", exemptRoles: "" };
 
 export default function SemanticWizardSecurityPage() {
   const wizardModelId = useSemanticModelStore((s) => s.wizardModelId);
@@ -28,25 +21,14 @@ export default function SemanticWizardSecurityPage() {
   const selectedItem = useSemanticModelStore((s) => s.selectedItem);
   const create = useSemanticModelStore((s) => s.create);
   const modelRls = useSemanticModelStore((s) => s.modelRls);
+  const modelTables = useSemanticModelStore((s) => s.modelTables);
   const addRls = useSemanticModelStore((s) => s.addRls);
   const updateRls = useSemanticModelStore((s) => s.updateRls);
   const removeRls = useSemanticModelStore((s) => s.removeRls);
-  const modelMasking = useSemanticModelStore((s) => s.modelMasking);
-  const addMasking = useSemanticModelStore((s) => s.addMasking);
-  const updateMasking = useSemanticModelStore((s) => s.updateMasking);
-  const removeMasking = useSemanticModelStore((s) => s.removeMasking);
-
   const [rlsForm, setRlsForm] = useState(emptyRlsForm);
   const [editingRlsId, setEditingRlsId] = useState<string | null>(null);
   const [showRlsForm, setShowRlsForm] = useState(false);
-
-  const [maskingForm, setMaskingForm] = useState(emptyMaskingForm);
-  const [editingMaskingId, setEditingMaskingId] = useState<string | null>(null);
-  const [showMaskingForm, setShowMaskingForm] = useState(false);
-  const [maskingSearch, setMaskingSearch] = useState("");
-
-  const [selectedRole, setSelectedRole] = useState("");
-  const [entityAccess, setEntityAccess] = useState<Record<string, boolean>>({});
+  const [activeTab, setActiveTab] = useState<"visual" | "sql" | "ai">("visual");
 
   useEffect(() => {
     if (!wizardActive || !id) return;
@@ -60,10 +42,8 @@ export default function SemanticWizardSecurityPage() {
 
   const model = selectedItem;
   const rlsRules: RlsRule[] = modelRls[id] ?? [];
-  const maskingRules: ColumnMasking[] = modelMasking[id] ?? [];
-  const filteredMasking = maskingRules.filter((m) =>
-    `${m.entity}.${m.column}`.toLowerCase().includes(maskingSearch.toLowerCase()),
-  );
+  const tables = modelTables[id] ?? [];
+  const entityNames = tables.map((t) => t.name);
 
   /* ── RLS handlers ── */
   const resetRlsForm = useCallback(() => {
@@ -96,150 +76,167 @@ export default function SemanticWizardSecurityPage() {
     [id, editingRlsId, removeRls, resetRlsForm],
   );
 
-  /* ── Masking handlers ── */
-  const resetMaskingForm = useCallback(() => {
-    setMaskingForm(emptyMaskingForm);
-    setEditingMaskingId(null);
-    setShowMaskingForm(false);
-  }, []);
-
-  const handleEditMasking = useCallback((masking: ColumnMasking) => {
-    setEditingMaskingId(masking.id);
-    setMaskingForm({
-      column: masking.column,
-      entity: masking.entity,
-      dataType: masking.dataType,
-      pattern: masking.pattern,
-      exemptRoles: masking.exemptRoles,
-    });
-    setShowMaskingForm(true);
-  }, []);
-
-  const handleSaveMasking = useCallback(() => {
-    if (!maskingForm.column.trim()) return;
-    if (editingMaskingId) {
-      updateMasking(id, editingMaskingId, { ...maskingForm });
-    } else {
-      addMasking(id, { id: `sm-masking-${Date.now()}`, ...maskingForm });
-    }
-    resetMaskingForm();
-  }, [id, editingMaskingId, maskingForm, addMasking, updateMasking, resetMaskingForm]);
-
-  const handleDeleteMasking = useCallback(
-    (maskingId: string) => {
-      removeMasking(id, maskingId);
-      if (editingMaskingId === maskingId) resetMaskingForm();
-    },
-    [id, editingMaskingId, removeMasking, resetMaskingForm],
-  );
-
-  const toggleEntityAccess = (entity: string) => {
-    setEntityAccess((prev) => ({ ...prev, [entity]: !prev[entity] }));
-  };
 
   if (!model) return <div className="p-8 text-on-surface-variant">Loading...</div>;
 
   return (
-    <div className="flex flex-col h-[calc(100vh-var(--topbar-height))] overflow-hidden">
-      <div className="px-8 pt-4 shrink-0">
+    <div className="flex flex-col h-[calc(100vh-var(--topbar-height))] overflow-hidden -mx-[var(--content-padding)] -mb-[var(--content-padding)]">
+      <div className="shrink-0">
         <SemanticWizardStepper currentStep={6} />
       </div>
-      <div className="flex-1 overflow-y-auto">
-        <div className="p-[var(--content-padding)]">
-          {/* Header */}
-          <header className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-6 border-b border-outline-variant/15 pb-6 mb-8">
-            <div>
-              <h1 className="font-headline text-3xl text-on-surface">Security Definitions</h1>
-              <p className="font-body text-sm text-on-surface-variant mt-2">
-                Configure row-level security, role assignments, and column-level masking policies.
-              </p>
-            </div>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                className="border border-outline-variant/15 text-on-surface font-label text-sm uppercase tracking-widest px-4 py-2 hover:bg-surface-container-low transition-colors"
-              >
-                Discard Changes
-              </button>
-              <button
-                type="button"
-                className="bg-primary text-on-primary font-label text-sm uppercase tracking-widest font-bold px-5 py-2 shadow-[2px_2px_0px_0px_rgba(196,197,216,0.3)]"
-              >
-                Save &amp; Apply
-              </button>
-            </div>
-          </header>
+      <div className="flex-1 flex overflow-hidden">
+        <aside className="w-72 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
+          <div className="p-6 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
+            <h2 className="font-headline text-lg font-bold mb-4 text-on-surface">Security</h2>
+            <button
+              type="button"
+              onClick={() => { resetRlsForm(); setShowRlsForm(true); }}
+              className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-sm uppercase tracking-wider mb-3"
+            >
+              <Icon name="add" size={16} /> Add RLS Rule
+            </button>
+          </div>
+        </aside>
 
-          {/* Bento Grid */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-            {/* ── Row-Level Security (col-span-2) ── */}
-            <div className="lg:col-span-2 bg-surface-container-lowest border border-outline-variant/15 shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
-              <div className="p-4 border-b border-outline-variant/15 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Icon name="filter_alt" size={18} className="text-primary" />
-                  <h3 className="font-label text-sm uppercase tracking-widest font-bold text-on-surface">
-                    Row-Level Security
-                  </h3>
+        <div className="flex-1 overflow-y-auto">
+          {!showRlsForm ? (
+            <div className="flex items-center justify-center h-full">
+              <div className="text-center max-w-sm px-6">
+                <div className="w-16 h-16 bg-surface-container-low border border-outline-variant/15 flex items-center justify-center mx-auto mb-5">
+                  <Icon name="shield" size={30} className="text-on-surface-variant/30" />
                 </div>
+                {rlsRules.length === 0 ? (
+                  <>
+                    <h3 className="font-headline text-xl font-bold text-on-surface mb-2">No security rules yet</h3>
+                    <p className="font-body text-sm text-on-surface-variant mb-6">
+                      Add row-level security rules to control which data each user or role can access.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <h3 className="font-headline text-xl font-bold text-on-surface mb-2">Rule saved</h3>
+                    <p className="font-body text-sm text-on-surface-variant mb-6">
+                      Select a rule from the sidebar to edit it, or add a new one.
+                    </p>
+                  </>
+                )}
                 <button
                   type="button"
                   onClick={() => { resetRlsForm(); setShowRlsForm(true); }}
-                  className="bg-primary text-on-primary font-label text-sm uppercase tracking-widest font-bold px-3 py-1.5 shadow-[2px_2px_0px_0px_rgba(196,197,216,0.3)] flex items-center gap-1"
+                  className="px-6 py-3 bg-primary text-on-primary font-label text-sm uppercase tracking-wider shadow-[3px_3px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-0.5 hover:translate-y-0.5 transition-all"
                 >
-                  <Icon name="add" size={16} /> Add Rule
+                  + Add RLS Rule
                 </button>
+              </div>
+            </div>
+          ) : (
+          <div className="p-[5px] w-full flex flex-col gap-3">
+            {/* RLS Editor Card */}
+            <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
+
+              {/* Tab bar — top right */}
+              <div className="flex items-center border-b border-outline-variant/15 px-4">
+                <div className="flex items-center gap-2 flex-1 py-3">
+                  <Icon name="filter_alt" size={18} className="text-primary" />
+                  <h3 className="font-label text-sm uppercase tracking-widest font-bold text-on-surface">Row-Level Security</h3>
+                </div>
+                {([
+                  { key: "visual" as const, label: "Visual Picker", icon: "tune" },
+                  { key: "sql" as const, label: "SQL Editor", icon: "code" },
+                  { key: "ai" as const, label: "AI Assistant", icon: "auto_awesome" },
+                ]).map((tab) => (
+                  <button key={tab.key} type="button" onClick={() => setActiveTab(tab.key)}
+                    className={`flex items-center gap-1.5 px-4 py-3 font-label text-[10px] uppercase tracking-widest border-b-2 -mb-px transition-colors ${
+                      activeTab === tab.key ? "border-primary text-primary" : "border-transparent text-on-surface-variant hover:text-on-surface"
+                    }`}>
+                    <Icon name={tab.icon} size={14} /> {tab.label}
+                  </button>
+                ))}
               </div>
 
               <div className="p-4 flex flex-col gap-3">
-                {/* Inline add/edit form */}
                 {showRlsForm && (
-                  <div className="bg-surface-container-low border border-outline-variant/15 p-4 mb-2">
-                    <h4 className="font-label text-xs uppercase tracking-widest text-on-surface-variant mb-3">
-                      {editingRlsId ? "Edit RLS Rule" : "New RLS Rule"}
-                    </h4>
-                    <div className="grid grid-cols-2 gap-3 mb-3">
-                      <div>
-                        <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Rule Name</label>
-                        <input
-                          type="text"
-                          value={rlsForm.name}
-                          onChange={(e) => setRlsForm((p) => ({ ...p, name: e.target.value }))}
-                          className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
-                          placeholder="e.g. Region Filter"
-                        />
+                  <div className="border border-outline-variant/15">
+                    <div className="px-4 py-2 bg-surface-container-low border-b border-outline-variant/15">
+                      <span className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
+                        {editingRlsId ? "Edit RLS Rule" : "New RLS Rule"}
+                      </span>
+                    </div>
+
+                    {/* Visual tab content */}
+                    {activeTab === "visual" && (
+                      <div className="p-4">
+                        <div className="grid grid-cols-2 gap-3 mb-3">
+                          <div>
+                            <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Rule Name</label>
+                            <input type="text" value={rlsForm.name}
+                              onChange={(e) => setRlsForm((p) => ({ ...p, name: e.target.value }))}
+                              className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
+                              placeholder="e.g. Region Filter" />
+                          </div>
+                          <div>
+                            <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Entity</label>
+                            <select value={rlsForm.entity}
+                              onChange={(e) => setRlsForm((p) => ({ ...p, entity: e.target.value }))}
+                              className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors">
+                              <option value="">Select entity...</option>
+                              {entityNames.map((e) => <option key={e} value={e}>{e}</option>)}
+                            </select>
+                          </div>
+                        </div>
+                        <div className="mb-3">
+                          <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">SQL Condition</label>
+                          <textarea value={rlsForm.condition}
+                            onChange={(e) => setRlsForm((p) => ({ ...p, condition: e.target.value }))}
+                            className="w-full bg-surface-container-lowest font-mono text-sm p-2 border-b-2 border-outline focus:border-primary text-on-surface outline-none transition-colors min-h-[60px]"
+                            placeholder="e.g. region = CURRENT_USER_REGION()" />
+                        </div>
+                        <div className="mb-4">
+                          <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Roles (comma-separated)</label>
+                          <input type="text" value={rlsForm.roles}
+                            onChange={(e) => setRlsForm((p) => ({ ...p, roles: e.target.value }))}
+                            className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
+                            placeholder="e.g. Analyst, Viewer" />
+                        </div>
                       </div>
-                      <div>
-                        <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Entity</label>
-                        <select
-                          value={rlsForm.entity}
-                          onChange={(e) => setRlsForm((p) => ({ ...p, entity: e.target.value }))}
-                          className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
-                        >
-                          <option value="">Select entity...</option>
-                          {MOCK_ENTITIES.map((e) => <option key={e} value={e}>{e}</option>)}
-                        </select>
+                    )}
+
+                    {/* SQL tab: full-size condition editor */}
+                    {activeTab === "sql" && (
+                      <div className="p-4">
+                        <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-2">SQL Condition</label>
+                        <div className="flex">
+                          <div className="bg-[#252526] text-[#858585] text-right select-none py-3 px-3 font-mono text-sm leading-6 shrink-0">
+                            {[1,2,3,4,5,6,7,8].map((n) => <div key={n}>{n}</div>)}
+                          </div>
+                          <textarea value={rlsForm.condition}
+                            onChange={(e) => setRlsForm((p) => ({ ...p, condition: e.target.value }))}
+                            placeholder={"-- e.g.\nregion = CURRENT_USER_REGION()\n-- OR\nuser_id = SESSION_USER_ID()"}
+                            className="flex-1 bg-[#1E1E1E] text-[#cdd6f4] font-mono text-sm p-3 outline-none min-h-[200px] border-0 resize-none leading-6"
+                            spellCheck={false} />
+                        </div>
                       </div>
-                    </div>
-                    <div className="mb-3">
-                      <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">SQL Condition</label>
-                      <textarea
-                        value={rlsForm.condition}
-                        onChange={(e) => setRlsForm((p) => ({ ...p, condition: e.target.value }))}
-                        className="w-full bg-surface-container-lowest font-mono text-sm p-2 border-b-2 border-outline focus:border-primary text-on-surface outline-none transition-colors min-h-[60px]"
-                        placeholder="e.g. region = CURRENT_USER_REGION()"
-                      />
-                    </div>
-                    <div className="mb-4">
-                      <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Roles (comma-separated)</label>
-                      <input
-                        type="text"
-                        value={rlsForm.roles}
-                        onChange={(e) => setRlsForm((p) => ({ ...p, roles: e.target.value }))}
-                        className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
-                        placeholder="e.g. Analyst, Viewer"
-                      />
-                    </div>
-                    <div className="flex gap-2">
+                    )}
+
+                    {/* AI tab */}
+                    {activeTab === "ai" && (
+                      <div className="p-4">
+                        <div className="flex flex-col gap-4">
+                          <div className="flex items-center gap-2">
+                            <Icon name="auto_awesome" size={16} className="text-primary" />
+                            <span className="font-label text-sm uppercase tracking-widest text-on-surface">AI Assistant</span>
+                          </div>
+                          <p className="font-body text-sm text-on-surface-variant">Describe the security rule in plain English and let AI generate the SQL condition.</p>
+                          <textarea placeholder="e.g. Only show rows where the region matches the current user's region..."
+                            className="w-full bg-surface-container-lowest border-b-2 border-outline focus:border-primary font-body text-sm p-3 outline-none min-h-[100px] resize-none transition-colors" />
+                          <button type="button" className="self-start flex items-center gap-2 px-4 py-2 bg-primary text-on-primary font-label text-xs uppercase tracking-wider">
+                            <Icon name="auto_awesome" size={14} /> Generate
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex gap-2 px-4 pb-4">
                       <button type="button" onClick={handleSaveRls} className="bg-primary text-on-primary font-label text-sm uppercase tracking-widest font-bold px-5 py-2 shadow-[2px_2px_0px_0px_rgba(196,197,216,0.3)]">
                         {editingRlsId ? "Update" : "Save"} Rule
                       </button>
@@ -262,9 +259,14 @@ export default function SemanticWizardSecurityPage() {
                           Applied to: {rule.entity}
                         </span>
                       </div>
-                      <button type="button" onClick={() => handleDeleteRls(rule.id)} className="text-on-surface-variant hover:text-error p-1 transition-colors">
-                        <Icon name="delete" size={16} />
-                      </button>
+                      <div className="flex items-center gap-1">
+                        <button type="button" onClick={() => handleEditRls(rule)} className="text-on-surface-variant hover:text-primary p-1 transition-colors">
+                          <Icon name="edit" size={16} />
+                        </button>
+                        <button type="button" onClick={() => handleDeleteRls(rule.id)} className="text-on-surface-variant hover:text-error p-1 transition-colors">
+                          <Icon name="delete" size={16} />
+                        </button>
+                      </div>
                     </div>
                     <div className="bg-surface-container-low border-l-2 border-primary p-3 mb-2">
                       <code className="font-mono text-xs text-on-surface">{rule.condition}</code>
@@ -286,197 +288,25 @@ export default function SemanticWizardSecurityPage() {
               </div>
             </div>
 
-            {/* ── Role Assignments (col-span-1) ── */}
-            <div className="lg:col-span-1 bg-surface-container-lowest border border-outline-variant/15 shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
-              <div className="p-4 border-b border-outline-variant/15 flex items-center gap-2">
-                <Icon name="badge" size={18} className="text-primary" />
-                <h3 className="font-label text-sm uppercase tracking-widest font-bold text-on-surface">
-                  Role Assignments
-                </h3>
-              </div>
-              <div className="p-4">
-                <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-2">Select Role</label>
-                <select
-                  value={selectedRole}
-                  onChange={(e) => setSelectedRole(e.target.value)}
-                  className="w-full appearance-none bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors mb-4"
-                >
-                  <option value="">Choose role...</option>
-                  {MOCK_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
-                </select>
-
-                {selectedRole && (
-                  <div>
-                    <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-3">Entity Access</label>
-                    <div className="flex flex-col gap-2">
-                      {MOCK_ENTITIES.map((entity) => (
-                        <label key={entity} className="flex items-center gap-3 p-2 hover:bg-surface-container-low transition-colors cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={entityAccess[entity] ?? false}
-                            onChange={() => toggleEntityAccess(entity)}
-                            className="w-4 h-4 accent-primary"
-                          />
-                          <span className="font-body text-sm text-on-surface">{entity}</span>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {!selectedRole && (
-                  <div className="text-center py-6">
-                    <Icon name="person" size={28} className="text-on-surface-variant/40 mb-2 mx-auto" />
-                    <p className="font-body text-xs text-on-surface-variant">Select a role to configure access</p>
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  className="w-full mt-4 border border-outline-variant/15 text-on-surface font-label text-sm uppercase tracking-widest px-4 py-2 hover:bg-surface-container-low transition-colors text-center"
-                >
-                  Manage Roles
-                </button>
-              </div>
-            </div>
-
-            {/* ── Column-Level Masking (col-span-3) ── */}
-            <div className="lg:col-span-3 bg-surface-container-lowest border border-outline-variant/15 shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
-              <div className="p-4 border-b border-outline-variant/15 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Icon name="visibility_off" size={18} className="text-primary" />
-                  <h3 className="font-label text-sm uppercase tracking-widest font-bold text-on-surface">
-                    Column-Level Masking
-                  </h3>
-                </div>
-                <div className="flex items-center gap-3">
-                  <div className="relative">
-                    <Icon name="search" size={16} className="absolute left-2 top-1/2 -translate-y-1/2 text-on-surface-variant" />
-                    <input
-                      type="text"
-                      value={maskingSearch}
-                      onChange={(e) => setMaskingSearch(e.target.value)}
-                      placeholder="Search columns..."
-                      className="bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm pl-8 pr-2 py-1.5 outline-none transition-colors"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => { resetMaskingForm(); setShowMaskingForm(true); }}
-                    className="bg-primary text-on-primary font-label text-sm uppercase tracking-widest font-bold px-3 py-1.5 shadow-[2px_2px_0px_0px_rgba(196,197,216,0.3)] flex items-center gap-1"
-                  >
-                    <Icon name="add" size={16} /> Add Masking
-                  </button>
-                </div>
-              </div>
-
-              {/* Inline add form */}
-              {showMaskingForm && (
-                <div className="p-4 bg-surface-container-low border-b border-outline-variant/15">
-                  <h4 className="font-label text-xs uppercase tracking-widest text-on-surface-variant mb-3">
-                    {editingMaskingId ? "Edit Masking Rule" : "New Masking Rule"}
-                  </h4>
-                  <div className="grid grid-cols-5 gap-3 mb-4">
-                    <div>
-                      <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Column</label>
-                      <input type="text" value={maskingForm.column} onChange={(e) => setMaskingForm((p) => ({ ...p, column: e.target.value }))}
-                        className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors" placeholder="Column name" />
-                    </div>
-                    <div>
-                      <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Entity</label>
-                      <select value={maskingForm.entity} onChange={(e) => setMaskingForm((p) => ({ ...p, entity: e.target.value }))}
-                        className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors">
-                        <option value="">Entity...</option>
-                        {MOCK_ENTITIES.map((e) => <option key={e} value={e}>{e}</option>)}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Data Type</label>
-                      <select value={maskingForm.dataType} onChange={(e) => setMaskingForm((p) => ({ ...p, dataType: e.target.value }))}
-                        className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors">
-                        <option value="">Type...</option>
-                        {MOCK_DATA_TYPES.map((d) => <option key={d} value={d}>{d}</option>)}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Pattern</label>
-                      <select value={maskingForm.pattern} onChange={(e) => setMaskingForm((p) => ({ ...p, pattern: e.target.value }))}
-                        className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors">
-                        <option value="">Pattern...</option>
-                        {MASKING_PATTERNS.map((p) => <option key={p} value={p}>{p}</option>)}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Exempt Roles</label>
-                      <input type="text" value={maskingForm.exemptRoles} onChange={(e) => setMaskingForm((p) => ({ ...p, exemptRoles: e.target.value }))}
-                        className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors" placeholder="e.g. Admin" />
-                    </div>
-                  </div>
-                  <div className="flex gap-2">
-                    <button type="button" onClick={handleSaveMasking} className="bg-primary text-on-primary font-label text-sm uppercase tracking-widest font-bold px-5 py-2 shadow-[2px_2px_0px_0px_rgba(196,197,216,0.3)]">
-                      {editingMaskingId ? "Update" : "Save"} Masking
-                    </button>
-                    <button type="button" onClick={resetMaskingForm} className="border border-outline-variant/15 text-on-surface font-label text-sm uppercase tracking-widest px-4 py-2 hover:bg-surface-container-low transition-colors">
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Masking table */}
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead>
-                    <tr className="border-b border-outline-variant/15">
-                      <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Entity.Column</th>
-                      <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Data Type</th>
-                      <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Masking Pattern</th>
-                      <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Exempt Roles</th>
-                      <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredMasking.map((m, idx) => (
-                      <tr key={m.id} className={`border-b border-outline-variant/10 hover:bg-surface-container-low transition-colors ${idx % 2 === 1 ? "bg-surface-container-low/50" : ""}`}>
-                        <td className="p-3 font-semibold text-sm text-on-surface">{m.entity}.{m.column}</td>
-                        <td className="p-3 font-body text-sm text-on-surface-variant">{m.dataType}</td>
-                        <td className="p-3">
-                          <select
-                            value={m.pattern}
-                            onChange={(e) => updateMasking(id, m.id, { pattern: e.target.value })}
-                            className="appearance-none bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-1 outline-none transition-colors"
-                          >
-                            {MASKING_PATTERNS.map((p) => <option key={p} value={p}>{p}</option>)}
-                          </select>
-                        </td>
-                        <td className="p-3 font-body text-sm text-on-surface-variant">{m.exemptRoles}</td>
-                        <td className="p-3">
-                          <div className="flex gap-1">
-                            <button type="button" onClick={() => handleEditMasking(m)} className="text-on-surface-variant hover:text-primary p-1 transition-colors">
-                              <Icon name="edit" size={16} />
-                            </button>
-                            <button type="button" onClick={() => handleDeleteMasking(m.id)} className="text-on-surface-variant hover:text-error p-1 transition-colors">
-                              <Icon name="delete" size={16} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                    {filteredMasking.length === 0 && (
-                      <tr>
-                        <td colSpan={5} className="p-8 text-center">
-                          <Icon name="visibility_off" size={32} className="text-on-surface-variant/40 mb-2 mx-auto" />
-                          <p className="font-body text-xs text-on-surface-variant">No masking rules defined</p>
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+            <div className="flex justify-end gap-4 pt-6 border-t border-outline-variant/15">
+              <button
+                type="button"
+                className="px-6 py-2 border border-outline-variant bg-transparent text-on-surface font-label text-sm uppercase tracking-wider hover:bg-surface-container-low transition-colors"
+              >
+                Discard Changes
+              </button>
+              <button
+                type="button"
+                className="px-8 py-2 bg-primary text-on-primary font-label text-sm uppercase tracking-wider shadow-[4px_4px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-1 hover:translate-y-1 active:translate-x-1 active:translate-y-1 transition-all"
+              >
+                Save &amp; Apply
+              </button>
             </div>
           </div>
+          )}
         </div>
       </div>
     </div>
+    
   );
 }

@@ -11,26 +11,13 @@ import {
 } from "@/stores/semantic-model-store";
 import { SemanticWizardStepper } from "@/components/semantic-architect/semantic-wizard-stepper";
 
-const CARDINALITIES: Cardinality[] = ["1:1", "1:N", "N:1", "N:M"];
-const JOIN_TYPES: { value: JoinType; label: string; icon: string }[] = [
-  { value: "inner", label: "Inner Join", icon: "join_inner" },
-  { value: "left", label: "Left Join", icon: "join_left" },
-  { value: "right", label: "Right Join", icon: "join_right" },
-];
+// ── Constants ──────────────────────────────────────────────────────────────────
+const CARDINALITY_CYCLE: Cardinality[] = ["1:1", "1:N", "N:1", "N:M"];
 
-const FALLBACK_ENTITIES = [
-  { name: "Patient", icon: "person", columns: [
-    { name: "patient_id", type: "PK" }, { name: "first_name", type: "VARCHAR" }, { name: "date_of_birth", type: "DATE" },
-  ]},
-  { name: "Encounter", icon: "medical_services", columns: [
-    { name: "encounter_id", type: "PK" }, { name: "patient_id", type: "FK" }, { name: "encounter_date", type: "DATETIME" },
-  ]},
-  { name: "Provider", icon: "badge", columns: [
-    { name: "provider_id", type: "PK" }, { name: "provider_name", type: "VARCHAR" }, { name: "specialty_id", type: "FK" },
-  ]},
-  { name: "Location", icon: "location_on", columns: [
-    { name: "location_id", type: "PK" }, { name: "location_name", type: "VARCHAR" }, { name: "region", type: "VARCHAR" },
-  ]},
+const JOIN_TYPES: { value: JoinType; label: string; icon: string; desc: string }[] = [
+  { value: "inner", label: "Inner", icon: "join_inner", desc: "Only matching rows" },
+  { value: "left",  label: "Left",  icon: "join_left",  desc: "All source rows" },
+  { value: "right", label: "Right", icon: "join_right", desc: "All target rows" },
 ];
 
 const emptyForm = {
@@ -42,6 +29,287 @@ const emptyForm = {
   joinType: "inner" as JoinType,
 };
 
+// ── Column type helper ────────────────────────────────────────────────────────
+function colType(col: string, idx: number) {
+  if (idx === 0) return "PK";
+  if (col.endsWith("_id")) return "FK";
+  if (col.includes("date") || col.includes("_at")) return "DATE";
+  return "TEXT";
+}
+
+// ── EntityColumn component ────────────────────────────────────────────────────
+interface ColRowProps {
+  col: { name: string; type: string };
+  side: "source" | "target";
+  isSelected: boolean;
+  onClick: () => void;
+}
+function ColRow({ col, side, isSelected, onClick }: ColRowProps) {
+  const isPK = col.type === "PK";
+  const isFK = col.type === "FK";
+  const isDate = col.type === "DATE";
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`w-full flex items-center gap-2 px-3 py-2 border-b border-outline-variant/10 transition-all text-left group relative
+        ${isSelected
+          ? "bg-primary/10 border-l-2 border-l-primary"
+          : "hover:bg-surface-container-low"
+        }`}
+    >
+      {/* Left indicator (target side) */}
+      {side === "target" && isSelected && (
+        <span className="absolute -left-2 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-primary ring-2 ring-primary/30" />
+      )}
+
+      {/* Column type icon */}
+      {isPK ? (
+        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" className="shrink-0">
+          <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"
+            stroke="#f59e0b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      ) : isFK ? (
+        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" className="shrink-0">
+          <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" stroke="#3b82f6" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" stroke="#3b82f6" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      ) : isDate ? (
+        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" className="shrink-0">
+          <rect x="3" y="4" width="18" height="18" rx="2" stroke="#38bdf8" strokeWidth="2" />
+          <line x1="3" y1="10" x2="21" y2="10" stroke="#38bdf8" strokeWidth="2" />
+        </svg>
+      ) : (
+        <div className="w-2 h-2 rounded-full border border-gray-300 shrink-0" />
+      )}
+
+      <span className={`font-mono text-xs flex-1 truncate ${
+        isSelected ? "text-primary font-semibold" : isPK ? "text-amber-600 font-medium" : isFK ? "text-blue-600" : "text-gray-600"
+      }`}>
+        {col.name}
+      </span>
+
+      <span className={`font-mono text-[9px] font-bold shrink-0 ${
+        isPK ? "text-amber-500" : isFK ? "text-blue-400" : "text-gray-300"
+      }`}>
+        {isPK ? "PK" : isFK ? "FK" : ""}
+      </span>
+
+      {/* Right indicator (source side) */}
+      {side === "source" && isSelected && (
+        <span className="absolute -right-2 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-primary ring-2 ring-primary/30" />
+      )}
+    </button>
+  );
+}
+
+// ── EntityCard component ──────────────────────────────────────────────────────
+interface EntityCardProps {
+  side: "source" | "target";
+  entityName: string;
+  selectedCol: string;
+  entities: string[];
+  columns: { name: string; type: string }[];
+  onSelectEntity: (name: string) => void;
+  onSelectCol: (col: string) => void;
+}
+function EntityCard({ side, entityName, selectedCol, entities, columns, onSelectEntity, onSelectCol }: EntityCardProps) {
+  const [open, setOpen] = useState(false);
+  const isSource = side === "source";
+  const accent = isSource ? "border-primary" : "border-secondary";
+  const accentBg = isSource ? "bg-primary" : "bg-secondary";
+  const accentText = isSource ? "text-primary" : "text-secondary";
+
+  return (
+    <div className={`flex-1 flex flex-col border-2 ${entityName ? accent : "border-outline-variant/30"} bg-white transition-all`}>
+      {/* Side label — inline strip, never clipped */}
+      <div className={`${accentBg} text-white px-3 py-1 font-label text-[9px] uppercase tracking-widest shrink-0`}>
+        {isSource ? "Source Entity" : "Target Entity"}
+      </div>
+
+      {/* Entity selector header */}
+      <div className="relative">
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          className="w-full flex items-center gap-3 px-4 py-3 bg-gray-50 border-b border-outline-variant/15 hover:bg-gray-100 transition-colors"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" className={`shrink-0 ${accentText}`}>
+            <rect x="3" y="3" width="18" height="18" rx="1" stroke="currentColor" strokeWidth="2" fill="none" />
+            <line x1="3" y1="9" x2="21" y2="9" stroke="currentColor" strokeWidth="2" />
+            <line x1="3" y1="15" x2="21" y2="15" stroke="currentColor" strokeWidth="2" />
+            <line x1="9" y1="9" x2="9" y2="21" stroke="currentColor" strokeWidth="2" />
+          </svg>
+          <span className={`font-bold text-sm flex-1 text-left ${entityName ? "text-gray-900" : "text-gray-400"}`}>
+            {entityName || "Select entity…"}
+          </span>
+          <Icon name={open ? "expand_less" : "expand_more"} size={16} className="text-gray-400 shrink-0" />
+        </button>
+
+        {/* Dropdown */}
+        {open && (
+          <div className="absolute top-full left-0 right-0 bg-white border border-outline-variant/30 shadow-lg z-30 max-h-48 overflow-y-auto">
+            {entities.map((e) => (
+              <button
+                key={e}
+                type="button"
+                onClick={() => { onSelectEntity(e); setOpen(false); }}
+                className={`w-full text-left px-4 py-2.5 font-mono text-xs hover:bg-primary/5 transition-colors ${e === entityName ? "bg-primary/10 text-primary font-bold" : "text-gray-700"}`}
+              >
+                {e}
+              </button>
+            ))}
+            {entities.length === 0 && (
+              <div className="px-4 py-3 text-xs text-gray-400">No entities — complete Step 1 first</div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Columns */}
+      <div className="flex-1 overflow-y-auto overflow-x-hidden">
+        {entityName && columns.length > 0 ? (
+          <div className="flex flex-col">
+            <div className="px-3 py-1.5 bg-gray-50 border-b border-outline-variant/10 font-label text-[9px] uppercase tracking-widest text-gray-400 flex items-center justify-between">
+              <span>{columns.length} columns</span>
+              <span className={`${accentText} text-[9px]`}>click to set {isSource ? "PK" : "FK"}</span>
+            </div>
+            {columns.map((col) => (
+              <ColRow
+                key={col.name}
+                col={col}
+                side={side}
+                isSelected={selectedCol === col.name}
+                onClick={() => onSelectCol(selectedCol === col.name ? "" : col.name)}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="flex flex-col items-center justify-center py-12 text-center px-4">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" className="text-gray-200 mb-3">
+              <rect x="3" y="3" width="18" height="18" rx="1" stroke="currentColor" strokeWidth="1.5" fill="none" />
+              <line x1="3" y1="9" x2="21" y2="9" stroke="currentColor" strokeWidth="1.5" />
+              <line x1="3" y1="15" x2="21" y2="15" stroke="currentColor" strokeWidth="1.5" />
+              <line x1="9" y1="9" x2="9" y2="21" stroke="currentColor" strokeWidth="1.5" />
+            </svg>
+            <p className="text-gray-300 text-xs">
+              {entityName ? "No columns found" : "Select an entity above"}
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── ConnectorPanel component ──────────────────────────────────────────────────
+interface ConnectorPanelProps {
+  cardinality: Cardinality;
+  joinType: JoinType;
+  primaryKey: string;
+  foreignKey: string;
+  sourceName: string;
+  targetName: string;
+  onCycleCardinality: () => void;
+  onSetJoinType: (jt: JoinType) => void;
+}
+function ConnectorPanel({ cardinality, joinType, primaryKey, foreignKey, sourceName, targetName, onCycleCardinality, onSetJoinType }: ConnectorPanelProps) {
+  const hasMapping = primaryKey && foreignKey;
+  const [parts0, parts1] = cardinality.split(":") as [string, string];
+
+  return (
+    <div className="flex flex-col items-center justify-center gap-3 shrink-0 w-44 px-2 relative select-none">
+      {/* Key mapping display */}
+      <div className="w-full text-center">
+        {hasMapping ? (
+          <div className="flex items-center justify-center gap-1 text-[10px] font-mono">
+            <span className="bg-primary/10 text-primary px-1.5 py-0.5 border border-primary/20 truncate max-w-[56px]" title={primaryKey}>{primaryKey}</span>
+            <span className="text-gray-400">→</span>
+            <span className="bg-secondary/10 text-secondary px-1.5 py-0.5 border border-secondary/20 truncate max-w-[56px]" title={foreignKey}>{foreignKey}</span>
+          </div>
+        ) : (
+          <p className="text-[9px] text-gray-400 uppercase tracking-wider">
+            {!primaryKey && !foreignKey ? "Click columns to map keys" : !primaryKey ? "Pick source key" : "Pick target key"}
+          </p>
+        )}
+      </div>
+
+      {/* Horizontal line + cardinality badge */}
+      <div className="w-full relative flex items-center justify-center" style={{ height: 40 }}>
+        {/* Left arm */}
+        <div className={`absolute left-0 top-1/2 -translate-y-1/2 h-0.5 ${hasMapping ? "bg-primary" : "bg-gray-200"}`} style={{ width: "calc(50% - 28px)" }} />
+
+        {/* Cardinality badge — click to cycle */}
+        <button
+          type="button"
+          onClick={onCycleCardinality}
+          title="Click to change cardinality"
+          className={`z-10 flex items-center gap-0.5 px-2.5 py-1.5 border-2 font-mono font-bold text-sm transition-all hover:scale-105 active:scale-95
+            ${hasMapping
+              ? "bg-white border-primary text-primary shadow-[2px_2px_0px_0px_rgba(99,102,241,0.2)]"
+              : "bg-white border-gray-200 text-gray-400"
+            }`}
+        >
+          <span className={parts0 === "N" ? "text-purple-500" : "text-primary"}>{parts0}</span>
+          <span className="text-gray-300 mx-0.5">:</span>
+          <span className={parts1 === "N" || parts1 === "M" ? "text-purple-500" : "text-primary"}>{parts1}</span>
+        </button>
+
+        {/* Right arm with arrow */}
+        <div className={`absolute right-0 top-1/2 -translate-y-1/2 h-0.5 ${hasMapping ? "bg-primary" : "bg-gray-200"}`} style={{ width: "calc(50% - 28px)" }}>
+          {/* Arrowhead */}
+          <div className={`absolute right-0 top-1/2 -translate-y-1/2 w-0 h-0
+            border-t-[4px] border-t-transparent
+            border-b-[4px] border-b-transparent
+            border-l-[7px] ${hasMapping ? "border-l-primary" : "border-l-gray-200"}`} />
+        </div>
+      </div>
+
+      {/* Hint: click to cycle */}
+      <p className="text-[8px] text-gray-400 uppercase tracking-wider -mt-1">↑ click to cycle</p>
+
+      {/* Join type selector */}
+      <div className="w-full flex flex-col gap-1">
+        <p className="text-[8px] text-gray-400 uppercase tracking-wider text-center mb-0.5">Join Type</p>
+        {JOIN_TYPES.map((jt) => (
+          <button
+            key={jt.value}
+            type="button"
+            onClick={() => onSetJoinType(jt.value)}
+            title={jt.desc}
+            className={`w-full flex items-center gap-1.5 px-2 py-1 text-[10px] font-label uppercase tracking-wider transition-all border
+              ${joinType === jt.value
+                ? "bg-primary/10 border-primary/30 text-primary font-bold"
+                : "border-gray-100 text-gray-400 hover:border-gray-200 hover:text-gray-600"
+              }`}
+          >
+            <Icon name={jt.icon} size={12} />
+            {jt.label}
+            {joinType === jt.value && <span className="ml-auto text-[8px]">✓</span>}
+          </button>
+        ))}
+      </div>
+
+      {/* Key mapping hint */}
+      {hasMapping && (
+        <div className="w-full text-center text-[8px] text-gray-400 border-t border-gray-100 pt-2">
+          <span className="text-gray-500 font-medium">{sourceName || "src"}</span>
+          <span className="text-gray-300 mx-1">·</span>
+          <span className="text-primary">{primaryKey}</span>
+          <br />
+          <span className="text-gray-300">joins</span>
+          <br />
+          <span className="text-gray-500 font-medium">{targetName || "tgt"}</span>
+          <span className="text-gray-300 mx-1">·</span>
+          <span className="text-secondary">{foreignKey}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Main Page ─────────────────────────────────────────────────────────────────
 export default function SemanticWizardRelationsPage() {
   const wizardModelId = useSemanticModelStore((s) => s.wizardModelId);
   const wizardActive = useSemanticModelStore((s) => s.wizardActive);
@@ -76,33 +344,19 @@ export default function SemanticWizardRelationsPage() {
   const relations: Relation[] = modelRelations[id] ?? [];
   const tables: SemanticTable[] = modelTables[id] ?? [];
 
-  // Build entity list from tables or fallback
+  // Build entity data from Step 1 tables
   const entities = useMemo(() => {
-    if (tables.length > 0) {
-      return tables.map((t) => ({
-        name: t.name,
-        icon: "table_chart",
-        columns: [
-          { name: `${t.name}_id`, type: "PK" },
-          { name: `${t.name}_name`, type: "VARCHAR" },
-          { name: "created_at", type: "DATETIME" },
-        ],
-      }));
-    }
-    return FALLBACK_ENTITIES;
+    return tables.map((t) => ({
+      name: t.name,
+      columns: (t.columns && t.columns.length > 0 ? t.columns : [`${t.name}_id`, "name", "created_at"]).map((col, i) => ({
+        name: col,
+        type: colType(col, i),
+      })),
+    }));
   }, [tables]);
 
   const entityNames = entities.map((e) => e.name);
-
-  // Get columns for a given entity
-  const getEntityColumns = (name: string) =>
-    entities.find((e) => e.name === name)?.columns ?? [];
-
-  const getEntityIcon = (name: string) =>
-    entities.find((e) => e.name === name)?.icon ?? "table_chart";
-
-  const sourceEntity = entities.find((e) => e.name === form.sourceEntity);
-  const targetEntity = entities.find((e) => e.name === form.targetEntity);
+  const getColumns = (name: string) => entities.find((e) => e.name === name)?.columns ?? [];
 
   const resetForm = useCallback(() => {
     setForm(emptyForm);
@@ -110,17 +364,10 @@ export default function SemanticWizardRelationsPage() {
     setIsAdding(false);
   }, []);
 
-  const handleSelect = useCallback((relation: Relation) => {
-    setSelectedId(relation.id);
+  const handleSelectRelation = useCallback((rel: Relation) => {
+    setSelectedId(rel.id);
     setIsAdding(false);
-    setForm({
-      sourceEntity: relation.sourceEntity,
-      targetEntity: relation.targetEntity,
-      cardinality: relation.cardinality,
-      primaryKey: relation.primaryKey,
-      foreignKey: relation.foreignKey,
-      joinType: relation.joinType,
-    });
+    setForm({ sourceEntity: rel.sourceEntity, targetEntity: rel.targetEntity, cardinality: rel.cardinality, primaryKey: rel.primaryKey, foreignKey: rel.foreignKey, joinType: rel.joinType });
   }, []);
 
   const handleAdd = useCallback(() => {
@@ -144,288 +391,199 @@ export default function SemanticWizardRelationsPage() {
     if (selectedId === relId) resetForm();
   }, [id, selectedId, removeRelation, resetForm]);
 
+  const cycleCardinality = useCallback(() => {
+    setForm((p) => {
+      const idx = CARDINALITY_CYCLE.indexOf(p.cardinality);
+      return { ...p, cardinality: CARDINALITY_CYCLE[(idx + 1) % CARDINALITY_CYCLE.length] };
+    });
+  }, []);
+
+  const canSave = form.sourceEntity && form.targetEntity && form.primaryKey && form.foreignKey;
+
   if (!model) return <div className="p-8 text-on-surface-variant">Loading...</div>;
 
   const showEditor = isAdding || selectedId !== null;
 
   return (
-    <div className="flex flex-col h-[calc(100vh-var(--topbar-height))] overflow-hidden">
-      <div className="px-8 pt-4 shrink-0">
+    <div className="flex flex-col h-[calc(100vh-var(--topbar-height))] overflow-hidden -mx-[var(--content-padding)] -mb-[var(--content-padding)]">
+      <div className="shrink-0">
         <SemanticWizardStepper currentStep={3} />
       </div>
+
       <div className="flex-1 flex overflow-hidden">
-        {/* Relationships Sidebar */}
-        <aside className="w-72 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
-          <div className="p-6 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
-            <h2 className="font-headline text-lg font-bold mb-4 text-on-surface">Active Relationships</h2>
-            <button type="button" onClick={handleAdd}
-              className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-sm uppercase tracking-wider">
-              <Icon name="add" size={18} />
-              Add Relationship
+        {/* Sidebar — relationship list */}
+        <aside className="w-64 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
+          <div className="p-4 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
+            <h2 className="font-headline text-base font-bold mb-3 text-on-surface">Relationships</h2>
+            <button
+              type="button"
+              onClick={handleAdd}
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-xs uppercase tracking-wider"
+            >
+              <Icon name="add" size={16} /> Add Relationship
             </button>
           </div>
-          <div className="flex flex-col p-4 gap-2">
+
+          <div className="flex flex-col p-3 gap-1.5">
             {relations.map((r) => {
               const isActive = selectedId === r.id;
               return (
-                <button key={r.id} type="button" onClick={() => handleSelect(r)}
-                  className={`flex flex-col text-left p-4 cursor-pointer relative transition-colors ${
-                    isActive
-                      ? "border border-primary bg-primary/5"
-                      : "border border-outline-variant/30 hover:border-outline-variant hover:bg-surface-container-low"
-                  }`}>
-                  {isActive && <div className="absolute left-0 top-0 bottom-0 w-1 bg-primary" />}
-                  <div className="flex justify-between items-center mb-1">
-                    <span className={`font-headline ${isActive ? "font-bold" : "font-medium"} text-on-surface`}>
-                      {r.sourceEntity} <Icon name="arrow_forward" size={14} className="inline align-middle text-outline" /> {r.targetEntity}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-label text-[10px] uppercase bg-surface-container-high px-1.5 py-0.5 text-on-surface-variant border border-outline-variant/30">
-                      {r.cardinality}
-                    </span>
-                    <span className="font-body text-xs text-on-surface-variant capitalize">{r.joinType} Join</span>
-                  </div>
-                </button>
+                <div
+                  key={r.id}
+                  className={`flex items-start gap-2 p-3 cursor-pointer relative transition-colors border ${
+                    isActive ? "border-primary/40 bg-primary/5" : "border-outline-variant/20 hover:bg-surface-container-low"
+                  }`}
+                >
+                  {isActive && <div className="absolute left-0 top-0 bottom-0 w-0.5 bg-primary" />}
+                  <button type="button" className="flex-1 text-left min-w-0" onClick={() => handleSelectRelation(r)}>
+                    <div className="font-mono text-xs font-semibold text-on-surface truncate">
+                      {r.sourceEntity}
+                      <span className="text-gray-300 mx-1">→</span>
+                      {r.targetEntity}
+                    </div>
+                    <div className="flex items-center gap-1.5 mt-1">
+                      <span className="font-mono text-[9px] bg-primary/10 text-primary px-1 py-0.5 border border-primary/20">{r.cardinality}</span>
+                      <span className="font-label text-[9px] uppercase text-gray-400">{r.joinType}</span>
+                      {r.primaryKey && r.foreignKey && (
+                        <span className="font-mono text-[8px] text-gray-400">{r.primaryKey}·{r.foreignKey}</span>
+                      )}
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(r.id)}
+                    className="text-gray-300 hover:text-red-400 transition-colors p-0.5 shrink-0"
+                  >
+                    <Icon name="close" size={12} />
+                  </button>
+                </div>
               );
             })}
+
             {relations.length === 0 && (
-              <div className="p-8 text-center">
-                <Icon name="account_tree" size={32} className="text-on-surface-variant/40 mb-2 mx-auto" />
-                <p className="font-body text-xs text-on-surface-variant">No relationships defined yet</p>
+              <div className="py-8 text-center">
+                <Icon name="account_tree" size={28} className="text-on-surface-variant/30 mb-2 mx-auto" />
+                <p className="font-body text-xs text-on-surface-variant">No relationships yet</p>
               </div>
             )}
           </div>
         </aside>
 
-        {/* Workspace Canvas */}
-        <div className="flex-1 overflow-y-auto">
+        {/* Main canvas */}
+        <div className="flex-1 overflow-y-auto bg-[#FAFAFC]">
           {showEditor ? (
-            <div className="p-8 md:p-12 max-w-5xl mx-auto w-full flex flex-col gap-12">
-              {/* Entity Relationship Visualizer */}
-              <section className="bg-surface-container-lowest p-8 border border-outline-variant/15 shadow-[8px_8px_0px_0px_rgba(196,197,216,0.15)] flex flex-col md:flex-row items-stretch justify-between gap-8">
-                {/* Source Entity */}
-                <div className="flex-1 w-full border border-outline-variant/30 bg-surface-container-low p-6 relative">
-                  <div className="absolute -top-3 left-4 bg-primary text-on-primary px-2 py-0.5 font-label text-[10px] uppercase tracking-widest">
-                    Source Entity
-                  </div>
-                  {sourceEntity ? (
-                    <>
-                      <div className="flex items-center gap-3 mb-4">
-                        <div className="w-8 h-8 bg-primary/10 text-primary flex items-center justify-center">
-                          <Icon name={sourceEntity.icon} size={18} />
-                        </div>
-                        <h3 className="font-headline text-xl font-bold">{sourceEntity.name}</h3>
-                      </div>
-                      <div className="flex flex-col gap-0">
-                        {sourceEntity.columns.map((col) => {
-                          const isPK = col.type === "PK";
-                          const isFK = col.name === form.foreignKey;
-                          return (
-                            <div key={col.name} className={`flex justify-between items-center py-2 border-b border-outline-variant/15 ${isFK ? "bg-primary/5 -mx-2 px-2" : ""}`}>
-                              <span className={`font-body text-sm flex items-center gap-2 ${isFK ? "text-primary font-medium" : "text-on-surface-variant"}`}>
-                                {isPK && <Icon name="key" size={16} />}
-                                {isFK && <Icon name="link" size={16} />}
-                                {col.name}
-                              </span>
-                              <span className={`font-label text-[10px] uppercase px-1.5 py-0.5 ${
-                                isPK ? "bg-surface-variant" : isFK ? "bg-primary text-on-primary" : "text-outline"
-                              }`}>
-                                {isPK ? "PK" : isFK ? "FK" : col.type}
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </>
-                  ) : (
-                    <div className="text-center py-8">
-                      <Icon name="table_chart" size={32} className="text-on-surface-variant/30 mb-2 mx-auto" />
-                      <p className="font-body text-xs text-on-surface-variant">Select source entity below</p>
-                    </div>
-                  )}
+            <div className="h-full flex flex-col p-[5px] gap-2">
+              {/* Header */}
+              <div className="flex items-center justify-between shrink-0">
+                <div>
+                  <h2 className="font-headline text-xl font-bold text-on-surface">
+                    {selectedId ? "Edit Relationship" : "New Relationship"}
+                  </h2>
+                  <p className="font-label text-xs text-gray-400 uppercase tracking-wider mt-0.5">
+                    Select entities · click columns to map keys · toggle cardinality & join type on the connector
+                  </p>
                 </div>
-
-                {/* Relationship Connector */}
-                <div className="flex flex-col items-center justify-center shrink-0 w-32 relative">
-                  <div className="w-full h-0.5 bg-primary absolute top-1/2 -translate-y-1/2 z-0" />
-                  <div className="bg-surface-container-lowest px-4 py-2 border-2 border-primary z-10 font-headline font-bold text-primary flex flex-col items-center">
-                    <span>{form.cardinality}</span>
-                    <Icon name="arrow_forward" size={16} className="mt-1" />
-                  </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={resetForm}
+                    className="px-4 py-2 border border-outline-variant text-on-surface font-label text-xs uppercase tracking-wider hover:bg-surface-container-low transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirm}
+                    disabled={!canSave}
+                    className={`px-6 py-2 font-label text-xs uppercase tracking-wider transition-all
+                      ${canSave
+                        ? "bg-primary text-on-primary shadow-[3px_3px_0px_0px_rgba(99,102,241,0.25)] hover:shadow-none hover:translate-x-0.5 hover:translate-y-0.5"
+                        : "bg-gray-100 text-gray-300 cursor-not-allowed"
+                      }`}
+                  >
+                    {selectedId ? "Update" : "Save Relation"}
+                  </button>
                 </div>
-
-                {/* Target Entity */}
-                <div className="flex-1 w-full border border-outline-variant/30 bg-surface-container-low p-6 relative">
-                  <div className="absolute -top-3 left-4 bg-secondary text-on-secondary px-2 py-0.5 font-label text-[10px] uppercase tracking-widest">
-                    Target Entity
-                  </div>
-                  {targetEntity ? (
-                    <>
-                      <div className="flex items-center gap-3 mb-4">
-                        <div className="w-8 h-8 bg-secondary/10 text-secondary flex items-center justify-center">
-                          <Icon name={targetEntity.icon} size={18} />
-                        </div>
-                        <h3 className="font-headline text-xl font-bold">{targetEntity.name}</h3>
-                      </div>
-                      <div className="flex flex-col gap-0">
-                        {targetEntity.columns.map((col) => {
-                          const isPK = col.type === "PK";
-                          const isFK = col.name === form.foreignKey;
-                          return (
-                            <div key={col.name} className={`flex justify-between items-center py-2 border-b border-outline-variant/15 ${isFK ? "bg-primary/5 -mx-2 px-2" : ""}`}>
-                              <span className={`font-body text-sm flex items-center gap-2 ${isFK ? "text-primary font-medium" : "text-on-surface-variant"}`}>
-                                {isPK && <Icon name="key" size={16} />}
-                                {isFK && <Icon name="link" size={16} />}
-                                {col.name}
-                              </span>
-                              <span className={`font-label text-[10px] uppercase px-1.5 py-0.5 ${
-                                isPK ? "bg-surface-variant" : isFK ? "bg-primary text-on-primary" : "text-outline"
-                              }`}>
-                                {isPK ? "PK" : isFK ? "FK" : col.type}
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </>
-                  ) : (
-                    <div className="text-center py-8">
-                      <Icon name="table_chart" size={32} className="text-on-surface-variant/30 mb-2 mx-auto" />
-                      <p className="font-body text-xs text-on-surface-variant">Select target entity below</p>
-                    </div>
-                  )}
-                </div>
-              </section>
-
-              {/* Configuration Panels — Bento Grid */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                {/* Key Mapping */}
-                <section className="bg-surface-container-lowest p-8 border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)]">
-                  <h3 className="font-headline text-lg font-bold mb-6 flex items-center gap-2">
-                    <Icon name="key" size={20} className="text-primary" /> Key Mapping
-                  </h3>
-                  <div className="flex flex-col gap-6">
-                    <div>
-                      <label className="block font-label text-xs uppercase tracking-widest text-on-surface-variant mb-2">Source Entity</label>
-                      <select value={form.sourceEntity}
-                        onChange={(e) => setForm((p) => ({ ...p, sourceEntity: e.target.value, primaryKey: "" }))}
-                        className="w-full appearance-none bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body p-3 outline-none transition-colors cursor-pointer">
-                        <option value="">Select entity...</option>
-                        {entityNames.map((e) => <option key={e} value={e}>{e}</option>)}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block font-label text-xs uppercase tracking-widest text-on-surface-variant mb-2">Primary Key (Origin)</label>
-                      <select value={form.primaryKey}
-                        onChange={(e) => setForm((p) => ({ ...p, primaryKey: e.target.value }))}
-                        className="w-full appearance-none bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body p-3 outline-none transition-colors cursor-pointer">
-                        <option value="">Select key...</option>
-                        {getEntityColumns(form.sourceEntity).map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block font-label text-xs uppercase tracking-widest text-on-surface-variant mb-2">Target Entity</label>
-                      <select value={form.targetEntity}
-                        onChange={(e) => setForm((p) => ({ ...p, targetEntity: e.target.value, foreignKey: "" }))}
-                        className="w-full appearance-none bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body p-3 outline-none transition-colors cursor-pointer">
-                        <option value="">Select entity...</option>
-                        {entityNames.map((e) => <option key={e} value={e}>{e}</option>)}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block font-label text-xs uppercase tracking-widest text-on-surface-variant mb-2">Foreign Key (Destination)</label>
-                      <select value={form.foreignKey}
-                        onChange={(e) => setForm((p) => ({ ...p, foreignKey: e.target.value }))}
-                        className="w-full appearance-none bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body p-3 outline-none transition-colors cursor-pointer">
-                        <option value="">Select key...</option>
-                        {getEntityColumns(form.targetEntity).map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
-                      </select>
-                    </div>
-                  </div>
-                </section>
-
-                {/* Cardinality & Join Type */}
-                <section className="bg-surface-container-lowest p-8 border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)] flex flex-col gap-8">
-                  <div>
-                    <h3 className="font-headline text-lg font-bold mb-6 flex items-center gap-2">
-                      <Icon name="mediation" size={20} className="text-primary" /> Cardinality
-                    </h3>
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label className="block font-label text-xs uppercase tracking-widest text-on-surface-variant mb-2">
-                          Source ({form.sourceEntity || "..."})
-                        </label>
-                        <select value={form.cardinality.split(":")[0] === "N" ? "Many (*)" : "One (1)"}
-                          onChange={(e) => {
-                            const src = e.target.value === "Many (*)" ? "N" : "1";
-                            const tgt = form.cardinality.split(":")[1] ?? "N";
-                            setForm((p) => ({ ...p, cardinality: `${src}:${tgt}` as Cardinality }));
-                          }}
-                          className="w-full appearance-none bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body p-3 outline-none transition-colors cursor-pointer">
-                          <option>One (1)</option>
-                          <option>Many (*)</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label className="block font-label text-xs uppercase tracking-widest text-on-surface-variant mb-2">
-                          Target ({form.targetEntity || "..."})
-                        </label>
-                        <select value={form.cardinality.split(":")[1] === "N" || form.cardinality.split(":")[1] === "M" ? "Many (*)" : "One (1)"}
-                          onChange={(e) => {
-                            const src = form.cardinality.split(":")[0] ?? "1";
-                            const tgt = e.target.value === "Many (*)" ? "N" : "1";
-                            setForm((p) => ({ ...p, cardinality: `${src}:${tgt}` as Cardinality }));
-                          }}
-                          className="w-full appearance-none bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body p-3 outline-none transition-colors cursor-pointer">
-                          <option>One (1)</option>
-                          <option>Many (*)</option>
-                        </select>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <h3 className="font-headline text-lg font-bold mb-6 flex items-center gap-2">
-                      <Icon name="join_inner" size={20} className="text-primary" /> Relationship Properties
-                    </h3>
-                    <label className="block font-label text-xs uppercase tracking-widest text-on-surface-variant mb-2">Join Type</label>
-                    <div className="flex flex-wrap gap-3">
-                      {JOIN_TYPES.map((jt) => (
-                        <button key={jt.value} type="button"
-                          onClick={() => setForm((p) => ({ ...p, joinType: jt.value }))}
-                          className={`px-4 py-2 font-body text-sm font-medium transition-colors flex items-center gap-2 ${
-                            form.joinType === jt.value
-                              ? "bg-primary/10 border border-primary text-primary"
-                              : "border border-outline-variant/30 bg-surface-container-low text-on-surface hover:border-outline-variant"
-                          }`}>
-                          <Icon name={jt.icon} size={18} />
-                          {jt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </section>
               </div>
 
-              {/* Bottom Actions */}
-              <div className="flex justify-end gap-4 pt-8 pb-12 border-t border-outline-variant/15 mt-4">
-                <button type="button" onClick={resetForm}
-                  className="px-6 py-2 border border-outline-variant bg-transparent text-on-surface font-label text-sm uppercase tracking-wider hover:bg-surface-container-low transition-colors">
-                  Cancel
-                </button>
-                <button type="button" onClick={handleConfirm}
-                  className="px-8 py-2 bg-primary text-on-primary font-label text-sm uppercase tracking-wider shadow-[4px_4px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-1 hover:translate-y-1 active:translate-x-1 active:translate-y-1 transition-all">
-                  {selectedId ? "Update Relation" : "Confirm Relation"}
-                </button>
+              {/* Interactive diagram canvas */}
+              <div className="flex-1 flex items-stretch gap-0 min-h-0 bg-white border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.2)]">
+                {/* Source entity */}
+                <EntityCard
+                  side="source"
+                  entityName={form.sourceEntity}
+                  selectedCol={form.primaryKey}
+                  entities={entityNames.filter((e) => e !== form.targetEntity)}
+                  columns={getColumns(form.sourceEntity)}
+                  onSelectEntity={(name) => setForm((p) => ({ ...p, sourceEntity: name, primaryKey: "" }))}
+                  onSelectCol={(col) => setForm((p) => ({ ...p, primaryKey: col }))}
+                />
+
+                {/* Connector */}
+                <div className="border-l border-r border-outline-variant/10 bg-[#FAFAFC]">
+                  <ConnectorPanel
+                    cardinality={form.cardinality}
+                    joinType={form.joinType}
+                    primaryKey={form.primaryKey}
+                    foreignKey={form.foreignKey}
+                    sourceName={form.sourceEntity}
+                    targetName={form.targetEntity}
+                    onCycleCardinality={cycleCardinality}
+                    onSetJoinType={(jt) => setForm((p) => ({ ...p, joinType: jt }))}
+                  />
+                </div>
+
+                {/* Target entity */}
+                <EntityCard
+                  side="target"
+                  entityName={form.targetEntity}
+                  selectedCol={form.foreignKey}
+                  entities={entityNames.filter((e) => e !== form.sourceEntity)}
+                  columns={getColumns(form.targetEntity)}
+                  onSelectEntity={(name) => setForm((p) => ({ ...p, targetEntity: name, foreignKey: "" }))}
+                  onSelectCol={(col) => setForm((p) => ({ ...p, foreignKey: col }))}
+                />
+              </div>
+
+              {/* Save status bar */}
+              <div className="shrink-0 flex items-center gap-3 px-4 py-2 bg-white border border-outline-variant/15 text-xs font-label">
+                <span className={`flex items-center gap-1 ${form.sourceEntity ? "text-green-600" : "text-gray-400"}`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${form.sourceEntity ? "bg-green-500" : "bg-gray-200"}`} />
+                  Source entity
+                </span>
+                <span className="text-gray-200">·</span>
+                <span className={`flex items-center gap-1 ${form.primaryKey ? "text-green-600" : "text-gray-400"}`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${form.primaryKey ? "bg-green-500" : "bg-gray-200"}`} />
+                  Primary key
+                </span>
+                <span className="text-gray-200">·</span>
+                <span className={`flex items-center gap-1 ${form.targetEntity ? "text-green-600" : "text-gray-400"}`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${form.targetEntity ? "bg-green-500" : "bg-gray-200"}`} />
+                  Target entity
+                </span>
+                <span className="text-gray-200">·</span>
+                <span className={`flex items-center gap-1 ${form.foreignKey ? "text-green-600" : "text-gray-400"}`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${form.foreignKey ? "bg-green-500" : "bg-gray-200"}`} />
+                  Foreign key
+                </span>
+                {canSave && (
+                  <span className="ml-auto text-green-600 font-bold uppercase tracking-wider">Ready to save ✓</span>
+                )}
               </div>
             </div>
           ) : (
-            <div className="flex-1 flex items-center justify-center">
+            <div className="flex-1 flex items-center justify-center h-full">
               <div className="text-center">
-                <Icon name="account_tree" size={56} className="text-on-surface-variant/30 mb-4 mx-auto" />
-                <p className="font-body text-lg text-on-surface-variant mb-2">Select a relationship or add a new one</p>
-                <p className="font-body text-sm text-on-surface-variant/60">Use the sidebar to manage entity relationships</p>
+                <Icon name="account_tree" size={56} className="text-on-surface-variant/20 mb-4 mx-auto" />
+                <p className="font-body text-base text-on-surface-variant mb-1">No relationship selected</p>
+                <p className="font-body text-xs text-on-surface-variant/60 mb-4">Click a relationship in the sidebar or add a new one</p>
+                <button
+                  type="button"
+                  onClick={handleAdd}
+                  className="px-5 py-2 bg-primary text-on-primary font-label text-xs uppercase tracking-wider"
+                >
+                  + Add Relationship
+                </button>
               </div>
             </div>
           )}

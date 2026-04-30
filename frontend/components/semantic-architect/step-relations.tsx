@@ -43,7 +43,7 @@ export function StepRelations() {
   return (
     <div className="flex h-full min-h-0 flex-1 overflow-hidden">
       {/* Left panel — relationship list */}
-      <nav className="flex w-64 shrink-0 flex-col gap-1 overflow-auto border-r border-outline-variant bg-surface p-3">
+      <nav className="flex w-60 shrink-0 flex-col gap-1 overflow-auto border-r border-outline-variant bg-surface p-3">
         {relationships.length === 0 && (
           <p className="px-2 py-4 text-[length:var(--text-body-sm)] text-on-surface-variant">
             No relations defined yet.
@@ -83,13 +83,13 @@ export function StepRelations() {
         </button>
         {selectedTables.length < 2 && (
           <p className="px-2 text-[length:var(--text-label-sm)] text-on-surface-variant">
-            Select at least 2 tables in Step 1
+            Select at least 2 entities in Step 1
           </p>
         )}
       </nav>
 
       {/* Main area */}
-      <div className="flex-1 overflow-auto p-6">
+      <div className="flex-1 overflow-auto p-4">
         {selectedRelationship ? (
           <RelationConfigurator relationship={selectedRelationship} />
         ) : (

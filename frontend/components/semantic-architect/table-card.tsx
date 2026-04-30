@@ -13,7 +13,7 @@ export function TableCard({ table, onToggle }: TableCardProps) {
     <button
       type="button"
       onClick={onToggle}
-      className={`flex w-full items-start gap-3 bg-surface-container-lowest p-4 text-left shadow-brutalist transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+      className={`flex w-full items-start gap-2 bg-surface-container-lowest p-3 text-left shadow-brutalist transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
         table.selected
           ? "border-2 border-primary"
           : "border border-outline-variant"
