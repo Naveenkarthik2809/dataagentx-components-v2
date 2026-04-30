@@ -69,9 +69,9 @@ export function SemanticWizardStepper({ currentStep }: SemanticWizardStepperProp
 
   const handleConfirmDeploy = () => {
     if (!version.trim()) return;
+    const modelId = useSemanticModelStore.getState().wizardModelId;
     deployWizard();
     // Patch the version onto the model after deploy creates/updates it
-    const modelId = useSemanticModelStore.getState().wizardModelId;
     if (modelId) {
       useSemanticModelStore.getState().update(modelId, { version: version.trim() });
     }

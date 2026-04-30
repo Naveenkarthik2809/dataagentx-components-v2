@@ -32,7 +32,7 @@ export function SemanticSidebar() {
 
   const idMatch = pathname.match(/\/models\/semantic\/([a-zA-Z0-9_-]+)/);
   const modelId = idMatch?.[1];
-  const reservedSegments = ["builder", "tables", "mapping", "relations", "rules", "metrics", "security", "validation"];
+  const reservedSegments = ["builder", "tables", "mapping", "relations", "rules", "metrics", "security", "validation", "run-history"];
   const isModelView = !!modelId && !reservedSegments.includes(modelId);
 
   const isBuilderPage = pathname.includes("/builder");
@@ -111,7 +111,7 @@ export function SemanticSidebar() {
       {/* Scrollable body — everything below the fixed header/branding */}
       <div className="flex-1 overflow-y-auto flex flex-col min-h-0">
 
-        {/* Models link */}
+        {/* Models links */}
         <div className="px-2 pt-3 pb-1 shrink-0">
           <Link href="/models/semantic"
             className={`px-4 py-2.5 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
@@ -121,6 +121,15 @@ export function SemanticSidebar() {
             }`}>
             <Icon name="view_module" size={20} filled={pathname === "/models/semantic"} />
             Models
+          </Link>
+          <Link href="/models/semantic/run-history"
+            className={`px-4 py-2.5 mt-1 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+              pathname === "/models/semantic/run-history"
+                ? "bg-surface-container-low text-primary border-l-4 border-primary"
+                : "text-on-surface hover:bg-surface-container-low border-l-4 border-transparent"
+            }`}>
+            <Icon name="history" size={20} filled={pathname === "/models/semantic/run-history"} />
+            Run History
           </Link>
         </div>
 
