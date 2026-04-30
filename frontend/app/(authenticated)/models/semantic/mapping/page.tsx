@@ -20,7 +20,6 @@ import {
   COLUMN_ICONS,
   getColumnIcon,
 } from "@/lib/semantic-architect/constants";
-import { FALLBACK_SCHEMA } from "@/lib/semantic-architect/mock-data/wizard-pages";
 
 const MASKING_PATTERNS = MASKING_PATTERNS_UI;
 const MOCK_DATA_TYPES = MOCK_DATA_TYPES_UI;
@@ -61,6 +60,8 @@ export default function SemanticWizardMappingPage() {
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
+  const [mappingEditorOpen, setMappingEditorOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<"visual" | "sql" | "ai">("visual");
   const [schemaSearch, setSchemaSearch] = useState("");
   const [selectedTable, setSelectedTable] = useState<string | null>(null);
   /** Custom columns added per table: { tableName: ["col_name", ...] } */
@@ -86,17 +87,15 @@ export default function SemanticWizardMappingPage() {
   const mappings: MappedEntity[] = modelMappings[id] ?? [];
   const tables: SemanticTable[] = modelTables[id] ?? [];
 
-  // Build schema from saved tables (use stored columns) or use fallback
+  // Build schema from saved tables (use stored columns from Step 1)
   const baseSchema = useMemo(() => {
-    if (tables.length > 0) {
-      return tables.map((t) => ({
-        table: t.name,
-        columns: t.columns && t.columns.length > 0
-          ? t.columns
-          : ["id", "name", "status", "created_at"].map((c) => `${t.name}_${c}`),
-      }));
-    }
-    return FALLBACK_SCHEMA;
+    if (tables.length === 0) return [];
+    return tables.map((t) => ({
+      table: t.name,
+      columns: t.columns && t.columns.length > 0
+        ? t.columns
+        : ["id", "name", "status", "created_at"].map((c) => `${t.name}_${c}`),
+    }));
   }, [tables]);
 
   const entityNames = useMemo(() => baseSchema.map((t) => t.table), [baseSchema]);
@@ -128,6 +127,7 @@ export default function SemanticWizardMappingPage() {
     setForm(emptyForm);
     setEditingId(null);
     setEditingCustomCol(null);
+    setMappingEditorOpen(false);
   }, []);
 
   const handleEdit = useCallback((mapping: MappedEntity) => {
@@ -171,6 +171,7 @@ export default function SemanticWizardMappingPage() {
   const handleColumnClick = (table: string, col: string) => {
     const fullCol = `${table}.${col}`;
     setSelectedTable(table);
+    setMappingEditorOpen(true);
     setForm((prev) => ({
       ...prev,
       sourceColumn: fullCol,
@@ -182,7 +183,6 @@ export default function SemanticWizardMappingPage() {
     const targetTable = selectedTable || (schema.length > 0 ? schema[0].table : "custom");
     const colName = `new_column_${Date.now() % 10000}`;
 
-    // Add the custom column to the table's column list
     setCustomColumns((prev) => ({
       ...prev,
       [targetTable]: [...(prev[targetTable] ?? []), colName],
@@ -198,6 +198,18 @@ export default function SemanticWizardMappingPage() {
       businessName: "",
       entityType: "measure",
     });
+    setMappingEditorOpen(true);
+  };
+
+  /** Sidebar-only: adds a custom column to the schema WITHOUT opening the mapping form */
+  const handleAddCustomColumnOnly = () => {
+    const targetTable = selectedTable || (schema.length > 0 ? schema[0].table : "custom");
+    const colName = `new_column_${Date.now() % 10000}`;
+    setCustomColumns((prev) => ({
+      ...prev,
+      [targetTable]: [...(prev[targetTable] ?? []), colName],
+    }));
+    // Column appears in the schema panel — user can click it to start mapping
   };
 
   /** When the user renames the custom column in the form, sync it back to the schema */
@@ -279,7 +291,7 @@ export default function SemanticWizardMappingPage() {
             <h2 className="font-headline text-lg font-bold mb-4 text-on-surface">Raw Schema</h2>
             <button
               type="button"
-              onClick={handleAddCustomColumn}
+              onClick={handleAddCustomColumnOnly}
               className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-sm uppercase tracking-wider"
             >
               <Icon name="add" size={18} />
@@ -315,8 +327,17 @@ export default function SemanticWizardMappingPage() {
                         && (customColumns[tbl.table] ?? [])[editingCustomCol.index] === col;
                       return (
                         <li key={col}
-                          onClick={() => handleColumnClick(tbl.table, col)}
-                          className={`flex items-center gap-2 p-1.5 cursor-pointer transition-colors border-l-2 min-w-0 group/col ${
+                          onClick={() => !isEditingThis && handleColumnClick(tbl.table, col)}
+                          onDoubleClick={(e) => {
+                            if (!isCustom) return;
+                            e.stopPropagation();
+                            const idx = (customColumns[tbl.table] ?? []).indexOf(col);
+                            if (idx !== -1) setEditingCustomCol({ table: tbl.table, index: idx });
+                          }}
+                          title={isCustom && !isEditingThis ? "Double-click to rename" : undefined}
+                          className={`flex items-center gap-2 p-1.5 transition-colors border-l-2 min-w-0 group/col ${
+                            isEditingThis ? "cursor-text" : "cursor-pointer"
+                          } ${
                             isActive
                               ? "bg-surface-container border-primary"
                               : "border-transparent hover:bg-surface-container hover:border-outline"
@@ -329,6 +350,13 @@ export default function SemanticWizardMappingPage() {
                               value={col}
                               onChange={(e) => handleCustomColNameChange(e.target.value)}
                               onClick={(e) => e.stopPropagation()}
+                              onBlur={() => setEditingCustomCol(null)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === "Escape") {
+                                  e.preventDefault();
+                                  setEditingCustomCol(null);
+                                }
+                              }}
                               autoFocus
                               className="font-body text-xs bg-surface-container-low border-0 border-b border-primary px-1 py-0.5 outline-none w-full min-w-0"
                             />
@@ -339,11 +367,14 @@ export default function SemanticWizardMappingPage() {
                             </span>
                           )}
                           {isCustom && !isEditingThis && (
-                            <button type="button"
-                              onClick={(e) => { e.stopPropagation(); handleDeleteCustomCol(tbl.table, col); }}
-                              className="ml-auto shrink-0 text-outline hover:text-error opacity-0 group-hover/col:opacity-100 transition-opacity">
-                              <Icon name="close" size={12} />
-                            </button>
+                            <div className="ml-auto flex items-center gap-1 opacity-0 group-hover/col:opacity-100 transition-opacity shrink-0">
+                              <Icon name="edit" size={11} className="text-outline" title="Double-click to rename" />
+                              <button type="button"
+                                onClick={(e) => { e.stopPropagation(); handleDeleteCustomCol(tbl.table, col); }}
+                                className="text-outline hover:text-error transition-colors">
+                                <Icon name="close" size={12} />
+                              </button>
+                            </div>
                           )}
                         </li>
                       );
@@ -357,7 +388,38 @@ export default function SemanticWizardMappingPage() {
 
         {/* Right Content */}
         <div className="flex-1 overflow-y-auto">
-          <div className="p-8 md:p-12 max-w-5xl mx-auto w-full flex flex-col gap-12">
+          {!form.sourceColumn && !editingId && !mappingEditorOpen ? (
+            <div className="flex items-center justify-center h-full">
+              <div className="text-center max-w-sm px-6">
+                <div className="w-16 h-16 bg-surface-container-low border border-outline-variant/15 flex items-center justify-center mx-auto mb-5">
+                  <Icon name="schema" size={30} className="text-on-surface-variant/30" />
+                </div>
+                {mappings.length === 0 ? (
+                  <>
+                    <h3 className="font-headline text-xl font-bold text-on-surface mb-2">No mappings yet</h3>
+                    <p className="font-body text-sm text-on-surface-variant mb-6">
+                      Click a column in the schema panel on the left, or start a new mapping below.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <h3 className="font-headline text-xl font-bold text-on-surface mb-2">Mapping saved</h3>
+                    <p className="font-body text-sm text-on-surface-variant mb-6">
+                      Click another column in the schema panel, or add a new mapping below.
+                    </p>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setMappingEditorOpen(true)}
+                  className="px-6 py-3 bg-primary text-on-primary font-label text-sm uppercase tracking-wider shadow-[3px_3px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-0.5 hover:translate-y-0.5 transition-all"
+                >
+                  + Add Mapping
+                </button>
+              </div>
+            </div>
+          ) : (
+          <div className="p-[5px] w-full flex flex-col gap-3">
             {/* Page Header */}
             <div>
               <h2 className="font-headline text-4xl font-bold tracking-tighter text-on-surface">Business Mapping</h2>
@@ -366,16 +428,68 @@ export default function SemanticWizardMappingPage() {
             {/* Editor + Mapped List */}
             <div className="flex flex-col gap-6">
               {/* Editor Card */}
-              <div className="bg-surface-container-lowest shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)] flex flex-col border border-outline-variant/15 relative">
-                {/* Editing badge */}
-                {(editingId || form.sourceColumn) && (
-                  <div className="absolute -top-3 -right-3 bg-primary text-on-primary font-label text-xs uppercase tracking-widest px-3 py-1 shadow-[2px_2px_0px_0px_rgba(25,28,29,1)]">
-                    {editingId ? "Editing" : "New"}
+              <div className="bg-surface-container-lowest shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)] flex flex-col border border-outline-variant/15">
+                {/* Tab bar — top right */}
+                <div className="flex items-center border-b border-outline-variant/15 px-4">
+                  <div className="flex items-center gap-2 flex-1 py-3">
+                    <Icon name="schema" size={16} className="text-primary" />
+                    <span className="font-label text-xs uppercase tracking-widest text-on-surface">
+                      {editingId ? "Editing Column" : form.sourceColumn ? form.sourceColumn : "New Mapping"}
+                    </span>
                   </div>
-                )}
+                  {([
+                    { key: "visual" as const, label: "Visual Picker", icon: "tune" },
+                    { key: "sql" as const, label: "SQL Editor", icon: "code" },
+                    { key: "ai" as const, label: "AI Assistant", icon: "auto_awesome" },
+                  ]).map((tab) => (
+                    <button key={tab.key} type="button" onClick={() => setActiveTab(tab.key)}
+                      className={`flex items-center gap-1.5 px-4 py-3 font-label text-[10px] uppercase tracking-widest border-b-2 -mb-px transition-colors ${
+                        activeTab === tab.key ? "border-primary text-primary" : "border-transparent text-on-surface-variant hover:text-on-surface"
+                      }`}>
+                      <Icon name={tab.icon} size={14} /> {tab.label}
+                    </button>
+                  ))}
+                </div>
 
                 <div className="p-6 flex flex-col gap-10">
-                  <div>
+
+                  {/* AI tab panel */}
+                  {activeTab === "ai" && (
+                    <div className="bg-surface-container-low border border-outline-variant/15 p-6 flex flex-col gap-4">
+                      <div className="flex items-center gap-2">
+                        <Icon name="auto_awesome" size={18} className="text-primary" />
+                        <h4 className="font-label text-sm uppercase tracking-widest text-on-surface">AI Assistant</h4>
+                      </div>
+                      <p className="font-body text-sm text-on-surface-variant">Describe the mapping you want and let AI generate the SQL expression and properties.</p>
+                      <textarea placeholder="e.g. Map the email column as a PII-tagged dimension with partial masking..."
+                        className="w-full bg-surface-container-lowest border-b-2 border-outline focus:border-primary font-body text-sm p-3 outline-none min-h-[120px] resize-none transition-colors" />
+                      <button type="button" className="self-start flex items-center gap-2 px-4 py-2 bg-primary text-on-primary font-label text-xs uppercase tracking-wider">
+                        <Icon name="auto_awesome" size={14} /> Generate
+                      </button>
+                    </div>
+                  )}
+
+                  {/* SQL tab: focused expression editor */}
+                  {activeTab === "sql" && (
+                    <div>
+                      <label className="font-label text-xs uppercase tracking-widest text-outline mb-2 flex justify-between">
+                        <span>SQL Expression</span>
+                        <span className="text-primary cursor-pointer hover:underline">Format Code</span>
+                      </label>
+                      <div className="bg-surface border border-outline-variant/30 relative flex">
+                        <div className="text-outline/50 select-none flex flex-col text-right w-8 border-r border-outline-variant/30 py-4 pr-2 font-mono text-sm shrink-0">
+                          {(form.sqlExpression || "\n\n\n\n\n\n\n\n").split("\n").map((_, i) => <span key={i}>{i + 1}</span>)}
+                        </div>
+                        <textarea value={form.sqlExpression}
+                          onChange={(e) => setForm((p) => ({ ...p, sqlExpression: e.target.value }))}
+                          placeholder={"SUM(\n  table.column - COALESCE(table.discount, 0)\n)"}
+                          className="flex-1 bg-transparent font-mono text-sm p-4 outline-none text-on-surface-variant resize-none min-h-[320px]" />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Visual tab: full form */}
+                  {activeTab === "visual" && <div>
                     <div className="flex items-center gap-2 mb-4">
                       <Icon name="code" size={18} className="text-primary" />
                       <h3 className="font-label text-sm uppercase tracking-widest text-on-surface">Custom Calculation</h3>
@@ -455,7 +569,6 @@ export default function SemanticWizardMappingPage() {
                         ))}
                       </div>
                     </div>
-                  </div>
                   </div>
 
                   <div className="border-t border-surface-container-high pt-6">
@@ -719,11 +832,12 @@ export default function SemanticWizardMappingPage() {
                     </div>
                   </div>
                   </div>
+                  </div>}{/* end visual tab */}
                 </div>
               </div>
 
-              {/* Mapped Business Entities List */}
-              <div className="bg-surface-container-lowest p-6 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)] flex-1">
+              {/* Mapped Business Entities List — hidden */}
+              {/* <div className="bg-surface-container-lowest p-6 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)] flex-1">
                 <h3 className="font-headline font-bold text-lg tracking-tight uppercase mb-6 border-b border-surface-container-high pb-4">
                   Mapped Business Entities
                 </h3>
@@ -789,9 +903,10 @@ export default function SemanticWizardMappingPage() {
                     </div>
                   )}
                 </div>
-              </div>
+              </div> */}
             </div>
           </div>
+          )}
         </div>
       </div>
     </div>

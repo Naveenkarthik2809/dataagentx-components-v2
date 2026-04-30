@@ -10,7 +10,7 @@ import {
 } from "@/stores/semantic-model-store";
 import { SemanticWizardStepper } from "@/components/semantic-architect/semantic-wizard-stepper";
 import { AGGREGATIONS, METRIC_DATA_TYPES, LINE_NUMBERS } from "@/lib/semantic-architect/constants";
-import { FALLBACK_ENTITIES, MOCK_PREVIEW } from "@/lib/semantic-architect/mock-data/wizard-pages";
+import { MOCK_PREVIEW } from "@/lib/semantic-architect/mock-data/wizard-pages";
 
 const DATA_TYPES = METRIC_DATA_TYPES;
 
@@ -40,6 +40,8 @@ export default function SemanticWizardMetricsPage() {
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<"visual" | "sql" | "ai">("visual");
   const [search, setSearch] = useState("");
   const [previewOpen, setPreviewOpen] = useState(true);
   const [editorHover, setEditorHover] = useState(false);
@@ -57,7 +59,7 @@ export default function SemanticWizardMetricsPage() {
   const model = selectedItem;
   const metrics: Metric[] = modelMetrics[id] ?? [];
   const tables = modelTables[id] ?? [];
-  const entityNames = tables.length > 0 ? tables.map((t) => t.name) : FALLBACK_ENTITIES;
+  const entityNames = tables.map((t) => t.name);
   const filtered = metrics.filter((m) =>
     m.name.toLowerCase().includes(search.toLowerCase()),
   );
@@ -69,6 +71,7 @@ export default function SemanticWizardMetricsPage() {
 
   const handleSelect = useCallback((metric: Metric) => {
     setSelectedId(metric.id);
+    setEditorOpen(true);
     setForm({
       name: metric.name,
       entity: metric.entity,
@@ -80,6 +83,7 @@ export default function SemanticWizardMetricsPage() {
 
   const handleAdd = useCallback(() => {
     resetForm();
+    setEditorOpen(true);
   }, [resetForm]);
 
   const handleSave = useCallback(() => {
@@ -91,12 +95,13 @@ export default function SemanticWizardMetricsPage() {
       addMetric(id, newMetric);
     }
     resetForm();
+    setEditorOpen(false);
   }, [id, selectedId, form, addMetric, updateMetric, resetForm]);
 
   const handleDelete = useCallback(
     (metricId: string) => {
       removeMetric(id, metricId);
-      if (selectedId === metricId) resetForm();
+      if (selectedId === metricId) { resetForm(); setEditorOpen(false); }
     },
     [id, selectedId, removeMetric, resetForm],
   );
@@ -168,153 +173,145 @@ export default function SemanticWizardMetricsPage() {
 
         {/* ── Main Content ── */}
         <div className="flex-1 overflow-y-auto">
-          <div className="p-8 md:p-12 max-w-5xl mx-auto w-full flex flex-col gap-12">
-            {/* Editor Header */}
-            <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)] p-6">
-                <div className="flex items-center gap-4 mb-4">
-                  <div className="w-10 h-10 flex items-center justify-center bg-primary/10 text-primary shrink-0">
-                    <Icon name="functions" size={22} />
-                  </div>
-                  <input
-                    type="text"
-                    value={form.name}
-                    onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-                    placeholder="Metric Name"
-                    className="bg-transparent border-0 border-b-2 border-outline focus:border-primary text-on-surface font-headline text-2xl font-bold p-1 outline-none transition-colors flex-1"
-                  />
-                  {form.entity && (
-                    <span className="bg-surface-container-high px-2 py-1 font-label text-[10px] uppercase tracking-widest text-on-surface-variant shrink-0">
-                      {form.entity}
-                    </span>
-                  )}
-                  <span className="text-on-surface-variant text-xs shrink-0">Last modified: just now</span>
+          {!editorOpen ? (
+            <div className="flex items-center justify-center h-full">
+              <div className="text-center max-w-sm px-6">
+                <div className="w-16 h-16 bg-surface-container-low border border-outline-variant/15 flex items-center justify-center mx-auto mb-5">
+                  <Icon name="functions" size={30} className="text-on-surface-variant/30" />
                 </div>
-
-                {/* Properties Bar */}
-                <div className="flex items-center gap-4 bg-surface p-3">
-                  <div className="flex-1">
-                    <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Entity</label>
-                    <select
-                      value={form.entity}
-                      onChange={(e) => setForm((p) => ({ ...p, entity: e.target.value }))}
-                      className="w-full appearance-none bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
-                    >
-                      <option value="">Select entity...</option>
-                      {entityNames.map((e) => (
-                        <option key={e} value={e}>{e}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="flex-1">
-                    <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Aggregation</label>
-                    <select
-                      value={form.aggregation}
-                      onChange={(e) => setForm((p) => ({ ...p, aggregation: e.target.value as AggregationType }))}
-                      className="w-full appearance-none bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
-                    >
-                      {AGGREGATIONS.map((a) => (
-                        <option key={a} value={a}>{a}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="flex-1">
-                    <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Data Type</label>
-                    <select
-                      value={form.dataType}
-                      onChange={(e) => setForm((p) => ({ ...p, dataType: e.target.value as MetricDataType }))}
-                      className="w-full appearance-none bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
-                    >
-                      {DATA_TYPES.map((d) => (
-                        <option key={d} value={d}>{d.charAt(0).toUpperCase() + d.slice(1)}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              {/* Dark Code Editor */}
-              <div
-                className="border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)] relative"
-                onMouseEnter={() => setEditorHover(true)}
-                onMouseLeave={() => setEditorHover(false)}
-              >
-                <div className="flex">
-                  {/* Line numbers gutter */}
-                  <div className="bg-[#252526] text-[#858585] text-right select-none py-4 px-3 font-mono text-sm leading-6 shrink-0">
-                    {LINE_NUMBERS.map((n) => (
-                      <div key={n}>{n}</div>
-                    ))}
-                  </div>
-                  {/* Editor area */}
-                  <div className="flex-1 relative">
-                    <textarea
-                      value={form.expression}
-                      onChange={(e) => setForm((p) => ({ ...p, expression: e.target.value }))}
-                      placeholder={"-- Define your metric expression\n-- e.g. SUM(orders.revenue_amount) * (1 + tax_rate)"}
-                      className="w-full bg-[#1E1E1E] text-[#cdd6f4] font-mono text-sm p-4 outline-none min-h-[480px] border-0 resize-none leading-6"
-                      spellCheck={false}
-                    />
-                    {/* Floating buttons on hover */}
-                    {editorHover && (
-                      <div className="absolute top-3 right-3 flex gap-2">
-                        <button
-                          type="button"
-                          onClick={handleCopy}
-                          className="bg-[#252526] text-[#858585] hover:text-white px-2 py-1 text-xs font-mono border border-[#3e3e42] transition-colors"
-                        >
-                          Copy
-                        </button>
-                        <button
-                          type="button"
-                          className="bg-[#252526] text-[#858585] hover:text-white px-2 py-1 text-xs font-mono border border-[#3e3e42] transition-colors"
-                        >
-                          Format
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Data Preview (collapsible) */}
-            <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)]">
+                {metrics.length === 0 ? (
+                  <>
+                    <h3 className="font-headline text-xl font-bold text-on-surface mb-2">No metrics yet</h3>
+                    <p className="font-body text-sm text-on-surface-variant mb-6">
+                      Define computed metrics like revenue, counts, and averages to power analytics on your model.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <h3 className="font-headline text-xl font-bold text-on-surface mb-2">Metric saved</h3>
+                    <p className="font-body text-sm text-on-surface-variant mb-6">
+                      Select a metric from the sidebar to edit it, or add a new one.
+                    </p>
+                  </>
+                )}
                 <button
                   type="button"
-                  onClick={() => setPreviewOpen((p) => !p)}
-                  className="w-full p-3 border-b border-outline-variant/15 flex items-center gap-2 hover:bg-surface-container-low transition-colors"
+                  onClick={handleAdd}
+                  className="px-6 py-3 bg-primary text-on-primary font-label text-sm uppercase tracking-wider shadow-[3px_3px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-0.5 hover:translate-y-0.5 transition-all"
                 >
-                  <Icon name={previewOpen ? "expand_less" : "expand_more"} size={16} className="text-on-surface-variant" />
-                  <Icon name="preview" size={16} className="text-on-surface-variant" />
-                  <span className="font-label text-xs uppercase tracking-widest text-on-surface-variant">
-                    Data Preview
-                  </span>
+                  + Add Metric
                 </button>
-                {previewOpen && (
-                  <div className="overflow-x-auto">
-                    <table className="w-full">
-                      <thead>
-                        <tr className="border-b border-outline-variant/15">
-                          <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Entity ID</th>
-                          <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Base Amount</th>
-                          <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Calculated Result</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {MOCK_PREVIEW.map((row) => (
-                          <tr key={row.entityId} className="border-b border-outline-variant/10 hover:bg-surface-container-low transition-colors">
-                            <td className="p-3 font-mono text-sm text-on-surface">{row.entityId}</td>
-                            <td className="p-3 font-mono text-sm text-on-surface-variant">{row.baseAmount}</td>
-                            <td className="p-3 font-mono text-sm text-primary font-bold">{row.result}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+              </div>
             </div>
+          ) : (
+          <div className="p-8 md:p-12 max-w-5xl mx-auto w-full flex flex-col gap-12">
+            {/* Editor Card */}
+            <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
 
-            {/* Bottom Actions */}
-            <div className="flex justify-end gap-4 pt-6 border-t border-outline-variant/15">
+              {/* Tab bar — top right */}
+              <div className="flex items-center justify-end border-b border-outline-variant/15 px-4">
+                {([
+                  { key: "visual" as const, label: "Visual Picker", icon: "tune" },
+                  { key: "sql" as const, label: "SQL Editor", icon: "code" },
+                  { key: "ai" as const, label: "AI Assistant", icon: "auto_awesome" },
+                ]).map((tab) => (
+                  <button key={tab.key} type="button" onClick={() => setActiveTab(tab.key)}
+                    className={`flex items-center gap-1.5 px-4 py-3 font-label text-[10px] uppercase tracking-widest border-b-2 -mb-px transition-colors ${
+                      activeTab === tab.key ? "border-primary text-primary" : "border-transparent text-on-surface-variant hover:text-on-surface"
+                    }`}>
+                    <Icon name={tab.icon} size={14} /> {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Metric Name row — always visible */}
+              <div className="flex items-center gap-4 px-6 pt-5 pb-4 border-b border-outline-variant/15">
+                <div className="w-10 h-10 flex items-center justify-center bg-primary/10 text-primary shrink-0">
+                  <Icon name="functions" size={22} />
+                </div>
+                <input type="text" value={form.name}
+                  onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+                  placeholder="Metric Name"
+                  className="bg-transparent border-0 border-b-2 border-outline focus:border-primary text-on-surface font-headline text-2xl font-bold p-1 outline-none transition-colors flex-1" />
+                {form.entity && (
+                  <span className="bg-surface-container-high px-2 py-1 font-label text-[10px] uppercase tracking-widest text-on-surface-variant shrink-0">{form.entity}</span>
+                )}
+              </div>
+
+              {/* Visual tab: Properties configuration */}
+              {activeTab === "visual" && (
+                <div className="px-6 py-5">
+                  <div className="flex items-center gap-4 bg-surface p-3">
+                    <div className="flex-1">
+                      <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Entity</label>
+                      <select value={form.entity} onChange={(e) => setForm((p) => ({ ...p, entity: e.target.value }))}
+                        className="w-full appearance-none bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors">
+                        <option value="">Select entity...</option>
+                        {entityNames.map((e) => <option key={e} value={e}>{e}</option>)}
+                      </select>
+                    </div>
+                    <div className="flex-1">
+                      <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Aggregation</label>
+                      <select value={form.aggregation} onChange={(e) => setForm((p) => ({ ...p, aggregation: e.target.value as AggregationType }))}
+                        className="w-full appearance-none bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors">
+                        {AGGREGATIONS.map((a) => <option key={a} value={a}>{a}</option>)}
+                      </select>
+                    </div>
+                    <div className="flex-1">
+                      <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Data Type</label>
+                      <select value={form.dataType} onChange={(e) => setForm((p) => ({ ...p, dataType: e.target.value as MetricDataType }))}
+                        className="w-full appearance-none bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors">
+                        {DATA_TYPES.map((d) => <option key={d} value={d}>{d.charAt(0).toUpperCase() + d.slice(1)}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* SQL tab: Code editor */}
+              {activeTab === "sql" && (
+                <div className="relative" onMouseEnter={() => setEditorHover(true)} onMouseLeave={() => setEditorHover(false)}>
+                  <div className="flex">
+                    <div className="bg-[#252526] text-[#858585] text-right select-none py-4 px-3 font-mono text-sm leading-6 shrink-0">
+                      {LINE_NUMBERS.map((n) => <div key={n}>{n}</div>)}
+                    </div>
+                    <div className="flex-1 relative">
+                      <textarea value={form.expression}
+                        onChange={(e) => setForm((p) => ({ ...p, expression: e.target.value }))}
+                        placeholder={"-- Define your metric expression\n-- e.g. SUM(orders.revenue_amount) * (1 + tax_rate)"}
+                        className="w-full bg-[#1E1E1E] text-[#cdd6f4] font-mono text-sm p-4 outline-none min-h-[380px] border-0 resize-none leading-6"
+                        spellCheck={false} />
+                      {editorHover && (
+                        <div className="absolute top-3 right-3 flex gap-2">
+                          <button type="button" onClick={handleCopy} className="bg-[#252526] text-[#858585] hover:text-white px-2 py-1 text-xs font-mono border border-[#3e3e42] transition-colors">Copy</button>
+                          <button type="button" className="bg-[#252526] text-[#858585] hover:text-white px-2 py-1 text-xs font-mono border border-[#3e3e42] transition-colors">Format</button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* AI tab */}
+              {activeTab === "ai" && (
+                <div className="p-6">
+                  <div className="bg-surface-container-low border border-outline-variant/15 p-6 flex flex-col gap-4">
+                    <div className="flex items-center gap-2">
+                      <Icon name="auto_awesome" size={18} className="text-primary" />
+                      <h4 className="font-label text-sm uppercase tracking-widest text-on-surface">AI Assistant</h4>
+                    </div>
+                    <p className="font-body text-sm text-on-surface-variant">Describe the metric you want to define and let AI generate the expression.</p>
+                    <textarea placeholder="e.g. Total revenue from completed orders, grouped by month..."
+                      className="w-full bg-surface-container-lowest border-b-2 border-outline focus:border-primary font-body text-sm p-3 outline-none min-h-[120px] resize-none transition-colors" />
+                    <button type="button" className="self-start flex items-center gap-2 px-4 py-2 bg-primary text-on-primary font-label text-xs uppercase tracking-wider">
+                      <Icon name="auto_awesome" size={14} /> Generate
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Bottom Actions */}
+              <div className="flex justify-end gap-4 px-6 py-4 border-t border-outline-variant/15">
               <button
                 type="button"
                 onClick={resetForm}
@@ -336,7 +333,9 @@ export default function SemanticWizardMetricsPage() {
                 Save Metric
               </button>
             </div>
+            </div>{/* close Editor Card */}
           </div>
+          )}
         </div>
       </div>
     </div>

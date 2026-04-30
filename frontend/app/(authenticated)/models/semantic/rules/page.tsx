@@ -9,7 +9,6 @@ import {
 } from "@/stores/semantic-model-store";
 import { SemanticWizardStepper } from "@/components/semantic-architect/semantic-wizard-stepper";
 import { RULE_STATUS_BADGE, MOCK_OPERATORS, ACTION_TYPES } from "@/lib/semantic-architect/constants";
-import { FALLBACK_ENTITIES, FALLBACK_FIELDS } from "@/lib/semantic-architect/mock-data/wizard-pages";
 
 const statusBadge = RULE_STATUS_BADGE;
 
@@ -41,6 +40,7 @@ export default function SemanticWizardRulesPage() {
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
+  const [editorOpen, setEditorOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"visual" | "sql" | "ai">("visual");
   const [conditionField, setConditionField] = useState("");
   const [conditionOp, setConditionOp] = useState("");
@@ -61,10 +61,10 @@ export default function SemanticWizardRulesPage() {
   const model = selectedItem;
   const rules: ValidationRule[] = modelRules[id] ?? [];
   const tables = modelTables[id] ?? [];
-  const entityNames = tables.length > 0 ? tables.map((t) => t.name) : FALLBACK_ENTITIES;
+  const entityNames = tables.map((t) => t.name);
   const entityFields = (entity: string) => {
     const t = tables.find((t) => t.name === entity);
-    return t?.columns && t.columns.length > 0 ? t.columns : FALLBACK_FIELDS;
+    return t?.columns && t.columns.length > 0 ? t.columns : [];
   };
 
   const resetForm = useCallback(() => {
@@ -79,6 +79,7 @@ export default function SemanticWizardRulesPage() {
 
   const handleSelect = useCallback((rule: ValidationRule) => {
     setSelectedId(rule.id);
+    setEditorOpen(true);
     setForm({
       name: rule.name,
       description: rule.description,
@@ -110,12 +111,14 @@ export default function SemanticWizardRulesPage() {
       addRule(id, newRule);
     }
     resetForm();
+    setEditorOpen(false);
   }, [id, selectedId, form, conditionField, conditionOp, conditionValue, actionType, actionMessage, addRule, updateRule, resetForm]);
 
   const handleDelete = useCallback(() => {
     if (!selectedId) return;
     removeRule(id, selectedId);
     resetForm();
+    setEditorOpen(false);
   }, [id, selectedId, removeRule, resetForm]);
 
   if (!model) return <div className="p-8 text-on-surface-variant">Loading...</div>;
@@ -132,7 +135,7 @@ export default function SemanticWizardRulesPage() {
             <h2 className="font-headline text-lg font-bold mb-4 text-on-surface">Active Rules</h2>
             <button
               type="button"
-              onClick={resetForm}
+              onClick={() => { resetForm(); setEditorOpen(true); }}
               className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-sm uppercase tracking-wider"
             >
               <Icon name="add" size={16} /> New Rule
@@ -183,8 +186,63 @@ export default function SemanticWizardRulesPage() {
 
         {/* Right: Editor */}
         <div className="flex-1 overflow-y-auto">
+          {!editorOpen ? (
+            <div className="flex items-center justify-center h-full">
+              <div className="text-center max-w-sm px-6">
+                <div className="w-16 h-16 bg-surface-container-low border border-outline-variant/15 flex items-center justify-center mx-auto mb-5">
+                  <Icon name="rule" size={30} className="text-on-surface-variant/30" />
+                </div>
+                {rules.length === 0 ? (
+                  <>
+                    <h3 className="font-headline text-xl font-bold text-on-surface mb-2">No rules yet</h3>
+                    <p className="font-body text-sm text-on-surface-variant mb-6">
+                      Define validation rules to enforce data quality and business logic on your semantic model.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <h3 className="font-headline text-xl font-bold text-on-surface mb-2">Rule saved</h3>
+                    <p className="font-body text-sm text-on-surface-variant mb-6">
+                      Select a rule from the sidebar to edit it, or create a new one.
+                    </p>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => { resetForm(); setEditorOpen(true); }}
+                  className="px-6 py-3 bg-primary text-on-primary font-label text-sm uppercase tracking-wider shadow-[3px_3px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-0.5 hover:translate-y-0.5 transition-all"
+                >
+                  + New Rule
+                </button>
+              </div>
+            </div>
+          ) : (
           <div className="p-8 md:p-12 max-w-5xl mx-auto w-full flex flex-col gap-12">
-            <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)] p-6">
+            <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)]">
+              {/* Tab bar — top right */}
+              <div className="flex items-center justify-end border-b border-outline-variant/15 px-4">
+                {([
+                  { key: "visual" as const, label: "Visual Picker", icon: "tune" },
+                  { key: "sql" as const, label: "SQL Editor", icon: "code" },
+                  { key: "ai" as const, label: "AI Assistant", icon: "auto_awesome" },
+                ]).map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setActiveTab(tab.key)}
+                    className={`flex items-center gap-1.5 px-4 py-3 font-label text-[10px] uppercase tracking-widest border-b-2 -mb-px transition-colors ${
+                      activeTab === tab.key
+                        ? "border-primary text-primary"
+                        : "border-transparent text-on-surface-variant hover:text-on-surface"
+                    }`}
+                  >
+                    <Icon name={tab.icon} size={14} /> {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Card body */}
+              <div className="p-6">
               {/* Rule Name */}
               <div className="flex items-start justify-between mb-4">
                 <input
@@ -202,28 +260,6 @@ export default function SemanticWizardRulesPage() {
                   placeholder="Rule description..."
                   className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors mb-6 min-h-[60px]"
                 />
-
-                {/* Mode Tabs */}
-                <div className="flex gap-0 border-b border-outline-variant/15 mb-6">
-                  {([
-                    { key: "visual" as const, label: "Visual Picker", icon: "tune" },
-                    { key: "sql" as const, label: "SQL Editor", icon: "code" },
-                    { key: "ai" as const, label: "AI Assistant", icon: "auto_awesome" },
-                  ]).map((tab) => (
-                    <button
-                      key={tab.key}
-                      type="button"
-                      onClick={() => setActiveTab(tab.key)}
-                      className={`flex items-center gap-2 px-4 py-2.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors border-b-2 -mb-px ${
-                        activeTab === tab.key
-                          ? "border-primary text-primary"
-                          : "border-transparent text-on-surface-variant hover:text-on-surface"
-                      }`}
-                    >
-                      <Icon name={tab.icon} size={16} /> {tab.label}
-                    </button>
-                  ))}
-                </div>
 
                 {/* Target Entity */}
                 <div className="mb-6">
@@ -379,11 +415,12 @@ export default function SemanticWizardRulesPage() {
                   Save Rule
                 </button>
               </div>
-              </div>
+              </div>{/* close p-6 body */}
+            </div>{/* close card */}
           </div>
+          )}
         </div>
       </div>
-      </div>
-    // </div>
+    </div>
   );
 }

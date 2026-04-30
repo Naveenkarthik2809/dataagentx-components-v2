@@ -68,6 +68,12 @@ export default function SemanticTablesPage() {
 
     const connName = selectedConnection?.name ?? "Unknown";
     const selectedMock = mockTables.filter((t) => wizardTableIds.has(t.id));
+
+    // Only persist when the user has selected at least one table.
+    // Never overwrite previously saved tables with an empty array — that would
+    // wipe data when the user navigates back and the connection hasn't loaded yet.
+    if (selectedMock.length === 0) return;
+
     const semanticTables: SemanticTable[] = selectedMock.map((t) => ({
       id: t.id,
       name: t.name,
