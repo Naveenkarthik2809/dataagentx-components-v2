@@ -18,7 +18,7 @@ export function StepTables() {
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Left panel — connections */}
-        <nav className="flex w-64 shrink-0 flex-col gap-1 overflow-auto border-r border-outline-variant bg-surface p-3">
+        <nav className="flex w-60 shrink-0 flex-col gap-1 overflow-auto border-r border-outline-variant bg-surface p-3">
           {connections.map((conn) => (
             <button
               key={conn.id}
@@ -36,8 +36,8 @@ export function StepTables() {
         </nav>
 
         {/* Main area — table grid */}
-        <div className="flex-1 overflow-auto p-6">
-          <div className="grid grid-cols-2 gap-4">
+        <div className="flex-1 overflow-auto p-4">
+          <div className="grid grid-cols-2 gap-3">
             {connectionTables.map((table) => (
               <TableCard
                 key={table.id}
@@ -52,7 +52,7 @@ export function StepTables() {
       {/* Bottom bar */}
       <div className="flex items-center justify-between border-t border-outline-variant bg-surface px-6 py-3">
         <span className="text-on-surface-variant">
-          {selectedCount} tables selected
+          {selectedCount} entities selected
         </span>
         <button
           type="button"

@@ -94,13 +94,10 @@ export default function SemanticModelsListingPage() {
   return (
     <div className="p-[var(--content-padding)]">
       {/* Page Header */}
-      <header className="mb-12 max-w-5xl">
-        <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface tracking-tight leading-none mb-4">
+      <header className="mb-4">
+        <h1 className="font-headline text-[length:var(--text-headline-lg)] text-on-surface tracking-tight leading-none">
           Semantic Models
         </h1>
-        <p className="text-lg text-on-surface-variant font-body max-w-2xl border-l-4 border-primary pl-4">
-          Manage and deploy enterprise data schemas with full governance, metrics, and security controls.
-        </p>
       </header>
 
       {/* Search & Filters */}
@@ -108,7 +105,7 @@ export default function SemanticModelsListingPage() {
         searchValue={urlState.search}
         onSearchChange={handleSearchChange}
         searchPlaceholder="Search semantic models…"
-        className="mb-8"
+        className="mb-4"
       >
         <SelectFilter
           label="Status"
@@ -125,7 +122,7 @@ export default function SemanticModelsListingPage() {
       </SearchFilterBar>
 
       {/* Card Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-8 mb-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-4 mb-4">
         {paginatedModels.map((model) => (
           <SemanticModelListingCard
             key={model.id}

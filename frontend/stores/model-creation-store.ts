@@ -64,7 +64,9 @@ export interface ActionStep {
   webhookRetries?: number;
 }
 
-export type CreationStep = 1 | 2 | 3;
+export type CreationStep = 1 | 2;
+
+export type SubStep = "events" | "actions";
 
 export type CreationMode = "new" | "edit";
 
@@ -72,15 +74,21 @@ interface ModelCreationState {
   active: boolean;
   mode: CreationMode;
   currentStep: CreationStep;
+  activeSubStep: SubStep;
+  completedSteps: Set<number>;
   modelId: string | null;
   modelName: string;
   selectedConnectionId: string | null;
   selectedTableIds: Set<string>;
+  /** Table names persisted from Step 1 so Step 2 can reference entities */
+  selectedTableNames: string[];
   events: CreationEvent[];
   selectedEventId: string | null;
   actions: ActionStep[];
   draftSavedAt: string | null;
   deployed: boolean;
+  /** Version set at deploy time */
+  deployVersion: string;
 }
 
 interface ModelCreationActions {
@@ -91,6 +99,9 @@ interface ModelCreationActions {
   setModelName: (name: string) => void;
   setSelectedConnection: (id: string | null) => void;
   toggleTable: (id: string) => void;
+  /** Persist table names from Step 1 for use in Step 2 entity dropdowns */
+  setSelectedTableNames: (names: string[]) => void;
+  setDeployVersion: (version: string) => void;
   addEvent: () => string;
   updateEvent: (id: string, updates: Partial<CreationEvent>) => void;
   removeEvent: (id: string) => void;
@@ -107,6 +118,8 @@ interface ModelCreationActions {
   addWebhookHeader: (actionId: string) => void;
   updateWebhookHeader: (actionId: string, index: number, key: string, value: string) => void;
   removeWebhookHeader: (actionId: string, index: number) => void;
+  setActiveSubStep: (sub: SubStep) => void;
+  markStepComplete: (step: number) => void;
   validateStep: (step: CreationStep) => { valid: boolean; message: string };
   saveDraft: () => void;
   deploy: () => { valid: boolean; message: string };
@@ -117,15 +130,19 @@ const initialState: ModelCreationState = {
   active: false,
   mode: "new",
   currentStep: 1,
+  activeSubStep: "events",
+  completedSteps: new Set(),
   modelId: null,
   modelName: "New Domain Model",
   selectedConnectionId: null,
   selectedTableIds: new Set(),
+  selectedTableNames: [],
   events: [],
   selectedEventId: null,
   actions: [],
   draftSavedAt: null,
   deployed: false,
+  deployVersion: "1.0.0",
 };
 
 const autoDraft = () => ({ draftSavedAt: new Date().toISOString() });
@@ -136,7 +153,7 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
 
     startCreation: () => {
       const id = mockId("dm");
-      set({ ...initialState, active: true, mode: "new", modelId: id, selectedTableIds: new Set(), draftSavedAt: new Date().toISOString() });
+      set({ ...initialState, active: true, mode: "new", modelId: id, selectedTableIds: new Set(), activeSubStep: "events", completedSteps: new Set(), draftSavedAt: new Date().toISOString() });
     },
     loadForEdit: (model: DomainModel) => {
       const events: CreationEvent[] = model.events.map((e) => ({
@@ -188,7 +205,7 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
         draftSavedAt: new Date().toISOString(),
       });
     },
-    reset: () => set({ ...initialState, selectedTableIds: new Set() }),
+    reset: () => set({ ...initialState, selectedTableIds: new Set(), selectedTableNames: [], activeSubStep: "events", completedSteps: new Set() }),
     setStep: (step) => set({ currentStep: step, ...autoDraft() }),
 
     // Step 1
@@ -199,6 +216,8 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
       if (next.has(id)) next.delete(id); else next.add(id);
       set({ selectedTableIds: next, ...autoDraft() });
     },
+    setSelectedTableNames: (names) => set({ selectedTableNames: names }),
+    setDeployVersion: (version) => set({ deployVersion: version }),
 
     // Step 2
     addEvent: () => {
@@ -279,6 +298,14 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
       ...autoDraft(),
     })),
 
+    // Sub-step & completed steps
+    setActiveSubStep: (sub) => set({ activeSubStep: sub, ...autoDraft() }),
+    markStepComplete: (step) => set((s) => {
+      const next = new Set(s.completedSteps);
+      next.add(step);
+      return { completedSteps: next };
+    }),
+
     // Validation
     validateStep: (step) => {
       const s = get();
@@ -292,8 +319,6 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
           if (s.events.length === 0) return { valid: false, message: "Create at least 1 event" };
           const emptyName = s.events.find((e) => !e.name.trim());
           if (emptyName) return { valid: false, message: "All events must have a name" };
-          return { valid: true, message: "" };
-        case 3:
           if (s.actions.length === 0) return { valid: false, message: "Add at least 1 action" };
           return { valid: true, message: "" };
         default:
@@ -358,9 +383,10 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
       let entities: Entity[] = existing?.entities ?? [];
       if (s.mode === "new" && s.selectedTableIds.size > 0) {
         const tableIds = Array.from(s.selectedTableIds) as string[];
-        const sourceTables: SourceTable[] = tableIds.map((tid) => ({
+        const tableNames = s.selectedTableNames.length > 0 ? s.selectedTableNames : tableIds.map((tid) => tid.replace(/^tbl-[^-]+-/, "table_"));
+        const sourceTables: SourceTable[] = tableIds.map((tid, i) => ({
           id: tid,
-          name: tid.replace(/^tbl-[^-]+-/, "table_"),
+          name: tableNames[i] ?? tid.replace(/^tbl-[^-]+-/, "table_"),
           databaseType: "PostgreSQL" as DatabaseType,
           columnCount: 12,
           linkedSemanticModelId: null,
@@ -380,7 +406,7 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
           ? "Draft — in progress"
           : `Domain model with ${s.events.length} events and ${s.actions.length} actions`,
         industry: existing?.industry ?? "healthcare",
-        version: existing?.version ?? (status === "draft" ? "0.1.0" : "1.0.0"),
+        version: s.deployVersion || existing?.version || (status === "draft" ? "0.1.0" : "1.0.0"),
         icon: existing?.icon ?? "domain",
         tags: status === "draft" ? ["DRAFT"] : (existing?.tags.filter((t) => t !== "DRAFT") ?? ["DEPLOYED"]),
         entities,
@@ -405,7 +431,7 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
     },
 
     deploy: () => {
-      for (const step of [1, 2, 3] as CreationStep[]) {
+      for (const step of [1, 2] as CreationStep[]) {
         const result = get().validateStep(step);
         if (!result.valid) return result;
       }

@@ -53,10 +53,13 @@ export interface RawSchemaTable {
 
 export type GovernanceTagType = "PII" | "PHI" | "Confidential" | "Public" | "Internal";
 
+export type EntityType = "dimension" | "measure";
+
 export interface MappedEntity {
   id: string;
   businessName: string;
   dataType: string;
+  entityType: EntityType;
   sqlExpression: string;
   governanceTags: GovernanceTagType[];
   retentionPolicy: string;
@@ -136,7 +139,7 @@ export interface ColumnMasking {
 export type WizardStep = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export const WIZARD_STEPS = [
-  { step: 1 as const, label: "Tables", number: "01" },
+  { step: 1 as const, label: "Entities", number: "01" },
   { step: 2 as const, label: "Mapping", number: "02" },
   { step: 3 as const, label: "Relations", number: "03" },
   { step: 4 as const, label: "Rules", number: "04" },

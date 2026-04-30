@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",
+    "@xyflow/react": "^12.3.6",
     "@monaco-editor/react": "^4.7.0",
     "@xyflow/react": "^12.8.2",
     "@tanstack/react-table": "^8.21.3",
@@ -26,6 +27,8 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.2",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
@@ -33,6 +36,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.2.3",
     "fast-check": "^4.7.0",
+    "jsdom": "^29.1.1",
     "postcss": "^8.5.9",
     "tailwindcss": "^4",
     "typescript": "^5",

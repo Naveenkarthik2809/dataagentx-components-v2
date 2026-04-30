@@ -84,16 +84,16 @@ export default function SemanticArchitectBuilderPage() {
         </Link>
 
         {/* Spacer between back route and step navigator */}
-        <div className="mt-6" />
+        <div className="mt-2" />
 
         <StepNavigator />
 
-        <div className="flex-1 min-h-0 overflow-hidden mt-4">
+        <div className="flex-1 min-h-0 overflow-hidden mt-2">
           <StepContent step={currentStep} />
         </div>
 
         {/* Bottom bar */}
-        <div className="flex items-center justify-between pt-4 border-t border-outline-variant">
+        <div className="flex items-center justify-between pt-3 border-t border-outline-variant">
           <div className="flex items-center gap-2">
             <button type="button" disabled={isFirstStep} onClick={prevStep}
               className={`${BUTTON_BASE} bg-surface-container-low text-on-surface-variant flex items-center gap-1 ${isFirstStep ? "opacity-50 cursor-not-allowed" : ""}`}>

@@ -11,157 +11,37 @@ import {
   models as seedModels,
 } from "@/lib/semantic-architect/mock-data";
 
-// ── Per-model data types ────────────────────────────────────────────────────
+// Re-export all types from the dedicated types file
+export type {
+  SemanticTable,
+  GovernanceTag,
+  MappedEntity,
+  Cardinality,
+  JoinType,
+  Relation,
+  RuleStatus,
+  ValidationRule,
+  AggregationType,
+  MetricDataType,
+  Metric,
+  RlsRule,
+  ColumnMasking,
+  SemanticModelState,
+  SemanticModelActions,
+  SemanticModelStore,
+} from "@/stores/semantic-model-store.types";
 
-export interface SemanticTable {
-  id: string;
-  name: string;
-  schema: string;
-  connectionName: string;
-  columnCount: number;
-  rows: string;
-}
-
-export type GovernanceTag = "PII" | "PHI" | "Sensitive" | "General";
-
-export interface MappedEntity {
-  id: string;
-  businessName: string;
-  dataType: string;
-  sqlExpression: string;
-  sourceColumn: string;
-  entityType: "dimension" | "measure";
-  governanceTags: GovernanceTag[];
-  retentionPolicy: string;
-  accessLevel: string;
-}
-
-export type Cardinality = "1:1" | "1:N" | "N:1" | "N:M";
-export type JoinType = "inner" | "left" | "right";
-
-export interface Relation {
-  id: string;
-  sourceEntity: string;
-  targetEntity: string;
-  cardinality: Cardinality;
-  primaryKey: string;
-  foreignKey: string;
-  joinType: JoinType;
-}
-
-export type RuleStatus = "active" | "failing" | "disabled";
-
-export interface ValidationRule {
-  id: string;
-  name: string;
-  description: string;
-  status: RuleStatus;
-  targetEntity: string;
-  condition: string;
-  action: string;
-  sqlExpression: string;
-}
-
-export type AggregationType = "SUM" | "COUNT" | "AVG" | "MIN" | "MAX";
-export type MetricDataType = "currency" | "integer" | "decimal" | "percentage";
-
-export interface Metric {
-  id: string;
-  name: string;
-  entity: string;
-  aggregation: AggregationType;
-  dataType: MetricDataType;
-  expression: string;
-}
-
-export interface RlsRule {
-  id: string;
-  name: string;
-  entity: string;
-  condition: string;
-  roles: string;
-}
-
-export interface ColumnMasking {
-  id: string;
-  column: string;
-  entity: string;
-  dataType: string;
-  pattern: string;
-  exemptRoles: string;
-}
-
-// ── Store Interface ─────────────────────────────────────────────────────────
-
-interface SemanticModelState {
-  data: DataModel[];
-  selectedItem: DataModel | null;
-  loading: boolean;
-  error: string | null;
-  // Per-model data keyed by model id
-  modelTables: Record<string, SemanticTable[]>;
-  modelMappings: Record<string, MappedEntity[]>;
-  modelRelations: Record<string, Relation[]>;
-  modelRules: Record<string, ValidationRule[]>;
-  modelMetrics: Record<string, Metric[]>;
-  modelRls: Record<string, RlsRule[]>;
-  modelMasking: Record<string, ColumnMasking[]>;
-  // Wizard state
-  wizardConnectionId: string | null;
-  wizardTableIds: Set<string>;
-  wizardModelName: string;
-  wizardActive: boolean;
-  wizardMode: "new" | "edit";
-  wizardModelId: string | null;
-  wizardStep: number;
-}
-
-interface SemanticModelActions {
-  create: (item: Partial<DataModel>) => void;
-  update: (id: string, item: Partial<DataModel>) => void;
-  remove: (id: string) => void;
-  setSelected: (item: DataModel | null) => void;
-  reset: () => void;
-  // Tables
-  addTablesToModel: (modelId: string, tables: SemanticTable[]) => void;
-  removeTableFromModel: (modelId: string, tableId: string) => void;
-  // Mappings
-  addMapping: (modelId: string, mapping: MappedEntity) => void;
-  updateMapping: (modelId: string, mappingId: string, updates: Partial<MappedEntity>) => void;
-  removeMapping: (modelId: string, mappingId: string) => void;
-  // Relations
-  addRelation: (modelId: string, relation: Relation) => void;
-  updateRelation: (modelId: string, relationId: string, updates: Partial<Relation>) => void;
-  removeRelation: (modelId: string, relationId: string) => void;
-  // Rules
-  addRule: (modelId: string, rule: ValidationRule) => void;
-  updateRule: (modelId: string, ruleId: string, updates: Partial<ValidationRule>) => void;
-  removeRule: (modelId: string, ruleId: string) => void;
-  // Metrics
-  addMetric: (modelId: string, metric: Metric) => void;
-  updateMetric: (modelId: string, metricId: string, updates: Partial<Metric>) => void;
-  removeMetric: (modelId: string, metricId: string) => void;
-  // Security - RLS
-  addRls: (modelId: string, rule: RlsRule) => void;
-  updateRls: (modelId: string, ruleId: string, updates: Partial<RlsRule>) => void;
-  removeRls: (modelId: string, ruleId: string) => void;
-  // Security - Masking
-  addMasking: (modelId: string, masking: ColumnMasking) => void;
-  updateMasking: (modelId: string, maskingId: string, updates: Partial<ColumnMasking>) => void;
-  removeMasking: (modelId: string, maskingId: string) => void;
-  // Wizard
-  startWizard: () => void;
-  loadWizardForEdit: (model: DataModel) => void;
-  resetWizard: () => void;
-  setWizardModelName: (name: string) => void;
-  setWizardConnection: (id: string | null) => void;
-  toggleWizardTable: (id: string) => void;
-  setWizardStep: (step: number) => void;
-  saveWizard: () => void;
-  deployWizard: () => void;
-}
-
-type SemanticModelStore = SemanticModelState & SemanticModelActions;
+import type {
+  SemanticTable,
+  MappedEntity,
+  Relation,
+  ValidationRule,
+  Metric,
+  RlsRule,
+  ColumnMasking,
+  SemanticModelState,
+  SemanticModelStore,
+} from "@/stores/semantic-model-store.types";
 
 const allSeedModels: DataModel[] = [featuredModel, ...seedModels];
 
@@ -224,7 +104,10 @@ export const useSemanticModelStore = create<SemanticModelStore>((set, get) => ({
       status: "draft", team: "Current Team", lastActivity: "Just now",
       entityCount: 0, description: "", action: "EDIT", ...item,
     };
-    set((s) => ({ data: [...s.data, newModel] }));
+    set((s) => {
+      if (s.data.some((d) => d.id === newModel.id)) return s;
+      return { data: [...s.data, newModel] };
+    });
   },
 
   update: (id, item) => {
@@ -250,6 +133,9 @@ export const useSemanticModelStore = create<SemanticModelStore>((set, get) => ({
     const ids = new Set(existing.map((t) => t.id));
     return { modelTables: { ...s.modelTables, [modelId]: [...existing, ...tables.filter((t) => !ids.has(t.id))] } };
   }),
+  setModelTables: (modelId, tables) => set((s) => ({
+    modelTables: { ...s.modelTables, [modelId]: tables },
+  })),
   removeTableFromModel: (mid, tid) => set((s) => ({
     modelTables: { ...s.modelTables, [mid]: (s.modelTables[mid] ?? []).filter((t) => t.id !== tid) },
   })),

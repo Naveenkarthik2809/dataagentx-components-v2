@@ -70,7 +70,6 @@ interface SemanticArchitectState {
   // Step 2: Mapping
   schemaSearchQuery: string;
   mappedEntities: MappedEntity[];
-  mappingActiveTab: "calculation" | "properties" | "governance";
   selectedMappedEntityId: string | null;
 
   // Step 3: Relations
@@ -117,7 +116,6 @@ interface SemanticArchitectActions {
 
   // Step 2
   setSchemaSearchQuery: (query: string) => void;
-  setMappingActiveTab: (tab: "calculation" | "properties" | "governance") => void;
   toggleGovernanceTag: (entityId: string, tag: GovernanceTagType) => void;
   updateMappedEntity: (id: string, updates: Partial<MappedEntity>) => void;
   addMappedEntity: (entity: Omit<MappedEntity, "id">) => void;
@@ -192,7 +190,6 @@ export const useSemanticArchitectStore = create<SemanticArchitectStore>((set, ge
   // Step 2: Mapping
   schemaSearchQuery: "",
   mappedEntities,
-  mappingActiveTab: "calculation",
   selectedMappedEntityId: null,
 
   // Step 3: Relations
@@ -302,8 +299,6 @@ export const useSemanticArchitectStore = create<SemanticArchitectStore>((set, ge
 
   // Step 2
   setSchemaSearchQuery: (query) => set({ schemaSearchQuery: query }),
-
-  setMappingActiveTab: (tab) => set({ mappingActiveTab: tab }),
 
   selectMappedEntity: (id) => set({ selectedMappedEntityId: id }),
 

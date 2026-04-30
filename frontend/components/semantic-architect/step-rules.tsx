@@ -18,7 +18,7 @@ export function StepRules() {
   return (
     <div className="flex h-full min-h-0 flex-1 overflow-hidden">
       {/* Left panel — rule list */}
-      <nav className="flex w-64 shrink-0 flex-col gap-1 overflow-auto border-r border-outline-variant bg-surface p-3">
+      <nav className="flex w-60 shrink-0 flex-col gap-1 overflow-auto border-r border-outline-variant bg-surface p-3">
         {rules.map((rule) => {
           const isActive = rule.status === "active";
           const isFailing = rule.status === "failing";
@@ -72,13 +72,13 @@ export function StepRules() {
         </button>
         {selectedTables.length === 0 && (
           <p className="px-2 text-[length:var(--text-label-sm)] text-on-surface-variant">
-            Select tables in Step 1 first
+            Select entities in Step 1 first
           </p>
         )}
       </nav>
 
       {/* Main area */}
-      <div className="flex-1 overflow-auto p-6">
+      <div className="flex-1 overflow-auto p-4">
         {selectedRule ? (
           <RuleBuilder rule={selectedRule} />
         ) : (
