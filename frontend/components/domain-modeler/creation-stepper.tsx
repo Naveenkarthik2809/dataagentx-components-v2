@@ -5,6 +5,11 @@ import { Icon } from "@/components/ui/icon";
 import { useModelCreationStore, type CreationStep } from "@/stores/model-creation-store";
 import { toast } from "sonner";
 
+const STEPS = [
+  { num: 1 as CreationStep, label: "Entities", path: "entities" },
+  { num: 2 as CreationStep, label: "Events & Actions", path: "events-actions" },
+];
+
 interface CreationStepperProps {
   currentStep: CreationStep;
 }
@@ -14,30 +19,29 @@ export function CreationStepper({ currentStep }: CreationStepperProps) {
   const mode = useModelCreationStore((s) => s.mode);
   const modelId = useModelCreationStore((s) => s.modelId);
   const validateStep = useModelCreationStore((s) => s.validateStep);
-  const saveDraft = useModelCreationStore((s) => s.saveDraft);
+  const markStepComplete = useModelCreationStore((s) => s.markStepComplete);
   const deploy = useModelCreationStore((s) => s.deploy);
+  const reset = useModelCreationStore((s) => s.reset);
   const draftSavedAt = useModelCreationStore((s) => s.draftSavedAt);
 
   const isEdit = mode === "edit";
   const modeParam = isEdit ? `edit&id=${modelId}` : "new";
+  const isFirst = currentStep === 1;
+  const isLast = currentStep === 2;
 
-  const steps = [
-    { num: 1 as CreationStep, label: "Entities", href: `/models/domain-models/entities?mode=${modeParam}` },
-    { num: 2 as CreationStep, label: "Events", href: `/models/domain-models/events?mode=${modeParam}` },
-    { num: 3 as CreationStep, label: "Actions", href: `/models/domain-models/actions?mode=${modeParam}` },
-  ];
-
-  const prevStep = currentStep > 1 ? steps[currentStep - 2] : null;
-  const nextStep = currentStep < 3 ? steps[currentStep] : null;
+  const goToStep = (step: CreationStep) => {
+    const stepDef = STEPS[step - 1];
+    router.push(`/models/domain-models/${stepDef.path}?mode=${modeParam}`);
+  };
 
   const handleNext = () => {
-    if (!nextStep) return;
     const result = validateStep(currentStep);
     if (!result.valid) {
       toast.error(result.message, { duration: 4000 });
       return;
     }
-    router.push(nextStep.href);
+    markStepComplete(1);
+    goToStep(2);
   };
 
   const handleDeploy = () => {
@@ -50,71 +54,96 @@ export function CreationStepper({ currentStep }: CreationStepperProps) {
     router.push("/models/domain-models");
   };
 
-  const handleSaveDraft = () => {
-    saveDraft();
-    toast.success("Draft saved — you can continue later from the Overview page");
+  const handleExit = () => {
+    reset();
+    router.push("/models/domain-models");
   };
 
   return (
-    <div className="flex items-center justify-between bg-surface-container-lowest border border-outline-variant/15 px-6 py-3 mb-6 shadow-brutalist">
+    <div className="flex items-center justify-between bg-surface-container-lowest border-b border-outline-variant/15 px-3 py-1.5 gap-2">
       {/* Step indicators */}
-      <div className="flex items-center gap-3">
-        {steps.map((step, i) => {
+      <div className="flex items-center gap-0 min-w-0 overflow-hidden">
+        {STEPS.map((step, i) => {
           const isDone = step.num < currentStep;
           const isActive = step.num === currentStep;
           return (
-            <div key={step.num} className="flex items-center gap-2">
-              {i > 0 && <div className="w-6 h-px bg-outline-variant mx-1" />}
-              <span className={`w-6 h-6 flex items-center justify-center font-headline font-bold text-xs shrink-0 ${
-                isActive ? "bg-primary text-on-primary"
-                  : isDone ? "bg-tertiary text-on-primary"
-                  : "bg-surface-container-high text-on-surface-variant"
-              }`}>
-                {isDone ? "✓" : step.num}
-              </span>
-              <span className={`font-label text-[length:var(--text-label-sm)] uppercase tracking-widest whitespace-nowrap ${
-                isActive ? "text-primary font-bold" : "text-on-surface-variant"
-              }`}>
-                {step.label}
-              </span>
+            <div key={step.num} className="flex items-center">
+              {i > 0 && <div className="w-2 h-px bg-outline-variant/40 shrink-0" />}
+              <div className="flex items-center gap-0.5 shrink-0">
+                <span
+                  className={`w-5 h-5 flex items-center justify-center font-headline font-bold text-[10px] shrink-0 transition-colors ${
+                    isActive
+                      ? "bg-primary text-on-primary"
+                      : isDone
+                        ? "bg-tertiary text-on-primary"
+                        : "bg-surface-container-high text-on-surface-variant"
+                  }`}
+                >
+                  {isDone ? "✓" : step.num}
+                </span>
+                <span
+                  className={`font-label text-[9px] uppercase tracking-wider whitespace-nowrap ${
+                    isActive ? "text-primary font-bold" : "text-on-surface-variant"
+                  }`}
+                >
+                  {step.label}
+                </span>
+              </div>
             </div>
           );
         })}
+
+        {/* Auto-saved timestamp */}
         {draftSavedAt && (
-          <span className="ml-4 font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
-            Last saved: {new Date(draftSavedAt).toLocaleTimeString()}
+          <span className="ml-3 font-label text-[9px] text-on-surface-variant whitespace-nowrap">
+            Saved {new Date(draftSavedAt).toLocaleTimeString()}
           </span>
         )}
       </div>
 
-      {/* Navigation + actions */}
-      <div className="flex items-center gap-3">
-        {!isEdit && (
-          <button type="button" onClick={handleSaveDraft}
-            className="px-4 py-2 border border-outline-variant/40 text-on-surface font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-surface-container-low transition-colors">
-            Save Draft
+      {/* Navigation actions */}
+      <div className="flex items-center gap-1.5 shrink-0">
+        {/* Back button on step 2 */}
+        {!isFirst && (
+          <button
+            type="button"
+            onClick={() => goToStep(1)}
+            className="p-1.5 border border-outline-variant/30 text-on-surface-variant hover:bg-surface-container-low transition-colors"
+            title="Previous step"
+          >
+            <Icon name="arrow_back" size={14} />
           </button>
         )}
-        {prevStep && (
-          <button type="button" onClick={() => router.push(prevStep.href)}
-            className="px-4 py-2 border border-outline-variant/40 text-on-surface font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-surface-container-low transition-colors">
-            Back
+
+        {/* Next button on step 1, Deploy/Save on step 2 */}
+        {!isLast ? (
+          <button
+            type="button"
+            onClick={handleNext}
+            className="px-3 py-1.5 bg-primary text-on-primary font-label font-bold text-[10px] uppercase tracking-widest shadow-brutalist flex items-center gap-1"
+          >
+            Next <Icon name="arrow_forward" size={12} />
           </button>
-        )}
-        {nextStep && (
-          <button type="button" onClick={handleNext}
-            className="px-5 py-2 bg-primary text-on-primary font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist flex items-center gap-2">
-            Proceed to {nextStep.label}
-            <Icon name="arrow_forward" size={16} />
-          </button>
-        )}
-        {currentStep === 3 && (
-          <button type="button" onClick={handleDeploy}
-            className="px-5 py-2 bg-primary text-on-primary font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist flex items-center gap-2">
+        ) : (
+          <button
+            type="button"
+            onClick={handleDeploy}
+            className="px-3 py-1.5 bg-primary text-on-primary font-label font-bold text-[10px] uppercase tracking-widest shadow-brutalist flex items-center gap-1"
+          >
+            <Icon name={isEdit ? "save" : "rocket_launch"} size={12} />
             {isEdit ? "Save Model" : "Deploy Model"}
-            <Icon name={isEdit ? "save" : "rocket_launch"} size={16} />
           </button>
         )}
+
+        {/* Exit button */}
+        <button
+          type="button"
+          onClick={handleExit}
+          className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/5 transition-colors border border-outline-variant/30"
+          title="Exit wizard"
+        >
+          <Icon name="close" size={14} />
+        </button>
       </div>
     </div>
   );

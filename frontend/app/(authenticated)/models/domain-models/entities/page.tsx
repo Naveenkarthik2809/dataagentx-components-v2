@@ -217,12 +217,12 @@ export default function EntitiesPage() {
   return (
     <div className="flex flex-col h-[calc(100vh-var(--topbar-height))] overflow-hidden">
       {/* Stepper — above everything */}
-      <div className="px-8 pt-4 shrink-0">
+      <div className="px-4 pt-4 shrink-0">
         <CreationStepper currentStep={1} />
       </div>
 
       {/* Full-width model name header */}
-      <div className="px-8 py-5 border-b border-outline-variant/15 bg-surface-container-lowest shrink-0">
+      <div className="px-4 py-5 border-b border-outline-variant/15 bg-surface-container-lowest shrink-0">
         <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-2">
           Model Name
         </label>
@@ -237,8 +237,8 @@ export default function EntitiesPage() {
       {/* Two-column layout below */}
       <div className="flex flex-1 overflow-hidden">
       {/* Left: Connections sidebar */}
-      <aside className="w-72 bg-surface-container-low border-r border-outline-variant/15 flex flex-col shrink-0 shadow-brutalist-left">
-        <div className="p-6 pb-3 border-b border-outline-variant/15">
+      <aside className="w-60 bg-surface-container-low border-r border-outline-variant/15 flex flex-col shrink-0 shadow-brutalist-left">
+        <div className="p-4 pb-3 border-b border-outline-variant/15">
           <h2 className="font-headline font-bold text-xl tracking-tight text-on-surface uppercase mb-1">
             Connections
           </h2>
@@ -258,7 +258,7 @@ export default function EntitiesPage() {
                   if (isWizardMode) { creationStore.setSelectedConnection(conn.id); } else { setLocalConnectionId(conn.id); }
                   setTableSearch("");
                 }}
-                className={`w-full text-left bg-surface-container-lowest p-4 cursor-pointer transition-all relative ${
+                className={`w-full text-left bg-surface-container-lowest p-3 cursor-pointer transition-all relative ${
                   isActive
                     ? "border border-outline-variant/40 shadow-brutalist"
                     : "border border-outline-variant/15 hover:border-outline-variant/40"
@@ -291,7 +291,7 @@ export default function EntitiesPage() {
         <div className="p-4 border-t border-outline-variant/15 bg-surface-container-low">
           <button
             type="button"
-            className="w-full py-3 border border-outline text-on-surface font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-surface-container-lowest transition-colors flex items-center justify-center gap-2"
+            className="w-full py-2 border border-outline text-on-surface font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-surface-container-lowest transition-colors flex items-center justify-center gap-2"
           >
             <Icon name="add_link" size={18} />
             Add Connection
@@ -301,11 +301,11 @@ export default function EntitiesPage() {
 
       {/* Right: Table selection canvas */}
       <section className="flex-1 overflow-y-auto bg-surface pb-24">
-        <div className="max-w-6xl mx-auto p-8">
+        <div className="max-w-6xl mx-auto p-4">
           {selectedConnection ? (
             <>
               {/* Header & search */}
-              <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-8">
+              <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-4">
                 <div>
                   <h2 className="font-headline text-[length:var(--text-headline-md)] text-on-surface mb-1">
                     {selectedConnection.name} Tables
@@ -332,7 +332,7 @@ export default function EntitiesPage() {
               </div>
 
               {/* Table cards grid */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-6">
+              <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
                 {filteredTables.map((table) => {
                   const isSelected = selectedTableIds.has(table.id);
                   return (
@@ -342,7 +342,7 @@ export default function EntitiesPage() {
                       role="button"
                       tabIndex={0}
                       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") toggleTable(table.id); }}
-                      className={`bg-surface-container-lowest p-6 relative cursor-pointer transition-all ${
+                      className={`bg-surface-container-lowest p-4 relative cursor-pointer transition-all ${
                         isSelected
                           ? "border border-primary shadow-[4px_4px_0px_0px_rgba(47,84,235,0.2)]"
                           : "border border-outline-variant/15 hover:border-outline-variant/40 hover:shadow-brutalist"
