@@ -403,6 +403,7 @@ export type SidebarTab =
   | "parse"
   | "report"
   | "target"
+  | "source-target"
   | "semantic-models"
   | "domain-models"
   | "test"
