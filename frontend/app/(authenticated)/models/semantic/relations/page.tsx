@@ -379,7 +379,7 @@ function EntityCard({ side, entityName, selectedCol, entities, columns, onSelect
   const accentText = isSource ? "text-primary" : "text-secondary";
 
   return (
-    <div className={`w-48 shrink-0 flex flex-col border-2 ${entityName ? accent : "border-outline-variant/30"} bg-white transition-all`}>
+    <div className={`flex-1 min-w-[260px] h-full flex flex-col border-2 ${entityName ? accent : "border-outline-variant/30"} bg-white transition-all`}>
       {/* Side label — inline strip, never clipped */}
       <div className={`${accentBg} text-white px-3 py-1 font-label text-[9px] uppercase tracking-widest shrink-0`}>
         {isSource ? "Source Entity" : "Target Entity"}
@@ -443,7 +443,7 @@ function EntityCard({ side, entityName, selectedCol, entities, columns, onSelect
             ))}
           </div>
         ) : (
-          <div className="flex flex-col items-center justify-center py-12 text-center px-4">
+          <div className="flex flex-col items-center justify-center py-6 text-center px-4">
             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" className="text-gray-200 mb-3">
               <rect x="3" y="3" width="18" height="18" rx="1" stroke="currentColor" strokeWidth="1.5" fill="none" />
               <line x1="3" y1="9" x2="21" y2="9" stroke="currentColor" strokeWidth="1.5" />
@@ -475,7 +475,7 @@ function ConnectorPanel({ cardinality, joinType, primaryKey, foreignKey, sourceN
   const hasMapping = primaryKey && foreignKey;
 
   return (
-    <div className="flex flex-col items-center justify-center gap-3 shrink-0 w-44 px-2 relative select-none">
+    <div className="flex flex-col items-center justify-center gap-3 shrink-0 w-44 h-full px-2 relative select-none">
       {/* Key mapping display */}
       <div className="w-full text-center">
         {hasMapping ? (
@@ -743,7 +743,7 @@ export default function SemanticWizardRelationsPage() {
             {/* Left: Editor area */}
             <div className="flex-1 overflow-auto min-w-0">
           {showEditor ? (
-            <div className="p-4 flex flex-col gap-2 h-full">
+            <div className="p-4 flex flex-col gap-2">
               {/* Header */}
               <div className="flex items-center gap-3 shrink-0">
                 <h2 className="font-headline text-xl font-bold text-on-surface">
@@ -763,9 +763,9 @@ export default function SemanticWizardRelationsPage() {
                 </button>
               </div>
 
-              {/* Interactive diagram canvas — responsive, compact */}
-              <div className="flex-1 min-h-0 overflow-auto">
-                <div className="inline-flex items-stretch gap-0 bg-white border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.2)]">
+              {/* Interactive diagram canvas — content-sized */}
+              <div className="overflow-auto">
+                <div className="flex w-full min-h-[520px] items-stretch gap-0 bg-white border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.2)]">
                 {/* Source entity */}
                 <EntityCard
                   side="source"
