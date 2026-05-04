@@ -2,7 +2,6 @@
 
 import { useState, useMemo } from "react";
 import { Icon } from "@/components/ui/icon";
-import { CardinalityBadge } from "@/components/semantic-architect/cardinality-badge";
 import { JoinTypeToggle } from "@/components/semantic-architect/join-type-toggle";
 import { useSemanticArchitectStore } from "@/lib/semantic-architect/store";
 import type { Relationship, Cardinality } from "@/lib/semantic-architect/types";

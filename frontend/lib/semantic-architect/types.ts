@@ -65,6 +65,7 @@ export interface MappedEntity {
   retentionPolicy: string;
   accessLevel: string;
   sourceColumns: { table: string; column: string }[];
+  enabled: boolean;
 }
 
 // ── Step 3: Relations ──
@@ -140,7 +141,7 @@ export type WizardStep = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export const WIZARD_STEPS = [
   { step: 1 as const, label: "Entities", number: "01" },
-  { step: 2 as const, label: "Mapping", number: "02" },
+  { step: 2 as const, label: "Attribute Definition", number: "02" },
   { step: 3 as const, label: "Relations", number: "03" },
   { step: 4 as const, label: "Rules", number: "04" },
   { step: 5 as const, label: "Metrics", number: "05" },

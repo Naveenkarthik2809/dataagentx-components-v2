@@ -139,15 +139,15 @@ export default function SemanticTablesPage() {
       {/* Two-column layout */}
       <div className="flex flex-1 overflow-hidden">
         {/* Connections sidebar */}
-        <aside className="w-72 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
-          <div className="p-6 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
-            <h2 className="font-headline text-lg font-bold mb-4 text-on-surface">Connections</h2>
+        <aside className="w-64 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
+          <div className="px-4 pt-2 pb-3 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
+            <h2 className="font-headline text-base font-bold mb-3 text-on-surface">Connections</h2>
             <button
               type="button"
               disabled
-              className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-primary/10 text-primary border border-primary/20 font-label text-sm uppercase tracking-wider opacity-50 cursor-not-allowed"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary/10 text-primary border border-primary/20 font-label text-xs uppercase tracking-wider opacity-50 cursor-not-allowed"
             >
-              <Icon name="add" size={18} />
+              <Icon name="add" size={16} />
               Add Connection
             </button>
           </div>

@@ -21,6 +21,7 @@ export function StepMapping() {
   const selectMappedEntity = useSemanticArchitectStore((s) => s.selectMappedEntity);
   const addMappedEntity = useSemanticArchitectStore((s) => s.addMappedEntity);
   const removeMappedEntity = useSemanticArchitectStore((s) => s.removeMappedEntity);
+  const toggleMappedEntityEnabled = useSemanticArchitectStore((s) => s.toggleMappedEntityEnabled);
 
   const [showAddPanel, setShowAddPanel] = useState(false);
   const [newEntityName, setNewEntityName] = useState("");
@@ -44,56 +45,12 @@ export function StepMapping() {
     setShowAddPanel(false);
   };
 
+  const isAddDisabled = selectedTables.length === 0;
+
   return (
     <div className="flex h-full min-h-0 flex-1 overflow-hidden">
       {/* Left panel — entity list */}
       <nav className="flex w-60 shrink-0 flex-col border-r border-outline-variant bg-surface">
-        {/* Add button */}
-        <div className="border-b border-outline-variant p-3">
-          {showAddPanel ? (
-            <div className="flex flex-col gap-2">
-              <input
-                type="text"
-                value={newEntityName}
-                onChange={(e) => setNewEntityName(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleAddEntity()}
-                placeholder="Entity name…"
-                autoFocus
-                className="border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-[length:var(--text-body-sm)] text-on-surface focus:border-primary focus:outline-none"
-              />
-              <div className="flex gap-1">
-                <button
-                  type="button"
-                  onClick={handleAddEntity}
-                  disabled={!newEntityName.trim() || selectedTables.length === 0}
-                  className="flex-1 bg-primary py-1.5 font-label text-[length:var(--text-label-sm)] text-on-primary disabled:opacity-50"
-                >
-                  Add
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setShowAddPanel(false); setNewEntityName(""); }}
-                  className="px-3 py-1.5 font-label text-[length:var(--text-label-sm)] text-on-surface-variant hover:bg-surface-container-low"
-                >
-                  Cancel
-                </button>
-              </div>
-              {selectedTables.length === 0 && (
-                <p className="text-[length:var(--text-label-sm)] text-error">Select entities in Step 1 first</p>
-              )}
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setShowAddPanel(true)}
-              className="flex w-full items-center gap-1.5 border border-outline-variant px-3 py-1.5 font-label text-[length:var(--text-label-sm)] text-on-surface transition-colors hover:bg-surface-container-low"
-            >
-              <Icon name="add" size={16} />
-              Add Entity
-            </button>
-          )}
-        </div>
-
         {/* Entity list */}
         <div className="flex flex-1 flex-col gap-0.5 overflow-auto p-2">
           {mappedEntities.length === 0 && (
@@ -112,6 +69,13 @@ export function StepMapping() {
                     : "border-l-2 border-transparent hover:bg-surface-container-low"
                 }`}
               >
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); toggleMappedEntityEnabled(entity.id); }}
+                  className="shrink-0 w-2.5 h-2.5 rounded-full"
+                  style={{ backgroundColor: entity.enabled ? 'var(--color-primary)' : 'var(--color-on-surface-variant)' }}
+                  aria-label={`${entity.enabled ? 'Disable' : 'Enable'} ${entity.businessName}`}
+                />
                 <button
                   type="button"
                   onClick={() => selectMappedEntity(isSelected ? null : entity.id)}
@@ -135,6 +99,57 @@ export function StepMapping() {
               </div>
             );
           })}
+
+          {/* Inline add row */}
+          {showAddPanel ? (
+            <div className="flex items-center gap-1 px-3 py-2 border-l-2 border-transparent">
+              <Icon name="add" size={16} className="shrink-0 text-on-surface-variant" />
+              <input
+                type="text"
+                value={newEntityName}
+                onChange={(e) => setNewEntityName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") handleAddEntity();
+                  if (e.key === "Escape") { setShowAddPanel(false); setNewEntityName(""); }
+                }}
+                placeholder="Entity name…"
+                autoFocus
+                className="min-w-0 flex-1 border-b border-outline-variant bg-transparent text-[length:var(--text-body-sm)] text-on-surface focus:border-primary focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={handleAddEntity}
+                disabled={!newEntityName.trim()}
+                className="shrink-0 p-0.5 text-primary disabled:opacity-50"
+                aria-label="Confirm add entity"
+              >
+                <Icon name="check" size={16} />
+              </button>
+              <button
+                type="button"
+                onClick={() => { setShowAddPanel(false); setNewEntityName(""); }}
+                className="shrink-0 p-0.5 text-on-surface-variant hover:text-on-surface"
+                aria-label="Cancel add entity"
+              >
+                <Icon name="close" size={16} />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => !isAddDisabled && setShowAddPanel(true)}
+              disabled={isAddDisabled}
+              className={`flex items-center gap-1.5 px-3 py-2 text-[length:var(--text-body-sm)] text-on-surface-variant transition-colors border-l-2 border-transparent ${
+                isAddDisabled
+                  ? "opacity-50 cursor-not-allowed"
+                  : "hover:bg-surface-container-low cursor-pointer"
+              }`}
+              title={isAddDisabled ? "Select tables in Step 1 first" : undefined}
+            >
+              <Icon name="add" size={16} />
+              {isAddDisabled ? "Select tables in Step 1 first" : "Add"}
+            </button>
+          )}
         </div>
       </nav>
 
