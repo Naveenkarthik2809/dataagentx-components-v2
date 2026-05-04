@@ -1,6 +1,15 @@
 @import "tailwindcss";
 @config "../tailwind.config.ts";
 
+/* ── Scrollbar-none utility ── */
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
 /* ============================================================
    DataAgentX — Stitch Brutalist Design System Tokens
    Alabaster (light) :root + Obsidian (dark) .dark overrides
