@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { Icon } from "@/components/ui/icon";
 
 export default function SecurityPage() {
@@ -12,11 +11,6 @@ export default function SecurityPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <BreadcrumbNav />
-      <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface mb-6">
-        Security &amp; Secrets
-      </h1>
-
       <div className="max-w-3xl space-y-6">
         {/* OIDC Configuration */}
         <div className="bg-surface-container-lowest shadow-brutalist p-6 space-y-4">

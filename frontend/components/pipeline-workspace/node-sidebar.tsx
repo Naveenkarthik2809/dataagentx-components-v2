@@ -47,6 +47,15 @@ const parseItems: CategoryItem[] = [
   { icon: "view_column", label: "TextToColumns", description: "Split text into columns" },
 ];
 
+const rulesItems: CategoryItem[] = [
+  { icon: "rule", label: "ValidationRule", description: "Validate data against rules" },
+  { icon: "checklist_rtl", label: "BusinessRule", description: "Apply business logic rules" },
+  { icon: "filter_alt", label: "QualityCheck", description: "Run data quality checks" },
+  { icon: "gavel", label: "ComplianceRule", description: "Enforce compliance policies" },
+  { icon: "schema", label: "SchemaValidation", description: "Validate against a schema" },
+  { icon: "error_outline", label: "ErrorHandler", description: "Handle rule violations" },
+];
+
 const reportItems: CategoryItem[] = [
   { icon: "email", label: "Email", description: "Send data via email" },
   { icon: "bar_chart", label: "PowerBIWrite", description: "Write to Power BI dataset" },
@@ -135,6 +144,7 @@ export function NodeSidebar() {
     prepare: "Prepare",
     join: "Join",
     parse: "Parse",
+    rules: "Rules",
     report: "Report",
     target: "Target",
     "source-target": "Source / Target",
@@ -182,6 +192,9 @@ export function NodeSidebar() {
         )}
         {sidebarTab === "parse" && (
           <NodeCardGrid items={parseItems} iconColor="text-green-600" />
+        )}
+        {sidebarTab === "rules" && (
+          <NodeCardGrid items={rulesItems} iconColor="text-amber-600" />
         )}
         {sidebarTab === "report" && (
           <NodeCardGrid items={reportItems} iconColor="text-orange-600" />

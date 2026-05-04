@@ -2,7 +2,6 @@
 
 import { useCallback, useMemo } from "react";
 import { z } from "zod";
-import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { Icon } from "@/components/ui/icon";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Pagination } from "@/components/ui/pagination";
@@ -30,18 +29,13 @@ export default function DashboardsPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <BreadcrumbNav />
-      <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface mb-6">
-        Dashboards
-      </h1>
-
       <h2 className="border-l-4 border-primary pl-3 py-2 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface mb-4">
         All Dashboards
       </h2>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-4">
         {paginatedData.map((d) => (
-          <div key={d.id} className="bg-surface-container-lowest shadow-brutalist p-5 flex flex-col gap-3">
+          <div key={d.id} className="bg-surface-container-lowest border border-outline-variant shadow-sm p-3 flex flex-col gap-2">
             <div className="flex items-start justify-between">
               <h3 className="font-headline text-[length:var(--text-title-sm)] text-on-surface">
                 {d.name}
@@ -52,7 +46,7 @@ export default function DashboardsPage() {
                 </span>
               )}
             </div>
-            <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant line-clamp-2">
+            <p className="font-body text-xs text-on-surface-variant line-clamp-2">
               {d.description}
             </p>
             <div className="flex items-center gap-3 mt-auto">

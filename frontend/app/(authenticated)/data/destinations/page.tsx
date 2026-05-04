@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { Icon } from "@/components/ui/icon";
 import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
 import { Pagination } from "@/components/ui/pagination";
@@ -77,12 +76,7 @@ export default function DestinationsPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <BreadcrumbNav />
-
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface">
-          Destinations
-        </h1>
+      <div className="flex justify-end mb-6">
         <button
           type="button"
           onClick={() => {}}
@@ -109,7 +103,7 @@ export default function DestinationsPage() {
             {paginatedData.map((dest) => (
               <div
                 key={dest.id}
-                className="bg-surface-container-lowest shadow-brutalist p-5 flex flex-col gap-3 hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
+                className="bg-surface-container-lowest border border-outline-variant shadow-sm p-3 flex flex-col gap-2"
               >
                 <div className="flex items-center justify-between">
                   <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">

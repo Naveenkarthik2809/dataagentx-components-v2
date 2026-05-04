@@ -126,15 +126,6 @@ export default function EvaluationPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <header className="mb-8 max-w-5xl">
-        <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface tracking-tight leading-none mb-4">
-          Model Evaluation
-        </h1>
-        <p className="text-lg text-on-surface-variant font-body max-w-2xl border-l-4 border-primary pl-4">
-          Compare AI model performance across accuracy, latency, and throughput benchmarks.
-        </p>
-      </header>
-
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
         <MetricCard label="Avg Accuracy" value={`${avgAccuracy}%`} trend="up" trendValue="+1.5%" />
         <MetricCard label="Avg F1 Score" value={avgF1} trend="up" trendValue="+0.03" />

@@ -3,7 +3,6 @@
 import { useCallback, useMemo } from "react";
 import { z } from "zod";
 import { type ColumnDef } from "@tanstack/react-table";
-import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { DataTable } from "@/components/ui/data-table";
 import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
 import { useUrlState } from "@/hooks/use-url-state";
@@ -71,11 +70,6 @@ export default function ScheduledReportsPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <BreadcrumbNav />
-      <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface mb-6">
-        Scheduled Reports
-      </h1>
-
       <DataTable<Report>
         title="Scheduled Reports"
         columns={columns}

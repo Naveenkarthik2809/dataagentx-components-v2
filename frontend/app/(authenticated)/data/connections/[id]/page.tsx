@@ -4,7 +4,6 @@ import { useEffect, useMemo, useCallback } from "react";
 import { useParams } from "next/navigation";
 import { z } from "zod";
 import { type ColumnDef } from "@tanstack/react-table";
-import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { Icon } from "@/components/ui/icon";
 import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
 import { DataTable } from "@/components/ui/data-table";
@@ -88,11 +87,6 @@ export default function SourceDetailPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <BreadcrumbNav />
-
-      <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface mb-2">
-        {source.name}
-      </h1>
       <div className="flex items-center gap-3 mb-8">
         <StatusBadge status={source.status === "paused" ? "stopped" : source.status as StatusType} />
         <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">

@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { Icon } from "@/components/ui/icon";
 import { WorkspaceDetailView } from "@/components/workspaces/workspace-detail-view";
 import { useWorkspaceSetupStore } from "@/stores/workspace-store";
@@ -41,7 +40,6 @@ export default function WorkspaceDetailPage() {
   if (!workspace) {
     return (
       <div className="p-[var(--content-padding)]">
-        <BreadcrumbNav />
         <div className="flex flex-col items-center justify-center gap-4 py-16">
           <Icon name="folder_off" size={48} className="text-on-surface-variant" />
           <h1 className="font-headline text-[length:var(--text-title-md)] text-on-surface">
@@ -60,7 +58,6 @@ export default function WorkspaceDetailPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <BreadcrumbNav />
       <WorkspaceDetailView workspace={workspace} onBack={() => window.history.back()} />
     </div>
   );

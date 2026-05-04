@@ -128,16 +128,6 @@ export default function DomainModelsListingPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      {/* Page Header */}
-      <header className="mb-6 max-w-5xl">
-        <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface tracking-tight leading-none mb-2">
-          Industry Domain Models
-        </h1>
-        <p className="text-sm text-on-surface-variant font-body max-w-2xl border-l-4 border-primary pl-4">
-          Explore curated, production-ready data architectures and rule sets tailored for specific vertical markets.
-        </p>
-      </header>
-
       {/* Draft continuation banner */}
       {draftActive && !draftDeployed && draftSavedAt && (
         <div className="mb-4 flex items-center gap-3 bg-primary/10 border-l-4 border-primary px-4 py-3">
@@ -185,7 +175,6 @@ export default function DomainModelsListingPage() {
             key={model.id}
             model={model}
             onOpen={() => router.push(`/models/domain-models/${model.id}`)}
-            onEdit={() => router.push(`/models/domain-models/${model.id}`)}
           />
         ))}
       </div>

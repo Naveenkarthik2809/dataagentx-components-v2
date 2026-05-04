@@ -101,15 +101,6 @@ export default function PromptsPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <header className="mb-12 max-w-5xl">
-        <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface tracking-tight leading-none mb-4">
-          Prompt Library
-        </h1>
-        <p className="text-lg text-on-surface-variant font-body max-w-2xl border-l-4 border-primary pl-4">
-          Manage prompt templates, variables, and versioning for your agents.
-        </p>
-      </header>
-
       <div className="flex items-end gap-4 mb-8 flex-wrap">
         <div className="flex-1 min-w-0">
           <PromptsSearchFilterBar />
@@ -128,7 +119,7 @@ export default function PromptsPage() {
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-8 mb-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-4 mb-6">
                 {paginatedData.map((prompt) => (
                   <PromptCard
                     key={prompt.id}

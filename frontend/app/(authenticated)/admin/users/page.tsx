@@ -51,11 +51,6 @@ export default function UsersPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <header className="mb-12 max-w-5xl">
-        <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface tracking-tight leading-none mb-4">User Management</h1>
-        <p className="text-lg text-on-surface-variant font-body max-w-2xl border-l-4 border-primary pl-4">Manage user accounts, roles, and access across the platform.</p>
-      </header>
-
       <div className="flex items-end gap-4 mb-8 flex-wrap">
         <div className="flex-1 min-w-0"><SearchFilterBar searchValue={urlState.search} onSearchChange={handleSearchChange} searchPlaceholder="Search users…"><SelectFilter label="Role" value={urlState.role} options={roleOptions} onChange={handleRoleChange} /><SelectFilter label="Sort" value={urlState.sort} options={sortOptions} onChange={handleSortChange} /></SearchFilterBar></div>
         <ViewSwitcher view={view} onChange={setView} />

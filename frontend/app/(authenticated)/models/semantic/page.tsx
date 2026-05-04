@@ -93,13 +93,6 @@ export default function SemanticModelsListingPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      {/* Page Header */}
-      <header className="mb-4">
-        <h1 className="font-headline text-[length:var(--text-headline-lg)] text-on-surface tracking-tight leading-none">
-          Semantic Models
-        </h1>
-      </header>
-
       {/* Search & Filters */}
       <SearchFilterBar
         searchValue={urlState.search}

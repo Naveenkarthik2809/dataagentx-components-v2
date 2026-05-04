@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { Icon } from "@/components/ui/icon";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { WorkspaceSetupForm } from "@/components/workspaces/workspace-setup-form";
@@ -66,7 +65,6 @@ export default function ProjectsPage() {
   if (viewingWorkspace) {
     return (
       <div className="p-[var(--content-padding)]">
-        <BreadcrumbNav />
         <WorkspaceDetailView workspace={viewingWorkspace} onBack={closeView} />
       </div>
     );
@@ -76,7 +74,6 @@ export default function ProjectsPage() {
   if (showSetupForm) {
     return (
       <div className="p-[var(--content-padding)]">
-        <BreadcrumbNav />
         <WorkspaceSetupForm
           editingWorkspace={editingWorkspace}
           onCancel={editingWorkspace ? cancelEdit : closeSetupForm}
@@ -88,17 +85,7 @@ export default function ProjectsPage() {
   // Listing page
   return (
     <div className="p-[var(--content-padding)]">
-      <BreadcrumbNav />
-
-      <header className="mb-12 max-w-5xl flex items-start justify-between">
-        <div>
-          <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface tracking-tight leading-none mb-4">
-            Workspaces
-          </h1>
-          <p className="text-lg text-on-surface-variant font-body max-w-2xl border-l-4 border-primary pl-4">
-            Manage your configured workspaces, update settings, or create new ones.
-          </p>
-        </div>
+      <div className="flex justify-end mb-8">
         <button
           type="button"
           onClick={openSetupForm}
@@ -107,7 +94,7 @@ export default function ProjectsPage() {
           <Icon name="add" size={20} />
           New Workspace
         </button>
-      </header>
+      </div>
 
       {workspaces.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-8">
@@ -116,8 +103,6 @@ export default function ProjectsPage() {
               key={ws.id}
               workspace={ws}
               isActive={ws.id === effectiveActiveId}
-              onEdit={() => startEdit(ws)}
-              onDelete={() => setDeleteTarget(ws)}
             />
           ))}
         </div>

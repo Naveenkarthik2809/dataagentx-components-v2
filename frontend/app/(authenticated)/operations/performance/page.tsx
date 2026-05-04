@@ -1,6 +1,5 @@
 "use client";
 
-import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { MetricCard } from "@/components/ui/metric-card";
 
 const latencyData = [
@@ -66,11 +65,6 @@ function SimpleLineChart({ data, color, label, unit }: { data: { label: string; 
 export default function PerformancePage() {
   return (
     <div className="p-[var(--content-padding)]">
-      <BreadcrumbNav />
-      <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface mb-8">
-        Performance
-      </h1>
-
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         <MetricCard label="P50 Latency" value="42ms" trend="down" trendValue="-3ms" sparklineData={latencyData.map((d) => d.p50)} />
         <MetricCard label="P95 Latency" value="115ms" trend="down" trendValue="-10ms" sparklineData={latencyData.map((d) => d.p95)} />

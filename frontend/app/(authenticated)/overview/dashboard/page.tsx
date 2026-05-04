@@ -2,7 +2,6 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { Icon } from "@/components/ui/icon";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useDataSourcesStore } from "@/stores/data-sources-store";
@@ -40,22 +39,9 @@ export default function DashboardPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <BreadcrumbNav />
-
-      {/* ── Header row ── */}
-      <div className="flex items-end justify-between mb-8">
-        <div>
-          <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface leading-tight">
-            Dashboard
-          </h1>
-          <p className="font-body text-[length:var(--text-body-md)] text-on-surface-variant mt-1">
-            Your data platform at a glance
-          </p>
-        </div>
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-          Last 7 days
-        </span>
-      </div>
+      <span className="inline-block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-8">
+        Last 7 days
+      </span>
 
       {/* ── Hero Metrics — large, trust-building numbers ── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
@@ -211,7 +197,7 @@ function HeroMetric({ label, value, icon, trend, trendValue, sparkData, accent }
   }[trend];
 
   return (
-    <div className="bg-surface-container-lowest border border-outline-variant shadow-brutalist p-5 flex flex-col gap-4 transition-all hover:-translate-y-0.5 hover:translate-x-0.5 hover:shadow-none">
+    <div className="bg-surface-container-lowest border border-outline-variant shadow-sm p-3 flex flex-col gap-2">
       {/* Icon + label */}
       <div className="flex items-center gap-2">
         <span className={`flex items-center justify-center w-8 h-8 ${accent ? "bg-primary text-on-primary" : "bg-surface-container-high text-primary"}`}>

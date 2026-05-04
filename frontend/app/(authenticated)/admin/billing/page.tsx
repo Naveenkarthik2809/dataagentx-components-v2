@@ -52,11 +52,6 @@ export default function BillingPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <header className="mb-8 max-w-5xl">
-        <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface tracking-tight leading-none mb-4">Billing &amp; Usage</h1>
-        <p className="text-lg text-on-surface-variant font-body max-w-2xl border-l-4 border-primary pl-4">Manage invoices, payment methods, and subscription plans.</p>
-      </header>
-
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         <MetricCard label="Current Plan" value="Pro" />
         <MetricCard label="Total Spend (YTD)" value={`$${totalSpend.toLocaleString()}`} trend="up" trendValue="+18%" />

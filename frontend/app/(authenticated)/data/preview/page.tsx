@@ -2,7 +2,6 @@
 
 import { useCallback, useMemo } from "react";
 import { type ColumnDef } from "@tanstack/react-table";
-import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { DataTable } from "@/components/ui/data-table";
 import { PreviewSearchFilterBar } from "@/components/data/preview-search-filter-bar";
 import { useDataObjectsStore } from "@/stores/data-objects-store";
@@ -106,12 +105,6 @@ export default function PreviewPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <BreadcrumbNav />
-
-      <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface mb-6">
-        Data Preview
-      </h1>
-
       <PreviewSearchFilterBar />
 
       {filteredSorted.length === 0 ? (
