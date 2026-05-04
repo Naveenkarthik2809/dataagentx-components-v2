@@ -24,17 +24,18 @@ export function ProjectCard({ project }: ProjectCardProps) {
     project.resources.semanticModels;
 
   return (
-    <div className="bg-surface-container-lowest border border-outline-variant p-3 flex flex-col gap-3 relative">
-      <button type="button" onClick={() => router.push(`/projects/${project.id}`)} className="absolute top-3 right-3 text-on-surface-variant hover:text-primary p-1 transition-colors" aria-label="View">
-        <Icon name="open_in_new" size={16} />
-      </button>
-
-      {/* Top row: status + environment */}
+    <div className="bg-surface-container-lowest border border-outline-variant shadow-sm p-3 flex flex-col gap-3">
+      {/* Top row: status + environment + view button */}
       <div className="flex items-center justify-between">
         <StatusBadge status={statusMap[project.status]} label={project.status} />
-        <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-          {project.environment}
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+            {project.environment}
+          </span>
+          <button type="button" onClick={() => router.push(`/projects/${project.id}`)} className="text-on-surface-variant hover:text-primary p-0.5 shrink-0 transition-colors" aria-label="View">
+            <Icon name="open_in_new" size={14} />
+          </button>
+        </div>
       </div>
 
       {/* Name */}

@@ -117,7 +117,7 @@ export default function ConnectionsPage() {
                 className={`bg-surface-container-lowest p-3 flex flex-col gap-2 ${
                   source.status === "failed"
                     ? "border border-error-container shadow-[var(--shadow-error)]"
-                    : "border border-outline-variant"
+                    : "border border-outline-variant shadow-sm"
                 }`}
               >
                 <div className="flex items-center justify-between">

@@ -23,19 +23,12 @@ export function DomainModelCard({ model, onOpen }: DomainModelCardProps) {
   const iconName = industryIconMap[model.industry] ?? "account_tree";
 
   return (
-    <article className="bg-surface-container-lowest border border-outline-variant/30 p-3 flex flex-col relative">
-      <button type="button" onClick={onOpen} className="absolute top-3 right-3 text-on-surface-variant hover:text-primary p-1 transition-colors" aria-label="View">
-        <Icon name="open_in_new" size={16} />
-      </button>
-
-      {/* Icon */}
-      <div className="w-8 h-8 bg-surface-container-low flex items-center justify-center mb-2 border border-outline-variant/15">
-        <Icon name={iconName} size={18} className="text-primary" filled />
-      </div>
-
-      {/* Title + Status */}
-      <div className="flex items-center gap-2 mb-1">
-        <h3 className="font-headline text-base font-bold text-on-surface tracking-tight break-words flex-1 min-w-0">
+    <article className="bg-surface-container-lowest border border-outline-variant/30 shadow-sm p-3 flex flex-col">
+      <div className="flex items-center gap-2 mb-2">
+        <div className="w-8 h-8 bg-surface-container-low flex items-center justify-center shrink-0 border border-outline-variant/15">
+          <Icon name={iconName} size={18} className="text-primary" filled />
+        </div>
+        <h3 className="font-headline text-base font-bold text-on-surface tracking-tight truncate flex-1 min-w-0">
           {model.name}
         </h3>
         {model.tags.includes("DEPLOYED") && (
@@ -48,6 +41,9 @@ export function DomainModelCard({ model, onOpen }: DomainModelCardProps) {
             Draft
           </span>
         )}
+        <button type="button" onClick={onOpen} className="text-on-surface-variant hover:text-primary p-0.5 shrink-0 transition-colors" aria-label="View">
+          <Icon name="open_in_new" size={14} />
+        </button>
       </div>
 
       {/* Description */}

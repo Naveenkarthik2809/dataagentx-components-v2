@@ -82,7 +82,7 @@ export default function MarketplacePage() {
             {paginatedData.map((connector) => (
               <div
                 key={connector.id}
-                className="bg-surface-container-lowest border border-outline-variant p-3 flex flex-col gap-2"
+                className="bg-surface-container-lowest border border-outline-variant shadow-sm p-3 flex flex-col gap-2"
               >
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 flex items-center justify-center bg-surface-container-high">

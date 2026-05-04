@@ -35,7 +35,7 @@ export default function DashboardsPage() {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-4">
         {paginatedData.map((d) => (
-          <div key={d.id} className="bg-surface-container-lowest border border-outline-variant p-3 flex flex-col gap-2">
+          <div key={d.id} className="bg-surface-container-lowest border border-outline-variant shadow-sm p-3 flex flex-col gap-2">
             <div className="flex items-start justify-between">
               <h3 className="font-headline text-[length:var(--text-title-sm)] text-on-surface">
                 {d.name}

@@ -25,11 +25,6 @@ export function AgentCard({ agent, onOpen, onDelete }: AgentCardProps) {
         <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface tracking-tight truncate flex-1 min-w-0">
           {agent.name}
         </h3>
-        <span
-          className={`px-2 py-0.5 font-label text-[10px] font-bold uppercase tracking-wider shrink-0 truncate ${statusColorMap[agent.status] ?? ""}`}
-        >
-          {agent.status}
-        </span>
         <button type="button" onClick={onOpen} className="text-on-surface-variant hover:text-primary p-0.5 shrink-0 transition-colors" aria-label="View">
           <Icon name="open_in_new" size={14} />
         </button>
@@ -46,6 +41,11 @@ export function AgentCard({ agent, onOpen, onDelete }: AgentCardProps) {
       <div className="flex items-center justify-between border-t border-outline-variant/15 pt-3 mt-auto">
         <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
           {agent.totalRuns} runs · {agent.successRate}%
+        </span>
+        <span
+          className={`px-2 py-0.5 font-label text-[10px] font-bold uppercase tracking-wider shrink-0 ${statusColorMap[agent.status] ?? ""}`}
+        >
+          {agent.status}
         </span>
       </div>
     </article>

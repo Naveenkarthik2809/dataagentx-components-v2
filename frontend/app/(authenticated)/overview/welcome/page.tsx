@@ -165,7 +165,7 @@ export default function WelcomePage() {
             <a
               key={action.label}
               href={action.href}
-              className="group flex flex-col items-center gap-3 p-3 bg-surface-container-lowest border border-outline-variant"
+              className="group flex flex-col items-center gap-3 p-3 bg-surface-container-lowest border border-outline-variant shadow-sm"
             >
               <span className={`flex items-center justify-center w-11 h-11 ${action.color} transition-transform group-hover:scale-110`}>
                 <Icon name={action.icon} size={24} />
@@ -205,7 +205,7 @@ export default function WelcomePage() {
           {recentActivities.map((activity) => (
             <article
               key={activity.id}
-              className="group bg-surface-container-lowest border border-outline-variant flex flex-col justify-between p-3"
+              className="group bg-surface-container-lowest border border-outline-variant shadow-sm flex flex-col justify-between p-3"
             >
               {/* Card header */}
               <div className="flex flex-col gap-4">

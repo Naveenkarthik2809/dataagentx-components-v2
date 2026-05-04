@@ -26,15 +26,11 @@ export function WorkspaceCard({ workspace, isActive }: WorkspaceCardProps) {
     workspace.resources.domainModels.length;
 
   return (
-    <article className={`bg-surface-container-lowest flex flex-col relative ${isActive ? "border-2 border-primary" : "border border-outline-variant/30"}`}>
-      <Link href={`/projects/${workspace.id}`} className="absolute top-3 right-3 text-on-surface-variant hover:text-primary p-1 transition-colors" aria-label="View">
-        <Icon name="open_in_new" size={16} />
-      </Link>
-
+    <article className={`bg-surface-container-lowest shadow-sm flex flex-col ${isActive ? "border-2 border-primary" : "border border-outline-variant/30"}`}>
       {/* Body */}
       <div className="p-3 flex flex-col flex-1">
-        {/* Top row: region badge + source badge */}
-        <div className="flex items-center gap-2 mb-2 pr-7">
+        {/* Top row: region badge + source badge + view link */}
+        <div className="flex items-center gap-2 mb-2">
           <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant truncate">
             {regionLabel}
           </span>
@@ -44,10 +40,13 @@ export function WorkspaceCard({ workspace, isActive }: WorkspaceCardProps) {
               {workspace.sourceStorage === "github" ? "GitHub" : "GitLab"}
             </span>
           )}
+          <Link href={`/projects/${workspace.id}`} className="text-on-surface-variant hover:text-primary p-0.5 shrink-0 transition-colors ml-auto" aria-label="View">
+            <Icon name="open_in_new" size={14} />
+          </Link>
         </div>
 
         {/* Title */}
-        <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface mb-1 tracking-tight break-words line-clamp-2 leading-snug">
+        <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface mb-1 tracking-tight truncate leading-snug">
           {workspace.name}
         </h3>
 

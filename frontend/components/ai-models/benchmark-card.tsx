@@ -61,4 +61,6 @@ export function BenchmarkCard({ benchmark, onOpen, onDelete }: BenchmarkCardProp
           Benchmark
         </span>
       </div>
-  
+    </article>
+  );
+}

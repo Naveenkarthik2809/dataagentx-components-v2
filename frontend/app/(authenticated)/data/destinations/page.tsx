@@ -103,7 +103,7 @@ export default function DestinationsPage() {
             {paginatedData.map((dest) => (
               <div
                 key={dest.id}
-                className="bg-surface-container-lowest border border-outline-variant p-3 flex flex-col gap-2"
+                className="bg-surface-container-lowest border border-outline-variant shadow-sm p-3 flex flex-col gap-2"
               >
                 <div className="flex items-center justify-between">
                   <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">

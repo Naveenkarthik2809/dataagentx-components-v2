@@ -197,7 +197,7 @@ function HeroMetric({ label, value, icon, trend, trendValue, sparkData, accent }
   }[trend];
 
   return (
-    <div className="bg-surface-container-lowest border border-outline-variant p-3 flex flex-col gap-2">
+    <div className="bg-surface-container-lowest border border-outline-variant shadow-sm p-3 flex flex-col gap-2">
       {/* Icon + label */}
       <div className="flex items-center gap-2">
         <span className={`flex items-center justify-center w-8 h-8 ${accent ? "bg-primary text-on-primary" : "bg-surface-container-high text-primary"}`}>
