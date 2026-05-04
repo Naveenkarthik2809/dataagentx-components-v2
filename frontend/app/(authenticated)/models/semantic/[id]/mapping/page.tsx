@@ -43,6 +43,13 @@ export default function SemanticModelMappingPage() {
   const [form, setForm] = useState(emptyForm);
   const [activeTab, setActiveTab] = useState<EditorTab>("calculation");
   const [schemaSearch, setSchemaSearch] = useState("");
+  /** Track which columns are enabled/disabled: key is "table.column" */
+  const [columnEnabled, setColumnEnabled] = useState<Record<string, boolean>>({});
+  /** Track inline add state per table */
+  const [addingColumnForTable, setAddingColumnForTable] = useState<string | null>(null);
+  const [newColumnName, setNewColumnName] = useState("");
+  /** Custom columns added per table */
+  const [customColumns, setCustomColumns] = useState<Record<string, string[]>>({});
 
   useEffect(() => {
     const model = data.find((m) => m.id === id) ?? null;
@@ -54,9 +61,14 @@ export default function SemanticModelMappingPage() {
   const tables: SemanticTable[] = modelTables[id] ?? [];
 
   const schema = useMemo(() => {
-    if (tables.length > 0) return tables.map((t) => ({ table: t.name, columns: ["id", "name", "status", "created_at"].map((c) => `${t.name}_${c}`) }));
-    return FALLBACK_SCHEMA;
-  }, [tables]);
+    const base = tables.length > 0
+      ? tables.map((t) => ({ table: t.name, columns: ["id", "name", "status", "created_at"].map((c) => `${t.name}_${c}`) }))
+      : FALLBACK_SCHEMA;
+    return base.map((tbl) => ({
+      ...tbl,
+      columns: [...tbl.columns, ...(customColumns[tbl.table] ?? [])],
+    }));
+  }, [tables, customColumns]);
 
   const filteredSchema = useMemo(() => {
     if (!schemaSearch) return schema;
@@ -70,6 +82,28 @@ export default function SemanticModelMappingPage() {
   const handleDelete = useCallback((mid: string) => { removeMapping(id, mid); if (editingId === mid) resetForm(); }, [id, editingId, removeMapping, resetForm]);
   const toggleTag = (tag: GovernanceTag) => setForm((p) => ({ ...p, governanceTags: p.governanceTags.includes(tag) ? p.governanceTags.filter((t) => t !== tag) : [...p.governanceTags, tag] }));
   const handleColumnClick = (table: string, col: string) => setForm((p) => ({ ...p, sourceColumn: `${table}.${col}`, businessName: p.businessName || col.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) }));
+
+  const toggleColumnEnabled = (table: string, col: string) => {
+    const key = `${table}.${col}`;
+    setColumnEnabled((prev) => ({ ...prev, [key]: !(prev[key] ?? true) }));
+  };
+
+  const isColumnEnabled = (table: string, col: string) => {
+    return columnEnabled[`${table}.${col}`] ?? false;
+  };
+
+  const handleInlineAddColumn = (table: string) => {
+    if (!newColumnName.trim()) return;
+    const cleanName = newColumnName.toLowerCase().replace(/\s+/g, "_").replace(/[^a-z0-9_]/g, "");
+    if (!cleanName) return;
+    setCustomColumns((prev) => ({
+      ...prev,
+      [table]: [...(prev[table] ?? []), cleanName],
+    }));
+    setNewColumnName("");
+    setAddingColumnForTable(null);
+  };
+
   const sqlLines = (form.sqlExpression || "\n\n\n").split("\n");
 
   if (!model) return <div className="p-8 text-on-surface-variant">Loading...</div>;
@@ -82,7 +116,7 @@ export default function SemanticModelMappingPage() {
           <h2 className="font-headline text-4xl font-bold tracking-tighter text-on-surface mb-2">Business Mapping</h2>
         </div>
         <button type="button" onClick={resetForm} className="bg-surface-container-lowest text-primary font-label text-sm font-bold uppercase tracking-widest px-4 py-2 border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.4)] flex items-center gap-2 hover:bg-surface-container-low transition-colors shrink-0">
-          <Icon name="add" size={18} /> Add Custom Column
+          <Icon name="add" size={18} /> Add Mapping
         </button>
       </div>
 
@@ -107,14 +141,60 @@ export default function SemanticModelMappingPage() {
                 <ul className="flex flex-col gap-1 pl-2">
                   {tbl.columns.map((col) => {
                     const isActive = form.sourceColumn === `${tbl.table}.${col}`;
+                    const enabled = isColumnEnabled(tbl.table, col);
                     return (
                       <li key={col} onClick={() => handleColumnClick(tbl.table, col)}
                         className={`flex items-center gap-3 p-2 cursor-pointer transition-colors border-l-2 ${isActive ? "bg-surface-container border-primary" : "border-transparent hover:bg-surface-container hover:border-outline"}`}>
                         <Icon name={getColumnIcon(col)} size={16} className={isActive ? "text-primary" : "text-outline"} />
-                        <span className={`font-body text-sm ${isActive ? "font-bold" : ""}`}>{col}</span>
+                        <span className={`font-body text-sm flex-1 ${isActive ? "font-bold" : ""}`}>{col}</span>
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); toggleColumnEnabled(tbl.table, col); }}
+                          className="shrink-0 w-2.5 h-2.5 rounded-full ml-auto"
+                          style={{ backgroundColor: enabled ? '#22c55e' : 'var(--color-on-surface-variant)' }}
+                          aria-label={`${enabled ? 'Disable' : 'Enable'} ${col}`}
+                        />
                       </li>
                     );
                   })}
+                  {/* Inline Add row */}
+                  {addingColumnForTable === tbl.table ? (
+                    <li className="flex items-center gap-3 p-2 border-l-2 border-transparent">
+                      <Icon name="add" size={16} className="shrink-0 text-on-surface-variant" />
+                      <input
+                        type="text"
+                        value={newColumnName}
+                        onChange={(e) => setNewColumnName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") handleInlineAddColumn(tbl.table);
+                          if (e.key === "Escape") { setAddingColumnForTable(null); setNewColumnName(""); }
+                        }}
+                        placeholder="Column name…"
+                        autoFocus
+                        className="min-w-0 flex-1 border-b border-outline-variant bg-transparent font-body text-sm text-on-surface focus:border-primary focus:outline-none"
+                      />
+                      <button type="button" onClick={() => handleInlineAddColumn(tbl.table)}
+                        disabled={!newColumnName.trim()}
+                        className="shrink-0 p-0.5 text-primary disabled:opacity-50" aria-label="Confirm add column">
+                        <Icon name="check" size={16} />
+                      </button>
+                      <button type="button" onClick={() => { setAddingColumnForTable(null); setNewColumnName(""); }}
+                        className="shrink-0 p-0.5 text-on-surface-variant hover:text-on-surface" aria-label="Cancel add column">
+                        <Icon name="close" size={16} />
+                      </button>
+                    </li>
+                  ) : (
+                    <li>
+                      <button
+                        type="button"
+                        onClick={() => { setAddingColumnForTable(tbl.table); setNewColumnName(""); }}
+                        className="flex items-center gap-3 p-2 w-full text-on-surface-variant hover:bg-surface-container transition-colors border-l-2 border-transparent cursor-pointer"
+                      >
+                        <Icon name="add" size={16} />
+                        <span className="font-body text-sm">Add</span>
+                      </button>
+                    </li>
+                  )}
                 </ul>
               </div>
             ))}
@@ -123,6 +203,37 @@ export default function SemanticModelMappingPage() {
 
         {/* Editor + Mapped List */}
         <div className="lg:col-span-9 flex flex-col gap-6">
+          {/* Enable/Disable toggle */}
+          {form.sourceColumn && (
+            <div className="flex items-center justify-end gap-3">
+              <span className="font-label text-xs uppercase tracking-widest text-on-surface-variant">
+                {isColumnEnabled(form.sourceColumn.split(".")[0], form.sourceColumn.split(".").slice(1).join(".")) ? "Enabled" : "Disabled"}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const parts = form.sourceColumn.split(".");
+                  const table = parts[0];
+                  const col = parts.slice(1).join(".");
+                  toggleColumnEnabled(table, col);
+                }}
+                className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                  isColumnEnabled(form.sourceColumn.split(".")[0], form.sourceColumn.split(".").slice(1).join("."))
+                    ? "bg-green-500"
+                    : "bg-on-surface-variant/40"
+                }`}
+                aria-label="Toggle column enabled"
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
+                    isColumnEnabled(form.sourceColumn.split(".")[0], form.sourceColumn.split(".").slice(1).join("."))
+                      ? "translate-x-[18px]"
+                      : "translate-x-[3px]"
+                  }`}
+                />
+              </button>
+            </div>
+          )}
           <div className="bg-surface-container-lowest shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)] flex flex-col border border-outline-variant/15 relative">
             {(editingId || form.sourceColumn) && <div className="absolute -top-3 -right-3 bg-primary text-on-primary font-label text-xs uppercase tracking-widest px-3 py-1 shadow-[2px_2px_0px_0px_rgba(25,28,29,1)]">{editingId ? "Editing" : "New"}</div>}
             <div className="flex border-b border-surface-container-high">
@@ -135,7 +246,7 @@ export default function SemanticModelMappingPage() {
             {activeTab === "calculation" && (
               <div className="p-6 flex flex-col gap-6">
                 <div className="grid grid-cols-2 gap-6">
-                  <div><label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Business Name</label><input type="text" value={form.businessName} onChange={(e) => setForm((p) => ({ ...p, businessName: e.target.value }))} className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary px-3 py-2 font-headline text-lg font-bold outline-none transition-colors" /></div>
+                  <div><label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Attribute Definition</label><input type="text" value={form.businessName} onChange={(e) => setForm((p) => ({ ...p, businessName: e.target.value }))} className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary px-3 py-2 font-headline text-lg font-bold outline-none transition-colors" /></div>
                   <div><label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Data Type</label><select value={form.dataType} onChange={(e) => setForm((p) => ({ ...p, dataType: e.target.value }))} className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary px-3 py-2 font-body text-sm outline-none transition-colors appearance-none">{DATA_TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
                 </div>
                 <div>
@@ -163,7 +274,7 @@ export default function SemanticModelMappingPage() {
             {activeTab === "properties" && (
               <div className="p-6 flex flex-col gap-6">
                 <div className="grid grid-cols-2 gap-6">
-                  <div><label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Business Name</label><input type="text" value={form.businessName} onChange={(e) => setForm((p) => ({ ...p, businessName: e.target.value }))} className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary px-3 py-2 font-headline text-lg font-bold outline-none transition-colors" /></div>
+                  <div><label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Attribute Definition</label><input type="text" value={form.businessName} onChange={(e) => setForm((p) => ({ ...p, businessName: e.target.value }))} className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary px-3 py-2 font-headline text-lg font-bold outline-none transition-colors" /></div>
                   <div><label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Data Type</label><select value={form.dataType} onChange={(e) => setForm((p) => ({ ...p, dataType: e.target.value }))} className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary px-3 py-2 font-body text-sm outline-none transition-colors appearance-none">{DATA_TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
                 </div>
                 <div><label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Source Column</label><div className="bg-surface-container-low border-b-2 border-outline px-3 py-2 font-mono text-sm text-on-surface-variant">{form.sourceColumn || "Select from Raw Schema →"}</div></div>

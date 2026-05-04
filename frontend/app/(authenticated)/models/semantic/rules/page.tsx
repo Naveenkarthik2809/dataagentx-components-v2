@@ -130,13 +130,13 @@ export default function SemanticWizardRulesPage() {
       </div>
       <div className="flex-1 flex overflow-hidden">
         {/* Left: Rule List */}
-        <aside className="w-72 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
-          <div className="p-6 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
-            <h2 className="font-headline text-lg font-bold mb-4 text-on-surface">Active Rules</h2>
+        <aside className="w-64 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
+          <div className="px-4 pt-2 pb-3 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
+            <h2 className="font-headline text-base font-bold mb-3 text-on-surface">Active Rules</h2>
             <button
               type="button"
               onClick={() => { resetForm(); setEditorOpen(true); }}
-              className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-sm uppercase tracking-wider"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-xs uppercase tracking-wider"
             >
               <Icon name="add" size={16} /> New Rule
             </button>

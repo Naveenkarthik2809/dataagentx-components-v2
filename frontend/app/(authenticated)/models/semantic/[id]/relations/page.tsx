@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { useParams } from "next/navigation";
 import { Icon } from "@/components/ui/icon";
 import {
@@ -10,6 +10,26 @@ import {
   type JoinType,
   type SemanticTable,
 } from "@/stores/semantic-model-store";
+import {
+  ReactFlow,
+  ReactFlowProvider,
+  Background,
+  BackgroundVariant,
+  BaseEdge,
+  EdgeLabelRenderer,
+  getSmoothStepPath,
+  useNodesState,
+  useEdgesState,
+  useReactFlow,
+  Handle,
+  Position,
+  MarkerType,
+  type Node,
+  type Edge,
+  type NodeProps,
+  type EdgeProps,
+} from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
 
 const CARDINALITIES: Cardinality[] = ["1:1", "1:N", "N:1", "N:M"];
 const JOIN_TYPES: { value: JoinType; label: string; icon: string }[] = [
@@ -24,6 +44,142 @@ const FALLBACK_ENTITIES = [
   { name: "Location", icon: "location_on", columns: [{ name: "location_id", type: "PK" }, { name: "location_name", type: "VARCHAR" }, { name: "region", type: "VARCHAR" }] },
 ];
 const emptyForm = { sourceEntity: "", targetEntity: "", cardinality: "1:N" as Cardinality, primaryKey: "", foreignKey: "", joinType: "inner" as JoinType };
+
+// ── Mini ER Diagram for sidebar ───────────────────────────────────────────────
+const MINI_CARD_W = 120;
+const MINI_COL_H = 18;
+const MINI_HEADER_H = 28;
+const MINI_EDGE_OFFSET = 20;
+
+function miniCardHeight(colCount: number) {
+  return MINI_HEADER_H + Math.min(colCount || 1, 5) * MINI_COL_H + 4;
+}
+
+function MiniTableNode({ data }: NodeProps) {
+  const { name, columns, joinKeys: jk } = data as { name: string; columns: string[]; joinKeys: string[] };
+  const joinKeys = new Set(jk);
+  return (
+    <div className="flex flex-col bg-white border border-[#c4c5d8] shadow-[2px_2px_0px_0px_rgba(99,102,241,0.1)]" style={{ width: MINI_CARD_W }}>
+      <Handle type="target" position={Position.Left} style={{ width: 6, height: 6, background: "#6366F1", border: "2px solid white" }} />
+      <Handle type="source" position={Position.Right} style={{ width: 6, height: 6, background: "#6366F1", border: "2px solid white" }} />
+      <Handle type="target" position={Position.Top} style={{ width: 5, height: 5, background: "#6366F1", border: "2px solid white", opacity: 0.4 }} />
+      <Handle type="source" position={Position.Bottom} style={{ width: 5, height: 5, background: "#6366F1", border: "2px solid white", opacity: 0.4 }} />
+      <div className="flex items-center gap-1 px-2 bg-[#EEF0FF] border-b border-[#c4c5d8]" style={{ height: MINI_HEADER_H }}>
+        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" style={{ flexShrink: 0, color: "#6366F1" }}>
+          <rect x="3" y="3" width="18" height="18" rx="1" stroke="currentColor" strokeWidth="2" fill="none" />
+          <line x1="3" y1="9" x2="21" y2="9" stroke="currentColor" strokeWidth="2" />
+          <line x1="9" y1="9" x2="9" y2="21" stroke="currentColor" strokeWidth="2" />
+        </svg>
+        <span style={{ fontWeight: 700, fontSize: 10, color: "#111827", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column" }}>
+        {(columns.length > 0 ? columns.slice(0, 5) : ["—"]).map((col) => {
+          const isJoin = joinKeys.has(col);
+          const isPk = col.endsWith("_id") || col === columns[0];
+          return (
+            <div key={col} style={{ display: "flex", alignItems: "center", gap: 4, padding: "0 8px", height: MINI_COL_H, borderBottom: "1px solid #f3f4f6", background: isJoin ? "#EEF2FF" : "transparent" }}>
+              <span style={{ fontFamily: "monospace", fontSize: 9, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: isPk ? "#2563eb" : "#6b7280", fontWeight: isJoin ? 700 : 400 }}>{col}</span>
+              {isJoin && <span style={{ fontFamily: "monospace", fontSize: 7, fontWeight: 700, color: "#818cf8", flexShrink: 0 }}>●</span>}
+            </div>
+          );
+        })}
+        {columns.length > 5 && (
+          <div style={{ padding: "0 8px", height: MINI_COL_H, display: "flex", alignItems: "center", fontFamily: "monospace", fontSize: 8, color: "#9ca3af" }}>+{columns.length - 5} more</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const MINI_NODE_TYPES = { tableNode: MiniTableNode };
+
+function MiniRelationEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, style, markerEnd }: EdgeProps) {
+  const { primaryKey, foreignKey, cardinality, color, edgeIndex = 0, totalEdges = 1 } = (data ?? {}) as { primaryKey: string; foreignKey: string; cardinality: string; color: string; edgeIndex: number; totalEdges: number };
+  const totalSpread = (totalEdges - 1) * MINI_EDGE_OFFSET;
+  const yOffset = edgeIndex * MINI_EDGE_OFFSET - totalSpread / 2;
+  const adjSY = sourceY + yOffset;
+  const adjTY = targetY + yOffset;
+  const [edgePath, labelX, labelY] = getSmoothStepPath({ sourceX, sourceY: adjSY, sourcePosition, targetX, targetY: adjTY, targetPosition });
+  return (
+    <>
+      <BaseEdge id={id} path={edgePath} style={style} markerEnd={markerEnd} />
+      <EdgeLabelRenderer>
+        {/* Cardinality badge + column names at midpoint */}
+        <div style={{ position: "absolute", transform: `translate(-50%,-50%) translate(${labelX}px,${labelY}px)`, zIndex: 10, pointerEvents: "none", display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+          <div style={{ background: "white", border: `1px solid ${color}`, borderRadius: 2, padding: "1px 5px", fontSize: 8, fontFamily: "monospace", fontWeight: 700, color, whiteSpace: "nowrap", boxShadow: "0 1px 3px rgba(0,0,0,0.06)" }}>{cardinality}</div>
+          {primaryKey && foreignKey && (
+            <div style={{ background: "rgba(255,255,255,0.95)", border: `1px solid ${color}30`, borderRadius: 2, padding: "1px 4px", fontSize: 7, fontFamily: "monospace", color: "#6b7280", whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: 2 }}>
+              <span style={{ color }}>{primaryKey}</span>
+              <span style={{ color: "#9ca3af" }}>→</span>
+              <span style={{ color }}>{foreignKey}</span>
+            </div>
+          )}
+        </div>
+      </EdgeLabelRenderer>
+    </>
+  );
+}
+
+const MINI_EDGE_TYPES = { relationEdge: MiniRelationEdge };
+
+function computeMiniLayout(tbls: SemanticTable[], canvasW = 380) {
+  const n = tbls.length;
+  if (n === 0) return [];
+  const numCols = n <= 2 ? 1 : 2;
+  return tbls.map((t, i) => {
+    const cols = t.columns ?? [];
+    const h = miniCardHeight(cols.length);
+    const c = i % numCols;
+    const r = Math.floor(i / numCols);
+    const hSpacing = Math.max(MINI_CARD_W + 80, canvasW / numCols);
+    const vSpacing = h + 50;
+    return { id: t.id, x: (hSpacing - MINI_CARD_W) / 2 + c * hSpacing, y: r * vSpacing };
+  });
+}
+
+function MiniERDiagram({ tables, relations }: { tables: SemanticTable[]; relations: Relation[] }) {
+  const { fitView } = useReactFlow();
+  const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
+
+  useEffect(() => {
+    const nameToId = new Map(tables.map((t) => [t.name, t.id]));
+    const positions = computeMiniLayout(tables);
+    const newNodes: Node[] = tables.map((t, i) => {
+      const cols = t.columns ?? [];
+      const joinKeys = relations.flatMap((rel) => {
+        const keys: string[] = [];
+        if (rel.sourceEntity === t.name && rel.primaryKey) keys.push(rel.primaryKey);
+        if (rel.targetEntity === t.name && rel.foreignKey) keys.push(rel.foreignKey);
+        return keys;
+      });
+      return { id: t.id, type: "tableNode", position: positions[i] ?? { x: 0, y: 0 }, data: { name: t.name, columns: cols, joinKeys } };
+    });
+    const pairCount = new Map<string, number>();
+    relations.forEach((rel) => { const s = nameToId.get(rel.sourceEntity); const t = nameToId.get(rel.targetEntity); if (s && t) { const k = `${s}||${t}`; pairCount.set(k, (pairCount.get(k) ?? 0) + 1); } });
+    const pairIndex = new Map<string, number>();
+    const newEdges: Edge[] = relations.flatMap((rel) => {
+      const srcId = nameToId.get(rel.sourceEntity); const tgtId = nameToId.get(rel.targetEntity);
+      if (!srcId || !tgtId) return [];
+      const key = `${srcId}||${tgtId}`; const totalEdges = pairCount.get(key) ?? 1; const edgeIdx = pairIndex.get(key) ?? 0; pairIndex.set(key, edgeIdx + 1);
+      const isMany = rel.cardinality === "1:N" || rel.cardinality === "N:M" || rel.cardinality === "N:1";
+      const color = isMany ? "#8B5CF6" : "#6366F1";
+      return [{ id: rel.id, source: srcId, target: tgtId, type: "relationEdge", animated: isMany, data: { primaryKey: rel.primaryKey, foreignKey: rel.foreignKey, cardinality: rel.cardinality, color, edgeIndex: edgeIdx, totalEdges }, style: { stroke: color, strokeWidth: 1.5 }, markerEnd: { type: MarkerType.ArrowClosed, color, width: 12, height: 12 } } as Edge];
+    });
+    setNodes(newNodes); setEdges(newEdges);
+    setTimeout(() => fitView({ padding: 0.15, duration: 200 }), 50);
+  }, [tables, relations, setNodes, setEdges, fitView]);
+
+  return (
+    <ReactFlow nodes={nodes} edges={edges} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} nodeTypes={MINI_NODE_TYPES} edgeTypes={MINI_EDGE_TYPES} fitView fitViewOptions={{ padding: 0.15 }} minZoom={0.2} maxZoom={1.5} nodesDraggable proOptions={{ hideAttribution: true }} style={{ background: "#FAFAFC" }}>
+      <Background variant={BackgroundVariant.Dots} gap={16} size={0.5} color="#C4C5D8" style={{ opacity: 0.4 }} />
+    </ReactFlow>
+  );
+}
+
+function MiniERSection({ tables, relations }: { tables: SemanticTable[]; relations: Relation[] }) {
+  return <ReactFlowProvider><MiniERDiagram tables={tables} relations={relations} /></ReactFlowProvider>;
+}
 
 export default function SemanticModelRelationsPage() {
   const params = useParams();
@@ -40,6 +196,33 @@ export default function SemanticModelRelationsPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [isAdding, setIsAdding] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState(340);
+  const isDraggingRef = useRef(false);
+  const startXRef = useRef(0);
+  const startWidthRef = useRef(340);
+
+  const handleDragStart = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    isDraggingRef.current = true;
+    startXRef.current = e.clientX;
+    startWidthRef.current = sidebarWidth;
+    const handleMouseMove = (ev: MouseEvent) => {
+      if (!isDraggingRef.current) return;
+      const delta = startXRef.current - ev.clientX;
+      setSidebarWidth(Math.max(250, Math.min(600, startWidthRef.current + delta)));
+    };
+    const handleMouseUp = () => {
+      isDraggingRef.current = false;
+      document.removeEventListener("mousemove", handleMouseMove);
+      document.removeEventListener("mouseup", handleMouseUp);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    };
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+    document.addEventListener("mousemove", handleMouseMove);
+    document.addEventListener("mouseup", handleMouseUp);
+  }, [sidebarWidth]);
 
   useEffect(() => { const m = data.find((d) => d.id === id) ?? null; setSelected(m); }, [id, data, setSelected]);
 
@@ -90,9 +273,10 @@ export default function SemanticModelRelationsPage() {
       </aside>
 
       {/* Canvas */}
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 flex overflow-hidden">
+        <div className="flex-1 overflow-y-auto">
         {showEditor ? (
-          <div className="p-8 md:p-12 max-w-5xl mx-auto w-full flex flex-col gap-12">
+          <div className="p-8 md:p-12 max-w-5xl w-full flex flex-col gap-12">
             {/* Entity Visualizer */}
             <section className="bg-surface-container-lowest p-8 border border-outline-variant/15 shadow-[8px_8px_0px_0px_rgba(196,197,216,0.15)] flex flex-col md:flex-row items-stretch justify-between gap-8">
               <div className="flex-1 w-full border border-outline-variant/30 bg-surface-container-low p-6 relative">
@@ -119,7 +303,7 @@ export default function SemanticModelRelationsPage() {
               <section className="bg-surface-container-lowest p-8 border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)] flex flex-col gap-8">
                 <div>
                   <h3 className="font-headline text-lg font-bold mb-6 flex items-center gap-2"><Icon name="mediation" size={20} className="text-primary" /> Cardinality</h3>
-                  <div className="flex flex-wrap gap-3">{CARDINALITIES.map((c) => (<button key={c} type="button" onClick={() => setForm((p) => ({ ...p, cardinality: c }))} className={`px-4 py-2 font-label text-sm uppercase tracking-widest transition-colors ${form.cardinality === c ? "bg-primary/10 border border-primary text-primary" : "border border-outline-variant/30 bg-surface-container-low text-on-surface hover:border-outline-variant"}`}>{c}</button>))}</div>
+                  <div><select value={form.cardinality} onChange={(e) => setForm((p) => ({ ...p, cardinality: e.target.value as Cardinality }))} className="w-full appearance-none bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body p-3 outline-none transition-colors cursor-pointer">{CARDINALITIES.map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
                 </div>
                 <div>
                   <h3 className="font-headline text-lg font-bold mb-6 flex items-center gap-2"><Icon name="join_inner" size={20} className="text-primary" /> Join Type</h3>
@@ -135,6 +319,35 @@ export default function SemanticModelRelationsPage() {
         ) : (
           <div className="flex-1 flex items-center justify-center h-full"><div className="text-center"><Icon name="account_tree" size={56} className="text-on-surface-variant/30 mb-4 mx-auto" /><p className="font-body text-lg text-on-surface-variant">Select a relationship or add a new one</p></div></div>
         )}
+        </div>
+
+        {/* Right: ER Diagram */}
+        <aside className="shrink-0 border-l border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-hidden relative" style={{ width: sidebarWidth }}>
+          {/* Drag handle with visible icon */}
+          <div
+            onMouseDown={handleDragStart}
+            className="absolute left-0 top-0 bottom-0 w-4 cursor-col-resize z-20 flex items-center justify-center group"
+            title="Drag to resize"
+          >
+            <div className="w-full h-full hover:bg-primary/10 active:bg-primary/20 transition-colors" />
+            <div className="absolute left-0.5 top-1/2 -translate-y-1/2 flex flex-col items-center gap-0.5 text-gray-300 group-hover:text-primary transition-colors">
+              <Icon name="drag_indicator" size={14} />
+            </div>
+          </div>
+          <div className="px-4 py-2.5 border-b border-outline-variant/15 bg-[#f9fafb] shrink-0">
+            <h3 className="font-label text-xs font-bold uppercase tracking-widest text-gray-800">Entity Relationship Topology</h3>
+          </div>
+          <div className="flex-1 min-h-0">
+            {tables.length === 0 ? (
+              <div className="flex flex-col items-center justify-center h-full text-on-surface-variant">
+                <Icon name="schema" size={32} className="text-gray-300 mb-3" />
+                <p className="text-xs">Complete Step 1 to see topology</p>
+              </div>
+            ) : (
+              <MiniERSection tables={tables} relations={relations} />
+            )}
+          </div>
+        </aside>
       </div>
     </div>
   );

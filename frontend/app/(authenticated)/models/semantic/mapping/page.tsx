@@ -72,6 +72,11 @@ export default function SemanticWizardMappingPage() {
   const [editingMaskingId, setEditingMaskingId] = useState<string | null>(null);
   const [showMaskingForm, setShowMaskingForm] = useState(false);
   const [maskingSearch, setMaskingSearch] = useState("");
+  /** Track which columns are enabled/disabled: key is "table.column" */
+  const [columnEnabled, setColumnEnabled] = useState<Record<string, boolean>>({});
+  /** Track inline add state per table */
+  const [addingColumnForTable, setAddingColumnForTable] = useState<string | null>(null);
+  const [newColumnName, setNewColumnName] = useState("");
 
   useEffect(() => {
     if (!wizardActive || !id) return;
@@ -238,6 +243,27 @@ export default function SemanticWizardMappingPage() {
     }
   };
 
+  const toggleColumnEnabled = (table: string, col: string) => {
+    const key = `${table}.${col}`;
+    setColumnEnabled((prev) => ({ ...prev, [key]: !(prev[key] ?? true) }));
+  };
+
+  const isColumnEnabled = (table: string, col: string) => {
+    return columnEnabled[`${table}.${col}`] ?? false;
+  };
+
+  const handleInlineAddColumn = (table: string) => {
+    if (!newColumnName.trim()) return;
+    const cleanName = newColumnName.toLowerCase().replace(/\s+/g, "_").replace(/[^a-z0-9_]/g, "");
+    if (!cleanName) return;
+    setCustomColumns((prev) => ({
+      ...prev,
+      [table]: [...(prev[table] ?? []), cleanName],
+    }));
+    setNewColumnName("");
+    setAddingColumnForTable(null);
+  };
+
   const resetMaskingForm = useCallback(() => {
     setMaskingForm(emptyMaskingForm);
     setEditingMaskingId(null);
@@ -286,17 +312,9 @@ export default function SemanticWizardMappingPage() {
       </div>
       <div className="flex-1 flex overflow-hidden">
         {/* Left Panel: Raw Schema */}
-        <aside className="w-72 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
-          <div className="p-6 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
-            <h2 className="font-headline text-lg font-bold mb-4 text-on-surface">Raw Schema</h2>
-            <button
-              type="button"
-              onClick={handleAddCustomColumnOnly}
-              className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-sm uppercase tracking-wider"
-            >
-              <Icon name="add" size={18} />
-              Add Custom Column
-            </button>
+        <aside className="w-64 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
+          <div className="px-4 pt-2 pb-3 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
+            <h2 className="font-headline text-base font-bold text-on-surface">Raw Schema</h2>
           </div>
           <div className="p-4">
             <div className="relative mb-6">
@@ -325,6 +343,7 @@ export default function SemanticWizardMappingPage() {
                       const isCustom = (customColumns[tbl.table] ?? []).includes(col);
                       const isEditingThis = editingCustomCol?.table === tbl.table
                         && (customColumns[tbl.table] ?? [])[editingCustomCol.index] === col;
+                      const enabled = isColumnEnabled(tbl.table, col);
                       return (
                         <li key={col}
                           onClick={() => !isEditingThis && handleColumnClick(tbl.table, col)}
@@ -340,7 +359,9 @@ export default function SemanticWizardMappingPage() {
                           } ${
                             isActive
                               ? "bg-surface-container border-primary"
-                              : "border-transparent hover:bg-surface-container hover:border-outline"
+                              : enabled
+                                ? "bg-[#d7f7e0] border-outline hover:bg-[#c7f0d2] hover:border-outline"
+                                : "border-transparent hover:bg-surface-container hover:border-outline"
                           }`}>
                           <Icon name={isCustom ? "add_circle" : getColumnIcon(col)} size={14}
                             className={`shrink-0 ${isActive ? "text-primary" : isCustom ? "text-tertiary" : "text-outline"}`} />
@@ -361,14 +382,14 @@ export default function SemanticWizardMappingPage() {
                               className="font-body text-xs bg-surface-container-low border-0 border-b border-primary px-1 py-0.5 outline-none w-full min-w-0"
                             />
                           ) : (
-                            <span className={`font-body text-xs truncate ${isActive ? "font-bold text-on-surface" : "text-on-surface-variant"}`}>
+                            <span className={`font-body text-xs truncate flex-1 ${isActive ? "font-bold text-on-surface" : "text-on-surface-variant"}`}>
                               {col}
                               {isCustom && <span className="text-tertiary ml-1">*</span>}
                             </span>
                           )}
                           {isCustom && !isEditingThis && (
-                            <div className="ml-auto flex items-center gap-1 opacity-0 group-hover/col:opacity-100 transition-opacity shrink-0">
-                              <span title="Double-click to rename"><Icon name="edit" size={11} className="text-outline" /></span>
+                            <div className="flex items-center gap-1 opacity-0 group-hover/col:opacity-100 transition-opacity shrink-0">
+                              <Icon name="edit" size={11} className="text-outline" title="Double-click to rename" />
                               <button type="button"
                                 onClick={(e) => { e.stopPropagation(); handleDeleteCustomCol(tbl.table, col); }}
                                 className="text-outline hover:text-error transition-colors">
@@ -379,6 +400,44 @@ export default function SemanticWizardMappingPage() {
                         </li>
                       );
                     })}
+                    {/* Inline Add row */}
+                    {addingColumnForTable === tbl.table ? (
+                      <li className="flex items-center gap-2 p-1.5 border-l-2 border-transparent">
+                        <Icon name="add" size={14} className="shrink-0 text-on-surface-variant" />
+                        <input
+                          type="text"
+                          value={newColumnName}
+                          onChange={(e) => setNewColumnName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") handleInlineAddColumn(tbl.table);
+                            if (e.key === "Escape") { setAddingColumnForTable(null); setNewColumnName(""); }
+                          }}
+                          placeholder="Column name…"
+                          autoFocus
+                          className="min-w-0 flex-1 border-b border-outline-variant bg-transparent font-body text-xs text-on-surface focus:border-primary focus:outline-none"
+                        />
+                        <button type="button" onClick={() => handleInlineAddColumn(tbl.table)}
+                          disabled={!newColumnName.trim()}
+                          className="shrink-0 p-0.5 text-primary disabled:opacity-50" aria-label="Confirm add column">
+                          <Icon name="check" size={14} />
+                        </button>
+                        <button type="button" onClick={() => { setAddingColumnForTable(null); setNewColumnName(""); }}
+                          className="shrink-0 p-0.5 text-on-surface-variant hover:text-on-surface" aria-label="Cancel add column">
+                          <Icon name="close" size={14} />
+                        </button>
+                      </li>
+                    ) : (
+                      <li>
+                        <button
+                          type="button"
+                          onClick={() => { setAddingColumnForTable(tbl.table); setNewColumnName(""); }}
+                          className="flex items-center gap-2 p-1.5 w-full text-on-surface-variant hover:bg-surface-container transition-colors border-l-2 border-transparent cursor-pointer"
+                        >
+                          <Icon name="add" size={14} />
+                          <span className="font-body text-xs">Add</span>
+                        </button>
+                      </li>
+                    )}
                   </ul>
                 </div>
               ))}
@@ -420,10 +479,38 @@ export default function SemanticWizardMappingPage() {
             </div>
           ) : (
           <div className="p-[5px] w-full flex flex-col gap-3">
-            {/* Page Header */}
-            <div>
-              <h2 className="font-headline text-4xl font-bold tracking-tighter text-on-surface">Business Mapping</h2>
-            </div>
+
+            {/* Enable/Disable toggle */}
+            {form.sourceColumn && (
+              <div className="flex items-center justify-end gap-3 px-2">
+                <span className="font-label text-xs uppercase tracking-widest text-on-surface-variant">
+                  {isColumnEnabled(form.sourceColumn.split(".")[0], form.sourceColumn.split(".").slice(1).join(".")) ? "Enabled" : "Disabled"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const parts = form.sourceColumn.split(".");
+                    const table = parts[0];
+                    const col = parts.slice(1).join(".");
+                    toggleColumnEnabled(table, col);
+                  }}
+                  className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                    isColumnEnabled(form.sourceColumn.split(".")[0], form.sourceColumn.split(".").slice(1).join("."))
+                      ? "bg-green-500"
+                      : "bg-on-surface-variant/40"
+                  }`}
+                  aria-label="Toggle column enabled"
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
+                      isColumnEnabled(form.sourceColumn.split(".")[0], form.sourceColumn.split(".").slice(1).join("."))
+                        ? "translate-x-[18px]"
+                        : "translate-x-[3px]"
+                    }`}
+                  />
+                </button>
+              </div>
+            )}
 
             {/* Editor + Mapped List */}
             <div className="flex flex-col gap-6">
@@ -518,7 +605,7 @@ export default function SemanticWizardMappingPage() {
 
                     <div className="grid grid-cols-2 gap-6">
                       <div>
-                        <label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Business Name</label>
+                        <label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Attribute Definition</label>
                         <input type="text" value={form.businessName}
                           onChange={(e) => setForm((p) => ({ ...p, businessName: e.target.value }))}
                           placeholder="e.g. Net Revenue"
@@ -579,7 +666,7 @@ export default function SemanticWizardMappingPage() {
                     <div className="flex flex-col gap-6">
                     <div className="grid grid-cols-2 gap-6">
                       <div>
-                        <label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Business Name</label>
+                        <label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Attribute Definition</label>
                         <input type="text" value={form.businessName}
                           onChange={(e) => setForm((p) => ({ ...p, businessName: e.target.value }))}
                           className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary px-3 py-2 font-headline text-lg font-bold outline-none transition-colors" />
