@@ -359,7 +359,9 @@ export default function SemanticWizardMappingPage() {
                           } ${
                             isActive
                               ? "bg-surface-container border-primary"
-                              : "border-transparent hover:bg-surface-container hover:border-outline"
+                              : enabled
+                                ? "bg-[#d7f7e0] border-outline hover:bg-[#c7f0d2] hover:border-outline"
+                                : "border-transparent hover:bg-surface-container hover:border-outline"
                           }`}>
                           <Icon name={isCustom ? "add_circle" : getColumnIcon(col)} size={14}
                             className={`shrink-0 ${isActive ? "text-primary" : isCustom ? "text-tertiary" : "text-outline"}`} />
@@ -395,13 +397,6 @@ export default function SemanticWizardMappingPage() {
                               </button>
                             </div>
                           )}
-                          <button
-                            type="button"
-                            onClick={(e) => { e.stopPropagation(); toggleColumnEnabled(tbl.table, col); }}
-                            className="shrink-0 w-2.5 h-2.5 rounded-full ml-auto"
-                            style={{ backgroundColor: enabled ? '#22c55e' : 'var(--color-on-surface-variant)' }}
-                            aria-label={`${enabled ? 'Disable' : 'Enable'} ${col}`}
-                          />
                         </li>
                       );
                     })}
