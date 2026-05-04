@@ -175,7 +175,6 @@ export default function DomainModelsListingPage() {
             key={model.id}
             model={model}
             onOpen={() => router.push(`/models/domain-models/${model.id}`)}
-            onEdit={() => router.push(`/models/domain-models/${model.id}`)}
           />
         ))}
       </div>

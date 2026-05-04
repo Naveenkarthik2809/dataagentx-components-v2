@@ -6,8 +6,6 @@ import type { DomainModel } from "@/lib/mock/generators";
 interface DomainModelCardProps {
   model: DomainModel;
   onOpen: () => void;
-  onEdit?: () => void;
-  showRunTime?: boolean;
 }
 
 const industryIconMap: Record<string, string> = {
@@ -21,7 +19,7 @@ const industryIconMap: Record<string, string> = {
   telecommunications: "cell_tower",
 };
 
-export function DomainModelCard({ model, onOpen, onEdit, showRunTime = false }: DomainModelCardProps) {
+export function DomainModelCard({ model, onOpen }: DomainModelCardProps) {
   const iconName = industryIconMap[model.industry] ?? "account_tree";
 
   return (
@@ -48,43 +46,14 @@ export function DomainModelCard({ model, onOpen, onEdit, showRunTime = false }: 
         </button>
       </div>
 
-      {/* Description / Last run */}
-      {showRunTime ? (
-        <div className="flex items-center gap-1.5 mb-4 flex-1 relative z-10">
-          <Icon name="schedule" size={13} className="text-on-surface-variant shrink-0" />
-          <span className="font-label text-xs text-on-surface-variant uppercase tracking-widest">
-            Last run: {model.updatedAt ? new Date(model.updatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "—"}
-          </span>
-        </div>
-      ) : (
-         <p className="font-body text-[11px] text-on-surface-variant mb-2 flex-1 line-clamp-2">
+      <p className="font-body text-[11px] text-on-surface-variant mb-2 flex-1 line-clamp-2">
         {model.description}
       </p>
-      )}
 
-      {/* Footer */}
       <div className="flex items-center justify-between border-t border-outline-variant/15 pt-2 mt-auto">
         <span className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
           v{model.version} · {model.entities.length} Entities
         </span>
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); removeModel(model.id); }}
-            className="text-on-surface-variant hover:text-error p-0.5 transition-colors"
-            aria-label="Delete model"
-          >
-            <Icon name="delete_outline" size={16} />
-          </button>
-          <button
-            type="button"
-            onClick={onOpen}
-            className="border border-outline-variant text-on-surface font-label font-bold text-[10px] uppercase tracking-widest px-3 py-1.5 hover:bg-primary hover:text-on-primary hover:border-primary transition-colors flex items-center gap-1"
-          >
-            <Icon name="visibility" size={13} />
-            View
-          </button>
-        </div>
       </div>
     </article>
   );
