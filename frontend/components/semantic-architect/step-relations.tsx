@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { useSemanticArchitectStore } from "@/lib/semantic-architect/store";
 import { CardinalityBadge } from "@/components/semantic-architect/cardinality-badge";
 import { RelationConfigurator } from "@/components/semantic-architect/relation-configurator";
+import { RelationshipSummaryView } from "@/components/semantic-architect/relationship-summary-view";
 import { Icon } from "@/components/ui/icon";
 
 export function StepRelations() {
@@ -88,16 +89,25 @@ export function StepRelations() {
         )}
       </nav>
 
-      {/* Main area */}
-      <div className="flex-1 overflow-auto p-4">
-        {selectedRelationship ? (
-          <RelationConfigurator relationship={selectedRelationship} />
-        ) : (
-          <div className="flex flex-col items-center justify-center gap-2 py-16 text-on-surface-variant">
-            <Icon name="link" size={48} />
-            <p>{relationships.length === 0 ? "Add a relation to get started" : "Select a relationship to configure"}</p>
+      {/* Main area — two-column layout */}
+      <div className="flex flex-1 min-w-0 overflow-hidden">
+        {/* Left: Configurator (constrained) */}
+        <div className="flex-1 overflow-auto p-4">
+          <div className="max-w-[600px] max-h-[70vh] overflow-y-auto">
+            {selectedRelationship ? (
+              <RelationConfigurator relationship={selectedRelationship} />
+            ) : (
+              <div className="flex flex-col items-center justify-center gap-2 py-16 text-on-surface-variant">
+                <Icon name="link" size={48} />
+                <p>{relationships.length === 0 ? "Add a relation to get started" : "Select a relationship to configure"}</p>
+              </div>
+            )}
           </div>
-        )}
+        </div>
+        {/* Right: Summary */}
+        <aside className="w-72 shrink-0 border-l border-outline-variant overflow-auto p-3 bg-surface-container-low">
+          <RelationshipSummaryView relationships={relationships} />
+        </aside>
       </div>
     </div>
   );

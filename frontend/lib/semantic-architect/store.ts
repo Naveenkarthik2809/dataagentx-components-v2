@@ -120,6 +120,7 @@ interface SemanticArchitectActions {
   updateMappedEntity: (id: string, updates: Partial<MappedEntity>) => void;
   addMappedEntity: (entity: Omit<MappedEntity, "id">) => void;
   removeMappedEntity: (id: string) => void;
+  toggleMappedEntityEnabled: (id: string) => void;
   selectMappedEntity: (id: string | null) => void;
 
   // Step 3
@@ -327,8 +328,15 @@ export const useSemanticArchitectStore = create<SemanticArchitectStore>((set, ge
     set((s) => ({
       mappedEntities: [
         ...s.mappedEntities,
-        { ...entity, id: `me-${Date.now()}` },
+        { ...entity, id: `me-${Date.now()}`, enabled: entity.enabled ?? true },
       ],
+    })),
+
+  toggleMappedEntityEnabled: (id) =>
+    set((s) => ({
+      mappedEntities: s.mappedEntities.map((e) =>
+        e.id === id ? { ...e, enabled: !e.enabled } : e,
+      ),
     })),
 
   removeMappedEntity: (id) =>
