@@ -5,51 +5,44 @@ import { createPortal } from "react-dom";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
-import type { ViewMode, EnvironmentType, NodeType, SidebarTab } from "@/lib/pipeline-workspace/types";
+import type { ViewMode, SidebarTab, RuntimeEnvironment } from "@/lib/pipeline-workspace/types";
+import { RUNTIME_CONFIGS } from "@/lib/pipeline-workspace/types";
 
-const envOptions: { value: EnvironmentType; label: string; icon: string }[] = [
-  { value: "development", label: "Dev", icon: "code" },
-  { value: "staging", label: "Staging", icon: "science" },
-  { value: "production", label: "Prod", icon: "rocket_launch" },
+/** Toolbar items — clicking opens the respective sidebar tab */
+const toolbarItems: { icon: string; label: string; sidebarTab: SidebarTab; iconColor?: string }[] = [
+  { icon: "swap_horiz", label: "Source / Target", sidebarTab: "source-target" },
+  { icon: "transform", label: "Transform", sidebarTab: "transform" },
+  { icon: "circle", label: "Prepare", sidebarTab: "prepare", iconColor: "text-purple-600" },
+  { icon: "favorite", label: "Join", sidebarTab: "join", iconColor: "text-purple-600" },
+  { icon: "change_history", label: "Parse", sidebarTab: "parse", iconColor: "text-green-600" },
+  { icon: "warning", label: "Report", sidebarTab: "report", iconColor: "text-orange-600" },
+  { icon: "view_in_ar", label: "Semantic Models", sidebarTab: "semantic-models" },
+  { icon: "account_tree", label: "Domain Models", sidebarTab: "domain-models" },
+  { icon: "pentagon", label: "Custom", sidebarTab: "custom", iconColor: "text-pink-600" },
+  { icon: "auto_awesome", label: "AI Transform", sidebarTab: "ai-transform", iconColor: "text-blue-500" },
 ];
-
-/** Node-type toolbar items — clicking opens the respective modal / adds a node */
-const nodeTypeItems: { type: NodeType; icon: string; label: string; defaultLabel: string }[] = [
-  { type: "source-table", icon: "database", label: "Source", defaultLabel: "New Source" },
-  { type: "transform", icon: "transform", label: "Transform", defaultLabel: "New Transform" },
-  { type: "exposure", icon: "cloud_upload", label: "Target", defaultLabel: "New Target" },
-  { type: "model", icon: "view_in_ar", label: "Semantic Models", defaultLabel: "New Semantic Model" },
-  { type: "test", icon: "bug_report", label: "Test", defaultLabel: "New Test" },
-  { type: "snapshot", icon: "photo_camera", label: "Snapshot", defaultLabel: "New Snapshot" },
-];
-
-const nodeTypeToSidebarTab: Partial<Record<NodeType, SidebarTab>> = {
-  "source-table": "source",
-  transform: "transform",
-  exposure: "target",
-  model: "semantic-models",
-  test: "test",
-  snapshot: "snapshot",
-};
 
 export function WorkspaceTopBar() {
   const {
     pipelineName, setPipelineName, isDraft,
     viewMode, setViewMode,
-    environment,
     branch,
     selectedNodeIds,
     startExecution,
     setSidebarTab,
     sidebarOpen,
     sidebarTab,
-    addNode, nodes,
+    runtimeEnvironment,
+    setRuntimeEnvironment,
+    setTemplateMode,
   } = useWorkspaceStore();
 
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(pipelineName);
   const [toast, setToast] = useState<string | null>(null);
+  const [runtimeDropdownOpen, setRuntimeDropdownOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const runtimeDropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (editing && inputRef.current) inputRef.current.focus();
@@ -62,6 +55,27 @@ export function WorkspaceTopBar() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  // Close runtime dropdown on click outside
+  useEffect(() => {
+    if (!runtimeDropdownOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (runtimeDropdownRef.current && !runtimeDropdownRef.current.contains(e.target as Node)) {
+        setRuntimeDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [runtimeDropdownOpen]);
+
+  const handleRuntimeSelect = useCallback((env: RuntimeEnvironment) => {
+    setRuntimeEnvironment(env);
+    // When Databricks or Snowflake is selected, force SQL mode
+    if (env === "databricks" || env === "snowflake") {
+      setTemplateMode("sql");
+    }
+    setRuntimeDropdownOpen(false);
+  }, [setRuntimeEnvironment, setTemplateMode]);
+
   const showComingSoon = useCallback(
     (feature: string) => setToast(`${feature} — Coming soon`),
     [],
@@ -72,12 +86,9 @@ export function WorkspaceTopBar() {
     setEditing(false);
   };
 
-  /** When a node-type button is clicked, open the corresponding sidebar tab */
-  const handleNodeTypeClick = useCallback((type: NodeType) => {
-    const tab = nodeTypeToSidebarTab[type];
-    if (tab) {
-      setSidebarTab(tab);
-    }
+  /** When a toolbar item is clicked, open the corresponding sidebar tab */
+  const handleToolbarClick = useCallback((tab: SidebarTab) => {
+    setSidebarTab(tab);
   }, [setSidebarTab]);
 
   const selectedCount = selectedNodeIds.size;
@@ -147,16 +158,42 @@ export function WorkspaceTopBar() {
 
         {/* Right section */}
         <div className="flex items-center gap-3">
-          {/* Environment selector — disabled */}
-          <div className="relative">
+          {/* Runtime Environment selector */}
+          <div className="relative" ref={runtimeDropdownRef}>
             <button
               type="button"
-              className="flex items-center gap-1.5 px-2.5 py-1 border border-outline-variant font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant/50 cursor-not-allowed"
+              onClick={() => setRuntimeDropdownOpen(!runtimeDropdownOpen)}
+              className="flex items-center gap-1.5 px-2.5 py-1 border border-outline-variant font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-on-surface hover:border-primary transition-colors"
             >
-              <Icon name={envOptions.find((e) => e.value === environment)?.icon ?? "code"} size={14} />
-              {envOptions.find((e) => e.value === environment)?.label}
+              <Icon name={RUNTIME_CONFIGS[runtimeEnvironment].icon} size={14} />
+              {RUNTIME_CONFIGS[runtimeEnvironment].label}
               <Icon name="expand_more" size={14} />
             </button>
+            {runtimeDropdownOpen && (
+              <div className="absolute top-full right-0 mt-1 z-50 min-w-[200px] border border-outline-variant bg-surface-container-lowest shadow-brutalist-soft">
+                {(Object.keys(RUNTIME_CONFIGS) as RuntimeEnvironment[]).map((env) => {
+                  const config = RUNTIME_CONFIGS[env];
+                  return (
+                    <button
+                      key={env}
+                      type="button"
+                      onClick={() => handleRuntimeSelect(env)}
+                      className={`w-full flex items-center gap-2 px-3 py-2 font-label text-[length:var(--text-label-sm)] transition-colors ${
+                        runtimeEnvironment === env
+                          ? "bg-primary/10 text-primary"
+                          : "text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+                      }`}
+                    >
+                      <Icon name={config.icon} size={16} />
+                      <span>{config.label}</span>
+                      {runtimeEnvironment === env && (
+                        <Icon name="check" size={14} className="ml-auto" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Branch selector — disabled */}
@@ -205,18 +242,18 @@ export function WorkspaceTopBar() {
 
       {/* ── Row 2: Node-type toolbar ───────────────────────────────────── */}
       <div className="h-10 flex items-center gap-2 px-4 border-b border-outline-variant bg-surface-container-low">
-        {nodeTypeItems.map((item) => (
+        {toolbarItems.map((item) => (
           <button
-            key={item.type}
+            key={item.sidebarTab}
             type="button"
-            onClick={() => handleNodeTypeClick(item.type)}
+            onClick={() => handleToolbarClick(item.sidebarTab)}
             className={`flex items-center gap-1.5 px-3 py-1 border border-outline-variant font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
-              sidebarOpen && sidebarTab === nodeTypeToSidebarTab[item.type]
+              sidebarOpen && sidebarTab === item.sidebarTab
                 ? "bg-primary text-on-primary"
                 : "bg-surface-container-lowest text-on-surface-variant hover:text-primary hover:border-primary"
             }`}
           >
-            <Icon name={item.icon} size={14} />
+            <Icon name={item.icon} size={14} className={item.iconColor} />
             {item.label}
           </button>
         ))}

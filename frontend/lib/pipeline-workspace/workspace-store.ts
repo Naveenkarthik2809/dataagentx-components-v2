@@ -17,13 +17,19 @@ import type {
   LoadType,
   ColumnMapping,
   SidebarTab,
+  RuntimeEnvironment,
+  LogLine,
+  ExecutionMetrics,
+  ValidationError,
 } from "./types";
+import { validateEnvironment } from "./environment-validator";
 import {
   defaultNodes,
   defaultConnections,
   mockColumnMappings,
   createMockExecution,
 } from "./mock-data";
+import { generateLogs, generateMetrics } from "./mock/mock-execution-data";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -118,6 +124,24 @@ interface WorkspaceState {
   draggingNodeId: string | null;
   dragOffset: Position;
   connectingFrom: { nodeId: string; side: "left" | "right" } | null;
+
+  // Runtime environment
+  runtimeEnvironment: RuntimeEnvironment;
+
+  // Context menu
+  contextMenu: {
+    position: { x: number; y: number };
+    type: "node" | "canvas";
+    nodeId?: string;
+  } | null;
+
+  // Execution logs & metrics
+  executionLogs: LogLine[];
+  executionMetrics: ExecutionMetrics | null;
+  logFilter: string;
+
+  // Environment validation errors
+  validationErrors: ValidationError[];
 }
 
 interface WorkspaceActions {
@@ -182,6 +206,26 @@ interface WorkspaceActions {
   // Draft
   saveDraft: () => void;
   publishDraft: () => void;
+
+  // Runtime environment
+  setRuntimeEnvironment: (env: RuntimeEnvironment) => void;
+
+  // Context menu
+  openContextMenu: (position: { x: number; y: number }, type: "node" | "canvas", nodeId?: string) => void;
+  closeContextMenu: () => void;
+
+  // Node operations
+  duplicateNode: (nodeId: string) => string;
+  disconnectAllFromNode: (nodeId: string) => void;
+  selectAllNodes: () => void;
+
+  // Execution logs
+  appendLog: (log: LogLine) => void;
+  setLogFilter: (filter: string) => void;
+  setExecutionMetrics: (metrics: ExecutionMetrics) => void;
+
+  // Validation
+  clearValidationErrors: () => void;
 }
 
 type WorkspaceStore = WorkspaceState & WorkspaceActions;
@@ -229,6 +273,20 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   dragOffset: { x: 0, y: 0 },
   connectingFrom: null,
 
+  // Runtime environment
+  runtimeEnvironment: "dataagentx-runtime",
+
+  // Context menu
+  contextMenu: null,
+
+  // Execution logs & metrics
+  executionLogs: [],
+  executionMetrics: null,
+  logFilter: "",
+
+  // Environment validation errors
+  validationErrors: [],
+
   // ── Actions ─────────────────────────────────────────────────────────────
 
   setPipelineName: (name) => set({ pipelineName: name, isDraft: true }),
@@ -243,8 +301,8 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       type,
       label,
       position,
-      width: type === "transform" ? 200 : type === "virtual-object" ? 210 : 180,
-      height: 56,
+      width: 140,
+      height: 130,
       selected: false,
       config,
     };
@@ -393,8 +451,40 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   endConnecting: () => set({ connectingFrom: null }),
 
   startExecution: (mode) => {
+    const { nodes, runtimeEnvironment } = get();
+
+    // Validate environment compatibility before execution
+    const validationResult = validateEnvironment(nodes, runtimeEnvironment);
+    if (!validationResult.valid) {
+      set({ validationErrors: validationResult.errors });
+      return;
+    }
+
+    // Clear any previous validation errors
+    set({ validationErrors: [] });
+
     const execution = createMockExecution(mode);
-    set({ execution, runnerOpen: true, runnerMode: mode, runnerCollapsed: false, runnerHeight: 350, runnerElapsed: 0 });
+    set({ execution, runnerOpen: true, runnerMode: mode, runnerCollapsed: false, runnerHeight: 350, runnerElapsed: 0, executionLogs: [], executionMetrics: null });
+
+    // For full-run mode, generate logs and metrics from mock data
+    if (mode === "run") {
+      const firstTaskId = execution.tasks[0]?.id ?? "task-1";
+      const logs = generateLogs(firstTaskId);
+      const metrics = generateMetrics();
+
+      // Simulate logs arriving over time
+      logs.forEach((log, index) => {
+        setTimeout(() => {
+          get().appendLog(log);
+        }, (index + 1) * 150);
+      });
+
+      // Set metrics after logs are mostly done
+      setTimeout(() => {
+        get().setExecutionMetrics(metrics);
+      }, logs.length * 150 + 200);
+    }
+
     // Start elapsed timer
     const timerInterval = setInterval(() => {
       const state = get();
@@ -493,4 +583,60 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
 
   saveDraft: () => set({ isDraft: true }),
   publishDraft: () => set({ isDraft: false }),
+
+  // ── Runtime Environment ───────────────────────────────────────────────────
+
+  setRuntimeEnvironment: (env) => set({ runtimeEnvironment: env }),
+
+  // ── Context Menu ──────────────────────────────────────────────────────────
+
+  openContextMenu: (position, type, nodeId) =>
+    set({ contextMenu: { position, type, nodeId } }),
+
+  closeContextMenu: () => set({ contextMenu: null }),
+
+  // ── Node Operations ───────────────────────────────────────────────────────
+
+  duplicateNode: (nodeId) => {
+    const { nodes } = get();
+    const sourceNode = nodes.find((n) => n.id === nodeId);
+    if (!sourceNode) return "";
+    const newId = genNodeId();
+    const duplicated: CanvasNode = {
+      ...sourceNode,
+      id: newId,
+      position: { x: sourceNode.position.x + 40, y: sourceNode.position.y + 40 },
+      selected: false,
+      config: { ...sourceNode.config },
+    };
+    set((s) => ({ nodes: [...s.nodes, duplicated], isDraft: true }));
+    return newId;
+  },
+
+  disconnectAllFromNode: (nodeId) =>
+    set((s) => ({
+      connections: s.connections.filter(
+        (c) => c.sourceNodeId !== nodeId && c.targetNodeId !== nodeId,
+      ),
+      isDraft: true,
+    })),
+
+  selectAllNodes: () =>
+    set((s) => ({
+      selectedNodeIds: new Set(s.nodes.map((n) => n.id)),
+      nodes: s.nodes.map((n) => ({ ...n, selected: true })),
+    })),
+
+  // ── Execution Logs ────────────────────────────────────────────────────────
+
+  appendLog: (log) =>
+    set((s) => ({ executionLogs: [...s.executionLogs, log] })),
+
+  setLogFilter: (filter) => set({ logFilter: filter }),
+
+  setExecutionMetrics: (metrics) => set({ executionMetrics: metrics }),
+
+  // ── Validation ────────────────────────────────────────────────────────────
+
+  clearValidationErrors: () => set({ validationErrors: [] }),
 }));

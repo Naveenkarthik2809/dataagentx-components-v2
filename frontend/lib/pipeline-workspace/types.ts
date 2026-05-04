@@ -12,7 +12,9 @@ export type NodeType =
   | "virtual-object"
   | "test"
   | "snapshot"
-  | "exposure";
+  | "exposure"
+  | "semantic-model"
+  | "domain-model";
 
 export type TransformSubtype =
   | "deduplication"
@@ -79,6 +81,45 @@ export interface NodeConfig {
   voFields?: VirtualObjectField[];
   voJoins?: VirtualObjectJoin[];
   voSqlPreview?: string;
+  // Semantic Model
+  semanticModelId?: string;
+  semanticModelName?: string;
+  semanticModelVersion?: string;
+  semanticModelEntities?: Array<{
+    id: string;
+    name: string;
+    description: string;
+    sourceTables: Array<{ name: string; databaseType: string; columnCount: number }>;
+  }>;
+  // Domain Model
+  domainModelId?: string;
+  domainModelName?: string;
+  domainModelIndustry?: string;
+  domainModelVersion?: string;
+  domainModelEntities?: Array<{
+    id: string;
+    name: string;
+    description: string;
+    sourceTables: Array<{ name: string; databaseType: string; columnCount: number }>;
+  }>;
+  domainModelEvents?: Array<{
+    id: string;
+    name: string;
+    classification: string;
+    description: string;
+  }>;
+  domainModelRules?: Array<{
+    id: string;
+    name: string;
+    description: string;
+    priority: number;
+  }>;
+  domainModelSemanticModels?: Array<{
+    id: string;
+    name: string;
+    type: string;
+    description: string;
+  }>;
   // General
   description?: string;
   tags?: string[];
@@ -236,6 +277,82 @@ export type ViewMode = "canvas" | "file-tree";
 
 export type EnvironmentType = "development" | "staging" | "production";
 
+// ── Runtime Environment ─────────────────────────────────────────────────────
+
+export type RuntimeEnvironment = "databricks" | "snowflake" | "dataagentx-runtime";
+
+export interface RuntimeConfig {
+  type: RuntimeEnvironment;
+  label: string;
+  icon: string;
+  supportedLanguages: TemplateMode[];
+}
+
+export const RUNTIME_CONFIGS: Record<RuntimeEnvironment, RuntimeConfig> = {
+  databricks: {
+    type: "databricks",
+    label: "Databricks",
+    icon: "database",
+    supportedLanguages: ["sql"],
+  },
+  snowflake: {
+    type: "snowflake",
+    label: "Snowflake",
+    icon: "ac_unit",
+    supportedLanguages: ["sql"],
+  },
+  "dataagentx-runtime": {
+    type: "dataagentx-runtime",
+    label: "DataAgentX Runtime",
+    icon: "memory",
+    supportedLanguages: ["sql", "python"],
+  },
+};
+
+// ── Environment Validation ──────────────────────────────────────────────────
+
+export interface ValidationResult {
+  valid: boolean;
+  errors: ValidationError[];
+}
+
+export interface ValidationError {
+  nodeId: string;
+  nodeName: string;
+  message: string;
+}
+
+// ── Config-to-Code Engine ───────────────────────────────────────────────────
+
+export interface CodeGenerationResult {
+  code: string;
+  language: TemplateMode;
+  fileName: string;
+}
+
+export interface CodeParseResult {
+  config: Partial<NodeConfig>;
+  parseErrors: string[];
+}
+
+// ── Execution Logs & Metrics ────────────────────────────────────────────────
+
+export type LogTag = "INFO" | "SUCC" | "WARN" | "ERR" | "DBT";
+
+export interface LogLine {
+  timestamp: string;
+  tag: LogTag;
+  message: string;
+  taskId: string;
+}
+
+export interface ExecutionMetrics {
+  rowsExtracted: number;
+  rowsTransformed: number;
+  rowsLoaded: number;
+  stepDurations: Array<{ step: string; durationMs: number }>;
+}
+
 // ── Pipeline Builder Landing Page ───────────────────────────────────────────
 
 export interface PipelineListItem {
@@ -281,8 +398,16 @@ export interface SemanticModelDef {
 export type SidebarTab =
   | "source"
   | "transform"
+  | "prepare"
+  | "join"
+  | "parse"
+  | "report"
   | "target"
+  | "source-target"
   | "semantic-models"
+  | "domain-models"
   | "test"
   | "snapshot"
+  | "custom"
+  | "ai-transform"
   | "browse";
