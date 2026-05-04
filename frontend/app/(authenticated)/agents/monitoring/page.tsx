@@ -133,15 +133,6 @@ export default function AgentMonitoringPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <header className="mb-8 max-w-5xl">
-        <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface tracking-tight leading-none mb-4">
-          Agent Monitoring
-        </h1>
-        <p className="text-lg text-on-surface-variant font-body max-w-2xl border-l-4 border-primary pl-4">
-          Track agent performance, runs, and resource usage in real time.
-        </p>
-      </header>
-
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         <MetricCard label="Total Runs" value={totalRuns.toLocaleString()} trend="up" trendValue="+8%" sparklineData={[3000, 3500, 4000, 4500, 5000, totalRuns]} />
         <MetricCard label="Success Rate" value={`${avgSuccessRate}%`} trend="up" trendValue="+1.2%" sparklineData={[90, 91, 92, 93, avgSuccessRate]} />
@@ -174,7 +165,7 @@ export default function AgentMonitoringPage() {
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-8 mb-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-4 mb-6">
                 {paginated.map((run) => (
                   <AgentRunCard
                     key={run.id}
