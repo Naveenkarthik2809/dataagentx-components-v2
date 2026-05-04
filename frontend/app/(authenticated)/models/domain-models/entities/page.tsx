@@ -4,58 +4,424 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { SourceTableCard } from "@/components/domain-modeler/source-table-card";
 import { SemanticModelCard } from "@/components/domain-modeler/semantic-model-card";
-import { useDataSourcesStore } from "@/stores/data-sources-store";
 import { useDomainModelerStore } from "@/stores/domain-modeler-store";
-import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
-import type { Source } from "@/lib/mock/generators";
 import type { SourceTable } from "@/lib/mock/generators/domain-models";
-import { mockId } from "@/lib/mock/generators/helpers";
 import { useSearchParams, useRouter } from "next/navigation";
-import { CreationStepper } from "@/components/domain-modeler/creation-stepper";
-import { useModelCreationStore } from "@/stores/model-creation-store";
+import {
+  useModelCreationStore,
+  type CreationEvent,
+} from "@/stores/model-creation-store";
 import { useSemanticModelStore } from "@/stores/semantic-model-store";
-import { getSemanticModelTables, type SemanticModelTable } from "@/lib/mock/semantic-model-tables";
+import { getSemanticModelTables } from "@/lib/mock/semantic-model-tables";
+import { toast } from "sonner";
+import {
+  classificationOptions,
+  operatorOptions,
+  valueOptions,
+  actionLibrary,
+  ruleOperatorOptions,
+} from "@/lib/domain-modeler/constants";
 
-// ── Mock table data per connection (simulated) ──────────────────────────────
+// ── EventEditor ──────────────────────────────────────────────────────────────
 
-interface MockTable {
-  id: string;
-  schema: string;
-  name: string;
-  rows: string;
-  columns: number;
-  tags: string[];
+function EventEditor({ event }: { event: CreationEvent }) {
+  const updateEvent = useModelCreationStore((s) => s.updateEvent);
+  const addTrigger = useModelCreationStore((s) => s.addTriggerToEvent);
+  const updateTrigger = useModelCreationStore((s) => s.updateTrigger);
+  const removeTrigger = useModelCreationStore((s) => s.removeTrigger);
+  const entityNames = useModelCreationStore((s) => s.selectedTableNames);
+
+  const actions = useModelCreationStore((s) => s.actions);
+  const addAction = useModelCreationStore((s) => s.addAction);
+  const removeAction = useModelCreationStore((s) => s.removeAction);
+  const updateAction = useModelCreationStore((s) => s.updateAction);
+  const addRuleCondition = useModelCreationStore((s) => s.addRuleCondition);
+  const updateRuleCondition = useModelCreationStore((s) => s.updateRuleCondition);
+  const removeRuleCondition = useModelCreationStore((s) => s.removeRuleCondition);
+  const addWebhookHeader = useModelCreationStore((s) => s.addWebhookHeader);
+  const updateWebhookHeader = useModelCreationStore((s) => s.updateWebhookHeader);
+  const removeWebhookHeader = useModelCreationStore((s) => s.removeWebhookHeader);
+  const creationEvents = useModelCreationStore((s) => s.events);
+
+  const [showActionPicker, setShowActionPicker] = useState(false);
+  const [activeTab, setActiveTab] = useState<"visual" | "sql" | "ai">("visual");
+  const [sqlExpression, setSqlExpression] = useState("");
+
+  const handleAddAction = useCallback(
+    (type: string, icon: string, label: string) => {
+      addAction(type, icon, label);
+      setShowActionPicker(false);
+    },
+    [addAction],
+  );
+
+  return (
+    <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)]">
+      <div className="p-6">
+        <h3 className="font-headline font-bold text-[length:var(--text-headline-sm)] text-on-surface mb-4">
+          Edit Event
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+          <div className="flex flex-col gap-1">
+            <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
+              Event Name
+            </label>
+            <input
+              type="text"
+              value={event.name}
+              onChange={(e) => updateEvent(event.id, { name: e.target.value })}
+              className="bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
+              Classification
+            </label>
+            <select
+              value={event.classification}
+              onChange={(e) => updateEvent(event.id, { classification: e.target.value })}
+              className="bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
+            >
+              {classificationOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-col gap-1 md:col-span-2">
+            <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
+              Description
+            </label>
+            <textarea
+              value={event.description}
+              onChange={(e) => updateEvent(event.id, { description: e.target.value })}
+              rows={3}
+              className="bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors resize-none"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-center border-t border-b border-outline-variant/15 px-4">
+        {(
+          [
+            { key: "visual" as const, label: "Visual Editor", icon: "tune" },
+            { key: "sql" as const, label: "SQL Editor", icon: "code" },
+            { key: "ai" as const, label: "AI Assistant", icon: "auto_awesome" },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            onClick={() => setActiveTab(tab.key)}
+            className={`flex items-center gap-1.5 px-4 py-3 font-label text-[10px] uppercase tracking-widest border-b-2 -mb-px transition-colors ${
+              activeTab === tab.key
+                ? "border-primary text-primary"
+                : "border-transparent text-on-surface-variant hover:text-on-surface"
+            }`}
+          >
+            <Icon name={tab.icon} size={14} /> {tab.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="p-6 pt-4">
+        {activeTab === "visual" && (
+          <div className="flex flex-col gap-3">
+            <div className="flex justify-between items-center">
+              <h4 className="font-headline text-[length:var(--text-title-sm)] font-bold text-on-surface">
+                Trigger Conditions
+              </h4>
+              <button
+                type="button"
+                onClick={() => addTrigger(event.id)}
+                className="bg-surface-container-high px-3 py-1.5 font-label text-[10px] uppercase tracking-widest text-on-surface hover:bg-surface-dim transition-colors flex items-center gap-1"
+              >
+                <Icon name="add" size={14} /> Add Rule
+              </button>
+            </div>
+
+            {event.triggers.length > 0 ? (
+              <div className="bg-surface-container-low p-4 flex flex-col gap-3 border border-outline-variant/15 relative">
+                <div className="absolute left-0 top-0 bottom-0 w-1 bg-primary" />
+                {event.triggers.map((row, index) => (
+                  <div key={row.id}>
+                    {index > 0 && (
+                      <div className="flex items-center gap-3 my-2">
+                        <div className="h-px bg-outline-variant flex-1" />
+                        <span className="bg-surface-container-high px-2 py-0.5 font-label text-[10px] uppercase tracking-widest text-on-surface">
+                          AND
+                        </span>
+                        <div className="h-px bg-outline-variant flex-1" />
+                      </div>
+                    )}
+                    <div className="flex gap-3 items-center overflow-hidden">
+                      <span
+                        className={`font-label text-[10px] uppercase tracking-widest text-on-surface-variant w-5 shrink-0 ${index > 0 ? "opacity-0" : ""}`}
+                      >
+                        IF
+                      </span>
+                      <div className="flex-1 min-w-0 grid grid-cols-4 gap-3">
+                        <select
+                          value={row.entity}
+                          onChange={(e) => updateTrigger(event.id, row.id, "entity", e.target.value)}
+                          className="w-full bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary py-1.5 px-2 font-body text-on-surface text-sm outline-none"
+                        >
+                          <option value="">Entity…</option>
+                          {entityNames.map((name) => (
+                            <option key={name} value={name}>{name}</option>
+                          ))}
+                        </select>
+                        <select
+                          value={row.field}
+                          onChange={(e) => updateTrigger(event.id, row.id, "field", e.target.value)}
+                          className="w-full bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary py-1.5 px-2 font-body text-on-surface text-sm outline-none"
+                        >
+                          <option value="">Field…</option>
+                          <option value="encounter_type">encounter_type</option>
+                          <option value="patient_status">patient_status</option>
+                          <option value="claim_status">claim_status</option>
+                          <option value="encounter">encounter</option>
+                        </select>
+                        <select
+                          value={row.operator}
+                          onChange={(e) => updateTrigger(event.id, row.id, "operator", e.target.value)}
+                          className="w-full bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary py-1.5 px-2 font-body text-on-surface text-sm outline-none"
+                        >
+                          {operatorOptions.map((op) => (
+                            <option key={op} value={op}>{op}</option>
+                          ))}
+                        </select>
+                        <select
+                          value={row.value}
+                          onChange={(e) => updateTrigger(event.id, row.id, "value", e.target.value)}
+                          className="w-full bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary py-1.5 px-2 font-body text-on-surface text-sm outline-none"
+                        >
+                          <option value="">Value…</option>
+                          {valueOptions.map((v) => (
+                            <option key={v} value={v}>{v}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => removeTrigger(event.id, row.id)}
+                        className="text-on-surface-variant hover:text-error transition-colors p-1 shrink-0"
+                      >
+                        <Icon name="delete" size={16} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="border-2 border-dashed border-outline-variant/30 p-6 text-center">
+                <p className="font-body text-sm text-on-surface-variant">
+                  No trigger conditions defined. Click &quot;Add Rule&quot; to start.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeTab === "sql" && (
+          <div>
+            <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant block mb-2">
+              Trigger Conditions — SQL
+            </label>
+            <textarea
+              value={sqlExpression}
+              onChange={(e) => setSqlExpression(e.target.value)}
+              placeholder={"-- Write your trigger condition as SQL\n-- Example:\nSELECT * FROM events\nWHERE entity = 'patients'\n  AND field = 'status'\n  AND value = 'admitted'"}
+              className="w-full bg-[#1e1e2e] text-[#cdd6f4] font-mono text-sm p-4 outline-none min-h-[200px] border border-outline-variant/15 resize-none"
+            />
+          </div>
+        )}
+
+        {activeTab === "ai" && (
+          <div className="bg-surface-container-low border border-outline-variant/15 p-6 text-center">
+            <Icon name="auto_awesome" size={32} className="text-primary mb-2 mx-auto" />
+            <h4 className="font-headline font-bold text-sm text-on-surface mb-1">AI Assistant</h4>
+            <p className="font-body text-xs text-on-surface-variant mb-3 max-w-md mx-auto">
+              Describe your trigger conditions in natural language and let AI build them.
+            </p>
+            <div className="max-w-lg mx-auto">
+              <textarea
+                placeholder="e.g. When a patient is admitted to the emergency department and their status changes to active..."
+                className="w-full bg-surface-container-lowest border border-outline-variant/30 focus:border-primary text-on-surface font-body text-sm p-3 outline-none transition-colors resize-none min-h-[80px] mb-3"
+              />
+              <button
+                type="button"
+                className="px-4 py-1.5 bg-primary/10 text-primary border border-primary/20 font-label text-[10px] uppercase tracking-widest hover:bg-primary/20 transition-colors flex items-center gap-1.5 mx-auto"
+              >
+                <Icon name="auto_awesome" size={14} /> Generate
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-col gap-3 mt-4 border-t border-outline-variant/15 pt-6">
+          <div className="flex justify-between items-center">
+            <h4 className="font-headline text-[length:var(--text-title-sm)] font-bold text-on-surface">
+              Actions
+            </h4>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowActionPicker(!showActionPicker)}
+                className="bg-surface-container-high px-3 py-1.5 font-label text-[10px] uppercase tracking-widest text-on-surface hover:bg-surface-dim transition-colors flex items-center gap-1"
+              >
+                <Icon name="add" size={14} /> Add Action
+              </button>
+              {showActionPicker && (
+                <div className="absolute top-full right-0 mt-1 bg-surface-container-lowest border border-outline-variant/30 shadow-lg z-30 flex flex-col w-48">
+                  {actionLibrary.map((item) => (
+                    <button
+                      key={item.type}
+                      type="button"
+                      onClick={() => handleAddAction(item.type, item.icon, item.label)}
+                      className="flex items-center gap-2 py-2 px-3 text-left hover:bg-surface-container-low transition-colors"
+                    >
+                      <Icon name={item.icon} size={14} className="text-on-surface-variant" />
+                      <span className="font-label text-xs">{item.label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {actions.length > 0 ? (
+            <div className="flex flex-col gap-4">
+              {actions.map((action) => (
+                <div key={action.id} className="bg-surface-container-low p-4 border border-outline-variant/15 relative">
+                  <div className="absolute left-0 top-0 bottom-0 w-1 bg-secondary" />
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2">
+                      <Icon name={action.icon} size={16} className="text-secondary" />
+                      <span className="font-label text-xs font-bold uppercase tracking-widest text-on-surface">{action.label}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => removeAction(action.id)}
+                      className="text-on-surface-variant hover:text-error transition-colors p-0.5"
+                    >
+                      <Icon name="delete" size={14} />
+                    </button>
+                  </div>
+
+                  {action.type === "apply_rule" && (
+                    <div className="flex flex-col gap-3">
+                      <div className="flex flex-col gap-1">
+                        <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">Rule Name</label>
+                        <input type="text" value={action.ruleName ?? ""} onChange={(e) => updateAction(action.id, { ruleName: e.target.value })}
+                          placeholder="e.g. ValidatePremiumStatus"
+                          className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors" />
+                      </div>
+                      <div className="flex justify-between items-center">
+                        <span className="font-label text-[10px] font-bold uppercase tracking-widest text-on-surface-variant">Conditions</span>
+                        <button type="button" onClick={() => addRuleCondition(action.id)}
+                          className="font-label text-[10px] uppercase tracking-widest text-primary flex items-center gap-1">
+                          <Icon name="add" size={14} /> Add Rule
+                        </button>
+                      </div>
+                      {(action.ruleConditions ?? []).map((cond, ci) => (
+                        <div key={cond.id} className="flex gap-3 items-center overflow-hidden">
+                          <span className={`font-label text-[10px] uppercase tracking-widest text-on-surface-variant w-5 shrink-0 ${ci > 0 ? "opacity-0" : ""}`}>IF</span>
+                          <select value={cond.field} onChange={(e) => updateRuleCondition(action.id, cond.id, "field", e.target.value)}
+                            className="flex-1 min-w-0 bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary py-1.5 px-2 font-body text-sm outline-none">
+                            <option value="">Field…</option>
+                            <option value="encounter_type">encounter_type</option>
+                            <option value="patient_status">patient_status</option>
+                            <option value="claim_status">claim_status</option>
+                            <option value="context.tier">context.tier</option>
+                          </select>
+                          <select value={cond.operator} onChange={(e) => updateRuleCondition(action.id, cond.id, "operator", e.target.value)}
+                            className="flex-1 min-w-0 bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary py-1.5 px-2 font-body text-sm outline-none">
+                            {ruleOperatorOptions.map((op) => <option key={op} value={op}>{op}</option>)}
+                          </select>
+                          <input type="text" value={cond.value} onChange={(e) => updateRuleCondition(action.id, cond.id, "value", e.target.value)}
+                            placeholder="Value"
+                            className="flex-1 min-w-0 bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary py-1.5 px-2 font-body text-sm outline-none" />
+                          <button type="button" onClick={() => removeRuleCondition(action.id, cond.id)}
+                            className="text-on-surface-variant hover:text-error p-1 shrink-0"><Icon name="delete" size={14} /></button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {action.type === "update_query" && (
+                    <div className="flex flex-col gap-1">
+                      <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">SQL Query</label>
+                      <textarea value={action.query ?? ""} onChange={(e) => updateAction(action.id, { query: e.target.value })}
+                        placeholder="UPDATE patients SET status = 'admitted' WHERE id = :patient_id" rows={3}
+                        className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-mono text-sm p-2 outline-none transition-colors resize-none" />
+                    </div>
+                  )}
+
+                  {action.type === "trigger_event" && (
+                    <div className="flex flex-col gap-1">
+                      <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">Select Event</label>
+                      <select value={action.eventName ?? ""} onChange={(e) => updateAction(action.id, { eventName: e.target.value })}
+                        className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors">
+                        <option value="">Choose an event…</option>
+                        {creationEvents.map((ev) => <option key={ev.id} value={ev.name}>{ev.name}</option>)}
+                      </select>
+                    </div>
+                  )}
+
+                  {action.type === "execute_python" && (
+                    <div className="flex flex-col gap-1">
+                      <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">Python Code</label>
+                      <textarea value={action.pythonCode ?? ""} onChange={(e) => updateAction(action.id, { pythonCode: e.target.value })}
+                        placeholder={"def handler(event):\n    return process(event.data)"} rows={4}
+                        className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-mono text-sm p-2 outline-none transition-colors resize-none" />
+                    </div>
+                  )}
+
+                  {action.type === "call_webhook" && (
+                    <div className="flex flex-col gap-3">
+                      <div className="grid grid-cols-3 gap-3">
+                        <div className="col-span-2 flex flex-col gap-1">
+                          <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">Webhook URL</label>
+                          <input type="text" value={action.webhookUrl ?? ""} onChange={(e) => updateAction(action.id, { webhookUrl: e.target.value })}
+                            placeholder="https://api.example.com/webhook"
+                            className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors" />
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">Method</label>
+                          <select value={action.webhookMethod ?? "POST"} onChange={(e) => updateAction(action.id, { webhookMethod: e.target.value })}
+                            className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors">
+                            <option value="POST">POST</option><option value="PUT">PUT</option><option value="PATCH">PATCH</option><option value="DELETE">DELETE</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">Request Body (JSON)</label>
+                        <textarea value={action.webhookBody ?? ""} onChange={(e) => updateAction(action.id, { webhookBody: e.target.value })}
+                          placeholder={'{\n  "event": "{{event.name}}"\n}'} rows={3}
+                          className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-mono text-sm p-2 outline-none transition-colors resize-none" />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="border-2 border-dashed border-outline-variant/30 p-6 text-center">
+              <p className="font-body text-sm text-on-surface-variant">
+                No actions defined. Click &quot;Add Action&quot; to attach actions to this event.
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
 }
 
-function generateMockTables(connectorType: string, count: number): MockTable[] {
-  const schemas: Record<string, string[]> = {
-    PostgreSQL: ["public", "clinical", "billing", "ref", "audit"],
-    MySQL: ["main", "archive", "logs", "ref"],
-    Snowflake: ["raw", "staging", "analytics", "marts"],
-    BigQuery: ["dataset_prod", "dataset_staging", "dataset_raw"],
-    default: ["public", "main", "data"],
-  };
-  const tableNames = [
-    "patients", "encounters", "claims", "providers", "medications",
-    "diagnoses", "procedures", "appointments", "users", "orders",
-    "transactions", "products", "inventory", "shipments", "invoices",
-    "payments", "subscriptions", "events", "sessions", "logs",
-  ];
-  const s = schemas[connectorType] ?? schemas.default;
-  return Array.from({ length: count }, (_, i) => ({
-    id: `tbl-${connectorType}-${i}`,
-    schema: s[i % s.length],
-    name: tableNames[i % tableNames.length],
-    rows: ["1.4M", "8.2M", "12.5M", "45K", "320K", "2.1M", "890K", "5.6M"][i % 8],
-    columns: [24, 45, 82, 18, 12, 36, 8, 55][i % 8],
-    tags: i % 3 === 2
-      ? []
-      : [
-          `${tableNames[i % tableNames.length].slice(0, -1)}_id (PK)`,
-          ...(i % 2 === 0 ? ["status"] : [`${tableNames[(i + 3) % tableNames.length].slice(0, -1)}_id (FK)`]),
-        ],
-  }));
-}
+// ── Main Page ────────────────────────────────────────────────────────────────
 
 export default function EntitiesPage() {
   const searchParams = useSearchParams();
@@ -64,55 +430,45 @@ export default function EntitiesPage() {
   const isEditModel = searchParams.get("mode") === "edit";
   const isWizardMode = isNewModel || isEditModel;
 
-  const connections = useDataSourcesStore((s) => s.data);
   const allModels = useDomainModelerStore((s) => s.data);
-  const addSourceTableToModel = useDomainModelerStore((s) => s.addSourceTableToModel);
   const removeSourceTableFromModel = useDomainModelerStore((s) => s.removeSourceTableFromModel);
 
-  // Creation store (for new mode)
+  // Creation store
   const creationStore = useModelCreationStore();
   const storeModelName = useModelCreationStore((s) => s.modelName);
-  const storeConnectionId = useModelCreationStore((s) => s.selectedConnectionId);
   const storeTableIds = useModelCreationStore((s) => s.selectedTableIds);
   const setSelectedTableIds = useModelCreationStore((s) => s.setSelectedTableIds);
   const setSelectedTableNames = useModelCreationStore((s) => s.setSelectedTableNames);
 
-  // Use store state in new mode, local state otherwise
-  const [localConnectionId, setLocalConnectionId] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
   const [tableSearch, setTableSearch] = useState("");
   const [localTableIds, setLocalTableIds] = useState<Set<string>>(new Set());
   const [selectedSemanticModelId, setSelectedSemanticModelId] = useState<string | null>(null);
 
-  const selectedConnectionId = isWizardMode ? storeConnectionId : localConnectionId;
   const selectedTableIds = isWizardMode ? storeTableIds : localTableIds;
   const modelName = isWizardMode ? storeModelName : "New Domain Model";
 
-  // Start creation flow if new mode (in useEffect to avoid setState during render)
   const creationActive = useModelCreationStore((s) => s.active);
   useEffect(() => {
     if (isNewModel && !creationActive) {
       creationStore.startCreation();
     }
-    // Edit mode: store is loaded from the overview page via loadForEdit
   }, [isNewModel, creationActive, creationStore]);
 
   const activeModel = allModels[0] ?? null;
 
-  // Semantic models for the sidebar
+  // Semantic models
   const semanticModels = useSemanticModelStore((s) => s.data);
   const deployedSemanticModels = useMemo(
     () => semanticModels.filter((m) => m.status === "active"),
     [semanticModels],
   );
 
-  // Selected semantic model and its tables
   const selectedSemanticModel = useMemo(
     () => deployedSemanticModels.find((m) => m.id === selectedSemanticModelId) ?? null,
     [deployedSemanticModels, selectedSemanticModelId],
   );
   const semanticModelTables = useMemo(
-    () => selectedSemanticModel ? getSemanticModelTables(selectedSemanticModel.name) : [],
+    () => (selectedSemanticModel ? getSemanticModelTables(selectedSemanticModel.name) : []),
     [selectedSemanticModel],
   );
   const semanticTablesLocked = !!selectedSemanticModel;
@@ -124,47 +480,6 @@ export default function EntitiesPage() {
     );
   }, [semanticModelTables, tableSearch]);
 
-  const filteredConnections = useMemo(() => {
-    if (!searchQuery) return connections;
-    const q = searchQuery.toLowerCase();
-    return connections.filter((c) => c.name.toLowerCase().includes(q));
-  }, [connections, searchQuery]);
-
-  const selectedConnection = useMemo(
-    () => connections.find((c) => c.id === selectedConnectionId) ?? null,
-    [connections, selectedConnectionId],
-  );
-
-  // Mock tables for the selected connection
-  const mockTables = useMemo(() => {
-    if (!selectedConnection) return [];
-    const count = Math.min(Math.floor(selectedConnection.recordCount / 5000) + 3, 12);
-    return generateMockTables(selectedConnection.connectorType, count);
-  }, [selectedConnection]);
-
-  const filteredTables = useMemo(() => {
-    if (!tableSearch) return mockTables;
-    const q = tableSearch.toLowerCase();
-    return mockTables.filter(
-      (t) => t.name.toLowerCase().includes(q) || t.schema.toLowerCase().includes(q),
-    );
-  }, [mockTables, tableSearch]);
-
-  const toggleTable = useCallback((id: string) => {
-    if (selectedSemanticModelId) return;
-    if (isWizardMode) {
-      creationStore.toggleTable(id);
-    } else {
-      setLocalTableIds((prev) => {
-        const next = new Set(prev);
-        if (next.has(id)) next.delete(id);
-        else next.add(id);
-        return next;
-      });
-    }
-  }, [isWizardMode, creationStore, selectedSemanticModelId]);
-
-  // Stable key for selected table IDs to use in effect dependency
   const selectedTableKey = useMemo(() => Array.from(selectedTableIds).sort().join(","), [selectedTableIds]);
 
   useEffect(() => {
@@ -172,7 +487,6 @@ export default function EntitiesPage() {
     const semanticTableIds = semanticModelTables.map((t) => t.id).sort();
     const semanticTableKey = semanticTableIds.join(",");
     if (semanticTableKey === selectedTableKey) return;
-
     if (isWizardMode) {
       setSelectedTableIds(semanticTableIds);
       setSelectedTableNames(semanticModelTables.map((t) => t.name));
@@ -188,16 +502,86 @@ export default function EntitiesPage() {
     setSelectedTableNames,
   ]);
 
-  // Persist selected table names to the creation store so Step 2 can reference entities
-  useEffect(() => {
-    if (!isWizardMode || mockTables.length === 0 || !selectedTableKey) return;
-    const selectedMock = mockTables.filter((t) => selectedTableIds.has(t.id));
-    const names = selectedMock.map((t) => t.name);
-    useModelCreationStore.getState().setSelectedTableNames(names);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isWizardMode, selectedTableKey, mockTables]);
+  const toggleTable = useCallback(
+    (id: string) => {
+      if (selectedSemanticModelId) return;
+      if (isWizardMode) {
+        creationStore.toggleTable(id);
+      } else {
+        setLocalTableIds((prev) => {
+          const next = new Set(prev);
+          if (next.has(id)) next.delete(id);
+          else next.add(id);
+          return next;
+        });
+      }
+    },
+    [isWizardMode, creationStore, selectedSemanticModelId],
+  );
 
-  // Existing model source tables
+  // Events state
+  const events = useModelCreationStore((s) => s.events);
+  const selectedEventId = useModelCreationStore((s) => s.selectedEventId);
+  const addEvent = useModelCreationStore((s) => s.addEvent);
+  const removeEvent = useModelCreationStore((s) => s.removeEvent);
+  const selectEvent = useModelCreationStore((s) => s.selectEvent);
+
+  const selectedEvent = useMemo(
+    () => events.find((e) => e.id === selectedEventId) ?? null,
+    [events, selectedEventId],
+  );
+
+  // Deploy state
+  const mode = useModelCreationStore((s) => s.mode);
+  const modelId = useModelCreationStore((s) => s.modelId);
+  const deploy = useModelCreationStore((s) => s.deploy);
+  const reset = useModelCreationStore((s) => s.reset);
+  const setDeployVersion = useModelCreationStore((s) => s.setDeployVersion);
+  const draftSavedAt = useModelCreationStore((s) => s.draftSavedAt);
+
+  const isEdit = mode === "edit";
+  const [showVersionPanel, setShowVersionPanel] = useState(false);
+  const [version, setVersion] = useState("1.0.0");
+  const panelRef = useRef<HTMLDivElement>(null);
+  const versionInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!showVersionPanel) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
+        setShowVersionPanel(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [showVersionPanel]);
+
+  useEffect(() => {
+    if (showVersionPanel && versionInputRef.current) {
+      versionInputRef.current.focus();
+      versionInputRef.current.select();
+    }
+  }, [showVersionPanel]);
+
+  const handleConfirmDeploy = () => {
+    if (!version.trim()) return;
+    setDeployVersion(version.trim());
+    const result = deploy();
+    if (!result.valid) {
+      toast.error(result.message, { duration: 4000 });
+      return;
+    }
+    setShowVersionPanel(false);
+    toast.success(isEdit ? `Model saved as ${version}!` : `Model deployed as ${version}!`);
+    router.push("/models/domain-models");
+  };
+
+  const handleExit = () => {
+    reset();
+    router.push("/models/domain-models");
+  };
+
+  // Existing model source tables (view mode)
   const existingSourceTables: SourceTable[] = useMemo(() => {
     if (!activeModel) return [];
     return activeModel.entities.flatMap((e) => e.sourceTables);
@@ -211,7 +595,7 @@ export default function EntitiesPage() {
     [activeModel, removeSourceTableFromModel],
   );
 
-  // ── VIEW MODE: existing model ──────────────────────────────────────────
+  // ── VIEW MODE ─────────────────────────────────────────────────────────────
   if (!isWizardMode) {
     return (
       <div className="p-[var(--content-padding)]">
@@ -230,7 +614,6 @@ export default function EntitiesPage() {
           </span>
         </header>
 
-        {/* Bento grid: Source Tables (col-8) + Semantic Models (col-4) */}
         <div className="grid grid-cols-12 gap-8">
           <div className="col-span-12 xl:col-span-8 flex flex-col gap-4">
             <div className="flex items-center justify-between">
@@ -250,7 +633,7 @@ export default function EntitiesPage() {
               ))}
               {existingSourceTables.length === 0 && (
                 <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant py-8 text-center">
-                  No source tables yet. Click "Add Table" to select from your connections.
+                  No source tables yet. Click &quot;Add Table&quot; to select from your connections.
                 </p>
               )}
             </div>
@@ -277,318 +660,370 @@ export default function EntitiesPage() {
     );
   }
 
-  // ── NEW MODEL MODE: connection picker + table selection ────────────────
+  // ── WIZARD MODE (single screen: entities + events & actions) ──────────────
   return (
     <div className="flex flex-col h-[calc(100vh-var(--topbar-height))] overflow-hidden -mx-[var(--content-padding)] -mb-[var(--content-padding)]">
-      {/* Stepper — above everything */}
-      <div className="shrink-0">
-        <CreationStepper currentStep={1} />
-      </div>
+      {/* Header: model name + deploy/exit actions */}
+      <div className="px-4 py-3 border-b border-outline-variant/15 bg-surface-container-lowest shrink-0 flex items-center gap-4">
+        <div className="flex-1 min-w-0">
+          <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">
+            Model Name
+          </label>
+          <input
+            type="text"
+            value={modelName}
+            onChange={(e) => creationStore.setModelName(e.target.value)}
+            className="font-headline text-[length:var(--text-display-lg)] text-on-surface bg-transparent border-0 border-b-2 border-outline-variant focus:border-primary outline-none w-full max-w-2xl p-0 pb-1 transition-colors"
+          />
+        </div>
 
-      {/* Full-width model name header */}
-      <div className="px-4 py-5 border-b border-outline-variant/15 bg-surface-container-lowest shrink-0">
-        <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-2">
-          Model Name
-        </label>
-        <input
-          type="text"
-          value={modelName}
-          onChange={(e) => creationStore.setModelName(e.target.value)}
-          className="font-headline text-[length:var(--text-display-lg)] text-on-surface bg-transparent border-0 border-b-2 border-outline-variant focus:border-primary outline-none w-full max-w-2xl p-0 pb-1 transition-colors"
-        />
-      </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {draftSavedAt && (
+            <span className="font-label text-[9px] text-on-surface-variant whitespace-nowrap hidden sm:block">
+              Saved {new Date(draftSavedAt).toLocaleTimeString()}
+            </span>
+          )}
 
-      {/* Two-column layout below */}
-      <div className="flex flex-1 overflow-hidden">
-      {/* Left: Connections + Semantic Models sidebar */}
-      <aside className="w-64 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
-        {/* ── Connections section ── */}
-        <div className="p-4 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
-          <h2 className="font-headline text-base font-bold mb-3 text-on-surface">Connections</h2>
+          {/* Deploy button + version panel */}
+          <div className="relative" ref={panelRef}>
+            <button
+              type="button"
+              onClick={() => setShowVersionPanel((v) => !v)}
+              className="px-3 py-1.5 bg-primary text-on-primary font-label font-bold text-[10px] uppercase tracking-widest shadow-brutalist flex items-center gap-1"
+            >
+              <Icon name={isEdit ? "save" : "rocket_launch"} size={12} />
+              {isEdit ? "Save" : "Deploy"}
+            </button>
+
+            {showVersionPanel && (
+              <div className="absolute top-full right-0 mt-1 z-50 bg-surface-container-lowest border border-outline-variant/30 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.4)] w-72">
+                <div className="flex items-center justify-between px-4 py-2.5 border-b border-outline-variant/15 bg-surface-container-low">
+                  <div className="flex items-center gap-2">
+                    <Icon name={isEdit ? "save" : "rocket_launch"} size={14} className="text-primary" />
+                    <span className="font-label text-[10px] uppercase tracking-widest font-bold text-on-surface">
+                      {isEdit ? "Save Version" : "Deploy Model"}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowVersionPanel(false)}
+                    className="text-on-surface-variant hover:text-on-surface transition-colors"
+                  >
+                    <Icon name="close" size={14} />
+                  </button>
+                </div>
+                <div className="px-4 py-4 flex flex-col gap-3">
+                  <div>
+                    <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant block mb-1.5">
+                      Version
+                    </label>
+                    <input
+                      ref={versionInputRef}
+                      type="text"
+                      value={version}
+                      onChange={(e) => setVersion(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") handleConfirmDeploy();
+                        if (e.key === "Escape") setShowVersionPanel(false);
+                      }}
+                      placeholder="e.g. 1.0.0"
+                      className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary text-on-surface font-mono text-sm px-2 py-1.5 outline-none transition-colors"
+                    />
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={handleConfirmDeploy}
+                      disabled={!version.trim()}
+                      className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-primary text-on-primary font-label text-[10px] uppercase tracking-widest font-bold shadow-[2px_2px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-0.5 hover:translate-y-0.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed disabled:translate-x-0 disabled:translate-y-0"
+                    >
+                      <Icon name={isEdit ? "save" : "rocket_launch"} size={12} />
+                      {isEdit ? "Save" : "Deploy"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowVersionPanel(false)}
+                      className="px-3 py-2 border border-outline-variant/30 text-on-surface-variant font-label text-[10px] uppercase tracking-widest hover:bg-surface-container-low transition-colors"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-xs uppercase tracking-wider"
+            onClick={handleExit}
+            className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/5 transition-colors border border-outline-variant/30"
+            title="Exit"
           >
-            <Icon name="add_link" size={16} /> Add Connection
+            <Icon name="close" size={14} />
           </button>
         </div>
+      </div>
 
-        <div className="flex flex-col p-3 gap-1.5">
-          {filteredConnections.map((conn) => {
-            const isActive = conn.id === selectedConnectionId;
-            return (
+      {/* Two-column layout */}
+      <div className="flex flex-1 overflow-hidden">
+        {/* Left sidebar: Semantic Models + Events */}
+        <aside className="w-64 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
+          {/* Semantic Models section */}
+          <div className="p-4 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
+            <h2 className="font-headline text-base font-bold text-on-surface">Semantic Models</h2>
+          </div>
+
+          <div className="flex flex-col p-3 gap-1.5">
+            {selectedSemanticModel ? (
+              /* When a model is selected: show only that model with Selected badge + deselect button */
               <div
-                key={conn.id}
-                onClick={() => {
-                  if (isWizardMode) { creationStore.setSelectedConnection(conn.id); } else { setLocalConnectionId(conn.id); }
-                  setSelectedSemanticModelId(null);
-                  setTableSearch("");
-                }}
-                className={`flex items-start gap-2 p-3 cursor-pointer relative transition-colors border ${
-                  isActive ? "border-primary/40 bg-primary/5" : "border-outline-variant/20 hover:bg-surface-container-low"
-                }`}
+                className="border border-primary/40 bg-primary/5 relative p-3 cursor-pointer"
+                onClick={() => selectEvent(null)}
+                title="Click to view tables"
               >
-                {isActive && <div className="absolute left-0 top-0 bottom-0 w-0.5 bg-primary" />}
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-1">
-                    <Icon name="storage" size={14} className={isActive ? "text-primary" : "text-on-surface-variant"} />
-                    <span className="font-mono text-xs font-semibold text-on-surface truncate">{conn.name}</span>
+                <div className="absolute left-0 top-0 bottom-0 w-0.5 bg-primary" />
+                <div className="flex items-start gap-2">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 mb-1">
+                      <Icon name="schema" size={14} className="text-primary" />
+                      <span className="font-mono text-xs font-semibold text-on-surface truncate">
+                        {selectedSemanticModel.name}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="bg-primary text-on-primary px-1.5 py-0.5 font-label text-[8px] font-bold uppercase tracking-wider">
+                        Selected
+                      </span>
+                      <span className="font-label text-[9px] uppercase text-gray-400">{selectedSemanticModel.version}</span>
+                      <span className="font-mono text-[8px] text-gray-400">{selectedSemanticModel.entityCount} entities</span>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="bg-blue-100 text-blue-700 px-1.5 py-0.5 font-label text-[8px] font-bold uppercase tracking-wider">Source</span>
-                    <span className="font-label text-[9px] uppercase text-gray-400">{conn.connectorType}</span>
-                    <span className="font-mono text-[8px] text-gray-400">{conn.transferRate}</span>
-                  </div>
+                  <button
+                    type="button"
+                    title="Change model"
+                    onClick={() => {
+                      setSelectedSemanticModelId(null);
+                      selectEvent(null);
+                      setTableSearch("");
+                    }}
+                    className="text-gray-400 hover:text-error transition-colors p-0.5 shrink-0"
+                  >
+                    <Icon name="close" size={12} />
+                  </button>
                 </div>
               </div>
-            );
-          })}
-          {filteredConnections.length === 0 && (
-            <div className="py-4 text-center">
-              <Icon name="storage" size={20} className="text-on-surface-variant/30 mb-1 mx-auto" />
-              <p className="font-body text-xs text-on-surface-variant">No connections</p>
-            </div>
-          )}
-        </div>
+            ) : (
+              /* No model selected: show full list */
+              <>
+                {deployedSemanticModels.map((sm) => (
+                  <div
+                    key={sm.id}
+                    onClick={() => {
+                      setSelectedSemanticModelId(sm.id);
+                      selectEvent(null);
+                      setTableSearch("");
+                    }}
+                    className="flex items-start gap-2 p-3 cursor-pointer border border-outline-variant/20 hover:bg-surface-container-low transition-colors"
+                  >
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-1">
+                        <Icon name="schema" size={14} className="text-tertiary" />
+                        <span className="font-mono text-xs font-semibold text-on-surface truncate">{sm.name}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="bg-purple-100 text-purple-700 px-1.5 py-0.5 font-label text-[8px] font-bold uppercase tracking-wider">
+                          Semantic
+                        </span>
+                        <span className="font-label text-[9px] uppercase text-gray-400">{sm.version}</span>
+                        <span className="font-mono text-[8px] text-gray-400">{sm.entityCount} entities</span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+                {deployedSemanticModels.length === 0 && (
+                  <div className="py-4 text-center">
+                    <Icon name="schema" size={20} className="text-on-surface-variant/30 mb-1 mx-auto" />
+                    <p className="font-body text-xs text-on-surface-variant">No semantic models</p>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
 
-        {/* ── Semantic Models section ── */}
-        <div className="p-4 border-b border-outline-variant/15 border-t border-outline-variant/15 bg-surface-container-lowest">
-          <h2 className="font-headline text-base font-bold text-on-surface">Semantic Models</h2>
-        </div>
-
-        <div className="flex flex-col p-3 gap-1.5">
-          {deployedSemanticModels.map((sm) => (
-            <div
-              key={sm.id}
-              onClick={() => {
-                setSelectedSemanticModelId(sm.id);
-                if (isWizardMode) { creationStore.setSelectedConnection(null); } else { setLocalConnectionId(null); }
-                setTableSearch("");
-              }}
-              className={`flex items-start gap-2 p-3 cursor-pointer border transition-colors ${
-                selectedSemanticModelId === sm.id ? "border-primary/40 bg-primary/5 relative" : "border-outline-variant/20 hover:bg-surface-container-low"
-              }`}
+          {/* Events section — only visible when a semantic model is selected */}
+          {selectedSemanticModel && (
+          <div className="p-4 border-t border-b border-outline-variant/15 bg-surface-container-lowest">
+            <h2 className="font-headline text-base font-bold mb-3 text-on-surface">Events</h2>
+            <button
+              type="button"
+              onClick={() => addEvent()}
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-xs uppercase tracking-wider"
             >
-              {selectedSemanticModelId === sm.id && <div className="absolute left-0 top-0 bottom-0 w-0.5 bg-primary" />}
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 mb-1">
-                  <Icon name="schema" size={14} className={selectedSemanticModelId === sm.id ? "text-primary" : "text-tertiary"} />
-                  <span className="font-mono text-xs font-semibold text-on-surface truncate">{sm.name}</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="bg-purple-100 text-purple-700 px-1.5 py-0.5 font-label text-[8px] font-bold uppercase tracking-wider">Semantic</span>
-                  <span className="font-label text-[9px] uppercase text-gray-400">{sm.version}</span>
-                  <span className="font-mono text-[8px] text-gray-400">{sm.entityCount} entities</span>
-                </div>
-              </div>
-            </div>
-          ))}
-          {deployedSemanticModels.length === 0 && (
-            <div className="py-4 text-center">
-              <Icon name="schema" size={20} className="text-on-surface-variant/30 mb-1 mx-auto" />
-              <p className="font-body text-xs text-on-surface-variant">No semantic models</p>
-            </div>
+              <Icon name="add" size={16} /> Add Event
+            </button>
+          </div>
           )}
-        </div>
-      </aside>
 
-      {/* Right: Table selection canvas */}
-      <section className="flex-1 overflow-y-auto bg-[#FAFAFC]">
-        <div className="w-full p-4 md:p-6 flex flex-col gap-6">
-          {selectedConnection ? (
-            <>
-              {/* Header & search */}
-              <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-4">
-                <div>
-                  <h2 className="font-headline text-[length:var(--text-headline-md)] text-on-surface mb-1">
-                    {selectedConnection.name} Tables
-                  </h2>
-                  <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-                    Select tables to include in the semantic model
+          {selectedSemanticModel && (
+          <div className="flex flex-col p-3 gap-1.5">
+            {events.map((event) => {
+              const isActive = event.id === selectedEventId;
+              return (
+                <div
+                  key={event.id}
+                  onClick={() => selectEvent(event.id)}
+                  className={`flex items-start gap-2 p-3 cursor-pointer relative transition-colors border ${
+                    isActive
+                      ? "border-primary/40 bg-primary/5"
+                      : "border-outline-variant/20 hover:bg-surface-container-low"
+                  }`}
+                >
+                  {isActive && <div className="absolute left-0 top-0 bottom-0 w-0.5 bg-primary" />}
+                  <div className="flex-1 min-w-0">
+                    <div className="font-mono text-xs font-semibold text-on-surface truncate">{event.name}</div>
+                    {event.description && (
+                      <p className="font-body text-[9px] text-gray-400 line-clamp-1 mt-1">{event.description}</p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      removeEvent(event.id);
+                    }}
+                    className="text-gray-300 hover:text-red-400 transition-colors p-0.5 shrink-0"
+                  >
+                    <Icon name="close" size={12} />
+                  </button>
+                </div>
+              );
+            })}
+            {events.length === 0 && (
+              <div className="py-4 text-center">
+                <Icon name="bolt" size={20} className="text-on-surface-variant/30 mb-1 mx-auto" />
+                <p className="font-body text-xs text-on-surface-variant">No events yet</p>
+              </div>
+            )}
+          </div>
+          )}
+        </aside>
+
+        {/* Main content: table grid or event editor */}
+        <section className="flex-1 overflow-y-auto bg-[#FAFAFC]">
+          <div className="w-full p-4 md:p-6 flex flex-col gap-6">
+            {selectedEvent ? (
+              <EventEditor event={selectedEvent} />
+            ) : selectedSemanticModel ? (
+              <>
+                <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-4">
+                  <div>
+                    <div className="flex items-center gap-2 mb-1">
+                      <span className="bg-purple-100 text-purple-700 px-2 py-0.5 font-label text-[10px] font-bold uppercase tracking-wider">
+                        Semantic
+                      </span>
+                      <span className="font-label text-[9px] uppercase text-gray-400">{selectedSemanticModel.version}</span>
+                    </div>
+                    <h2 className="font-headline text-[length:var(--text-headline-md)] text-on-surface mb-1">
+                      {selectedSemanticModel.name}
+                    </h2>
+                    <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+                      {selectedSemanticModel.entityCount} entities · Select tables to include
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <div className="relative bg-surface-container-lowest border-b-2 border-outline-variant focus-within:border-primary transition-colors flex items-center px-4 py-2.5 w-72">
+                      <Icon name="search" size={18} className="text-on-surface-variant mr-3" />
+                      <input
+                        type="text"
+                        value={tableSearch}
+                        onChange={(e) => setTableSearch(e.target.value)}
+                        placeholder="Filter tables…"
+                        className="bg-transparent border-none outline-none w-full text-sm font-body text-on-surface p-0 focus:ring-0"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
+                  {filteredSemanticTables.map((table) => {
+                    const isSelected = selectedTableIds.has(table.id);
+                    return (
+                      <div
+                        key={table.id}
+                        onClick={() => toggleTable(table.id)}
+                        role={semanticTablesLocked ? undefined : "button"}
+                        tabIndex={semanticTablesLocked ? -1 : 0}
+                        aria-disabled={semanticTablesLocked || undefined}
+                        onKeyDown={(e) => {
+                          if (semanticTablesLocked) return;
+                          if (e.key === "Enter" || e.key === " ") toggleTable(table.id);
+                        }}
+                        className={`bg-surface-container-lowest p-3 relative transition-all ${
+                          isSelected
+                            ? "border border-primary shadow-[4px_4px_0px_0px_rgba(47,84,235,0.2)]"
+                            : "border border-outline-variant/15 hover:border-outline-variant/40 hover:shadow-brutalist"
+                        } ${semanticTablesLocked ? "cursor-not-allowed opacity-80" : "cursor-pointer"}`}
+                      >
+                        <div className="absolute top-3 right-3">
+                          <Icon
+                            name={isSelected ? "check_box" : "check_box_outline_blank"}
+                            size={18}
+                            className={isSelected ? "text-primary" : "text-outline-variant"}
+                          />
+                        </div>
+                        <div className="mb-3 pr-6">
+                          <span className="inline-block px-1.5 py-0.5 bg-surface-container-low font-label text-[8px] font-bold uppercase tracking-wider text-on-surface-variant mb-1.5 truncate max-w-full">
+                            Schema: {table.schema}
+                          </span>
+                          <h3 className="font-headline font-bold text-sm text-on-surface flex items-center gap-1.5 truncate">
+                            <Icon
+                              name="table"
+                              size={14}
+                              className={`shrink-0 ${isSelected ? "text-primary" : "text-on-surface-variant"}`}
+                            />
+                            <span className="truncate">{table.name}</span>
+                          </h3>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3 pt-2.5 border-t border-outline-variant/15">
+                          <div>
+                            <p className="font-label text-[8px] uppercase tracking-widest text-on-surface-variant mb-0.5">Rows</p>
+                            <p className="font-bold text-on-surface text-xs">{table.rows}</p>
+                          </div>
+                          <div>
+                            <p className="font-label text-[8px] uppercase tracking-widest text-on-surface-variant mb-0.5">Columns</p>
+                            <p className="font-bold text-on-surface text-xs">{table.columns}</p>
+                          </div>
+                        </div>
+                        {table.tags.length > 0 ? (
+                          <div className="mt-2.5 flex flex-wrap gap-1">
+                            {table.tags.map((tag) => (
+                              <span key={tag} className="px-1.5 py-0.5 bg-surface-container-high font-label text-[8px] text-on-surface truncate">
+                                {tag}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="mt-2.5 font-label text-[8px] font-bold uppercase tracking-widest text-on-surface-variant">
+                            Metadata obscured
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            ) : (
+              <div className="flex items-center justify-center py-24">
+                <div className="text-center">
+                  <Icon name="touch_app" size={48} className="text-on-surface-variant/40 mb-4 mx-auto" />
+                  <p className="font-body text-[length:var(--text-body-md)] text-on-surface-variant">
+                    Select a semantic model from the left to get started.
                   </p>
                 </div>
-                <div className="flex items-center gap-3">
-                  <div className="relative bg-surface-container-lowest border-b-2 border-outline-variant focus-within:border-primary transition-colors flex items-center px-4 py-2.5 w-72">
-                    <Icon name="search" size={18} className="text-on-surface-variant mr-3" />
-                    <input
-                      type="text"
-                      value={tableSearch}
-                      onChange={(e) => setTableSearch(e.target.value)}
-                      placeholder="Filter tables by name or schema…"
-                      className="bg-transparent border-none outline-none w-full text-sm font-body text-on-surface p-0 focus:ring-0"
-                    />
-                  </div>
-                </div>
               </div>
-
-              {/* Table cards grid */}
-              <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
-                {filteredTables.map((table) => {
-                  const isSelected = selectedTableIds.has(table.id);
-                  return (
-                    <div
-                      key={table.id}
-                      onClick={() => toggleTable(table.id)}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") toggleTable(table.id); }}
-                      className={`bg-surface-container-lowest p-3 relative cursor-pointer transition-all ${
-                        isSelected
-                          ? "border border-primary shadow-[4px_4px_0px_0px_rgba(47,84,235,0.2)]"
-                          : "border border-outline-variant/15 hover:border-outline-variant/40 hover:shadow-brutalist"
-                      }`}
-                    >
-                      {/* Checkbox */}
-                      <div className="absolute top-3 right-3">
-                        <Icon
-                          name={isSelected ? "check_box" : "check_box_outline_blank"}
-                          size={18}
-                          className={isSelected ? "text-primary" : "text-outline-variant"}
-                        />
-                      </div>
-
-                      {/* Schema badge + name */}
-                      <div className="mb-3 pr-6">
-                        <span className="inline-block px-1.5 py-0.5 bg-surface-container-low font-label text-[8px] font-bold uppercase tracking-wider text-on-surface-variant mb-1.5 truncate max-w-full">
-                          Schema: {table.schema}
-                        </span>
-                        <h3 className="font-headline font-bold text-sm text-on-surface flex items-center gap-1.5 truncate">
-                          <Icon name="table" size={14} className={`shrink-0 ${isSelected ? "text-primary" : "text-on-surface-variant"}`} />
-                          <span className="truncate">{table.name}</span>
-                        </h3>
-                      </div>
-
-                      {/* Stats */}
-                      <div className="grid grid-cols-2 gap-3 pt-2.5 border-t border-outline-variant/15">
-                        <div>
-                          <p className="font-label text-[8px] uppercase tracking-widest text-on-surface-variant mb-0.5">Rows</p>
-                          <p className="font-bold text-on-surface text-xs">{table.rows}</p>
-                        </div>
-                        <div>
-                          <p className="font-label text-[8px] uppercase tracking-widest text-on-surface-variant mb-0.5">Columns</p>
-                          <p className="font-bold text-on-surface text-xs">{table.columns}</p>
-                        </div>
-                      </div>
-
-                      {/* Column tags */}
-                      {table.tags.length > 0 ? (
-                        <div className="mt-2.5 flex flex-wrap gap-1">
-                          {table.tags.map((tag) => (
-                            <span key={tag} className="px-1.5 py-0.5 bg-surface-container-high font-label text-[8px] text-on-surface truncate">
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="mt-2.5 font-label text-[8px] font-bold uppercase tracking-widest text-on-surface-variant">
-                          Metadata obscured
-                        </p>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </>
-          ) : selectedSemanticModel ? (
-            <>
-              {/* Semantic model tables header */}
-              <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-4">
-                <div>
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="bg-purple-100 text-purple-700 px-2 py-0.5 font-label text-[10px] font-bold uppercase tracking-wider">Semantic</span>
-                    <span className="font-label text-[9px] uppercase text-gray-400">{selectedSemanticModel.version}</span>
-                  </div>
-                  <h2 className="font-headline text-[length:var(--text-headline-md)] text-on-surface mb-1">
-                    {selectedSemanticModel.name}
-                  </h2>
-                  <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-                    {selectedSemanticModel.entityCount} entities · Select tables to include
-                  </p>
-                </div>
-                <div className="flex items-center gap-3">
-                  <div className="relative bg-surface-container-lowest border-b-2 border-outline-variant focus-within:border-primary transition-colors flex items-center px-4 py-2.5 w-72">
-                    <Icon name="search" size={18} className="text-on-surface-variant mr-3" />
-                    <input
-                      type="text"
-                      value={tableSearch}
-                      onChange={(e) => setTableSearch(e.target.value)}
-                      placeholder="Filter tables…"
-                      className="bg-transparent border-none outline-none w-full text-sm font-body text-on-surface p-0 focus:ring-0"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Semantic model table cards */}
-              <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
-                {filteredSemanticTables.map((table) => {
-                  const isSelected = selectedTableIds.has(table.id);
-                  return (
-                    <div
-                      key={table.id}
-                      onClick={() => toggleTable(table.id)}
-                      role={semanticTablesLocked ? undefined : "button"}
-                      tabIndex={semanticTablesLocked ? -1 : 0}
-                      aria-disabled={semanticTablesLocked || undefined}
-                      onKeyDown={(e) => {
-                        if (semanticTablesLocked) return;
-                        if (e.key === "Enter" || e.key === " ") toggleTable(table.id);
-                      }}
-                      className={`bg-surface-container-lowest p-3 relative transition-all ${
-                        isSelected
-                          ? "border border-primary shadow-[4px_4px_0px_0px_rgba(47,84,235,0.2)]"
-                          : "border border-outline-variant/15 hover:border-outline-variant/40 hover:shadow-brutalist"
-                      } ${semanticTablesLocked ? "cursor-not-allowed opacity-80" : "cursor-pointer"}`}
-                    >
-                      <div className="absolute top-3 right-3">
-                        <Icon name={isSelected ? "check_box" : "check_box_outline_blank"} size={18}
-                          className={isSelected ? "text-primary" : "text-outline-variant"} />
-                      </div>
-                      <div className="mb-3 pr-6">
-                        <span className="inline-block px-1.5 py-0.5 bg-surface-container-low font-label text-[8px] font-bold uppercase tracking-wider text-on-surface-variant mb-1.5 truncate max-w-full">
-                          Schema: {table.schema}
-                        </span>
-                        <h3 className="font-headline font-bold text-sm text-on-surface flex items-center gap-1.5 truncate">
-                          <Icon name="table" size={14} className={`shrink-0 ${isSelected ? "text-primary" : "text-on-surface-variant"}`} />
-                          <span className="truncate">{table.name}</span>
-                        </h3>
-                      </div>
-                      <div className="grid grid-cols-2 gap-3 pt-2.5 border-t border-outline-variant/15">
-                        <div>
-                          <p className="font-label text-[8px] uppercase tracking-widest text-on-surface-variant mb-0.5">Rows</p>
-                          <p className="font-bold text-on-surface text-xs">{table.rows}</p>
-                        </div>
-                        <div>
-                          <p className="font-label text-[8px] uppercase tracking-widest text-on-surface-variant mb-0.5">Columns</p>
-                          <p className="font-bold text-on-surface text-xs">{table.columns}</p>
-                        </div>
-                      </div>
-                      {table.tags.length > 0 ? (
-                        <div className="mt-2.5 flex flex-wrap gap-1">
-                          {table.tags.map((tag) => (
-                            <span key={tag} className="px-1.5 py-0.5 bg-surface-container-high font-label text-[8px] text-on-surface truncate">{tag}</span>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="mt-2.5 font-label text-[8px] font-bold uppercase tracking-widest text-on-surface-variant">Metadata obscured</p>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </>
-          ) : (
-            <div className="flex items-center justify-center py-24">
-              <div className="text-center">
-                <Icon name="touch_app" size={48} className="text-on-surface-variant/40 mb-4 mx-auto" />
-                <p className="font-body text-[length:var(--text-body-md)] text-on-surface-variant">
-                  Select a connection or semantic model from the left to browse its tables.
-                </p>
-              </div>
-            </div>
-          )}
-        </div>
-      </section>
+            )}
+          </div>
+        </section>
       </div>
     </div>
   );

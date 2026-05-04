@@ -2,7 +2,6 @@
 
 import { useState, useCallback, useMemo } from "react";
 import { Icon } from "@/components/ui/icon";
-import { CreationStepper } from "@/components/domain-modeler/creation-stepper";
 import {
   useModelCreationStore,
   type ActionStep,
@@ -519,11 +518,6 @@ export default function EventsActionsPage() {
 
   return (
     <div className="flex flex-col h-[calc(100vh-var(--topbar-height))] overflow-hidden -mx-[var(--content-padding)] -mb-[var(--content-padding)]">
-      {/* Compact stepper bar */}
-      <div className="shrink-0">
-        <CreationStepper currentStep={2} />
-      </div>
-
       {/* Left-right split */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
         {/* Left panel: Events only */}

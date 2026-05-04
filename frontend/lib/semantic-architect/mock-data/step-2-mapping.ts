@@ -18,6 +18,7 @@ export const mappedEntities: MappedEntity[] = [
     sourceColumns: [
       { table: "clinical_encounters", column: "encounter_id" },
     ],
+    enabled: true,
   },
   {
     id: "me-002",
@@ -32,6 +33,7 @@ export const mappedEntities: MappedEntity[] = [
       { table: "patient_demographics", column: "first_name" },
       { table: "patient_demographics", column: "last_name" },
     ],
+    enabled: true,
   },
   {
     id: "me-003",
@@ -45,5 +47,6 @@ export const mappedEntities: MappedEntity[] = [
     sourceColumns: [
       { table: "patient_demographics", column: "email" },
     ],
+    enabled: true,
   },
 ];

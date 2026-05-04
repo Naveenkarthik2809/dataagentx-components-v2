@@ -24,7 +24,7 @@ export default function PipelineBuilderPage() {
   const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
   const [showOnboarding, setShowOnboarding] = useState(!currentPipelineId);
 
-  const handleTemplateSelect = (templateId: string) => {
+  const handleTemplateSelect = (templateId: string, runtime: string) => {
     const name =
       templateId === "etl-standard"
         ? "New ETL Pipeline"
@@ -34,18 +34,18 @@ export default function PipelineBuilderPage() {
       name,
       type: templateId === "etl-standard" ? "ETL" : "Streaming",
       version: "1.0",
-      environment: "DEV",
+      environment: runtime === "databricks" ? "Databricks" : "Snowflake",
     });
     setShowOnboarding(false);
   };
 
-  const handleBlank = () => {
+  const handleBlank = (runtime: string) => {
     usePipelineBuilderStore.getState().createPipeline({
       project: "Healthcare Analytics",
       name: "Untitled Pipeline",
       type: "ETL",
       version: "1.0",
-      environment: "DEV",
+      environment: runtime === "databricks" ? "Databricks" : "Snowflake",
     });
     setShowOnboarding(false);
   };
