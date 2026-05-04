@@ -1,6 +1,5 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/icon";
 import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
@@ -14,26 +13,10 @@ const statusMap: Record<Project["status"], StatusType> = {
 
 interface ProjectCardProps {
   project: Project;
-  onEdit?: (project: Project) => void;
-  onArchive?: (project: Project) => void;
-  onDelete?: (project: Project) => void;
 }
 
-export function ProjectCard({ project, onEdit, onArchive, onDelete }: ProjectCardProps) {
+export function ProjectCard({ project }: ProjectCardProps) {
   const router = useRouter();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const handleClick = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
-  }, [menuOpen]);
 
   const totalResources =
     project.resources.pipelines +
@@ -41,7 +24,11 @@ export function ProjectCard({ project, onEdit, onArchive, onDelete }: ProjectCar
     project.resources.semanticModels;
 
   return (
-    <div className="bg-surface-container-lowest shadow-brutalist p-5 flex flex-col gap-3">
+    <div className="bg-surface-container-lowest border border-outline-variant p-3 flex flex-col gap-3 relative">
+      <button type="button" onClick={() => router.push(`/projects/${project.id}`)} className="absolute top-3 right-3 text-on-surface-variant hover:text-primary p-1 transition-colors" aria-label="View">
+        <Icon name="open_in_new" size={16} />
+      </button>
+
       {/* Top row: status + environment */}
       <div className="flex items-center justify-between">
         <StatusBadge status={statusMap[project.status]} label={project.status} />
@@ -56,7 +43,7 @@ export function ProjectCard({ project, onEdit, onArchive, onDelete }: ProjectCar
       </span>
 
       {/* Description (truncated 1 line) */}
-      <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant truncate">
+      <p className="font-body text-[11px] text-on-surface-variant truncate">
         {project.description}
       </p>
 
@@ -82,55 +69,11 @@ export function ProjectCard({ project, onEdit, onArchive, onDelete }: ProjectCar
         </div>
       </div>
 
-      {/* Footer: last updated + actions */}
+      {/* Footer: last updated */}
       <div className="flex items-center justify-between mt-auto pt-2 border-t border-outline-variant/50">
         <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
           Updated {formatRelativeTime(project.lastUpdated)}
         </span>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => router.push(`/projects/${project.id}`)}
-            className="px-3 py-1.5 bg-primary text-on-primary font-headline text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-primary/90 transition-colors"
-          >
-            Open
-          </button>
-          <div className="relative" ref={menuRef}>
-            <button
-              type="button"
-              onClick={() => setMenuOpen((prev) => !prev)}
-              className="p-1 text-on-surface-variant hover:text-primary transition-colors"
-              aria-label="More actions"
-            >
-              <Icon name="more_vert" size={20} />
-            </button>
-            {menuOpen && (
-              <div className="absolute right-0 bottom-full mb-1 z-20 bg-surface-container-lowest shadow-brutalist min-w-[140px]">
-                <button
-                  type="button"
-                  onClick={() => { setMenuOpen(false); onEdit?.(project); }}
-                  className="w-full text-left px-4 py-2 font-label text-[length:var(--text-label-md)] text-on-surface hover:bg-surface-container-low transition-colors"
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setMenuOpen(false); onArchive?.(project); }}
-                  className="w-full text-left px-4 py-2 font-label text-[length:var(--text-label-md)] text-on-surface hover:bg-surface-container-low transition-colors"
-                >
-                  Archive
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setMenuOpen(false); onDelete?.(project); }}
-                  className="w-full text-left px-4 py-2 font-label text-[length:var(--text-label-md)] text-error hover:bg-surface-container-low transition-colors"
-                >
-                  Delete
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
       </div>
     </div>
   );

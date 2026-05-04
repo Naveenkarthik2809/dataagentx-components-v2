@@ -115,15 +115,6 @@ export default function ModelRegistryPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <header className="mb-12 max-w-5xl">
-        <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface tracking-tight leading-none mb-4">
-          Model Registry
-        </h1>
-        <p className="text-lg text-on-surface-variant font-body max-w-2xl border-l-4 border-primary pl-4">
-          Browse and manage AI models across providers, types, and deployment status.
-        </p>
-      </header>
-
       <div className="flex items-end gap-4 mb-8 flex-wrap">
         <div className="flex-1 min-w-0">
           <AiModelsSearchFilterBar />

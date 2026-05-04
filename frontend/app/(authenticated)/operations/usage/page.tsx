@@ -1,6 +1,5 @@
 "use client";
 
-import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { MetricCard } from "@/components/ui/metric-card";
 
 const usageCategories = [
@@ -107,11 +106,6 @@ function UsageChart({ data, color, label }: { data: { label: string; value: numb
 export default function UsagePage() {
   return (
     <div className="p-[var(--content-padding)]">
-      <BreadcrumbNav />
-      <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface mb-8">
-        Usage &amp; Consumption
-      </h1>
-
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         {usageCategories.map((cat) => (
           <MetricCard key={cat.name} label={cat.name} value={cat.current} trend={cat.trend} trendValue={cat.trendValue} sparklineData={cat.sparkline} />

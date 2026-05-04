@@ -1,11 +1,9 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { Icon } from "@/components/ui/icon";
 import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
 import { Pagination } from "@/components/ui/pagination";
-import { PermissionGate } from "@/components/ui/permission-gate";
 import { SourcesSearchFilterBar } from "@/components/data/sources-search-filter-bar";
 import { DataPreviewDrawer } from "@/components/data/data-preview-drawer";
 import { useDataSourcesStore } from "@/stores/data-sources-store";
@@ -20,7 +18,6 @@ export default function ConnectionsPage() {
   const pageSize = useDataSourcesStore((s) => s.pageSize);
   const setPage = useDataSourcesStore((s) => s.setPage);
   const setPageSize = useDataSourcesStore((s) => s.setPageSize);
-  const remove = useDataSourcesStore((s) => s.remove);
 
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewSource, setPreviewSource] = useState<Source | null>(null);
@@ -81,12 +78,7 @@ export default function ConnectionsPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <BreadcrumbNav />
-
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface">
-          Connections
-        </h1>
+      <div className="flex justify-end mb-6">
         <button
           type="button"
           className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2.5 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
@@ -122,10 +114,10 @@ export default function ConnectionsPage() {
             {paginatedData.map((source) => (
               <div
                 key={source.id}
-                className={`bg-surface-container-lowest p-5 flex flex-col gap-3 ${
+                className={`bg-surface-container-lowest p-3 flex flex-col gap-2 ${
                   source.status === "failed"
                     ? "border border-error-container shadow-[var(--shadow-error)]"
-                    : "shadow-brutalist"
+                    : "border border-outline-variant"
                 }`}
               >
                 <div className="flex items-center justify-between">
@@ -146,49 +138,6 @@ export default function ConnectionsPage() {
                   <span className="font-label text-[length:var(--text-label-sm)]">
                     {source.recordCount.toLocaleString()} records
                   </span>
-                </div>
-
-                {/* Action buttons */}
-                <div className="flex items-center gap-2 mt-auto pt-2 border-t border-outline-variant/50">
-                  <PermissionGate resource="data.sources" action="edit">
-                    <button
-                      type="button"
-                      className="p-1.5 text-on-surface-variant hover:text-primary transition-colors"
-                      aria-label="Edit connection"
-                    >
-                      <Icon name="edit" size={16} />
-                    </button>
-                  </PermissionGate>
-                  <PermissionGate resource="data.sources" action="delete">
-                    <button
-                      type="button"
-                      onClick={() => remove(source.id)}
-                      className="p-1.5 text-on-surface-variant hover:text-error transition-colors"
-                      aria-label="Delete connection"
-                    >
-                      <Icon name="delete" size={16} />
-                    </button>
-                  </PermissionGate>
-                  <PermissionGate resource="data.sources" action="execute">
-                    <button
-                      type="button"
-                      className="p-1.5 text-on-surface-variant hover:text-primary transition-colors"
-                      aria-label="Sync connection"
-                    >
-                      <Icon name="sync" size={16} />
-                    </button>
-                  </PermissionGate>
-
-                  {/* Preview button */}
-                  <button
-                    type="button"
-                    onClick={() => openPreview(source)}
-                    className="ml-auto flex items-center gap-1 px-2.5 py-1 bg-surface-container-high text-on-surface-variant font-label text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-surface-dim hover:text-on-surface transition-colors"
-                    aria-label={`Preview data for ${source.name}`}
-                  >
-                    <Icon name="visibility" size={14} />
-                    Preview
-                  </button>
                 </div>
               </div>
             ))}

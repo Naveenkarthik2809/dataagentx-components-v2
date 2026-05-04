@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { Icon } from "@/components/ui/icon";
 import { chartData } from "@/lib/mock/generators";
 import { reports } from "@/lib/mock/generators";
@@ -28,11 +27,6 @@ export default function ReportBuilderPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <BreadcrumbNav />
-      <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface mb-6">
-        Report Builder
-      </h1>
-
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Config panel */}
         <div className="lg:col-span-1 space-y-6">

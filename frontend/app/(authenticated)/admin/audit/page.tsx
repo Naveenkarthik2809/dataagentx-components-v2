@@ -50,11 +50,6 @@ export default function AuditPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <header className="mb-12 max-w-5xl">
-        <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface tracking-tight leading-none mb-4">Audit Logs</h1>
-        <p className="text-lg text-on-surface-variant font-body max-w-2xl border-l-4 border-primary pl-4">Track all user actions, system events, and access history.</p>
-      </header>
-
       <div className="flex items-end gap-4 mb-8 flex-wrap">
         <div className="flex-1 min-w-0"><SearchFilterBar searchValue={urlState.search} onSearchChange={handleSearchChange} searchPlaceholder="Search audit logs…"><SelectFilter label="Action" value={urlState.action} options={actionOptions} onChange={handleActionChange} /><SelectFilter label="Sort" value={urlState.sort} options={sortOptions} onChange={handleSortChange} /></SearchFilterBar></div>
         <ViewSwitcher view={view} onChange={setView} />

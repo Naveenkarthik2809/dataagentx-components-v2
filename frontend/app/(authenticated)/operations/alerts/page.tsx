@@ -51,11 +51,6 @@ export default function AlertsPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <header className="mb-12 max-w-5xl">
-        <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface tracking-tight leading-none mb-4">Alerts &amp; Incidents</h1>
-        <p className="text-lg text-on-surface-variant font-body max-w-2xl border-l-4 border-primary pl-4">Track and manage system alerts, incidents, and their resolution status.</p>
-      </header>
-
       <div className="flex items-end gap-4 mb-8 flex-wrap">
         <div className="flex-1 min-w-0"><SearchFilterBar searchValue={urlState.search} onSearchChange={handleSearchChange} searchPlaceholder="Search alerts…"><SelectFilter label="Status" value={urlState.status} options={statusOptions} onChange={handleStatusChange} /><SelectFilter label="Sort" value={urlState.sort} options={sortOptions} onChange={handleSortChange} /></SearchFilterBar></div>
         <ViewSwitcher view={view} onChange={setView} />

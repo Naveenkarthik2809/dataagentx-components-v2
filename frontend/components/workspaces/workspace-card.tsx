@@ -15,11 +15,9 @@ const regionLabelMap: Record<string, string> = {
 interface WorkspaceCardProps {
   workspace: Workspace;
   isActive?: boolean;
-  onEdit: () => void;
-  onDelete: () => void;
 }
 
-export function WorkspaceCard({ workspace, isActive, onEdit, onDelete }: WorkspaceCardProps) {
+export function WorkspaceCard({ workspace, isActive }: WorkspaceCardProps) {
   const regionLabel = regionLabelMap[workspace.region] ?? workspace.region;
   const totalResources =
     workspace.resources.pipelines.length +
@@ -28,14 +26,15 @@ export function WorkspaceCard({ workspace, isActive, onEdit, onDelete }: Workspa
     workspace.resources.domainModels.length;
 
   return (
-    <article className={`bg-surface-container-lowest flex flex-col shadow-[var(--shadow-brutalist-soft)] hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform relative overflow-hidden group ${isActive ? "border-2 border-primary" : "border border-outline-variant/30"}`}>
-      {/* Decorative corner */}
-      <div className="absolute top-0 right-0 w-20 h-20 bg-surface-container-low -mr-3 -mt-3 rotate-12 transition-transform group-hover:rotate-45" />
+    <article className={`bg-surface-container-lowest flex flex-col relative ${isActive ? "border-2 border-primary" : "border border-outline-variant/30"}`}>
+      <Link href={`/projects/${workspace.id}`} className="absolute top-3 right-3 text-on-surface-variant hover:text-primary p-1 transition-colors" aria-label="View">
+        <Icon name="open_in_new" size={16} />
+      </Link>
 
       {/* Body */}
-      <div className="p-6 flex flex-col flex-1 relative z-10">
+      <div className="p-3 flex flex-col flex-1">
         {/* Top row: region badge + source badge */}
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center gap-2 mb-2 pr-7">
           <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant truncate">
             {regionLabel}
           </span>
@@ -48,12 +47,12 @@ export function WorkspaceCard({ workspace, isActive, onEdit, onDelete }: Workspa
         </div>
 
         {/* Title */}
-        <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface mb-2 tracking-tight break-words line-clamp-2 leading-snug">
+        <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface mb-1 tracking-tight break-words line-clamp-2 leading-snug">
           {workspace.name}
         </h3>
 
         {/* Description */}
-        <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant mb-5 flex-1 line-clamp-2">
+        <p className="font-body text-[11px] text-on-surface-variant mb-2 flex-1 line-clamp-2">
           {workspace.description || "No description provided."}
         </p>
 
@@ -67,7 +66,7 @@ export function WorkspaceCard({ workspace, isActive, onEdit, onDelete }: Workspa
       </div>
 
       {/* Footer */}
-      <div className="flex items-center justify-between border-t border-outline-variant/15 px-6 py-4 relative z-10">
+      <div className="flex items-center justify-between border-t border-outline-variant/15 px-3 py-2">
         <div className="flex items-center gap-2">
           <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
             {totalResources} resources
@@ -77,30 +76,6 @@ export function WorkspaceCard({ workspace, isActive, onEdit, onDelete }: Workspa
               Active
             </span>
           )}
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); onDelete(); }}
-            className="text-on-surface-variant hover:text-error p-1.5 transition-colors"
-            aria-label="Delete workspace"
-          >
-            <Icon name="delete_outline" size={16} />
-          </button>
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); onEdit(); }}
-            className="text-on-surface-variant hover:text-primary p-1.5 transition-colors"
-            aria-label="Edit workspace"
-          >
-            <Icon name="edit" size={16} />
-          </button>
-          <Link
-            href={`/projects/${workspace.id}`}
-            className="bg-primary text-on-primary font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest px-4 py-1.5 hover:bg-primary/90 transition-colors"
-          >
-            View
-          </Link>
         </div>
       </div>
     </article>

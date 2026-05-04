@@ -18,10 +18,6 @@ export default function NewModelPage() {
         Back to Registry
       </Link>
 
-      <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface mb-6">
-        Register New Model
-      </h1>
-
       <NewModelForm
         onSuccess={() => router.push("/ai-models/registry")}
         onCancel={() => router.push("/ai-models/registry")}

@@ -53,11 +53,6 @@ export default function OperationsDashboardPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <header className="mb-8 max-w-5xl">
-        <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface tracking-tight leading-none mb-4">Operations Dashboard</h1>
-        <p className="text-lg text-on-surface-variant font-body max-w-2xl border-l-4 border-primary pl-4">Monitor system health, uptime, and service performance.</p>
-      </header>
-
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         <MetricCard label="Uptime" value={`${uptime}%`} trend="up" trendValue="+0.02%" sparklineData={[99.8, 99.85, 99.9, 99.92, uptime]} />
         <MetricCard label="Error Rate" value={`${errorRate}%`} trend="down" trendValue="-0.05%" sparklineData={[0.25, 0.2, 0.18, 0.15, errorRate]} />

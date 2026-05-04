@@ -101,16 +101,6 @@ export default function AgentLibraryPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <header className="mb-12 max-w-5xl">
-        <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface tracking-tight leading-none mb-4">
-          Agent Library
-        </h1>
-        <p className="text-lg text-on-surface-variant font-body max-w-2xl border-l-4 border-primary pl-4">
-          Browse, manage, and deploy AI agents across your data platform.
-        </p>
-      </header>
-
-      {/* Search, Filters & View Switcher */}
       <div className="flex items-end gap-4 mb-8 flex-wrap">
         <div className="flex-1 min-w-0">
           <AgentsSearchFilterBar />

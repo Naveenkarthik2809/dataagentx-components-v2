@@ -1,6 +1,5 @@
 "use client";
 
-import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { Icon } from "@/components/ui/icon";
 import { MetricCard } from "@/components/ui/metric-card";
 import { mockId, daysAgo } from "@/lib/mock/generators/helpers";
@@ -40,11 +39,6 @@ const insights: Insight[] = [
 export default function InsightsPage() {
   return (
     <div className="p-[var(--content-padding)]">
-      <BreadcrumbNav />
-      <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface mb-8">
-        AI Insights
-      </h1>
-
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         <MetricCard label="Total Insights" value={insights.length} trend="up" trendValue="+3" />
         <MetricCard label="Anomalies" value={insights.filter((i) => i.type === "anomaly").length} trend="up" trendValue="+1" />

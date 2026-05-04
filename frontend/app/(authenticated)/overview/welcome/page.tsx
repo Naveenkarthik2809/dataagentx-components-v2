@@ -2,7 +2,6 @@
 
 import { useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { Icon } from "@/components/ui/icon";
 import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
 
@@ -100,8 +99,6 @@ export default function WelcomePage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <BreadcrumbNav />
-
       {/* ── Hero Section ── */}
       <div className="flex flex-col items-center justify-center min-h-[50vh] gap-10">
         <div className="flex flex-col items-center gap-3">
@@ -168,7 +165,7 @@ export default function WelcomePage() {
             <a
               key={action.label}
               href={action.href}
-              className="group flex flex-col items-center gap-3 p-5 bg-surface-container-lowest border border-outline-variant shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 hover:shadow-none transition-all"
+              className="group flex flex-col items-center gap-3 p-3 bg-surface-container-lowest border border-outline-variant"
             >
               <span className={`flex items-center justify-center w-11 h-11 ${action.color} transition-transform group-hover:scale-110`}>
                 <Icon name={action.icon} size={24} />
@@ -208,7 +205,7 @@ export default function WelcomePage() {
           {recentActivities.map((activity) => (
             <article
               key={activity.id}
-              className="group bg-surface-container-lowest border border-outline-variant shadow-brutalist flex flex-col justify-between p-5 transition-all hover:-translate-y-0.5 hover:translate-x-0.5 hover:shadow-none"
+              className="group bg-surface-container-lowest border border-outline-variant flex flex-col justify-between p-3"
             >
               {/* Card header */}
               <div className="flex flex-col gap-4">
@@ -234,7 +231,7 @@ export default function WelcomePage() {
                   <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface leading-snug">
                     {activity.title}
                   </h3>
-                  <p className="font-body text-[length:var(--text-body-md)] text-on-surface-variant leading-relaxed line-clamp-2">
+                  <p className="font-body text-xs text-on-surface-variant leading-relaxed line-clamp-2">
                     {activity.description}
                   </p>
                 </div>

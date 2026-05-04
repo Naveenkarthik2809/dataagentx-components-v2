@@ -87,16 +87,6 @@ export default function ProfilePage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      {/* Header */}
-      <div className="mb-8">
-        <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface leading-tight">
-          Profile
-        </h1>
-        <p className="font-body text-[length:var(--text-body-md)] text-on-surface-variant mt-1">
-          Manage your preferences and account settings
-        </p>
-      </div>
-
       {/* Profile items list */}
       <div className="bg-surface-container-lowest border border-outline-variant shadow-[var(--shadow-brutalist-soft)] max-w-2xl">
         <ul role="list">
