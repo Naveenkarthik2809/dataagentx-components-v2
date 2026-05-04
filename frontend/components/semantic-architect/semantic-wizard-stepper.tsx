@@ -9,7 +9,7 @@ import { toast } from "sonner";
 
 const STEPS = [
   { num: 1, label: "Entities", path: "tables" },
-  { num: 2, label: "Mapping", path: "mapping" },
+  { num: 2, label: "Attribute Definition", path: "mapping" },
   { num: 3, label: "Relations", path: "relations" },
   { num: 4, label: "Rules", path: "rules" },
   { num: 5, label: "Metrics", path: "metrics" },

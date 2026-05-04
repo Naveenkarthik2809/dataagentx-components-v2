@@ -89,7 +89,7 @@ export function BusinessMappingForm() {
           <div className="flex flex-col gap-4">
             {/* Business Name */}
             <label className="flex flex-col gap-1">
-              <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">Business Name</span>
+              <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">Attribute Definition</span>
               <input
                 type="text"
                 value={entity.businessName}
