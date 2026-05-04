@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Icon } from "@/components/ui/icon";
 
 interface PipelineTemplate {
@@ -14,7 +14,6 @@ interface PipelineTemplate {
 interface RuntimeOption {
   id: string;
   name: string;
-  description: string;
   icon: string;
   badge: string;
 }
@@ -39,125 +38,10 @@ const templates: PipelineTemplate[] = [
 ];
 
 const runtimes: RuntimeOption[] = [
-  {
-    id: "databricks",
-    name: "Databricks",
-    description: "Large-scale Spark workloads with ML integration.",
-    icon: "electric_bolt",
-    badge: "Spark",
-  },
-  {
-    id: "snowflake",
-    name: "Snowflake",
-    description: "Native SQL inside your cloud data warehouse.",
-    icon: "ac_unit",
-    badge: "SQL",
-  },
-  {
-    id: "dataagentx",
-    name: "DataAgentX",
-    description: "AI-native pipeline execution with autonomous agents.",
-    icon: "smart_toy",
-    badge: "AI",
-  },
+  { id: "databricks", name: "Databricks", icon: "electric_bolt", badge: "Spark" },
+  { id: "snowflake", name: "Snowflake", icon: "ac_unit", badge: "SQL" },
+  { id: "dataagentx", name: "DataAgentX", icon: "smart_toy", badge: "AI" },
 ];
-
-// ── Runtime Dropdown ─────────────────────────────────────────────────────────
-
-interface RuntimeDropdownProps {
-  value: string | null;
-  onChange: (id: string) => void;
-}
-
-function RuntimeDropdown({ value, onChange }: RuntimeDropdownProps) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  const selected = runtimes.find((r) => r.id === value) ?? null;
-
-  useEffect(() => {
-    function handleClick(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    }
-    document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
-  }, []);
-
-  return (
-    <div className="mt-8" ref={ref}>
-      <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1.5 block">
-        Runtime
-      </label>
-
-      {/* Trigger */}
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className={`flex items-center justify-between gap-3 w-full px-4 py-3 border-2 bg-surface-container-lowest transition-colors text-left ${
-          open ? "border-primary" : "border-outline-variant/40 hover:border-outline-variant"
-        }`}
-      >
-        {selected ? (
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-8 h-8 flex-shrink-0 bg-surface-container-low border border-outline-variant/15 flex items-center justify-center">
-              <Icon name={selected.icon} size={18} className="text-primary" filled />
-            </div>
-            <span className="font-body text-[length:var(--text-body-md)] text-on-surface truncate">
-              {selected.name}
-            </span>
-            <span className="flex-shrink-0 px-2 py-0.5 font-label text-[10px] font-bold uppercase tracking-wider bg-surface-container-high text-on-surface">
-              {selected.badge}
-            </span>
-          </div>
-        ) : (
-          <span className="font-body text-[length:var(--text-body-md)] text-on-surface-variant/60">
-            Select a runtime…
-          </span>
-        )}
-        <Icon
-          name="expand_more"
-          size={20}
-          className={`flex-shrink-0 text-on-surface-variant transition-transform ${open ? "rotate-180" : ""}`}
-        />
-      </button>
-
-      {/* Dropdown list */}
-      {open && (
-        <div className="border-2 border-t-0 border-primary bg-surface-container-lowest shadow-brutalist">
-          {runtimes.map((r) => (
-            <button
-              key={r.id}
-              type="button"
-              onClick={() => { onChange(r.id); setOpen(false); }}
-              className={`flex items-start gap-4 w-full px-4 py-3 text-left transition-colors border-b border-outline-variant/20 last:border-b-0 ${
-                value === r.id ? "bg-primary/5" : "hover:bg-surface-container-low"
-              }`}
-            >
-              <div className="w-8 h-8 flex-shrink-0 mt-0.5 bg-surface-container-low border border-outline-variant/15 flex items-center justify-center">
-                <Icon name={r.icon} size={18} className="text-primary" filled />
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 mb-0.5">
-                  <span className="font-headline text-[length:var(--text-label-lg)] text-on-surface tracking-tight">
-                    {r.name}
-                  </span>
-                  <span className="px-2 py-0.5 font-label text-[10px] font-bold uppercase tracking-wider bg-surface-container-high text-on-surface">
-                    {r.badge}
-                  </span>
-                  {value === r.id && (
-                    <Icon name="check" size={16} className="text-primary ml-auto" />
-                  )}
-                </div>
-                <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant">
-                  {r.description}
-                </p>
-              </div>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
 
 // ── Main component ───────────────────────────────────────────────────────────
 
@@ -209,7 +93,7 @@ export function PipelineOnboarding({ onSelect, onBlank }: PipelineOnboardingProp
             }}
             className={`text-left p-8 border-2 transition-all ${
               selectedTemplate === t.id
-                ? "border-primary bg-primary/5 shadow-brutalist"
+                ? "border-primary bg-primary/5 shadow-sm"
                 : "border-outline-variant/30 bg-surface-container-lowest hover:border-outline-variant"
             }`}
           >
@@ -231,9 +115,41 @@ export function PipelineOnboarding({ onSelect, onBlank }: PipelineOnboardingProp
         ))}
       </div>
 
-      {/* Runtime dropdown — shown only after a template is selected */}
+      {/* Runtime selector — radio button group */}
       {selectedTemplate && (
-        <RuntimeDropdown value={selectedRuntime} onChange={setSelectedRuntime} />
+        <div className="mt-8">
+          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-3 block">
+            Runtime
+          </span>
+          <div className="flex items-center gap-3 flex-wrap" role="radiogroup" aria-label="Select runtime">
+            {runtimes.map((r) => {
+              const isSelected = selectedRuntime === r.id;
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  onClick={() => setSelectedRuntime(r.id)}
+                  className={`flex items-center gap-2.5 px-4 py-2.5 border-2 transition-colors ${
+                    isSelected
+                      ? "border-primary bg-primary/5"
+                      : "border-outline-variant/30 bg-surface-container-lowest hover:border-outline-variant"
+                  }`}
+                >
+                  <Icon name={r.icon} size={18} className={isSelected ? "text-primary" : "text-on-surface-variant"} filled />
+                  <span className={`font-headline text-[length:var(--text-label-lg)] tracking-tight ${isSelected ? "text-primary" : "text-on-surface"}`}>
+                    {r.name}
+                  </span>
+                  <span className="px-2 py-0.5 font-label text-[10px] font-bold uppercase tracking-wider bg-surface-container-high text-on-surface">
+                    {r.badge}
+                  </span>
+                  {isSelected && <Icon name="check_circle" size={16} className="text-primary" filled />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       )}
 
       {/* Actions */}
@@ -250,7 +166,7 @@ export function PipelineOnboarding({ onSelect, onBlank }: PipelineOnboardingProp
           type="button"
           onClick={handleGo}
           disabled={!canGo}
-          className="bg-primary text-on-primary font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest px-8 py-3 shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform disabled:opacity-50 disabled:pointer-events-none"
+          className="bg-primary text-on-primary font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest px-8 py-3 shadow-sm hover:shadow-md transition-shadow disabled:opacity-50 disabled:pointer-events-none"
         >
           Go
         </button>
