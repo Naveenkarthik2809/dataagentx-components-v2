@@ -16,9 +16,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 
+/**
+ * For the update function we accept either the exact inferred value OR a plain
+ * string for every key.  This keeps call-sites simple – components like
+ * `<SelectFilter>` hand back `string`, and the Zod schema will coerce /
+ * validate on the next parse cycle.
+ */
+type Relaxed<S> = {
+  [K in keyof S]?: S[K] | (S[K] extends string ? string : never);
+};
+
 export function useUrlState<T extends z.ZodObject<z.ZodRawShape>>(
   schema: T,
-): [z.infer<T>, (updates: Partial<z.infer<T>>) => void] {
+): [z.infer<T>, (updates: Relaxed<z.infer<T>>) => void] {
   type State = z.infer<T>;
 
   const router = useRouter();
@@ -57,7 +67,7 @@ export function useUrlState<T extends z.ZodObject<z.ZodRawShape>>(
 
   /** Merge updates into state and push to URL (debounced 150ms). */
   const setState = useCallback(
-    (updates: Partial<State>) => {
+    (updates: Relaxed<State>) => {
       setStateInternal((prev) => {
         const next = { ...prev, ...updates } as State;
 

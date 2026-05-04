@@ -40,8 +40,10 @@
   --color-on-error-container: #93000A;
   --color-secondary: #4D5A9B;
   --color-secondary-container: #ABB7FF;
+  --color-on-secondary-container: #1B2678;
   --color-tertiary: #8B2D00;
   --color-tertiary-container: #B33D00;
+  --color-on-tertiary-container: #FFDBC9;
   --color-inverse-surface: #2E3132;
   --color-inverse-on-surface: #F0F1F2;
   --color-inverse-primary: #B9C3FF;

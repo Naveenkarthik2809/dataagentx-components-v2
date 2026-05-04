@@ -368,7 +368,7 @@ export default function SemanticWizardMappingPage() {
                           )}
                           {isCustom && !isEditingThis && (
                             <div className="ml-auto flex items-center gap-1 opacity-0 group-hover/col:opacity-100 transition-opacity shrink-0">
-                              <Icon name="edit" size={11} className="text-outline" title="Double-click to rename" />
+                              <span title="Double-click to rename"><Icon name="edit" size={11} className="text-outline" /></span>
                               <button type="button"
                                 onClick={(e) => { e.stopPropagation(); handleDeleteCustomCol(tbl.table, col); }}
                                 className="text-outline hover:text-error transition-colors">

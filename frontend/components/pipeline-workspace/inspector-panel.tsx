@@ -1,11 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { TransformationBuilder } from "./transformation-builder";
 import { mockGeneratedSQL } from "@/lib/pipeline-workspace/mock-data";
-import type { TransformSubtype, TemplateMode, NodeMode, VirtualObjectField, VirtualObjectJoin } from "@/lib/pipeline-workspace/types";
+import { getSemanticModelDetail } from "@/lib/pipeline-workspace/mock/mock-semantic-models";
+import { getDomainModelById } from "@/lib/pipeline-workspace/mock/mock-domain-models";
+import { getSampleRows } from "@/lib/pipeline-workspace/mock/mock-selection-data";
+import type { TransformSubtype, TemplateMode, NodeMode, VirtualObjectField, VirtualObjectJoin, RuntimeEnvironment } from "@/lib/pipeline-workspace/types";
+import { RUNTIME_CONFIGS } from "@/lib/pipeline-workspace/types";
+import { generateCode } from "@/lib/pipeline-workspace/config-code-engine";
 
 type InspectorTab = "properties" | "columns" | "transform" | "code" | "ai";
 
@@ -70,10 +75,13 @@ export function InspectorPanel() {
   const isTransform = node.type === "transform";
   const isSourceOrTarget = node.type === "source-table" || node.type === "source" || node.type === "model";
   const isVirtualObject = node.type === "virtual-object";
+  const isSemanticModel = node.type === "semantic-model";
+  const isDomainModel = node.type === "domain-model";
+  const isSourceNode = node.type === "source" || node.type === "source-table";
 
   const tabs: { id: InspectorTab; label: string; icon: string }[] = [
-    { id: "properties", label: isSourceOrTarget || isVirtualObject ? "Config" : "Props", icon: isSourceOrTarget || isVirtualObject ? "settings" : "tune" },
-    ...(!isTransform ? [{ id: "columns" as InspectorTab, label: "Columns", icon: "view_column" }] : []),
+    { id: "properties", label: isSourceOrTarget || isVirtualObject ? "Config" : isSemanticModel ? "Entities" : isDomainModel ? "Overview" : "Props", icon: isSourceOrTarget || isVirtualObject ? "settings" : isSemanticModel || isDomainModel ? "hub" : "tune" },
+    ...(!isTransform && !isSemanticModel && !isDomainModel ? [{ id: "columns" as InspectorTab, label: "Columns", icon: "view_column" }] : []),
     ...(isTransform ? [{ id: "transform" as InspectorTab, label: "Config", icon: "settings" }] : []),
     { id: "code", label: "Code", icon: "code" },
     { id: "ai", label: "AI", icon: "auto_awesome" },
@@ -137,7 +145,13 @@ export function InspectorPanel() {
 
       {/* Tab content */}
       <div className="flex-1 overflow-y-auto p-3">
-        {activeTab === "properties" && (
+        {activeTab === "properties" && isSemanticModel && (
+          <SemanticModelInspector node={node} />
+        )}
+        {activeTab === "properties" && isDomainModel && (
+          <DomainModelInspector node={node} />
+        )}
+        {activeTab === "properties" && !isSemanticModel && !isDomainModel && (
           <PropertiesTab node={node} updateNodeLabel={updateNodeLabel} updateNodeConfig={updateNodeConfig} onOpenDestination={() => setDestinationModalOpen(true)} />
         )}
         {activeTab === "columns" && (
@@ -159,6 +173,10 @@ export function InspectorPanel() {
             onApply={handleApplyAiCode}
           />
         )}
+        {/* Data Preview for source/source-table nodes */}
+        {isSourceNode && (
+          <DataPreviewSection node={node} />
+        )}
       </div>
     </div>
   );
@@ -172,10 +190,12 @@ function PropertiesTab({ node, updateNodeLabel, updateNodeConfig, onOpenDestinat
   updateNodeConfig: (id: string, config: Record<string, unknown>) => void;
   onOpenDestination: () => void;
 }) {
-  const { setColumnMapperOpen, columnMappings } = useWorkspaceStore();
+  const { setColumnMapperOpen, columnMappings, setSidebarTab, toggleInspector } = useWorkspaceStore();
   const [name, setName] = useState(node.label);
 
+  const isSource = node.type === "source" || node.type === "source-table";
   const isTarget = node.type === "model";
+  const isExposure = node.type === "exposure";
   const isVirtualObject = node.type === "virtual-object";
   const nodeMode: NodeMode = node.config.nodeMode ?? (
     node.type === "source" || node.type === "source-table" ? "output-only"
@@ -221,6 +241,65 @@ function PropertiesTab({ node, updateNodeLabel, updateNodeConfig, onOpenDestinat
         <div>
           <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Source</label>
           <span className="text-sm text-on-surface">{node.config.database}.{node.config.schema}.{node.config.table}</span>
+        </div>
+      )}
+
+      {/* Source Connection Section (Req 14.1, 14.2, 14.3) */}
+      {isSource && (
+        <div className="border border-outline-variant p-3 space-y-2">
+          <div className="flex items-center gap-2">
+            <Icon name="link" size={14} className="text-primary" />
+            <span className="font-headline text-sm text-on-surface">Connection Source</span>
+          </div>
+          {node.config.database ? (
+            <div className="space-y-1 text-xs text-on-surface-variant">
+              <div className="flex items-center gap-1.5">
+                <Icon name="database" size={12} className="text-primary" />
+                <span className="text-on-surface">{node.config.database}</span>
+                <span className="px-1.5 py-0.5 bg-surface-container-high font-label text-[10px] uppercase tracking-widest">table</span>
+              </div>
+              <p>{node.config.schema}.{node.config.table}</p>
+            </div>
+          ) : (
+            <p className="text-xs text-on-surface-variant">No source configured yet.</p>
+          )}
+          <button
+            type="button"
+            onClick={() => { toggleInspector(); setSidebarTab("source"); }}
+            className="w-full flex items-center justify-center gap-1.5 px-3 py-2 border border-outline-variant bg-surface-container-lowest font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-primary hover:border-primary transition-colors"
+          >
+            <Icon name="search" size={14} />
+            {node.config.database ? "Change Source" : "Browse Sources"}
+          </button>
+        </div>
+      )}
+
+      {/* Target Destination Section (Req 14.5) */}
+      {(isTarget || isExposure) && (
+        <div className="border border-outline-variant p-3 space-y-2">
+          <div className="flex items-center gap-2">
+            <Icon name="output" size={14} className="text-secondary" />
+            <span className="font-headline text-sm text-on-surface">Target Destination</span>
+          </div>
+          {node.config.targetSchema ? (
+            <div className="space-y-1 text-xs text-on-surface-variant">
+              <div className="flex items-center gap-1.5">
+                <Icon name="table_chart" size={12} className="text-secondary" />
+                <span className="text-on-surface">{node.config.materialization ?? "table"}</span>
+                <span className="px-1.5 py-0.5 bg-surface-container-high font-label text-[10px] uppercase tracking-widest">{node.config.targetSchema}</span>
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-on-surface-variant">No target destination configured yet.</p>
+          )}
+          <button
+            type="button"
+            onClick={() => { toggleInspector(); setSidebarTab("target"); }}
+            className="w-full flex items-center justify-center gap-1.5 px-3 py-2 border border-outline-variant bg-surface-container-lowest font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-secondary hover:border-secondary transition-colors"
+          >
+            <Icon name="search" size={14} />
+            {node.config.targetSchema ? "Change Target" : "Browse Targets"}
+          </button>
         </div>
       )}
 
@@ -384,10 +463,17 @@ function CodeTab({ node, templateMode, setTemplateMode }: {
   templateMode: TemplateMode;
   setTemplateMode: (mode: TemplateMode) => void;
 }) {
-  const { setViewMode, navigateToFile } = useWorkspaceStore();
-  const code = node.config.code ?? getNodeCode(node.label, templateMode);
+  const { setViewMode, navigateToFile, runtimeEnvironment } = useWorkspaceStore();
+
+  // Use config-code-engine to generate code from node config
+  const codeResult = generateCode(node, templateMode);
+  const code = node.config.code ?? codeResult.code;
   const lang = templateMode === "python" ? "Python" : "SQL";
   const isTransformOrSource = node.type === "transform" || node.type === "source-table" || node.type === "source" || node.type === "model";
+
+  // Determine if Python is disabled based on runtime environment
+  const runtimeConfig = RUNTIME_CONFIGS[runtimeEnvironment];
+  const pythonDisabled = !runtimeConfig.supportedLanguages.includes("python");
 
   const handleTakeToFile = () => {
     // Map node label to a file name in the tree
@@ -418,12 +504,13 @@ function CodeTab({ node, templateMode, setTemplateMode }: {
               <button
                 key={mode}
                 type="button"
-                onClick={() => setTemplateMode(mode)}
+                onClick={() => !pythonDisabled || mode === "sql" ? setTemplateMode(mode) : undefined}
+                disabled={mode === "python" && pythonDisabled}
                 className={`px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
                   templateMode === mode
                     ? "bg-primary text-on-primary"
                     : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high"
-                }`}
+                } ${mode === "python" && pythonDisabled ? "opacity-40 cursor-not-allowed" : ""}`}
               >
                 {mode === "sql" ? "SQL" : "PY"}
               </button>
@@ -439,6 +526,11 @@ function CodeTab({ node, templateMode, setTemplateMode }: {
           </button>
         </div>
       </div>
+      {pythonDisabled && templateMode === "sql" && (
+        <p className="text-xs text-on-surface-variant">
+          Python disabled — {runtimeConfig.label} supports SQL only
+        </p>
+      )}
       <pre className="bg-surface-container-low border border-outline-variant p-3 text-xs font-mono text-on-surface overflow-auto max-h-[60vh] whitespace-pre">
         {code}
       </pre>
@@ -688,6 +780,345 @@ function VirtualObjectBuilder({ node, updateNodeConfig }: {
         <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Resolved SQL Preview</label>
         <pre className="bg-surface-container-low border border-outline-variant p-2 text-xs font-mono text-on-surface overflow-auto max-h-40 whitespace-pre">{sqlPreview}</pre>
       </div>
+    </div>
+  );
+}
+
+
+// ── Semantic Model Inspector (Task 11.1) ────────────────────────────────────
+
+function SemanticModelInspector({ node }: {
+  node: ReturnType<typeof useWorkspaceStore.getState>["nodes"][0];
+}) {
+  const detail = node.config.semanticModelId
+    ? getSemanticModelDetail(node.config.semanticModelId)
+    : undefined;
+
+  if (!detail) {
+    return (
+      <div className="space-y-3">
+        <p className="text-sm text-on-surface-variant">No semantic model data available.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Version & Status */}
+      <div className="flex items-center justify-between">
+        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+          v{detail.version}
+        </span>
+        <span className={`px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest ${
+          detail.status === "ACTIVE" ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"
+        }`}>
+          {detail.status}
+        </span>
+      </div>
+
+      {/* Entity Count */}
+      <div className="flex items-center gap-2">
+        <Icon name="hub" size={14} className="text-on-surface-variant" />
+        <span className="text-sm text-on-surface">{detail.entityCount} entities</span>
+      </div>
+
+      {/* Entity List */}
+      <div>
+        <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-2">Entities</label>
+        <div className="space-y-2">
+          {detail.entities.map((entity) => (
+            <div key={entity.id} className="border border-outline-variant p-2 space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="font-headline text-sm text-on-surface">{entity.name}</span>
+                <span className="text-xs text-on-surface-variant">{entity.sourceTables.length} tables</span>
+              </div>
+              <p className="text-xs text-on-surface-variant">{entity.description}</p>
+              {/* Source Tables */}
+              <div className="mt-1 space-y-0.5">
+                {entity.sourceTables.map((table) => (
+                  <div key={table.name} className="flex items-center justify-between px-2 py-1 bg-surface-container-low text-xs">
+                    <span className="font-mono text-on-surface">{table.name}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-on-surface-variant">{table.databaseType}</span>
+                      <span className="text-on-surface-variant">{table.columnCount} cols</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Domain Model Inspector (Task 11.2) ──────────────────────────────────────
+
+function DomainModelInspector({ node }: {
+  node: ReturnType<typeof useWorkspaceStore.getState>["nodes"][0];
+}) {
+  const [entitiesOpen, setEntitiesOpen] = useState(true);
+  const [eventsOpen, setEventsOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [semanticOpen, setSemanticOpen] = useState(false);
+
+  const model = node.config.domainModelId
+    ? getDomainModelById(node.config.domainModelId)
+    : undefined;
+
+  if (!model) {
+    return (
+      <div className="space-y-3">
+        <p className="text-sm text-on-surface-variant">No domain model data available.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      {/* Header info */}
+      <div className="flex items-center justify-between">
+        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+          v{model.version}
+        </span>
+        <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+          {model.industry}
+        </span>
+      </div>
+
+      {/* Entities Section */}
+      <CollapsibleSection
+        title="Entities"
+        count={model.entities.length}
+        icon="category"
+        open={entitiesOpen}
+        onToggle={() => setEntitiesOpen(!entitiesOpen)}
+      >
+        <div className="space-y-2">
+          {model.entities.map((entity) => (
+            <div key={entity.id} className="border border-outline-variant p-2 space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="font-headline text-sm text-on-surface">{entity.name}</span>
+                <span className="text-xs text-on-surface-variant">{entity.sourceTables.length} tables</span>
+              </div>
+              <p className="text-xs text-on-surface-variant">{entity.description}</p>
+              <div className="mt-1 space-y-0.5">
+                {entity.sourceTables.map((table) => (
+                  <div key={table.id} className="flex items-center justify-between px-2 py-1 bg-surface-container-low text-xs">
+                    <span className="font-mono text-on-surface">{table.name}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-on-surface-variant">{table.databaseType}</span>
+                      <span className="text-on-surface-variant">{table.columnCount} cols</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </CollapsibleSection>
+
+      {/* Events Section */}
+      <CollapsibleSection
+        title="Events"
+        count={model.events.length}
+        icon="bolt"
+        open={eventsOpen}
+        onToggle={() => setEventsOpen(!eventsOpen)}
+      >
+        <div className="space-y-2">
+          {model.events.map((event) => (
+            <div key={event.id} className="border border-outline-variant p-2 space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="font-headline text-sm text-on-surface">{event.name}</span>
+                <span className={`px-1.5 py-0.5 text-[10px] uppercase tracking-widest ${
+                  event.classification === "business" ? "bg-blue-100 text-blue-700" :
+                  event.classification === "system" ? "bg-purple-100 text-purple-700" :
+                  event.classification === "compliance" ? "bg-red-100 text-red-700" :
+                  "bg-gray-100 text-gray-700"
+                }`}>
+                  {event.classification}
+                </span>
+              </div>
+              <p className="text-xs text-on-surface-variant">{event.description}</p>
+              {/* Trigger Logic */}
+              <div className="mt-1 px-2 py-1 bg-surface-container-low border-l-2 border-primary text-xs">
+                <span className="text-on-surface-variant">Trigger: </span>
+                <span className="font-mono text-on-surface">
+                  {event.triggerLogic.conditions.map((c) => `${c.field} ${c.operator} ${c.value}`).join(` ${event.triggerLogic.logicalOperator} `)}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </CollapsibleSection>
+
+      {/* Rules Section */}
+      <CollapsibleSection
+        title="Rules"
+        count={model.rules.length}
+        icon="gavel"
+        open={rulesOpen}
+        onToggle={() => setRulesOpen(!rulesOpen)}
+      >
+        <div className="space-y-2">
+          {model.rules.map((rule) => (
+            <div key={rule.id} className="border border-outline-variant p-2 space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="font-headline text-sm text-on-surface">{rule.name}</span>
+                <span className="text-xs text-on-surface-variant">P{rule.priority}</span>
+              </div>
+              <p className="text-xs text-on-surface-variant">{rule.description}</p>
+              {/* Conditions */}
+              <div className="mt-1 px-2 py-1 bg-surface-container-low border-l-2 border-warning text-xs">
+                <span className="text-on-surface-variant">Conditions: </span>
+                <span className="font-mono text-on-surface">
+                  {rule.conditionGroup.conditions.map((c) => `${c.field} ${c.operator} ${c.value}`).join(` ${rule.conditionGroup.logicalOperator} `)}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </CollapsibleSection>
+
+      {/* Semantic Models Section */}
+      <CollapsibleSection
+        title="Semantic Models"
+        count={model.semanticModels.length}
+        icon="schema"
+        open={semanticOpen}
+        onToggle={() => setSemanticOpen(!semanticOpen)}
+      >
+        <div className="space-y-1">
+          {model.semanticModels.map((sm) => (
+            <div key={sm.id} className="flex items-center justify-between px-2 py-1.5 border border-outline-variant">
+              <div className="min-w-0">
+                <span className="text-sm text-on-surface block truncate">{sm.name}</span>
+                <span className="text-xs text-on-surface-variant">{sm.description}</span>
+              </div>
+              <span className="px-1.5 py-0.5 bg-surface-container-high text-[10px] uppercase tracking-widest text-on-surface-variant shrink-0 ml-2">
+                {sm.type}
+              </span>
+            </div>
+          ))}
+        </div>
+      </CollapsibleSection>
+    </div>
+  );
+}
+
+// ── Collapsible Section Helper ──────────────────────────────────────────────
+
+function CollapsibleSection({ title, count, icon, open, onToggle, children }: {
+  title: string;
+  count: number;
+  icon: string;
+  open: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="border border-outline-variant">
+      <button
+        type="button"
+        onClick={onToggle}
+        className="w-full flex items-center justify-between px-2 py-2 hover:bg-surface-container-high/50 transition-colors"
+      >
+        <div className="flex items-center gap-2">
+          <Icon name={open ? "expand_more" : "chevron_right"} size={14} className="text-on-surface-variant" />
+          <Icon name={icon} size={14} className="text-on-surface-variant" />
+          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface">
+            {title}
+          </span>
+        </div>
+        <span className="text-xs text-on-surface-variant">{count}</span>
+      </button>
+      {open && (
+        <div className="px-2 pb-2">
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Data Preview Section (Task 11.3) ────────────────────────────────────────
+
+function DataPreviewSection({ node }: {
+  node: ReturnType<typeof useWorkspaceStore.getState>["nodes"][0];
+}) {
+  const [previewOpen, setPreviewOpen] = useState(true);
+  const [sampleRows, setSampleRows] = useState<Record<string, unknown>[]>([]);
+
+  const database = node.config.database;
+  const schema = node.config.schema;
+  const table = node.config.table;
+
+  useEffect(() => {
+    if (database && schema && table) {
+      const rows = getSampleRows(database, schema, table);
+      setSampleRows(rows);
+    } else {
+      setSampleRows([]);
+    }
+  }, [database, schema, table]);
+
+  if (!database || !schema || !table || sampleRows.length === 0) {
+    return null;
+  }
+
+  const columns = Object.keys(sampleRows[0] ?? {});
+
+  return (
+    <div className="mt-4 border-t border-outline-variant pt-3">
+      <button
+        type="button"
+        onClick={() => setPreviewOpen(!previewOpen)}
+        className="w-full flex items-center justify-between mb-2"
+      >
+        <div className="flex items-center gap-2">
+          <Icon name={previewOpen ? "expand_more" : "chevron_right"} size={14} className="text-on-surface-variant" />
+          <Icon name="table_chart" size={14} className="text-on-surface-variant" />
+          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface">
+            Data Preview
+          </span>
+        </div>
+        <span className="text-xs text-on-surface-variant">{sampleRows.length} rows</span>
+      </button>
+
+      {previewOpen && (
+        <div className="overflow-auto max-h-60 border border-outline-variant">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="bg-surface-container-high sticky top-0">
+                {columns.map((col) => (
+                  <th key={col} className="px-2 py-1.5 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant whitespace-nowrap border-b border-outline-variant">
+                    {col}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {sampleRows.map((row, rowIdx) => (
+                <tr key={rowIdx} className="border-b border-outline-variant last:border-b-0 hover:bg-surface-container-low/50">
+                  {columns.map((col) => (
+                    <td key={col} className="px-2 py-1 font-mono text-on-surface whitespace-nowrap">
+                      {row[col] === null ? (
+                        <span className="text-on-surface-variant italic">null</span>
+                      ) : typeof row[col] === "object" ? (
+                        JSON.stringify(row[col])
+                      ) : (
+                        String(row[col])
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
