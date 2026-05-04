@@ -11,12 +11,9 @@ import {
 /**
  * PipelineEdge — Custom React Flow edge component.
  *
- * - Renders a curved bezier path with a directional arrow marker
+ * - Renders a curved bezier path with a filled directional arrow marker
  * - Highlights when the source or target node is selected
  * - Provides an invisible wider hit area for click-to-delete
- * - Uses Stitch design tokens for colors
- *
- * Validates: Requirements 1.6, 11.1
  */
 function PipelineEdgeComponent({
   id,
@@ -27,7 +24,6 @@ function PipelineEdgeComponent({
   sourcePosition,
   targetPosition,
   style,
-  markerEnd,
   source,
   target,
 }: EdgeProps) {
@@ -55,24 +51,20 @@ function PipelineEdgeComponent({
 
   return (
     <>
-      {/* SVG marker definition for directional arrow */}
+      {/* SVG marker definition for filled directional arrow */}
       <defs>
         <marker
           id={markerId}
-          markerWidth="12"
-          markerHeight="12"
-          refX="10"
-          refY="6"
+          markerWidth="10"
+          markerHeight="10"
+          refX="9"
+          refY="5"
           orient="auto"
           markerUnits="userSpaceOnUse"
         >
           <path
-            d="M2,2 L10,6 L2,10"
-            fill="none"
-            stroke={edgeColor}
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+            d="M0,1 L9,5 L0,9 Z"
+            fill={edgeColor}
           />
         </marker>
       </defs>

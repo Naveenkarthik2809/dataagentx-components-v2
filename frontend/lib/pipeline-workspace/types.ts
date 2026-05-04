@@ -401,6 +401,7 @@ export type SidebarTab =
   | "prepare"
   | "join"
   | "parse"
+  | "rules"
   | "report"
   | "target"
   | "source-target"

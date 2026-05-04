@@ -301,8 +301,8 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       type,
       label,
       position,
-      width: 140,
-      height: 130,
+      width: 180,
+      height: 48,
       selected: false,
       config,
     };
