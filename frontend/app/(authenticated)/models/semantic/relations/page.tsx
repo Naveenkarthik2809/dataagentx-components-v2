@@ -56,23 +56,23 @@ function CardinalityDropdown({ value, onChange, hasMapping }: { value: Cardinali
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className={`flex items-center gap-1 px-2.5 py-1.5 border-2 font-mono font-bold text-sm cursor-pointer transition-all hover:scale-105
+        className={`flex items-center gap-1 px-2 py-1 border-2 font-mono font-bold text-[11px] cursor-pointer transition-all hover:scale-105
           ${hasMapping
             ? "bg-white border-primary text-primary shadow-[2px_2px_0px_0px_rgba(99,102,241,0.2)]"
             : "bg-white border-gray-200 text-gray-400"
           }`}
       >
         {CARDINALITY_SHORT[value]}
-        <Icon name="expand_more" size={14} className="text-gray-400" />
+        <Icon name="expand_more" size={12} className="text-gray-400" />
       </button>
       {open && (
-        <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1 bg-white border border-outline-variant/30 shadow-lg z-30 min-w-[170px]">
+        <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1 bg-white border border-outline-variant/30 shadow-lg z-30 min-w-[150px]">
           {CARDINALITY_CYCLE.map((c) => (
             <button
               key={c}
               type="button"
               onClick={() => { onChange(c); setOpen(false); }}
-              className={`w-full text-left px-3 py-2 font-mono text-xs hover:bg-primary/5 transition-colors ${c === value ? "bg-primary/10 text-primary font-bold" : "text-gray-700"}`}
+              className={`w-full text-left px-2.5 py-1.5 font-mono text-[11px] hover:bg-primary/5 transition-colors ${c === value ? "bg-primary/10 text-primary font-bold" : "text-gray-700"}`}
             >
               {c} <span className="text-gray-400 font-normal">({CARDINALITY_LABELS[c].split("(")[1]?.replace(")", "") ?? ""})</span>
             </button>
@@ -310,7 +310,7 @@ function ColRow({ col, side, isSelected, onClick }: ColRowProps) {
     <button
       type="button"
       onClick={onClick}
-      className={`w-full flex items-center gap-2 px-3 py-2 border-b border-outline-variant/10 transition-all text-left group relative
+      className={`w-full flex items-center gap-2 px-2 sm:px-3 py-1.5 sm:py-2 border-b border-outline-variant/10 transition-all text-left group relative
         ${isSelected
           ? "bg-primary/10 border-l-2 border-l-primary"
           : "hover:bg-surface-container-low"
@@ -341,13 +341,13 @@ function ColRow({ col, side, isSelected, onClick }: ColRowProps) {
         <div className="w-2 h-2 rounded-full border border-gray-300 shrink-0" />
       )}
 
-      <span className={`font-mono text-xs flex-1 truncate ${
+      <span className={`font-mono text-[11px] sm:text-xs flex-1 truncate ${
         isSelected ? "text-primary font-semibold" : isPK ? "text-amber-600 font-medium" : isFK ? "text-blue-600" : "text-gray-600"
       }`}>
         {col.name}
       </span>
 
-      <span className={`font-mono text-[9px] font-bold shrink-0 ${
+      <span className={`font-mono text-[8px] sm:text-[9px] font-bold shrink-0 ${
         isPK ? "text-amber-500" : isFK ? "text-blue-400" : "text-gray-300"
       }`}>
         {isPK ? "PK" : isFK ? "FK" : ""}
@@ -379,9 +379,9 @@ function EntityCard({ side, entityName, selectedCol, entities, columns, onSelect
   const accentText = isSource ? "text-primary" : "text-secondary";
 
   return (
-    <div className={`flex-1 min-w-[260px] h-full flex flex-col border-2 ${entityName ? accent : "border-outline-variant/30"} bg-white transition-all`}>
+    <div className={`flex-1 min-w-[140px] h-full flex flex-col border-2 ${entityName ? accent : "border-outline-variant/30"} bg-white transition-all`}>
       {/* Side label — inline strip, never clipped */}
-      <div className={`${accentBg} text-white px-3 py-1 font-label text-[9px] uppercase tracking-widest shrink-0`}>
+      <div className={`${accentBg} text-white px-2 py-1 font-label text-[8px] uppercase tracking-widest shrink-0`}>
         {isSource ? "Source Entity" : "Target Entity"}
       </div>
 
@@ -390,7 +390,7 @@ function EntityCard({ side, entityName, selectedCol, entities, columns, onSelect
         <button
           type="button"
           onClick={() => setOpen((o) => !o)}
-          className="w-full flex items-center gap-3 px-4 py-3 bg-gray-50 border-b border-outline-variant/15 hover:bg-gray-100 transition-colors"
+          className="w-full flex items-center gap-2 px-2 py-2 sm:px-3 sm:py-2.5 bg-gray-50 border-b border-outline-variant/15 hover:bg-gray-100 transition-colors"
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" className={`shrink-0 ${accentText}`}>
             <rect x="3" y="3" width="18" height="18" rx="1" stroke="currentColor" strokeWidth="2" fill="none" />
@@ -398,7 +398,7 @@ function EntityCard({ side, entityName, selectedCol, entities, columns, onSelect
             <line x1="3" y1="15" x2="21" y2="15" stroke="currentColor" strokeWidth="2" />
             <line x1="9" y1="9" x2="9" y2="21" stroke="currentColor" strokeWidth="2" />
           </svg>
-          <span className={`font-bold text-sm flex-1 text-left ${entityName ? "text-gray-900" : "text-gray-400"}`}>
+          <span className={`font-bold text-xs flex-1 text-left ${entityName ? "text-gray-900" : "text-gray-400"}`}>
             {entityName || "Select entity…"}
           </span>
           <Icon name={open ? "expand_less" : "expand_more"} size={16} className="text-gray-400 shrink-0" />
@@ -428,9 +428,9 @@ function EntityCard({ side, entityName, selectedCol, entities, columns, onSelect
       <div className="flex-1 overflow-y-auto overflow-x-hidden">
         {entityName && columns.length > 0 ? (
           <div className="flex flex-col">
-            <div className="px-3 py-1.5 bg-gray-50 border-b border-outline-variant/10 font-label text-[9px] uppercase tracking-widest text-gray-400 flex items-center justify-between">
+            <div className="px-2 py-1.5 bg-gray-50 border-b border-outline-variant/10 font-label text-[8px] uppercase tracking-widest text-gray-400 flex items-center justify-between">
               <span>{columns.length} columns</span>
-              <span className={`${accentText} text-[9px]`}>click to set {isSource ? "PK" : "FK"}</span>
+              <span className={`${accentText} text-[8px]`}>click to set {isSource ? "PK" : "FK"}</span>
             </div>
             {columns.map((col) => (
               <ColRow
@@ -475,24 +475,24 @@ function ConnectorPanel({ cardinality, joinType, primaryKey, foreignKey, sourceN
   const hasMapping = primaryKey && foreignKey;
 
   return (
-    <div className="flex flex-col items-center justify-center gap-3 shrink-0 w-44 h-full px-2 relative select-none">
+    <div className="flex flex-col items-center justify-center gap-2 shrink-0 w-36 h-full px-2 relative select-none">
       {/* Key mapping display */}
       <div className="w-full text-center">
         {hasMapping ? (
-          <div className="flex items-center justify-center gap-1 text-[10px] font-mono">
-            <span className="bg-primary/10 text-primary px-1.5 py-0.5 border border-primary/20 truncate max-w-[56px]" title={primaryKey}>{primaryKey}</span>
+          <div className="flex items-center justify-center gap-1 text-[9px] font-mono">
+            <span className="bg-primary/10 text-primary px-1 py-0.5 border border-primary/20 truncate max-w-[52px]" title={primaryKey}>{primaryKey}</span>
             <span className="text-gray-400">→</span>
-            <span className="bg-secondary/10 text-secondary px-1.5 py-0.5 border border-secondary/20 truncate max-w-[56px]" title={foreignKey}>{foreignKey}</span>
+            <span className="bg-secondary/10 text-secondary px-1 py-0.5 border border-secondary/20 truncate max-w-[52px]" title={foreignKey}>{foreignKey}</span>
           </div>
         ) : (
-          <p className="text-[9px] text-gray-400 uppercase tracking-wider">
+          <p className="text-[8px] text-gray-400 uppercase tracking-wider">
             {!primaryKey && !foreignKey ? "Click columns to map keys" : !primaryKey ? "Pick source key" : "Pick target key"}
           </p>
         )}
       </div>
 
       {/* Horizontal line + cardinality badge */}
-      <div className="w-full relative flex items-center justify-center" style={{ height: 40 }}>
+      <div className="w-full relative flex items-center justify-center" style={{ height: 34 }}>
         {/* Left arm */}
         <div className={`absolute left-0 top-1/2 -translate-y-1/2 h-0.5 ${hasMapping ? "bg-primary" : "bg-gray-200"}`} style={{ width: "calc(50% - 28px)" }} />
 
@@ -515,29 +515,29 @@ function ConnectorPanel({ cardinality, joinType, primaryKey, foreignKey, sourceN
 
       {/* Join type selector */}
       <div className="w-full flex flex-col gap-1">
-        <p className="text-[8px] text-gray-400 uppercase tracking-wider text-center mb-0.5">Join Type</p>
+        <p className="text-[7px] text-gray-400 uppercase tracking-wider text-center mb-0.5">Join Type</p>
         {JOIN_TYPES.map((jt) => (
           <button
             key={jt.value}
             type="button"
             onClick={() => onSetJoinType(jt.value)}
             title={jt.desc}
-            className={`w-full flex items-center gap-1.5 px-2 py-1 text-[10px] font-label uppercase tracking-wider transition-all border
+            className={`w-full flex items-center gap-1 px-2 py-1 text-[9px] font-label uppercase tracking-wider transition-all border
               ${joinType === jt.value
                 ? "bg-primary/10 border-primary/30 text-primary font-bold"
                 : "border-gray-100 text-gray-400 hover:border-gray-200 hover:text-gray-600"
               }`}
           >
-            <Icon name={jt.icon} size={12} />
+            <Icon name={jt.icon} size={11} />
             {jt.label}
-            {joinType === jt.value && <span className="ml-auto text-[8px]">✓</span>}
+            {joinType === jt.value && <span className="ml-auto text-[7px]">✓</span>}
           </button>
         ))}
       </div>
 
       {/* Key mapping hint */}
       {hasMapping && (
-        <div className="w-full text-center text-[8px] text-gray-400 border-t border-gray-100 pt-2">
+        <div className="w-full text-center text-[7px] text-gray-400 border-t border-gray-100 pt-2">
           <span className="text-gray-500 font-medium">{sourceName || "src"}</span>
           <span className="text-gray-300 mx-1">·</span>
           <span className="text-primary">{primaryKey}</span>
@@ -680,7 +680,7 @@ export default function SemanticWizardRelationsPage() {
 
       <div className="flex-1 flex overflow-hidden">
         {/* Sidebar — relationship list */}
-        <aside className="w-64 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
+        <aside className="w-56 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
           <div className="px-4 pt-2 pb-3 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
             <h2 className="font-headline text-base font-bold mb-3 text-on-surface">Relationships</h2>
             <button
@@ -764,8 +764,8 @@ export default function SemanticWizardRelationsPage() {
               </div>
 
               {/* Interactive diagram canvas — content-sized */}
-              <div className="overflow-auto">
-                <div className="flex w-full min-h-[520px] items-stretch gap-0 bg-white border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.2)]">
+              <div className="overflow-hidden">
+                <div className="flex w-full min-h-[520px] items-stretch gap-0 bg-white border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.2)] origin-top-left scale-[0.76] sm:scale-[0.82] md:scale-[0.9] lg:scale-[0.95] xl:scale-100">
                 {/* Source entity */}
                 <EntityCard
                   side="source"
