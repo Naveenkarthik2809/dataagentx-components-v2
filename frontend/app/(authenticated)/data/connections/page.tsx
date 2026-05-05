@@ -6,7 +6,9 @@ import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
 import { Pagination } from "@/components/ui/pagination";
 import { SourcesSearchFilterBar } from "@/components/data/sources-search-filter-bar";
 import { DataPreviewDrawer } from "@/components/data/data-preview-drawer";
+import { ConnectionWizardPanel } from "@/components/data/connection-wizard/connection-wizard-panel";
 import { useDataSourcesStore } from "@/stores/data-sources-store";
+import { useConnectionWizardStore } from "@/stores/connection-wizard-store";
 import type { Source } from "@/lib/mock/generators";
 
 export default function ConnectionsPage() {
@@ -18,6 +20,10 @@ export default function ConnectionsPage() {
   const pageSize = useDataSourcesStore((s) => s.pageSize);
   const setPage = useDataSourcesStore((s) => s.setPage);
   const setPageSize = useDataSourcesStore((s) => s.setPageSize);
+
+  const isOpen = useConnectionWizardStore((s) => s.isOpen);
+  const openWizard = useConnectionWizardStore((s) => s.openWizard);
+  const closeWizard = useConnectionWizardStore((s) => s.closeWizard);
 
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewSource, setPreviewSource] = useState<Source | null>(null);
@@ -81,6 +87,7 @@ export default function ConnectionsPage() {
       <div className="flex justify-end mb-6">
         <button
           type="button"
+          onClick={openWizard}
           className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2.5 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
         >
           <Icon name="add" size={20} />
@@ -159,6 +166,8 @@ export default function ConnectionsPage() {
         title={previewSource?.name ?? ""}
         filterKey={previewSource?.connectorType ?? ""}
       />
+
+      <ConnectionWizardPanel open={isOpen} onClose={closeWizard} />
     </div>
   );
 }

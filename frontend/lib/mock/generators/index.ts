@@ -45,3 +45,10 @@ export {
   type IndustryCategory, type EventClassification, type SemanticModelType,
   type ConditionOperator, type LogicalOperator, type ActionType, type DatabaseType,
 } from "./domain-models";
+export {
+  connectorAuthConfigs, sourceSchemas, environmentConfigs, connectorLoadTypes,
+  type AuthFieldType, type AuthField, type AuthMethod, type ConnectorAuthConfig,
+  type SourceColumn, type SourceTable as WizardSourceTable, type SourceSchema,
+  type TargetColumn, type TargetTable, type EnvironmentStorage, type EnvironmentConfig,
+  type ColumnMapping, type LoadTypeOption, type ConnectorLoadTypes, type ConnectionRecord,
+} from "./connection-wizard";

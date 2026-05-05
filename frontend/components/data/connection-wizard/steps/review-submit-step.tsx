@@ -1,0 +1,206 @@
+"use client";
+
+import { useMemo } from "react";
+import { Icon } from "@/components/ui/icon";
+import { useConnectionWizardStore } from "@/stores/connection-wizard-store";
+import { connectorAuthConfigs } from "@/lib/mock/generators/connection-wizard";
+
+// ── ReviewSubmitStep ────────────────────────────────────────────────────────
+
+export function ReviewSubmitStep() {
+  const selectedConnector = useConnectionWizardStore(
+    (s) => s.selectedConnector
+  );
+  const selectedAuthMethod = useConnectionWizardStore(
+    (s) => s.selectedAuthMethod
+  );
+  const selectedTables = useConnectionWizardStore((s) => s.selectedTables);
+  const sourceSchemas = useConnectionWizardStore((s) => s.sourceSchemas);
+  const selectedEnvironment = useConnectionWizardStore(
+    (s) => s.selectedEnvironment
+  );
+  const mappings = useConnectionWizardStore((s) => s.mappings);
+  const selectedLoadType = useConnectionWizardStore((s) => s.selectedLoadType);
+  const submitting = useConnectionWizardStore((s) => s.submitting);
+  const submitError = useConnectionWizardStore((s) => s.submitError);
+
+  // Resolve auth method name from config
+  const authMethodName = useMemo(() => {
+    if (!selectedConnector || !selectedAuthMethod) return "Not configured";
+    const config = connectorAuthConfigs.find(
+      (c) => c.connectorId === selectedConnector.id
+    );
+    const method = config?.authMethods.find(
+      (m) => m.id === selectedAuthMethod
+    );
+    return method?.name ?? selectedAuthMethod;
+  }, [selectedConnector, selectedAuthMethod]);
+
+  // Resolve selected table names from sourceSchemas
+  const selectedTableNames = useMemo(() => {
+    const names: string[] = [];
+    for (const schema of sourceSchemas) {
+      for (const table of schema.tables) {
+        if (selectedTables.includes(table.id)) {
+          names.push(`${schema.name}.${table.name}`);
+        }
+      }
+    }
+    return names;
+  }, [sourceSchemas, selectedTables]);
+
+  return (
+    <div className="p-6">
+      <div className="mb-6">
+        <h3 className="font-headline text-[length:var(--text-headline-sm)] font-bold text-on-surface">
+          Review Connection
+        </h3>
+        <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant mt-1">
+          Review your configuration before submitting.
+        </p>
+      </div>
+
+      {/* Error Banner */}
+      {submitError && (
+        <div
+          className="mb-4 p-3 bg-error/10 border-2 border-error text-error font-body text-[length:var(--text-body-sm)]"
+          role="alert"
+        >
+          <div className="flex items-center gap-2">
+            <Icon name="error" size={18} className="text-error shrink-0" />
+            <span>{submitError}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Summary Sections */}
+      <div className="space-y-4">
+        {/* Connector */}
+        <SummarySection icon="extension" label="Connector">
+          {selectedConnector ? (
+            <div className="flex items-center gap-2">
+              <Icon
+                name={selectedConnector.icon}
+                size={18}
+                className="text-on-surface-variant"
+              />
+              <span className="font-label text-[length:var(--text-label-lg)] text-on-surface">
+                {selectedConnector.name}
+              </span>
+            </div>
+          ) : (
+            <span className="text-on-surface-variant">Not selected</span>
+          )}
+        </SummarySection>
+
+        {/* Auth Method */}
+        <SummarySection icon="lock" label="Authentication">
+          <span className="font-label text-[length:var(--text-label-lg)] text-on-surface">
+            {authMethodName}
+          </span>
+        </SummarySection>
+
+        {/* Source Tables */}
+        <SummarySection icon="table_chart" label="Source Tables">
+          <div>
+            <span className="font-label text-[length:var(--text-label-lg)] text-on-surface">
+              {selectedTableNames.length} table
+              {selectedTableNames.length !== 1 ? "s" : ""} selected
+            </span>
+            {selectedTableNames.length > 0 && (
+              <ul className="mt-1 space-y-0.5">
+                {selectedTableNames.map((name) => (
+                  <li
+                    key={name}
+                    className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant pl-2"
+                  >
+                    {name}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </SummarySection>
+
+        {/* Target Environment */}
+        <SummarySection icon="cloud" label="Target Environment">
+          {selectedEnvironment ? (
+            <div className="flex items-center gap-2">
+              <Icon
+                name={selectedEnvironment.icon}
+                size={18}
+                className="text-on-surface-variant"
+              />
+              <span className="font-label text-[length:var(--text-label-lg)] text-on-surface">
+                {selectedEnvironment.name}
+              </span>
+              <span className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant">
+                ({selectedEnvironment.type})
+              </span>
+            </div>
+          ) : (
+            <span className="text-on-surface-variant">Not selected</span>
+          )}
+        </SummarySection>
+
+        {/* Mappings */}
+        <SummarySection icon="account_tree" label="Column Mappings">
+          <span className="font-label text-[length:var(--text-label-lg)] text-on-surface">
+            {mappings.length} mapping{mappings.length !== 1 ? "s" : ""}{" "}
+            configured
+          </span>
+        </SummarySection>
+
+        {/* Load Type */}
+        <SummarySection icon="sync" label="Load Type">
+          {selectedLoadType ? (
+            <div>
+              <span className="font-label text-[length:var(--text-label-lg)] text-on-surface">
+                {selectedLoadType.name}
+              </span>
+              <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant mt-0.5">
+                {selectedLoadType.description}
+              </p>
+            </div>
+          ) : (
+            <span className="text-on-surface-variant">Not selected</span>
+          )}
+        </SummarySection>
+      </div>
+
+      {/* Submitting indicator */}
+      {submitting && (
+        <div className="mt-6 flex items-center gap-2 text-on-surface-variant">
+          <Icon name="progress_activity" size={18} className="animate-spin" />
+          <span className="font-body text-[length:var(--text-body-sm)]">
+            Creating connection...
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── SummarySection ──────────────────────────────────────────────────────────
+
+interface SummarySectionProps {
+  icon: string;
+  label: string;
+  children: React.ReactNode;
+}
+
+function SummarySection({ icon, label, children }: SummarySectionProps) {
+  return (
+    <div className="flex gap-3 p-3 border-2 border-outline-variant/30 bg-surface-container">
+      <div className="w-8 h-8 flex items-center justify-center shrink-0 bg-surface-container-high">
+        <Icon name={icon} size={18} className="text-on-surface-variant" />
+      </div>
+      <div className="flex-1 min-w-0">
+        <p className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant uppercase tracking-wide mb-1">
+          {label}
+        </p>
+        {children}
+      </div>
+    </div>
+  );
+}

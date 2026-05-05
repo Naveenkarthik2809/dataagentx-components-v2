@@ -1,0 +1,272 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Icon } from "@/components/ui/icon";
+import { useConnectionWizardStore, type WizardStep } from "@/stores/connection-wizard-store";
+import { useCopilotState } from "@/components/layout/app-shell";
+import { useProjectNavigatorStore } from "@/stores/project-navigator-store";
+import { useCreateProjectStore } from "@/stores/create-project-store";
+import { StepIndicator } from "./step-indicator";
+import { NavigationControls } from "./navigation-controls";
+import { ConnectorSelectStep } from "./steps/connector-select-step";
+import { AuthConfigStep } from "./steps/auth-config-step";
+import { SchemaDiscoveryStep } from "./steps/schema-discovery-step";
+import { EnvironmentSelectStep } from "./steps/environment-select-step";
+import { MappingStep } from "./steps/mapping-step";
+import { LoadTypeStep } from "./steps/load-type-step";
+import { ReviewSubmitStep } from "./steps/review-submit-step";
+
+// ── Resize Constants ────────────────────────────────────────────────────────
+
+const MIN_WIDTH = 380;
+const DEFAULT_WIDTH = 540;
+const VIEWPORT_MARGIN = 60; // leave space so the panel doesn't cover the full viewport
+const RIGHT_BAR_COLLAPSED = "3rem";
+const RIGHT_BAR_EXPANDED = "var(--copilot-width)";
+
+// ── Step Labels ─────────────────────────────────────────────────────────────
+
+const STEP_LABELS: { label: string }[] = [
+  { label: "Select Connector" },
+  { label: "Configure Auth" },
+  { label: "Discover Schema" },
+  { label: "Select Environment" },
+  { label: "Map Columns" },
+  { label: "Load Type" },
+  { label: "Review & Submit" },
+];
+
+// ── Props ───────────────────────────────────────────────────────────────────
+
+interface ConnectionWizardPanelProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+// ── Step Content ────────────────────────────────────────────────────────────
+
+function StepContent({ step }: { step: WizardStep }) {
+  switch (step) {
+    case 1:
+      return <ConnectorSelectStep />;
+    case 2:
+      return <AuthConfigStep />;
+    case 3:
+      return <SchemaDiscoveryStep />;
+    case 4:
+      return <EnvironmentSelectStep />;
+    case 5:
+      return <MappingStep />;
+    case 6:
+      return <LoadTypeStep />;
+    case 7:
+      return <ReviewSubmitStep />;
+    default: {
+      const label = STEP_LABELS[step - 1]?.label ?? "Unknown Step";
+      return (
+        <div className="flex-1 flex items-center justify-center p-6">
+          <div className="text-center">
+            <div className="w-16 h-16 bg-surface-container-high flex items-center justify-center mx-auto mb-4">
+              <span className="font-headline text-2xl font-bold text-on-surface-variant">
+                {step}
+              </span>
+            </div>
+            <p className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface-variant">
+              {label}
+            </p>
+            <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant mt-2">
+              Step content will be implemented here.
+            </p>
+          </div>
+        </div>
+      );
+    }
+  }
+}
+
+// ── Panel Component ─────────────────────────────────────────────────────────
+
+export function ConnectionWizardPanel({ open, onClose }: ConnectionWizardPanelProps) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const isResizingRef = useRef(false);
+
+  const [width, setWidth] = useState(DEFAULT_WIDTH);
+
+  // Determine right bar offset based on copilot/navigator/create-project state
+  const { collapsed: copilotCollapsed } = useCopilotState();
+  const navigatorIsOpen = useProjectNavigatorStore((s) => s.isOpen);
+  const createProjectIsOpen = useCreateProjectStore((s) => s.isOpen);
+  const rightOffset = copilotCollapsed && !navigatorIsOpen && !createProjectIsOpen
+    ? RIGHT_BAR_COLLAPSED
+    : RIGHT_BAR_EXPANDED;
+
+  const currentStep = useConnectionWizardStore((s) => s.currentStep);
+  const submitting = useConnectionWizardStore((s) => s.submitting);
+  const nextStep = useConnectionWizardStore((s) => s.nextStep);
+  const prevStep = useConnectionWizardStore((s) => s.prevStep);
+  const submit = useConnectionWizardStore((s) => s.submit);
+  const canProceed = useConnectionWizardStore((s) => s.canProceed);
+
+  // Build step indicator data
+  const steps = STEP_LABELS.map((s, i) => ({
+    label: s.label,
+    completed: i + 1 < currentStep,
+  }));
+
+  // ── Resize logic ────────────────────────────────────────────────────────
+
+  const handleMouseDown = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    isResizingRef.current = true;
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+  }, []);
+
+  useEffect(() => {
+    const handleMouseMove = (e: MouseEvent) => {
+      if (!isResizingRef.current) return;
+      const maxWidth = window.innerWidth - VIEWPORT_MARGIN;
+      const newWidth = window.innerWidth - e.clientX;
+      setWidth(Math.max(MIN_WIDTH, Math.min(maxWidth, newWidth)));
+    };
+
+    const handleMouseUp = () => {
+      if (!isResizingRef.current) return;
+      isResizingRef.current = false;
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    };
+
+    document.addEventListener("mousemove", handleMouseMove);
+    document.addEventListener("mouseup", handleMouseUp);
+    return () => {
+      document.removeEventListener("mousemove", handleMouseMove);
+      document.removeEventListener("mouseup", handleMouseUp);
+    };
+  }, []);
+
+  // Focus management and keyboard handling
+  useEffect(() => {
+    if (!open) return;
+
+    previousFocusRef.current = document.activeElement as HTMLElement;
+    closeBtnRef.current?.focus();
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+
+      if (e.key === "Tab" && panelRef.current) {
+        const focusable = panelRef.current.querySelectorAll<HTMLElement>(
+          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+        );
+        if (focusable.length === 0) return;
+
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      previousFocusRef.current?.focus();
+    };
+  }, [open, onClose]);
+
+  return (
+    <>
+      {/* Backdrop overlay */}
+      <div
+        className={`fixed inset-0 z-[100] bg-scrim/40 transition-opacity duration-300 ${
+          open ? "opacity-100" : "opacity-0 pointer-events-none"
+        }`}
+        onClick={onClose}
+        aria-hidden="true"
+      />
+
+      {/* Sliding panel */}
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="New Connection Wizard"
+        style={{ width: `${width}px`, maxWidth: `calc(100vw - ${VIEWPORT_MARGIN}px)`, right: rightOffset }}
+        className={`fixed top-0 bottom-0 z-[101] bg-surface-container-lowest border-l-2 border-outline-variant shadow-[-4px_0_24px_rgba(0,0,0,0.15)] flex flex-col transition-[transform,right] duration-300 ease-out ${
+          open ? "translate-x-0" : "translate-x-full"
+        }`}
+      >
+        {/* Resize handle */}
+        <div
+          onMouseDown={handleMouseDown}
+          className="absolute top-0 left-0 bottom-0 w-1.5 cursor-col-resize z-10 group hover:bg-primary/20 active:bg-primary/30 transition-colors"
+          aria-label="Resize panel"
+          role="separator"
+          aria-orientation="vertical"
+        >
+          <div className="absolute top-1/2 left-0.5 -translate-y-1/2 w-0.5 h-8 bg-outline-variant/50 group-hover:bg-primary transition-colors" />
+        </div>
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 py-4 border-b border-outline-variant/30 shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 bg-primary text-on-primary flex items-center justify-center">
+              <Icon name="cable" size={18} />
+            </div>
+            <h2 className="font-headline text-[length:var(--text-headline-md)] font-bold text-on-surface">
+              New Connection
+            </h2>
+          </div>
+          <button
+            ref={closeBtnRef}
+            type="button"
+            onClick={onClose}
+            className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/5 transition-colors border border-outline-variant/30"
+            aria-label="Close wizard"
+          >
+            <Icon name="close" size={18} />
+          </button>
+        </div>
+
+        {/* Step Indicator */}
+        <div className="px-6 py-3 border-b border-outline-variant/15 shrink-0">
+          <StepIndicator
+            currentStep={currentStep}
+            totalSteps={7}
+            steps={steps}
+            compact={width < 480}
+          />
+        </div>
+
+        {/* Dynamic Step Content — scrollable */}
+        <div className="flex-1 overflow-y-auto">
+          <StepContent step={currentStep} />
+        </div>
+
+        {/* Navigation Controls */}
+        <div className="px-6 py-4 border-t border-outline-variant/30 shrink-0">
+          <NavigationControls
+            canGoBack={currentStep > 1}
+            canGoNext={canProceed()}
+            isLastStep={currentStep === 7}
+            onBack={prevStep}
+            onNext={nextStep}
+            onSubmit={submit}
+          />
+        </div>
+      </div>
+    </>
+  );
+}
