@@ -14,7 +14,8 @@ export type NodeType =
   | "snapshot"
   | "exposure"
   | "semantic-model"
-  | "domain-model";
+  | "domain-model"
+  | "start";
 
 export type TransformSubtype =
   | "deduplication"
@@ -401,6 +402,7 @@ export type SidebarTab =
   | "prepare"
   | "join"
   | "parse"
+  | "logic"
   | "rules"
   | "report"
   | "target"
@@ -411,4 +413,20 @@ export type SidebarTab =
   | "snapshot"
   | "custom"
   | "ai-transform"
-  | "browse";
+  | "browse"
+  | "schemas";
+
+// ── Schema Browser ──────────────────────────────────────────────────────────
+
+export interface SchemaTreeNode {
+  id: string;
+  name: string;
+  type: "schema" | "tables-folder" | "views-folder" | "table" | "view";
+  children?: SchemaTreeNode[];
+  columns?: SchemaColumn[];
+}
+
+export interface SchemaColumn {
+  name: string;
+  dataType: string;
+}

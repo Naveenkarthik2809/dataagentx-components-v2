@@ -1,8 +1,9 @@
 "use client";
 
-import { memo } from "react";
+import { memo, useState } from "react";
 import { Handle, Position } from "@xyflow/react";
 import { Icon } from "@/components/ui/icon";
+import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import type { PipelineNodeProps } from "./types";
 import type { NodeMode } from "@/lib/pipeline-workspace/types";
 
@@ -11,6 +12,9 @@ import type { NodeMode } from "@/lib/pipeline-workspace/types";
  * Renders a consistent rounded-rectangle card with a colored icon on the left
  * and the node label on the right. Handles sit outside the card so they render
  * as full circles and are never clipped.
+ *
+ * On hover: shows a toolbar above the node with run, run all, delete, disconnect icons.
+ * On click: opens the inspector/config sidebar.
  */
 
 export interface RectNodeConfig {
@@ -28,10 +32,11 @@ function PipelineRectNodeComponent({
   config,
 }: PipelineNodeProps & { config: RectNodeConfig }) {
   const { canvasNode } = data;
+  const [hovered, setHovered] = useState(false);
 
   const nodeMode: NodeMode =
     canvasNode.config.nodeMode ??
-    (canvasNode.type === "source" || canvasNode.type === "source-table"
+    (canvasNode.type === "start"
       ? "output-only"
       : canvasNode.type === "model"
         ? "input-only"
@@ -40,8 +45,159 @@ function PipelineRectNodeComponent({
   const showLeftHandle = nodeMode === "input-only" || nodeMode === "input-output";
   const showRightHandle = nodeMode === "output-only" || nodeMode === "input-output";
 
+  const handleClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const store = useWorkspaceStore.getState();
+    store.selectNode(canvasNode.id);
+    store.toggleInspector(canvasNode.id);
+  };
+
+  const handleContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    // Open inspector instead of context menu
+    const store = useWorkspaceStore.getState();
+    store.selectNode(canvasNode.id);
+    store.toggleInspector(canvasNode.id);
+  };
+
+  const handleRun = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    useWorkspaceStore.getState().startExecution("run");
+  };
+
+  const handleRunAll = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    useWorkspaceStore.getState().startExecution("run");
+  };
+
+  const handleDelete = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    useWorkspaceStore.getState().removeNode(canvasNode.id);
+  };
+
+  const handleDisconnect = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    useWorkspaceStore.getState().disconnectAllFromNode(canvasNode.id);
+  };
+
   return (
-    <div style={{ cursor: "grab", position: "relative" }}>
+    <div
+      style={{ cursor: "grab", position: "relative", marginTop: -40 }}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+    >
+      {/* Invisible hover extension area above the node */}
+      <div style={{ height: 40 }} />
+
+      {/* Node content wrapper — handles and card */}
+      <div style={{ position: "relative" }} onClick={handleClick} onContextMenu={handleContextMenu}>
+        {/* ── Hover Toolbar — above the node ── */}
+        {hovered && (
+          <div
+            style={{
+              position: "absolute",
+              top: -40,
+              left: "50%",
+              transform: "translateX(-50%)",
+              display: "flex",
+            alignItems: "center",
+            gap: 2,
+            background: "var(--color-surface-container-lowest)",
+            border: "1px solid var(--color-outline-variant)",
+            borderRadius: 6,
+            padding: "3px 4px",
+            boxShadow: "0 2px 8px rgba(0,0,0,0.1)",
+            zIndex: 50,
+          }}
+        >
+          <button
+            type="button"
+            onClick={handleRun}
+            title="Run"
+            style={{
+              width: 26,
+              height: 26,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              border: "none",
+              background: "transparent",
+              borderRadius: 4,
+              cursor: "pointer",
+              color: "var(--color-on-surface-variant)",
+            }}
+            onMouseOver={(e) => (e.currentTarget.style.background = "var(--color-surface-container-high)")}
+            onMouseOut={(e) => (e.currentTarget.style.background = "transparent")}
+          >
+            <Icon name="play_arrow" size={16} />
+          </button>
+          <button
+            type="button"
+            onClick={handleRunAll}
+            title="Run All"
+            style={{
+              width: 26,
+              height: 26,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              border: "none",
+              background: "transparent",
+              borderRadius: 4,
+              cursor: "pointer",
+              color: "var(--color-on-surface-variant)",
+            }}
+            onMouseOver={(e) => (e.currentTarget.style.background = "var(--color-surface-container-high)")}
+            onMouseOut={(e) => (e.currentTarget.style.background = "transparent")}
+          >
+            <Icon name="fast_forward" size={16} />
+          </button>
+          <button
+            type="button"
+            onClick={handleDisconnect}
+            title="Disconnect"
+            style={{
+              width: 26,
+              height: 26,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              border: "none",
+              background: "transparent",
+              borderRadius: 4,
+              cursor: "pointer",
+              color: "var(--color-on-surface-variant)",
+            }}
+            onMouseOver={(e) => (e.currentTarget.style.background = "var(--color-surface-container-high)")}
+            onMouseOut={(e) => (e.currentTarget.style.background = "transparent")}
+          >
+            <Icon name="link_off" size={16} />
+          </button>
+          <button
+            type="button"
+            onClick={handleDelete}
+            title="Delete"
+            style={{
+              width: 26,
+              height: 26,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              border: "none",
+              background: "transparent",
+              borderRadius: 4,
+              cursor: "pointer",
+              color: "var(--color-error)",
+            }}
+            onMouseOver={(e) => (e.currentTarget.style.background = "var(--color-surface-container-high)")}
+            onMouseOut={(e) => (e.currentTarget.style.background = "transparent")}
+          >
+            <Icon name="delete" size={16} />
+          </button>
+        </div>
+      )}
+
       {/* ── Handles — placed on the outer wrapper so they are never clipped ── */}
       {showLeftHandle && (
         <Handle
@@ -148,6 +304,7 @@ function PipelineRectNodeComponent({
             {config.typeLabel}
           </span>
         </div>
+      </div>
       </div>
     </div>
   );

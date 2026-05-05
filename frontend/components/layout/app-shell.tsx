@@ -10,6 +10,7 @@ import { useCreateProjectStore } from "@/stores/create-project-store";
 import { CreateProjectSidebar } from "@/components/projects/create-project-sidebar";
 import { SkipNav } from "@/components/ui/skip-nav";
 import { getStorageItem, setStorageItem } from "@/lib/storage";
+import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { z } from "zod";
 
 const COPILOT_STORAGE_KEY = "dataagentx-copilot-collapsed";
@@ -107,8 +108,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   const rightOffset = copilotCollapsed && !navigatorIsOpen && !createProjectIsOpen ? "3rem" : "var(--copilot-width)";
+  const pipelineSidebarCollapsed = useWorkspaceStore((s) => s.pipelineSidebarCollapsed);
   const leftOffset = sideNavHidden
-    ? "var(--sidenav-width)"
+    ? (pipelineSidebarCollapsed ? "56px" : "var(--sidenav-width)")
     : sideNavCollapsed
       ? "var(--sidenav-collapsed-width)"
       : "var(--sidenav-width)";

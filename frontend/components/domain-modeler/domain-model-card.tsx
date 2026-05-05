@@ -6,6 +6,7 @@ import type { DomainModel } from "@/lib/mock/generators";
 interface DomainModelCardProps {
   model: DomainModel;
   onOpen: () => void;
+  showRunTime?: boolean;
 }
 
 const industryIconMap: Record<string, string> = {
@@ -19,7 +20,7 @@ const industryIconMap: Record<string, string> = {
   telecommunications: "cell_tower",
 };
 
-export function DomainModelCard({ model, onOpen }: DomainModelCardProps) {
+export function DomainModelCard({ model, onOpen, showRunTime }: DomainModelCardProps) {
   const iconName = industryIconMap[model.industry] ?? "account_tree";
 
   return (

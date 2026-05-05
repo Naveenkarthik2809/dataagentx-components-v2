@@ -134,7 +134,7 @@ export function CanvasNodeComponent({ node, zoom }: CanvasNodeProps) {
 
   // Connector visibility based on nodeMode
   const nodeMode: NodeMode = node.config.nodeMode
-    ?? (node.type === "source" || node.type === "source-table" ? "output-only"
+    ?? (node.type === "start" ? "output-only"
       : node.type === "model" ? "input-only"
       : "input-output");
   const showLeftConnector = nodeMode === "input-only" || nodeMode === "input-output";

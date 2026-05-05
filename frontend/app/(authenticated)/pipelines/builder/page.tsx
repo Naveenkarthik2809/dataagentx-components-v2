@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ReactFlowProvider } from "@xyflow/react";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
+import { useAgentChatStore } from "@/stores/agent-chat-store";
 import { WorkspaceTopBar } from "@/components/pipeline-workspace/workspace-topbar";
 import { ReactFlowCanvas } from "@/components/pipeline-workspace/react-flow-canvas";
 import { ContextMenu } from "@/components/pipeline-workspace/context-menu";
@@ -15,6 +16,8 @@ import { ColumnMapper } from "@/components/pipeline-workspace/column-mapper";
 import { OnboardingOverlay } from "@/components/pipeline-workspace/onboarding-overlay";
 import { NodeSidebar } from "@/components/pipeline-workspace/node-sidebar";
 import { PipelineOnboarding } from "@/components/pipelines/pipeline-onboarding";
+import { AgentChatSidebar } from "@/components/pipeline-workspace/agent-chat-sidebar";
+import { Icon } from "@/components/ui/icon";
 
 /**
  * Pipeline Builder Page — Shows onboarding template picker first,
@@ -65,6 +68,7 @@ export default function PipelineBuilderPage() {
  */
 function PipelineWorkspacePage() {
   const { viewMode, inspectorOpen, sidebarOpen, contextMenu } = useWorkspaceStore();
+  const agentChatOpen = useAgentChatStore((s) => s.isOpen);
 
   return (
     <ReactFlowProvider>
@@ -79,18 +83,34 @@ function PipelineWorkspacePage() {
       >
         <WorkspaceTopBar />
         <div className="flex flex-1 overflow-hidden relative">
-          {/* Node palette sidebar — left side, mutually exclusive with inspector */}
+          {/* Agent Chat Sidebar — left side, next to PipelineSidebar from layout */}
+          {agentChatOpen && <AgentChatSidebar />}
+
+          {/* Main canvas or file tree view — takes remaining space */}
+          <div className="flex-1 flex flex-col overflow-hidden min-w-[400px] relative">
+            {viewMode === "canvas" ? (
+              <ReactFlowCanvas />
+            ) : (
+              <FileTreeView />
+            )}
+
+            {/* Floating Agent button — top-left of canvas */}
+            {!agentChatOpen && (
+              <button
+                type="button"
+                onClick={() => useAgentChatStore.getState().toggleChat()}
+                className="absolute top-3 left-3 z-30 w-10 h-10 flex items-center justify-center bg-primary text-on-primary shadow-brutalist hover:opacity-90 transition-opacity"
+                title="Agent"
+                aria-label="Open Agent Chat"
+              >
+                <Icon name="smart_toy" size={20} />
+              </button>
+            )}
+          </div>
+
+          {/* Right Panel Stack — node sidebar, inspector */}
           {sidebarOpen && <NodeSidebar />}
-
-          {/* Main canvas or file tree view */}
-          {viewMode === "canvas" ? (
-            <ReactFlowCanvas />
-          ) : (
-            <FileTreeView />
-          )}
-
-          {/* Inspector panel — right side, mutually exclusive with sidebar */}
-          {inspectorOpen && <InspectorPanel />}
+          {inspectorOpen && !sidebarOpen && <InspectorPanel />}
         </div>
         <PipelineRunner />
         <DestinationSelector />

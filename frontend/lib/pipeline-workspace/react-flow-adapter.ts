@@ -20,6 +20,7 @@ const NODE_TYPE_MAP: Record<NodeType, string> = {
   exposure: "pipelineExposure",
   "semantic-model": "pipelineSemanticModel",
   "domain-model": "pipelineDomainModel",
+  start: "pipelineStart",
 };
 
 // ── CanvasNode[] → React Flow Node[] ────────────────────────────────────────

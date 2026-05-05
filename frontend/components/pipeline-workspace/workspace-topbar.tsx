@@ -13,14 +13,13 @@ const toolbarItems: { icon: string; label: string; sidebarTab: SidebarTab; iconC
   { icon: "swap_horiz", label: "Source / Target", sidebarTab: "source-target" },
   { icon: "transform", label: "Transform", sidebarTab: "transform" },
   { icon: "circle", label: "Prepare", sidebarTab: "prepare", iconColor: "text-purple-600" },
-  { icon: "favorite", label: "Join", sidebarTab: "join", iconColor: "text-purple-600" },
-  { icon: "change_history", label: "Parse", sidebarTab: "parse", iconColor: "text-green-600" },
+  { icon: "favorite", label: "Join / Parse", sidebarTab: "join", iconColor: "text-purple-600" },
+  { icon: "account_tree", label: "Logic", sidebarTab: "logic", iconColor: "text-blue-600" },
   { icon: "gavel", label: "Rules", sidebarTab: "rules", iconColor: "text-amber-600" },
   { icon: "warning", label: "Report", sidebarTab: "report", iconColor: "text-orange-600" },
   { icon: "view_in_ar", label: "Semantic Models", sidebarTab: "semantic-models" },
   { icon: "account_tree", label: "Domain Models", sidebarTab: "domain-models" },
   { icon: "pentagon", label: "Custom", sidebarTab: "custom", iconColor: "text-pink-600" },
-  { icon: "auto_awesome", label: "AI Transform", sidebarTab: "ai-transform", iconColor: "text-blue-500" },
 ];
 
 export function WorkspaceTopBar() {
@@ -157,6 +156,20 @@ export function WorkspaceTopBar() {
 
         {/* Right section */}
         <div className="flex items-center gap-1.5 md:gap-2 lg:gap-3 shrink-0">
+          {/* Schemas button */}
+          <button
+            type="button"
+            onClick={() => setSidebarTab("schemas")}
+            className={`flex items-center gap-1 md:gap-1.5 px-1.5 py-0.5 md:px-2.5 md:py-1 lg:px-3 lg:py-1.5 border font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+              sidebarOpen && sidebarTab === "schemas"
+                ? "border-primary bg-primary/10 text-primary"
+                : "border-outline-variant text-on-surface-variant hover:text-on-surface hover:border-primary"
+            }`}
+          >
+            <Icon name="storage" size={14} />
+            <span className="hidden md:inline">Schemas</span>
+          </button>
+
           {/* Runtime Environment selector */}
           <div className="relative" ref={runtimeDropdownRef}>
             <button
