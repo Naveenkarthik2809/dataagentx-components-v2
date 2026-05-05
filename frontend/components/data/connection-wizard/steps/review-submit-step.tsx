@@ -23,6 +23,8 @@ export function ReviewSubmitStep() {
   const selectedLoadType = useConnectionWizardStore((s) => s.selectedLoadType);
   const submitting = useConnectionWizardStore((s) => s.submitting);
   const submitError = useConnectionWizardStore((s) => s.submitError);
+  const connectionName = useConnectionWizardStore((s) => s.connectionName);
+  const setConnectionName = useConnectionWizardStore((s) => s.setConnectionName);
 
   // Resolve auth method name from config
   const authMethodName = useMemo(() => {
@@ -59,6 +61,24 @@ export function ReviewSubmitStep() {
         <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant mt-1">
           Review your configuration before submitting.
         </p>
+      </div>
+
+      {/* Connection Name */}
+      <div className="mb-6">
+        <label
+          htmlFor="connection-name"
+          className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1"
+        >
+          Connection Name <span className="text-error">*</span>
+        </label>
+        <input
+          id="connection-name"
+          type="text"
+          value={connectionName}
+          onChange={(e) => setConnectionName(e.target.value)}
+          placeholder={`${selectedConnector?.name ?? ""} Connection`}
+          className="w-full bg-surface-container-low border-b-2 border-outline px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none"
+        />
       </div>
 
       {/* Error Banner */}

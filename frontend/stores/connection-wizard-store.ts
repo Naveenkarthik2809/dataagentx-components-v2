@@ -55,6 +55,9 @@ export interface ConnectionWizardState {
 
   // Step 6: Load type
   selectedLoadType: LoadTypeOption | null;
+
+  // Connection name
+  connectionName: string;
 }
 
 export interface ConnectionWizardActions {
@@ -92,6 +95,9 @@ export interface ConnectionWizardActions {
   // Step 6
   setLoadType: (loadType: LoadTypeOption) => void;
 
+  // Connection name
+  setConnectionName: (name: string) => void;
+
   // Step 7
   submit: () => Promise<void>;
 
@@ -124,6 +130,8 @@ const initialState: ConnectionWizardState = {
   mappings: [],
 
   selectedLoadType: null,
+
+  connectionName: "",
 };
 
 // ── Store ───────────────────────────────────────────────────────────────────
@@ -272,6 +280,10 @@ export const useConnectionWizardStore = create<
     set({ selectedLoadType: loadType });
   },
 
+  setConnectionName: (name: string) => {
+    set({ connectionName: name });
+  },
+
   // ── Step 7: Submit ──────────────────────────────────────────────────────
 
   submit: async () => {
@@ -282,7 +294,7 @@ export const useConnectionWizardStore = create<
       // Build the connection record from wizard state
       const record: ConnectionRecord = {
         id: mockId("conn"),
-        name: `${state.selectedConnector?.name ?? "Unknown"} Connection`,
+        name: state.connectionName || `${state.selectedConnector?.name ?? "Unknown"} Connection`,
         connectorType: state.selectedConnector?.name ?? "Unknown",
         connectorIcon: state.selectedConnector?.icon ?? "database",
         environment: state.selectedEnvironment?.name ?? "Default",
