@@ -411,4 +411,14 @@ export type SidebarTab =
   | "snapshot"
   | "custom"
   | "ai-transform"
-  | "browse";
+  | "browse"
+  | "schemas";
+
+// ── Schema Browser ──────────────────────────────────────────────────────────
+
+export interface SchemaTreeNode {
+  id: string;
+  name: string;
+  type: "schema" | "tables-folder" | "views-folder" | "table" | "view";
+  children?: SchemaTreeNode[];
+}

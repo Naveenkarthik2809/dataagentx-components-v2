@@ -21,6 +21,7 @@ const toolbarItems: { icon: string; label: string; sidebarTab: SidebarTab; iconC
   { icon: "account_tree", label: "Domain Models", sidebarTab: "domain-models" },
   { icon: "pentagon", label: "Custom", sidebarTab: "custom", iconColor: "text-pink-600" },
   { icon: "auto_awesome", label: "AI Transform", sidebarTab: "ai-transform", iconColor: "text-blue-500" },
+  { icon: "storage", label: "Schemas", sidebarTab: "schemas" },
 ];
 
 export function WorkspaceTopBar() {

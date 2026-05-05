@@ -124,10 +124,18 @@
 .canvas-dot-grid {
   background-image: radial-gradient(
     circle,
-    var(--color-outline-variant) 1px,
-    transparent 1px
+    var(--color-outline) 2px,
+    transparent 2px
   );
   background-size: 24px 24px;
+}
+
+.dark .canvas-dot-grid {
+  background-image: radial-gradient(
+    circle,
+    var(--color-outline) 2px,
+    transparent 2px
+  );
 }
 
 /* ============================================================

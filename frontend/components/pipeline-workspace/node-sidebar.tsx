@@ -10,6 +10,7 @@ import { TransformPicker } from "./transform-picker";
 import { SemanticModelsPicker } from "./semantic-models-picker";
 import { DomainModelsPicker } from "./domain-models-picker";
 import { AITransformDrawer } from "./ai-transform-drawer";
+import { SchemaBrowserPanel } from "./schema-browser-panel";
 
 // ── Category item definitions (with descriptions for grid cards) ────────────
 
@@ -155,6 +156,7 @@ export function NodeSidebar() {
     custom: "Custom",
     "ai-transform": "AI Transform",
     browse: "Browse",
+    schemas: "Schema Browser",
   };
 
   const title = tabTitles[sidebarTab] ?? sidebarTab;
@@ -203,6 +205,7 @@ export function NodeSidebar() {
           <NodeCardGrid items={customItems} iconColor="text-pink-600" />
         )}
         {sidebarTab === "ai-transform" && <AITransformDrawer />}
+        {sidebarTab === "schemas" && <SchemaBrowserPanel />}
         {(sidebarTab === "test" ||
           sidebarTab === "snapshot" ||
           sidebarTab === "browse") && (

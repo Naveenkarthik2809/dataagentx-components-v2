@@ -135,6 +135,9 @@ interface WorkspaceState {
     nodeId?: string;
   } | null;
 
+  // Pipeline sidebar collapse
+  pipelineSidebarCollapsed: boolean;
+
   // Execution logs & metrics
   executionLogs: LogLine[];
   executionMetrics: ExecutionMetrics | null;
@@ -226,6 +229,10 @@ interface WorkspaceActions {
 
   // Validation
   clearValidationErrors: () => void;
+
+  // Pipeline sidebar collapse
+  togglePipelineSidebar: () => void;
+  setPipelineSidebarCollapsed: (collapsed: boolean) => void;
 }
 
 type WorkspaceStore = WorkspaceState & WorkspaceActions;
@@ -278,6 +285,11 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
 
   // Context menu
   contextMenu: null,
+
+  // Pipeline sidebar collapse
+  pipelineSidebarCollapsed: typeof window !== "undefined"
+    ? localStorage.getItem("pipeline-sidebar-collapsed") === "true"
+    : false,
 
   // Execution logs & metrics
   executionLogs: [],
@@ -639,4 +651,20 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   // ── Validation ────────────────────────────────────────────────────────────
 
   clearValidationErrors: () => set({ validationErrors: [] }),
+
+  // ── Pipeline Sidebar Collapse ──────────────────────────────────────────────
+  togglePipelineSidebar: () => set((state) => {
+    const newValue = !state.pipelineSidebarCollapsed;
+    if (typeof window !== "undefined") {
+      localStorage.setItem("pipeline-sidebar-collapsed", String(newValue));
+    }
+    return { pipelineSidebarCollapsed: newValue };
+  }),
+
+  setPipelineSidebarCollapsed: (collapsed: boolean) => {
+    if (typeof window !== "undefined") {
+      localStorage.setItem("pipeline-sidebar-collapsed", String(collapsed));
+    }
+    set({ pipelineSidebarCollapsed: collapsed });
+  },
 }));
