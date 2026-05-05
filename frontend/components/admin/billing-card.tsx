@@ -17,11 +17,11 @@ export function BillingCard({ record, onOpen, onDelete }: BillingCardProps) {
         <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface tracking-tight truncate flex-1 min-w-0">{record.period}</h3>
         <button type="button" onClick={onOpen} className="text-on-surface-variant hover:text-primary p-0.5 shrink-0 transition-colors" aria-label="View"><Icon name="open_in_new" size={14} /></button>
       </div>
-      <div className="flex items-center gap-2 mb-3 flex-1">
-        <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">{record.currency} {record.amount.toLocaleString()}</span>
-        <span className={`px-2 py-0.5 font-label text-[10px] font-bold uppercase tracking-wider shrink-0 ${statusColorMap[record.status] ?? ""}`}>{record.status}</span>
-      </div>
-      <div className="flex items-center justify-between border-t border-outline-variant/15 pt-3 mt-auto">
+      <div className="flex items-center justify-between mb-3 flex-1">
+        <div className="flex items-center gap-2">
+          <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">{record.currency} {record.amount.toLocaleString()}</span>
+          <span className={`px-2 py-0.5 font-label text-[10px] font-bold uppercase tracking-wider shrink-0 ${statusColorMap[record.status] ?? ""}`}>{record.status}</span>
+        </div>
         <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Invoice</span>
       </div>
     </article>

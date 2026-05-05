@@ -19,12 +19,8 @@ export function HealthCard({ item, onOpen, onDelete }: HealthCardProps) {
         <span className={`px-2 py-0.5 font-label text-[10px] font-bold uppercase tracking-wider shrink-0 ${statusColorMap[item.status] ?? ""}`}>{item.status}</span>
         <button type="button" onClick={onOpen} className="text-on-surface-variant hover:text-primary p-0.5 shrink-0 transition-colors" aria-label="View"><Icon name="open_in_new" size={14} /></button>
       </div>
-      <div className="flex flex-col gap-1 mb-3 flex-1">
-        <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">Uptime: {item.uptime}%</span>
-        <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">Response: {item.responseTimeMs}ms</span>
-      </div>
       <div className="flex items-center justify-between border-t border-outline-variant/15 pt-3 mt-auto">
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Service</span>
+        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Uptime: {item.uptime}% · {item.responseTimeMs}ms</span>
       </div>
     </article>
   );
