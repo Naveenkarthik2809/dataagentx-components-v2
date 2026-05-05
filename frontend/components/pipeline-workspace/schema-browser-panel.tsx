@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useSchemaBrowserStore } from "@/stores/schema-browser-store";
 import type { SchemaTreeNode } from "@/lib/pipeline-workspace/types";
+import { SCHEMA_COLUMN_DATA_TYPES } from "@/lib/pipeline-workspace/constants";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -36,7 +37,7 @@ function getParentSchemaId(tree: SchemaTreeNode[], tablesFolderId: string): stri
   return null;
 }
 
-const DATA_TYPES = ["VARCHAR", "INTEGER", "BIGINT", "BOOLEAN", "TIMESTAMP", "DATE", "FLOAT", "DOUBLE", "TEXT", "JSON", "UUID"];
+const DATA_TYPES = SCHEMA_COLUMN_DATA_TYPES;
 
 // ── TreeNode Component ──────────────────────────────────────────────────────
 
