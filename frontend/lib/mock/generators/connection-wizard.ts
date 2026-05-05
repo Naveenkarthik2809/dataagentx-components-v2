@@ -406,6 +406,246 @@ export const connectorAuthConfigs: ConnectorAuthConfig[] = [
       },
     ],
   },
+  {
+    connectorId: "mysql",
+    connectorName: "MySQL",
+    authMethods: [
+      {
+        id: "mysql-user-pass",
+        name: "Username & Password",
+        description: "Authenticate using MySQL credentials",
+        fields: [
+          { name: "host", label: "Host", type: "text", required: true, placeholder: "localhost", validation: { minLength: 1 } },
+          { name: "port", label: "Port", type: "text", required: true, placeholder: "3306", defaultValue: "3306", validation: { pattern: "^[0-9]{1,5}$" } },
+          { name: "database", label: "Database", type: "text", required: true, placeholder: "my_database", validation: { minLength: 1 } },
+          { name: "username", label: "Username", type: "text", required: true, placeholder: "root", validation: { minLength: 1 } },
+          { name: "password", label: "Password", type: "password", required: true, placeholder: "Enter password" },
+          { name: "ssl", label: "Use SSL", type: "toggle", required: false, defaultValue: false },
+        ],
+      },
+    ],
+  },
+  {
+    connectorId: "mongodb",
+    connectorName: "MongoDB",
+    authMethods: [
+      {
+        id: "mongo-uri",
+        name: "Connection URI",
+        description: "Authenticate using a MongoDB connection string",
+        fields: [
+          { name: "uri", label: "Connection URI", type: "password", required: true, placeholder: "mongodb+srv://user:pass@cluster.mongodb.net/db", validation: { minLength: 10 } },
+          { name: "database", label: "Database", type: "text", required: true, placeholder: "my_database", validation: { minLength: 1 } },
+          { name: "tls", label: "Use TLS", type: "toggle", required: false, defaultValue: true },
+        ],
+      },
+      {
+        id: "mongo-user-pass",
+        name: "Username & Password",
+        description: "Authenticate with host, username, and password",
+        fields: [
+          { name: "host", label: "Host", type: "text", required: true, placeholder: "cluster0.mongodb.net", validation: { minLength: 1 } },
+          { name: "port", label: "Port", type: "text", required: true, placeholder: "27017", defaultValue: "27017", validation: { pattern: "^[0-9]{1,5}$" } },
+          { name: "database", label: "Database", type: "text", required: true, placeholder: "my_database", validation: { minLength: 1 } },
+          { name: "username", label: "Username", type: "text", required: true, placeholder: "admin", validation: { minLength: 1 } },
+          { name: "password", label: "Password", type: "password", required: true, placeholder: "Enter password" },
+          { name: "authSource", label: "Auth Source", type: "text", required: false, placeholder: "admin" },
+          { name: "tls", label: "Use TLS", type: "toggle", required: false, defaultValue: true },
+        ],
+      },
+    ],
+  },
+  {
+    connectorId: "bigquery",
+    connectorName: "BigQuery",
+    authMethods: [
+      {
+        id: "bq-service-account",
+        name: "Service Account Key",
+        description: "Authenticate using a GCP service account JSON key",
+        fields: [
+          { name: "projectId", label: "Project ID", type: "text", required: true, placeholder: "my-gcp-project", validation: { minLength: 1 } },
+          { name: "serviceAccountKey", label: "Service Account Key (JSON)", type: "password", required: true, placeholder: "Paste JSON key contents" },
+          { name: "dataset", label: "Default Dataset", type: "text", required: false, placeholder: "my_dataset" },
+          { name: "location", label: "Location", type: "select", required: true, options: [{ label: "US", value: "US" }, { label: "EU", value: "EU" }, { label: "asia-east1", value: "asia-east1" }] },
+        ],
+      },
+    ],
+  },
+  {
+    connectorId: "redshift",
+    connectorName: "Redshift",
+    authMethods: [
+      {
+        id: "rs-user-pass",
+        name: "Username & Password",
+        description: "Authenticate using Redshift cluster credentials",
+        fields: [
+          { name: "host", label: "Cluster Endpoint", type: "text", required: true, placeholder: "my-cluster.xxxxx.region.redshift.amazonaws.com", validation: { minLength: 5 } },
+          { name: "port", label: "Port", type: "text", required: true, placeholder: "5439", defaultValue: "5439", validation: { pattern: "^[0-9]{1,5}$" } },
+          { name: "database", label: "Database", type: "text", required: true, placeholder: "dev", validation: { minLength: 1 } },
+          { name: "username", label: "Username", type: "text", required: true, placeholder: "awsuser", validation: { minLength: 1 } },
+          { name: "password", label: "Password", type: "password", required: true, placeholder: "Enter password" },
+          { name: "ssl", label: "Use SSL", type: "toggle", required: false, defaultValue: true },
+        ],
+      },
+      {
+        id: "rs-iam",
+        name: "IAM Authentication",
+        description: "Authenticate using AWS IAM credentials",
+        fields: [
+          { name: "host", label: "Cluster Endpoint", type: "text", required: true, placeholder: "my-cluster.xxxxx.region.redshift.amazonaws.com", validation: { minLength: 5 } },
+          { name: "database", label: "Database", type: "text", required: true, placeholder: "dev", validation: { minLength: 1 } },
+          { name: "accessKeyId", label: "AWS Access Key ID", type: "text", required: true, placeholder: "AKIA...", validation: { minLength: 16 } },
+          { name: "secretAccessKey", label: "AWS Secret Access Key", type: "password", required: true, placeholder: "Enter secret key" },
+          { name: "region", label: "Region", type: "select", required: true, options: [{ label: "us-east-1", value: "us-east-1" }, { label: "us-west-2", value: "us-west-2" }, { label: "eu-west-1", value: "eu-west-1" }] },
+        ],
+      },
+    ],
+  },
+  {
+    connectorId: "azure blob",
+    connectorName: "Azure Blob",
+    authMethods: [
+      {
+        id: "az-connection-string",
+        name: "Connection String",
+        description: "Authenticate using an Azure Storage connection string",
+        fields: [
+          { name: "connectionString", label: "Connection String", type: "password", required: true, placeholder: "DefaultEndpointsProtocol=https;AccountName=...", validation: { minLength: 20 } },
+          { name: "container", label: "Container Name", type: "text", required: true, placeholder: "my-container", validation: { minLength: 1 } },
+        ],
+      },
+      {
+        id: "az-sas-token",
+        name: "SAS Token",
+        description: "Authenticate using a Shared Access Signature token",
+        fields: [
+          { name: "accountName", label: "Storage Account Name", type: "text", required: true, placeholder: "mystorageaccount", validation: { minLength: 3 } },
+          { name: "sasToken", label: "SAS Token", type: "password", required: true, placeholder: "?sv=2021-06-08&ss=b..." },
+          { name: "container", label: "Container Name", type: "text", required: true, placeholder: "my-container", validation: { minLength: 1 } },
+        ],
+      },
+    ],
+  },
+  {
+    connectorId: "gcs",
+    connectorName: "GCS",
+    authMethods: [
+      {
+        id: "gcs-service-account",
+        name: "Service Account Key",
+        description: "Authenticate using a GCP service account JSON key",
+        fields: [
+          { name: "projectId", label: "Project ID", type: "text", required: true, placeholder: "my-gcp-project", validation: { minLength: 1 } },
+          { name: "serviceAccountKey", label: "Service Account Key (JSON)", type: "password", required: true, placeholder: "Paste JSON key contents" },
+          { name: "bucket", label: "Bucket Name", type: "text", required: true, placeholder: "my-bucket", validation: { minLength: 1 } },
+          { name: "prefix", label: "Path Prefix", type: "text", required: false, placeholder: "data/" },
+        ],
+      },
+    ],
+  },
+  {
+    connectorId: "kinesis",
+    connectorName: "Kinesis",
+    authMethods: [
+      {
+        id: "kinesis-iam",
+        name: "IAM Credentials",
+        description: "Authenticate using AWS IAM access keys",
+        fields: [
+          { name: "streamName", label: "Stream Name", type: "text", required: true, placeholder: "my-stream", validation: { minLength: 1 } },
+          { name: "region", label: "AWS Region", type: "select", required: true, options: [{ label: "us-east-1", value: "us-east-1" }, { label: "us-west-2", value: "us-west-2" }, { label: "eu-west-1", value: "eu-west-1" }] },
+          { name: "accessKeyId", label: "AWS Access Key ID", type: "text", required: true, placeholder: "AKIA...", validation: { minLength: 16 } },
+          { name: "secretAccessKey", label: "AWS Secret Access Key", type: "password", required: true, placeholder: "Enter secret key" },
+        ],
+      },
+    ],
+  },
+  {
+    connectorId: "pulsar",
+    connectorName: "Pulsar",
+    authMethods: [
+      {
+        id: "pulsar-token",
+        name: "Token Authentication",
+        description: "Authenticate using a Pulsar JWT token",
+        fields: [
+          { name: "serviceUrl", label: "Service URL", type: "text", required: true, placeholder: "pulsar://localhost:6650", validation: { minLength: 5 } },
+          { name: "token", label: "Auth Token", type: "password", required: true, placeholder: "Enter JWT token" },
+          { name: "tenant", label: "Tenant", type: "text", required: true, placeholder: "public", validation: { minLength: 1 } },
+          { name: "namespace", label: "Namespace", type: "text", required: true, placeholder: "default", validation: { minLength: 1 } },
+          { name: "tlsEnabled", label: "Enable TLS", type: "toggle", required: false, defaultValue: true },
+        ],
+      },
+    ],
+  },
+  {
+    connectorId: "hubspot",
+    connectorName: "HubSpot",
+    authMethods: [
+      {
+        id: "hubspot-api-key",
+        name: "API Key",
+        description: "Authenticate using a HubSpot private app access token",
+        fields: [
+          { name: "accessToken", label: "Access Token", type: "password", required: true, placeholder: "pat-na1-...", validation: { minLength: 5 } },
+          { name: "portalId", label: "Portal ID", type: "text", required: false, placeholder: "12345678" },
+        ],
+      },
+      {
+        id: "hubspot-oauth",
+        name: "OAuth 2.0",
+        description: "Authenticate using OAuth 2.0 client credentials",
+        fields: [
+          { name: "clientId", label: "Client ID", type: "text", required: true, placeholder: "Enter client ID", validation: { minLength: 1 } },
+          { name: "clientSecret", label: "Client Secret", type: "password", required: true, placeholder: "Enter client secret" },
+          { name: "refreshToken", label: "Refresh Token", type: "password", required: true, placeholder: "Enter refresh token" },
+        ],
+      },
+    ],
+  },
+  {
+    connectorId: "stripe",
+    connectorName: "Stripe",
+    authMethods: [
+      {
+        id: "stripe-api-key",
+        name: "API Key",
+        description: "Authenticate using a Stripe secret API key",
+        fields: [
+          { name: "apiKey", label: "Secret Key", type: "password", required: true, placeholder: "sk_live_...", validation: { minLength: 7 } },
+          { name: "accountId", label: "Account ID (optional)", type: "text", required: false, placeholder: "acct_..." },
+        ],
+      },
+    ],
+  },
+  {
+    connectorId: "graphql",
+    connectorName: "GraphQL",
+    authMethods: [
+      {
+        id: "graphql-bearer",
+        name: "Bearer Token",
+        description: "Authenticate using a bearer token in the Authorization header",
+        fields: [
+          { name: "endpoint", label: "GraphQL Endpoint", type: "text", required: true, placeholder: "https://api.example.com/graphql", validation: { minLength: 10, pattern: "^https?://" } },
+          { name: "token", label: "Bearer Token", type: "password", required: true, placeholder: "Enter token" },
+          { name: "headers", label: "Custom Headers (JSON)", type: "text", required: false, placeholder: '{"X-Custom": "value"}' },
+        ],
+      },
+      {
+        id: "graphql-api-key",
+        name: "API Key",
+        description: "Authenticate using an API key header",
+        fields: [
+          { name: "endpoint", label: "GraphQL Endpoint", type: "text", required: true, placeholder: "https://api.example.com/graphql", validation: { minLength: 10, pattern: "^https?://" } },
+          { name: "apiKeyHeader", label: "API Key Header Name", type: "text", required: true, placeholder: "x-api-key", defaultValue: "x-api-key", validation: { minLength: 1 } },
+          { name: "apiKeyValue", label: "API Key Value", type: "password", required: true, placeholder: "Enter API key" },
+        ],
+      },
+    ],
+  },
 ];
 
 
@@ -801,6 +1041,84 @@ export const connectorLoadTypes: ConnectorLoadTypes[] = [
         description: "Continuously stream new data as it arrives using Spark Structured Streaming.",
         icon: "stream",
       },
+    ],
+  },
+  {
+    connectorId: "mysql",
+    loadTypes: [
+      { id: mockId("lt"), name: "Full Load", description: "Extract all records from the source table on each run.", icon: "download" },
+      { id: mockId("lt"), name: "Incremental Load", description: "Extract only new or modified records using a timestamp column.", icon: "update" },
+      { id: mockId("lt"), name: "CDC (Binlog)", description: "Stream real-time changes from the MySQL binary log.", icon: "stream" },
+    ],
+  },
+  {
+    connectorId: "mongodb",
+    loadTypes: [
+      { id: mockId("lt"), name: "Full Load", description: "Export the entire collection on each run.", icon: "download" },
+      { id: mockId("lt"), name: "Change Streams", description: "Stream real-time changes using MongoDB Change Streams.", icon: "stream" },
+    ],
+  },
+  {
+    connectorId: "bigquery",
+    loadTypes: [
+      { id: mockId("lt"), name: "Full Load", description: "Query and extract all rows from the source table.", icon: "download" },
+      { id: mockId("lt"), name: "Incremental Load", description: "Extract rows modified since the last run using a partition column.", icon: "update" },
+    ],
+  },
+  {
+    connectorId: "redshift",
+    loadTypes: [
+      { id: mockId("lt"), name: "Full Load", description: "Unload all records from the source table.", icon: "download" },
+      { id: mockId("lt"), name: "Incremental Load", description: "Extract only new or modified records using a watermark column.", icon: "update" },
+    ],
+  },
+  {
+    connectorId: "azure blob",
+    loadTypes: [
+      { id: mockId("lt"), name: "Full Sync", description: "Sync all files from the container on each run.", icon: "download" },
+      { id: mockId("lt"), name: "New Files Only", description: "Only process files added since the last sync.", icon: "update" },
+    ],
+  },
+  {
+    connectorId: "gcs",
+    loadTypes: [
+      { id: mockId("lt"), name: "Full Sync", description: "Sync all objects from the bucket on each run.", icon: "download" },
+      { id: mockId("lt"), name: "New Files Only", description: "Only process objects added since the last sync.", icon: "update" },
+    ],
+  },
+  {
+    connectorId: "kinesis",
+    loadTypes: [
+      { id: mockId("lt"), name: "Real-time Stream", description: "Continuously consume records from the Kinesis stream.", icon: "stream" },
+      { id: mockId("lt"), name: "Batch Read", description: "Read records in batches at scheduled intervals.", icon: "download" },
+    ],
+  },
+  {
+    connectorId: "pulsar",
+    loadTypes: [
+      { id: mockId("lt"), name: "Real-time Subscription", description: "Subscribe and consume messages in real-time.", icon: "stream" },
+      { id: mockId("lt"), name: "Batch Read", description: "Read messages in batches from a specific position.", icon: "download" },
+    ],
+  },
+  {
+    connectorId: "hubspot",
+    loadTypes: [
+      { id: mockId("lt"), name: "Full Sync", description: "Fetch all records from the HubSpot API.", icon: "download" },
+      { id: mockId("lt"), name: "Incremental Sync", description: "Fetch only records modified since the last sync.", icon: "update" },
+    ],
+  },
+  {
+    connectorId: "stripe",
+    loadTypes: [
+      { id: mockId("lt"), name: "Full Sync", description: "Fetch all objects from the Stripe API.", icon: "download" },
+      { id: mockId("lt"), name: "Incremental Sync", description: "Fetch only events and objects created since the last sync.", icon: "update" },
+    ],
+  },
+  {
+    connectorId: "graphql",
+    loadTypes: [
+      { id: mockId("lt"), name: "Full Query", description: "Execute the full query and extract all results.", icon: "download" },
+      { id: mockId("lt"), name: "Cursor-based Pagination", description: "Paginate through results using cursor-based incremental fetching.", icon: "update" },
     ],
   },
 ];
