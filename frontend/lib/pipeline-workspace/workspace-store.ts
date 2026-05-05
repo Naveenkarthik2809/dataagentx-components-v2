@@ -135,6 +135,9 @@ interface WorkspaceState {
     nodeId?: string;
   } | null;
 
+  // Pipeline sidebar collapse
+  pipelineSidebarCollapsed: boolean;
+
   // Execution logs & metrics
   executionLogs: LogLine[];
   executionMetrics: ExecutionMetrics | null;
@@ -226,6 +229,10 @@ interface WorkspaceActions {
 
   // Validation
   clearValidationErrors: () => void;
+
+  // Pipeline sidebar collapse
+  togglePipelineSidebar: () => void;
+  setPipelineSidebarCollapsed: (collapsed: boolean) => void;
 }
 
 type WorkspaceStore = WorkspaceState & WorkspaceActions;
@@ -278,6 +285,11 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
 
   // Context menu
   contextMenu: null,
+
+  // Pipeline sidebar collapse
+  pipelineSidebarCollapsed: typeof window !== "undefined"
+    ? localStorage.getItem("pipeline-sidebar-collapsed") === "true"
+    : false,
 
   // Execution logs & metrics
   executionLogs: [],
@@ -374,13 +386,13 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     const targetNode = nodes.find((n) => n.id === targetId);
     if (sourceNode) {
       const srcMode = sourceNode.config.nodeMode
-        ?? (sourceNode.type === "source" || sourceNode.type === "source-table" ? "output-only"
+        ?? (sourceNode.type === "start" ? "output-only"
           : sourceNode.type === "model" ? "input-only" : "input-output");
       if (srcMode === "input-only") return false; // can't output from input-only
     }
     if (targetNode) {
       const tgtMode = targetNode.config.nodeMode
-        ?? (targetNode.type === "source" || targetNode.type === "source-table" ? "output-only"
+        ?? (targetNode.type === "start" ? "output-only"
           : targetNode.type === "model" ? "input-only" : "input-output");
       if (tgtMode === "output-only") return false; // can't input to output-only
     }
@@ -639,4 +651,20 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   // ── Validation ────────────────────────────────────────────────────────────
 
   clearValidationErrors: () => set({ validationErrors: [] }),
+
+  // ── Pipeline Sidebar Collapse ──────────────────────────────────────────────
+  togglePipelineSidebar: () => set((state) => {
+    const newValue = !state.pipelineSidebarCollapsed;
+    if (typeof window !== "undefined") {
+      localStorage.setItem("pipeline-sidebar-collapsed", String(newValue));
+    }
+    return { pipelineSidebarCollapsed: newValue };
+  }),
+
+  setPipelineSidebarCollapsed: (collapsed: boolean) => {
+    if (typeof window !== "undefined") {
+      localStorage.setItem("pipeline-sidebar-collapsed", String(collapsed));
+    }
+    set({ pipelineSidebarCollapsed: collapsed });
+  },
 }));

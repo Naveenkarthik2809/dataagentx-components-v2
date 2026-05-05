@@ -10,6 +10,7 @@ import { TransformPicker } from "./transform-picker";
 import { SemanticModelsPicker } from "./semantic-models-picker";
 import { DomainModelsPicker } from "./domain-models-picker";
 import { AITransformDrawer } from "./ai-transform-drawer";
+import { SchemaBrowserPanel } from "./schema-browser-panel";
 
 // ── Category item definitions (with descriptions for grid cards) ────────────
 
@@ -40,11 +41,23 @@ const joinItems: CategoryItem[] = [
   { icon: "merge_type", label: "Join", description: "Join two datasets on a key" },
   { icon: "add", label: "Union", description: "Combine rows from two sets" },
   { icon: "playlist_add", label: "UnionByName", description: "Union matching column names" },
-];
-
-const parseItems: CategoryItem[] = [
   { icon: "content_cut", label: "Regex", description: "Extract values with regex" },
   { icon: "view_column", label: "TextToColumns", description: "Split text into columns" },
+];
+
+const logicItems: CategoryItem[] = [
+  { icon: "radio_button_checked", label: "And", description: "Waits for all inputs to complete before continuing" },
+  { icon: "error", label: "End Failure", description: "Mark the pipeline as failed, even if successful" },
+  { icon: "check_circle", label: "End Success", description: "Mark the pipeline as succeeded, even if parts failed" },
+  { icon: "folder_open", label: "File Iterator", description: "Loop over matching files in a remote file system" },
+  { icon: "repeat", label: "Fixed Iterator", description: "Loop over rows of fixed data values" },
+  { icon: "grid_view", label: "Grid Iterator", description: "Loop over values of a simple sequence" },
+  { icon: "share", label: "If", description: "Evaluate a true/false expression and direct flow accordingly" },
+  { icon: "loop", label: "Loop Iterator", description: "Run a component multiple times, iterating a variable" },
+  { icon: "play_circle", label: "Or", description: "Wait for any one input to complete before continuing" },
+  { icon: "replay", label: "Retry", description: "Repeatedly run a connected component until it succeeds" },
+  { icon: "play_arrow", label: "Start", description: "The starting point for an orchestration pipeline" },
+  { icon: "table_rows", label: "Table Iterator", description: "Run a component on each row of data" },
 ];
 
 const rulesItems: CategoryItem[] = [
@@ -142,8 +155,8 @@ export function NodeSidebar() {
     source: "Source",
     transform: "Transform",
     prepare: "Prepare",
-    join: "Join",
-    parse: "Parse",
+    join: "Join / Parse",
+    logic: "Logic",
     rules: "Rules",
     report: "Report",
     target: "Target",
@@ -155,6 +168,7 @@ export function NodeSidebar() {
     custom: "Custom",
     "ai-transform": "AI Transform",
     browse: "Browse",
+    schemas: "Schema Browser",
   };
 
   const title = tabTitles[sidebarTab] ?? sidebarTab;
@@ -190,8 +204,8 @@ export function NodeSidebar() {
         {sidebarTab === "join" && (
           <NodeCardGrid items={joinItems} iconColor="text-purple-600" />
         )}
-        {sidebarTab === "parse" && (
-          <NodeCardGrid items={parseItems} iconColor="text-green-600" />
+        {sidebarTab === "logic" && (
+          <NodeCardGrid items={logicItems} iconColor="text-blue-600" />
         )}
         {sidebarTab === "rules" && (
           <NodeCardGrid items={rulesItems} iconColor="text-amber-600" />
@@ -203,6 +217,7 @@ export function NodeSidebar() {
           <NodeCardGrid items={customItems} iconColor="text-pink-600" />
         )}
         {sidebarTab === "ai-transform" && <AITransformDrawer />}
+        {sidebarTab === "schemas" && <SchemaBrowserPanel />}
         {(sidebarTab === "test" ||
           sidebarTab === "snapshot" ||
           sidebarTab === "browse") && (

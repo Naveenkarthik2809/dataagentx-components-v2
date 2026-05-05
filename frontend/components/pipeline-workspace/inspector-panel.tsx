@@ -78,6 +78,44 @@ export function InspectorPanel() {
   const isSemanticModel = node.type === "semantic-model";
   const isDomainModel = node.type === "domain-model";
   const isSourceNode = node.type === "source" || node.type === "source-table";
+  const isStartNode = node.type === "start";
+
+  // Start node: no tabs, just show name and type
+  if (isStartNode) {
+    return (
+      <div className="w-80 border-l border-outline-variant bg-surface-container-lowest flex flex-col shrink-0 overflow-hidden">
+        {/* Header */}
+        <div className="flex items-center justify-between px-3 py-2 border-b border-outline-variant">
+          <div className="flex items-center gap-2 min-w-0">
+            <Icon name="info" size={16} className="text-on-surface-variant shrink-0" />
+            <span className="font-headline text-[length:var(--text-title-sm)] text-on-surface truncate">
+              {node.label}
+            </span>
+          </div>
+          <button type="button" onClick={() => toggleInspector()} className="p-1 hover:bg-surface-container-high transition-colors" aria-label="Close inspector">
+            <Icon name="close" size={16} />
+          </button>
+        </div>
+        {/* Simple content: Name + Type only */}
+        <div className="flex-1 overflow-y-auto p-3 space-y-4">
+          <div>
+            <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Name</label>
+            <input
+              value={node.label}
+              onChange={(e) => updateNodeLabel(node.id, e.target.value)}
+              className="w-full bg-surface-container-low border border-outline-variant px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none transition-colors"
+            />
+          </div>
+          <div>
+            <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Type</label>
+            <span className="px-2 py-1 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+              {node.type}
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const tabs: { id: InspectorTab; label: string; icon: string }[] = [
     { id: "properties", label: isSourceOrTarget || isVirtualObject ? "Config" : isSemanticModel ? "Entities" : isDomainModel ? "Overview" : "Props", icon: isSourceOrTarget || isVirtualObject ? "settings" : isSemanticModel || isDomainModel ? "hub" : "tune" },
@@ -198,7 +236,7 @@ function PropertiesTab({ node, updateNodeLabel, updateNodeConfig, onOpenDestinat
   const isExposure = node.type === "exposure";
   const isVirtualObject = node.type === "virtual-object";
   const nodeMode: NodeMode = node.config.nodeMode ?? (
-    node.type === "source" || node.type === "source-table" ? "output-only"
+    node.type === "start" ? "output-only"
     : node.type === "model" ? "input-only"
     : "input-output"
   );
