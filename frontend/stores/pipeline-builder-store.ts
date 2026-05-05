@@ -64,21 +64,34 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         environment: data.environment,
         status: "DRAFT",
         lastUpdated: "Just now",
-        nodeCount: 0,
+        nodeCount: 1,
         connectionCount: 0,
       };
+
+      // Default "Start" node for every new pipeline
+      const startNode: CanvasNode = {
+        id: "node-start",
+        type: "start",
+        label: "Start",
+        position: { x: 100, y: 200 },
+        width: 180,
+        height: 48,
+        selected: false,
+        config: { nodeMode: "output-only" },
+      };
+
       set((s) => ({
         pipelines: [...s.pipelines, newPipeline],
         currentPipelineId: id,
         pipelineCanvasMap: {
           ...s.pipelineCanvasMap,
-          [id]: { nodes: [], connections: [] },
+          [id]: { nodes: [startNode], connections: [] },
         },
       }));
 
-      // Load empty canvas and set pipeline name in workspace store
+      // Load canvas with start node and set pipeline name in workspace store
       useWorkspaceStore.setState({
-        nodes: [],
+        nodes: [startNode],
         connections: [],
         pipelineName: data.name,
       });

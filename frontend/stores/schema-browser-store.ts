@@ -1,10 +1,10 @@
 /**
  * Schema Browser Store — Manages the schema browser tree state including
- * expanded nodes, search, context menu, and schema creation.
+ * expanded nodes, search, context menu, and schema/table creation with columns.
  */
 
 import { create } from "zustand";
-import type { SchemaTreeNode } from "@/lib/pipeline-workspace/types";
+import type { SchemaTreeNode, SchemaColumn } from "@/lib/pipeline-workspace/types";
 import { mockSchemaTree } from "@/lib/pipeline-workspace/mock/mock-schema-browser";
 
 // ── Interfaces ──────────────────────────────────────────────────────────────
@@ -14,9 +14,13 @@ export interface SchemaBrowserState {
   expandedNodes: Set<string>;
   searchQuery: string;
   contextMenuTarget: string | null;
+  // Table creation state
   creatingSchemaIn: string | null; // ID of the tables-folder where we're creating
   newSchemaName: string;
+  newSchemaColumns: SchemaColumn[];
   validationError: string | null;
+  // Creation step: "name" = entering table name, "columns" = adding columns
+  creationStep: "name" | "columns";
 }
 
 export interface SchemaBrowserActions {
@@ -26,6 +30,12 @@ export interface SchemaBrowserActions {
   startCreateSchema: (tablesFolderId: string) => void;
   cancelCreateSchema: () => void;
   setNewSchemaName: (name: string) => void;
+  // Column management
+  proceedToColumns: () => void;
+  addColumn: (name: string, dataType: string) => void;
+  removeColumn: (index: number) => void;
+  updateColumn: (index: number, name: string, dataType: string) => void;
+  // Final creation
   createSchema: (parentSchemaId: string, name: string) => void;
 }
 
@@ -66,7 +76,9 @@ export const useSchemaBrowserStore = create<SchemaBrowserState & SchemaBrowserAc
   contextMenuTarget: null,
   creatingSchemaIn: null,
   newSchemaName: "",
+  newSchemaColumns: [],
   validationError: null,
+  creationStep: "name",
 
   // Actions
   toggleNode: (id: string) =>
@@ -88,18 +100,52 @@ export const useSchemaBrowserStore = create<SchemaBrowserState & SchemaBrowserAc
     set({
       creatingSchemaIn: tablesFolderId,
       newSchemaName: "",
+      newSchemaColumns: [],
       validationError: null,
       contextMenuTarget: null,
+      creationStep: "name",
     }),
 
   cancelCreateSchema: () =>
     set({
       creatingSchemaIn: null,
       newSchemaName: "",
+      newSchemaColumns: [],
       validationError: null,
+      creationStep: "name",
     }),
 
   setNewSchemaName: (name: string) => set({ newSchemaName: name, validationError: null }),
+
+  proceedToColumns: () => {
+    const { newSchemaName } = get();
+    if (!newSchemaName.trim()) {
+      set({ validationError: "Name cannot be empty" });
+      return;
+    }
+    set({ creationStep: "columns", validationError: null });
+  },
+
+  addColumn: (name: string, dataType: string) => {
+    if (!name.trim()) return;
+    set((state) => ({
+      newSchemaColumns: [...state.newSchemaColumns, { name: name.trim().toUpperCase(), dataType }],
+    }));
+  },
+
+  removeColumn: (index: number) => {
+    set((state) => ({
+      newSchemaColumns: state.newSchemaColumns.filter((_, i) => i !== index),
+    }));
+  },
+
+  updateColumn: (index: number, name: string, dataType: string) => {
+    set((state) => ({
+      newSchemaColumns: state.newSchemaColumns.map((col, i) =>
+        i === index ? { name: name.toUpperCase(), dataType } : col,
+      ),
+    }));
+  },
 
   createSchema: (parentSchemaId: string, name: string) => {
     const trimmedName = name.trim();
@@ -124,11 +170,12 @@ export const useSchemaBrowserStore = create<SchemaBrowserState & SchemaBrowserAc
       return;
     }
 
-    // Create new table node
+    // Create new table node with columns
     const newNode: SchemaTreeNode = {
       id: generateId(trimmedName),
       name: trimmedName.toUpperCase(),
       type: "table",
+      columns: state.newSchemaColumns.length > 0 ? [...state.newSchemaColumns] : undefined,
     };
 
     // Update tree immutably
@@ -150,7 +197,9 @@ export const useSchemaBrowserStore = create<SchemaBrowserState & SchemaBrowserAc
       schemaTree: updatedTree,
       creatingSchemaIn: null,
       newSchemaName: "",
+      newSchemaColumns: [],
       validationError: null,
+      creationStep: "name",
     });
   },
 }));

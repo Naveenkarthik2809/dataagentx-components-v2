@@ -37,6 +37,7 @@ import { SnapshotFlowNode } from "./flow-nodes/snapshot-flow-node";
 import { ExposureFlowNode } from "./flow-nodes/exposure-flow-node";
 import { SemanticModelFlowNode } from "./flow-nodes/semantic-model-flow-node";
 import { DomainModelFlowNode } from "./flow-nodes/domain-model-flow-node";
+import { StartFlowNode } from "./flow-nodes/start-flow-node";
 
 // Custom edge component
 import { PipelineEdge } from "./flow-edges/pipeline-edge";
@@ -54,6 +55,7 @@ const nodeTypes: NodeTypes = {
   pipelineExposure: ExposureFlowNode,
   pipelineSemanticModel: SemanticModelFlowNode,
   pipelineDomainModel: DomainModelFlowNode,
+  pipelineStart: StartFlowNode,
 };
 
 const edgeTypes: EdgeTypes = {
@@ -78,7 +80,6 @@ export function ReactFlowCanvas() {
   const updateNodePosition = useWorkspaceStore((s) => s.updateNodePosition);
   const selectNode = useWorkspaceStore((s) => s.selectNode);
   const deselectAll = useWorkspaceStore((s) => s.deselectAll);
-  const openContextMenu = useWorkspaceStore((s) => s.openContextMenu);
 
   // Convert store state to React Flow format
   const flowNodes = useMemo(() => canvasNodesToFlowNodes(nodes), [nodes]);
@@ -183,24 +184,19 @@ export function ReactFlowCanvas() {
   const onNodeContextMenu = useCallback(
     (event: MouseEvent, node: { id: string }) => {
       event.preventDefault();
-      openContextMenu(
-        { x: event.clientX, y: event.clientY },
-        "node",
-        node.id
-      );
+      // Open inspector on right-click instead of context menu
+      selectNode(node.id);
+      useWorkspaceStore.getState().toggleInspector(node.id);
     },
-    [openContextMenu]
+    [selectNode]
   );
 
   const onPaneContextMenu = useCallback(
     (event: MouseEvent | globalThis.MouseEvent) => {
       event.preventDefault();
-      openContextMenu(
-        { x: (event as MouseEvent).clientX, y: (event as MouseEvent).clientY },
-        "canvas"
-      );
+      // No context menu on pane
     },
-    [openContextMenu]
+    []
   );
 
   // ── Pane click: deselect all and close context menu ──────────────────────

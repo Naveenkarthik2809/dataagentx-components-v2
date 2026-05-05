@@ -14,7 +14,8 @@ export type NodeType =
   | "snapshot"
   | "exposure"
   | "semantic-model"
-  | "domain-model";
+  | "domain-model"
+  | "start";
 
 export type TransformSubtype =
   | "deduplication"
@@ -421,4 +422,10 @@ export interface SchemaTreeNode {
   name: string;
   type: "schema" | "tables-folder" | "views-folder" | "table" | "view";
   children?: SchemaTreeNode[];
+  columns?: SchemaColumn[];
+}
+
+export interface SchemaColumn {
+  name: string;
+  dataType: string;
 }
