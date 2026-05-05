@@ -271,7 +271,7 @@ export const useConnectionWizardStore = create<
         return state.selectedConnector !== null;
 
       case 2:
-        return Object.keys(state.authConfig).length > 0;
+        return state.selectedAuthMethod !== null;
 
       case 3:
         return state.selectedTables.length > 0;

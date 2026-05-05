@@ -107,6 +107,12 @@ export function ConnectionWizardPanel({ open, onClose }: ConnectionWizardPanelPr
   const nextStep = useConnectionWizardStore((s) => s.nextStep);
   const prevStep = useConnectionWizardStore((s) => s.prevStep);
   const submit = useConnectionWizardStore((s) => s.submit);
+  const selectedConnector = useConnectionWizardStore((s) => s.selectedConnector);
+  const authConfig = useConnectionWizardStore((s) => s.authConfig);
+  const selectedTables = useConnectionWizardStore((s) => s.selectedTables);
+  const selectedEnvironment = useConnectionWizardStore((s) => s.selectedEnvironment);
+  const mappings = useConnectionWizardStore((s) => s.mappings);
+  const selectedLoadType = useConnectionWizardStore((s) => s.selectedLoadType);
   const canProceed = useConnectionWizardStore((s) => s.canProceed);
 
   // Build step indicator data
@@ -205,7 +211,7 @@ export function ConnectionWizardPanel({ open, onClose }: ConnectionWizardPanelPr
         aria-modal="true"
         aria-label="New Connection Wizard"
         style={{ width: `${width}px`, maxWidth: `calc(100vw - ${VIEWPORT_MARGIN}px)`, right: rightOffset }}
-        className={`fixed top-0 bottom-0 z-[101] bg-surface-container-lowest border-l-2 border-outline-variant shadow-[-4px_0_24px_rgba(0,0,0,0.15)] flex flex-col transition-[transform,right] duration-300 ease-out ${
+        className={`fixed top-[var(--topbar-height)] bottom-0 z-[101] bg-surface-container-lowest border-l-2 border-outline-variant shadow-[-4px_0_24px_rgba(0,0,0,0.15)] flex flex-col transition-[transform,right] duration-300 ease-out ${
           open ? "translate-x-0" : "translate-x-full"
         }`}
       >

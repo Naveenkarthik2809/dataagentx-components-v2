@@ -27,8 +27,9 @@ export function ReviewSubmitStep() {
   // Resolve auth method name from config
   const authMethodName = useMemo(() => {
     if (!selectedConnector || !selectedAuthMethod) return "Not configured";
+    const connectorName = selectedConnector.name.toLowerCase();
     const config = connectorAuthConfigs.find(
-      (c) => c.connectorId === selectedConnector.id
+      (c) => c.connectorName.toLowerCase() === connectorName || c.connectorId === connectorName
     );
     const method = config?.authMethods.find(
       (m) => m.id === selectedAuthMethod
