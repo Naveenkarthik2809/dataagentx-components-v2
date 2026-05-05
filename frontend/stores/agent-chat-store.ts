@@ -48,7 +48,7 @@ function generateId(): string {
 
 export const useAgentChatStore = create<AgentChatState & AgentChatActions>((set) => ({
   // State
-  isOpen: false,
+  isOpen: true,
   messages: [],
   activeModelId: defaultModelId,
   inputValue: "",
