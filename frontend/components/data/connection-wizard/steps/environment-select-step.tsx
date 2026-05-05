@@ -59,6 +59,18 @@ export function EnvironmentSelectStep() {
     setExpandedStorageAreas(env.storageAreas.map((sa) => sa.id));
   };
 
+  const handleToggleTargetTableSelection = (table: { id: string; name: string; schema: string; columns: TargetColumn[] }) => {
+    const isAlreadySelected = targetTables.some((t) => t.id === table.id);
+    if (isAlreadySelected) {
+      // Remove from store
+      const { removeTargetTable } = useConnectionWizardStore.getState();
+      removeTargetTable(table.id);
+    } else {
+      // Add to store
+      addTargetTable({ id: table.id, name: table.name, schema: table.schema, columns: table.columns });
+    }
+  };
+
   const handleSelectSchema = (schemaName: string) => {
     setTargetSchema(schemaName);
   };
@@ -234,6 +246,7 @@ export function EnvironmentSelectStep() {
                           existingTables={schema.tables}
                           userTables={userTables}
                           targetSchema={targetSchema}
+                          selectedTargetTableIds={targetTables.map((t) => t.id)}
                           expandedSchemas={expandedSchemas}
                           expandedTables={expandedTables}
                           showNewTableInput={showNewTableInput}
@@ -246,6 +259,7 @@ export function EnvironmentSelectStep() {
                           onSelectSchema={handleSelectSchema}
                           onToggleSchema={toggleSchema}
                           onToggleTable={toggleTable}
+                          onToggleTableSelection={handleToggleTargetTableSelection}
                           onSetShowNewTableInput={setShowNewTableInput}
                           onSetNewTableName={setNewTableName}
                           onCreateTable={handleCreateTable}
@@ -269,6 +283,7 @@ export function EnvironmentSelectStep() {
                           existingTables={[]}
                           userTables={userTables}
                           targetSchema={targetSchema}
+                          selectedTargetTableIds={targetTables.map((t) => t.id)}
                           expandedSchemas={expandedSchemas}
                           expandedTables={expandedTables}
                           showNewTableInput={showNewTableInput}
@@ -281,6 +296,7 @@ export function EnvironmentSelectStep() {
                           onSelectSchema={handleSelectSchema}
                           onToggleSchema={toggleSchema}
                           onToggleTable={toggleTable}
+                          onToggleTableSelection={handleToggleTargetTableSelection}
                           onSetShowNewTableInput={setShowNewTableInput}
                           onSetNewTableName={setNewTableName}
                           onCreateTable={handleCreateTable}
@@ -342,6 +358,7 @@ interface SchemaNodeProps {
   existingTables: { id: string; name: string; schema: string; columns: TargetColumn[] }[];
   userTables: { id: string; name: string; schemaId: string; schemaName: string; columns: TargetColumn[] }[];
   targetSchema: string | null;
+  selectedTargetTableIds: string[];
   expandedSchemas: string[];
   expandedTables: string[];
   showNewTableInput: string | null;
@@ -354,6 +371,7 @@ interface SchemaNodeProps {
   onSelectSchema: (name: string) => void;
   onToggleSchema: (id: string) => void;
   onToggleTable: (id: string) => void;
+  onToggleTableSelection: (table: { id: string; name: string; schema: string; columns: TargetColumn[] }) => void;
   onSetShowNewTableInput: (id: string | null) => void;
   onSetNewTableName: (name: string) => void;
   onCreateTable: (schemaId: string, schemaName: string) => void;
@@ -366,10 +384,10 @@ interface SchemaNodeProps {
 }
 
 function SchemaNode({
-  schemaId, schemaName, existingTables, userTables, targetSchema,
+  schemaId, schemaName, existingTables, userTables, targetSchema, selectedTargetTableIds,
   expandedSchemas, expandedTables, showNewTableInput, showNewColumnInput,
   newTableName, newColumnName, newColumnType, newColumnNullable, dataTypes,
-  onSelectSchema, onToggleSchema, onToggleTable,
+  onSelectSchema, onToggleSchema, onToggleTable, onToggleTableSelection,
   onSetShowNewTableInput, onSetNewTableName, onCreateTable,
   onSetShowNewColumnInput, onSetNewColumnName, onSetNewColumnType, onSetNewColumnNullable, onCreateColumn,
   isNew,
@@ -409,13 +427,16 @@ function SchemaNode({
               tableId={table.id}
               tableName={table.name}
               columns={table.columns}
+              schemaName={schemaName}
               expandedTables={expandedTables}
               showNewColumnInput={showNewColumnInput}
               newColumnName={newColumnName}
               newColumnType={newColumnType}
               newColumnNullable={newColumnNullable}
               dataTypes={dataTypes}
+              isSelected={selectedTargetTableIds.includes(table.id)}
               onToggleTable={onToggleTable}
+              onToggleTableSelection={onToggleTableSelection}
               onSetShowNewColumnInput={onSetShowNewColumnInput}
               onSetNewColumnName={onSetNewColumnName}
               onSetNewColumnType={onSetNewColumnType}
@@ -471,7 +492,10 @@ interface TableNodeProps {
   newColumnType: string;
   newColumnNullable: boolean;
   dataTypes: string[];
+  isSelected: boolean;
   onToggleTable: (id: string) => void;
+  onToggleTableSelection: (table: { id: string; name: string; schema: string; columns: TargetColumn[] }) => void;
+  schemaName: string;
   onSetShowNewColumnInput: (id: string | null) => void;
   onSetNewColumnName: (name: string) => void;
   onSetNewColumnType: (type: string) => void;
@@ -483,7 +507,8 @@ interface TableNodeProps {
 function TableNode({
   tableId, tableName, columns, expandedTables,
   showNewColumnInput, newColumnName, newColumnType, newColumnNullable, dataTypes,
-  onToggleTable, onSetShowNewColumnInput, onSetNewColumnName, onSetNewColumnType, onSetNewColumnNullable, onCreateColumn,
+  isSelected, onToggleTable, onToggleTableSelection, schemaName,
+  onSetShowNewColumnInput, onSetNewColumnName, onSetNewColumnType, onSetNewColumnNullable, onCreateColumn,
   isUserCreated,
 }: TableNodeProps) {
   const isExpanded = expandedTables.includes(tableId);
@@ -491,19 +516,24 @@ function TableNode({
   return (
     <div className="mb-1">
       {/* Table Header */}
-      <button
-        type="button"
-        onClick={() => onToggleTable(tableId)}
-        className="flex items-center gap-2 w-full text-left py-0.5 hover:bg-surface-container-high px-1 transition-colors"
-      >
-        <Icon name={isExpanded ? "expand_more" : "chevron_right"} size={14} className="text-on-surface-variant" />
+      <div className="flex items-center gap-2 w-full py-0.5 hover:bg-surface-container-high px-1 transition-colors">
+        <button type="button" onClick={() => onToggleTable(tableId)} className="shrink-0">
+          <Icon name={isExpanded ? "expand_more" : "chevron_right"} size={14} className="text-on-surface-variant" />
+        </button>
+        <input
+          type="checkbox"
+          checked={isSelected}
+          onChange={() => onToggleTableSelection({ id: tableId, name: tableName, schema: schemaName, columns })}
+          className="w-4 h-4 shrink-0 accent-primary cursor-pointer"
+          aria-label={`Select table ${tableName}`}
+        />
         <Icon name="table_chart" size={14} className="text-on-surface-variant" />
         <span className="font-body text-[length:var(--text-body-sm)] text-on-surface">{tableName}</span>
         {isUserCreated && (
           <span className="px-1.5 py-0.5 text-[9px] font-label font-medium bg-tertiary/10 text-tertiary border border-tertiary/30 ml-1">NEW</span>
         )}
         <span className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant/60 ml-auto">{columns.length} cols</span>
-      </button>
+      </div>
 
       {/* Columns */}
       {isExpanded && (

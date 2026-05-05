@@ -20,13 +20,14 @@ function TargetTableNodeComponent({ data }: NodeProps) {
   const { tableName, columns } = data as unknown as TargetTableNodeData;
 
   return (
-    <div className="border-2 border-outline-variant/30 bg-surface-container min-w-[240px]">
+    <div className="border-2 border-tertiary/40 bg-tertiary/5 min-w-[240px]">
       {/* Table Header */}
-      <div className="flex items-center gap-2 px-3 py-2 border-b-2 border-outline-variant/30 bg-surface-container-high">
-        <Icon name="table_chart" size={16} className="text-primary" />
+      <div className="flex items-center gap-2 px-3 py-2 border-b-2 border-tertiary/30 bg-tertiary/10">
+        <Icon name="table_chart" size={16} className="text-tertiary" />
         <span className="font-label text-[length:var(--text-label-lg)] font-medium text-on-surface truncate">
           {tableName}
         </span>
+        <span className="ml-auto px-1.5 py-0.5 text-[9px] font-label font-medium bg-tertiary/20 text-tertiary border border-tertiary/30">TARGET</span>
       </div>
 
       {/* Column Rows */}

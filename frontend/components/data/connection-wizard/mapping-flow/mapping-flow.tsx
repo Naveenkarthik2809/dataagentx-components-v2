@@ -170,7 +170,7 @@ export function MappingFlow({
   );
 
   return (
-    <div className="w-full h-[400px] border-2 border-outline-variant/30 bg-surface-container">
+    <div className="w-full h-[calc(100vh-20rem)] min-h-[400px] border-2 border-outline-variant/30 bg-surface-container">
       <ReactFlow
         nodes={nodes}
         edges={edges}

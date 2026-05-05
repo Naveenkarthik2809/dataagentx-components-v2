@@ -19,8 +19,7 @@ import { ReviewSubmitStep } from "./steps/review-submit-step";
 // ── Resize Constants ────────────────────────────────────────────────────────
 
 const MIN_WIDTH = 380;
-const DEFAULT_WIDTH = 540;
-const VIEWPORT_MARGIN = 60; // leave space so the panel doesn't cover the full viewport
+const VIEWPORT_MARGIN = 60;
 const RIGHT_BAR_COLLAPSED = "3rem";
 const RIGHT_BAR_EXPANDED = "var(--copilot-width)";
 
@@ -92,7 +91,9 @@ export function ConnectionWizardPanel({ open, onClose }: ConnectionWizardPanelPr
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const isResizingRef = useRef(false);
 
-  const [width, setWidth] = useState(DEFAULT_WIDTH);
+  const [width, setWidth] = useState(() =>
+    typeof window !== "undefined" ? Math.round(window.innerWidth * 0.5) : 540
+  );
 
   // Determine right bar offset based on copilot/navigator/create-project state
   const { collapsed: copilotCollapsed } = useCopilotState();
@@ -104,6 +105,7 @@ export function ConnectionWizardPanel({ open, onClose }: ConnectionWizardPanelPr
 
   const currentStep = useConnectionWizardStore((s) => s.currentStep);
   const submitting = useConnectionWizardStore((s) => s.submitting);
+  const editMode = useConnectionWizardStore((s) => s.editMode);
   const nextStep = useConnectionWizardStore((s) => s.nextStep);
   const prevStep = useConnectionWizardStore((s) => s.prevStep);
   const submit = useConnectionWizardStore((s) => s.submit);
@@ -232,7 +234,7 @@ export function ConnectionWizardPanel({ open, onClose }: ConnectionWizardPanelPr
               <Icon name="cable" size={18} />
             </div>
             <h2 className="font-headline text-[length:var(--text-headline-md)] font-bold text-on-surface">
-              New Connection
+              {editMode ? "Edit Connection" : "New Connection"}
             </h2>
           </div>
           <button

@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo } from "react";
 import { Icon } from "@/components/ui/icon";
+import { ConnectorIcon } from "@/components/ui/connector-icon";
 import { Pagination } from "@/components/ui/pagination";
 import { MarketplaceSearchFilterBar } from "@/components/data/marketplace-search-filter-bar";
 import { useConnectorsStore } from "@/stores/connectors-store";
@@ -90,8 +91,8 @@ export default function MarketplacePage() {
                   className="bg-surface-container-lowest border border-outline-variant shadow-sm p-3 flex flex-col gap-2"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 flex items-center justify-center bg-surface-container-high">
-                      <Icon name={connector.icon} size={24} className="text-primary" />
+                    <div className="w-10 h-10 flex items-center justify-center bg-surface-container-high text-primary">
+                      <ConnectorIcon connectorName={connector.name} size={24} />
                     </div>
                     <div className="flex flex-col">
                       <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">

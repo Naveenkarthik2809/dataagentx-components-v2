@@ -127,6 +127,21 @@ export interface ConnectionRecord {
   status: "healthy";
   createdAt: string;
   owner: string;
+  /** Snapshot of wizard state for edit/view mode */
+  wizardSnapshot?: {
+    connectorId: string;
+    connectorName: string;
+    connectorIcon: string;
+    authMethod: string;
+    authConfig: Record<string, unknown>;
+    selectedTableIds: string[];
+    environmentId: string;
+    environmentName: string;
+    targetSchema: string | null;
+    targetTableIds: string[];
+    mappingCount: number;
+    loadTypeName: string;
+  };
 }
 
 // ── Mock Data: Connector Auth Configs ───────────────────────────────────
@@ -646,6 +661,119 @@ export const connectorAuthConfigs: ConnectorAuthConfig[] = [
       },
     ],
   },
+  {
+    connectorId: "amazon s3",
+    connectorName: "Amazon S3",
+    authMethods: [
+      {
+        id: "s3-iam",
+        name: "IAM Credentials",
+        description: "Authenticate using AWS IAM access keys",
+        fields: [
+          { name: "bucket", label: "Bucket Name", type: "text", required: true, placeholder: "my-data-bucket", validation: { minLength: 3 } },
+          { name: "region", label: "AWS Region", type: "select", required: true, options: [{ label: "us-east-1", value: "us-east-1" }, { label: "us-west-2", value: "us-west-2" }, { label: "eu-west-1", value: "eu-west-1" }, { label: "ap-southeast-1", value: "ap-southeast-1" }] },
+          { name: "accessKeyId", label: "Access Key ID", type: "text", required: true, placeholder: "AKIA...", validation: { minLength: 16 } },
+          { name: "secretAccessKey", label: "Secret Access Key", type: "password", required: true, placeholder: "Enter secret key" },
+          { name: "prefix", label: "Path Prefix", type: "text", required: false, placeholder: "data/raw/" },
+        ],
+      },
+    ],
+  },
+  {
+    connectorId: "salesforce",
+    connectorName: "Salesforce",
+    authMethods: [
+      {
+        id: "sf-oauth",
+        name: "OAuth 2.0",
+        description: "Authenticate using Salesforce Connected App credentials",
+        fields: [
+          { name: "instanceUrl", label: "Instance URL", type: "text", required: true, placeholder: "https://myorg.salesforce.com", validation: { minLength: 10, pattern: "^https://" } },
+          { name: "clientId", label: "Consumer Key", type: "text", required: true, placeholder: "Enter consumer key", validation: { minLength: 1 } },
+          { name: "clientSecret", label: "Consumer Secret", type: "password", required: true, placeholder: "Enter consumer secret" },
+          { name: "username", label: "Username", type: "text", required: true, placeholder: "user@company.com", validation: { minLength: 1 } },
+          { name: "password", label: "Password + Security Token", type: "password", required: true, placeholder: "Enter password and token" },
+          { name: "sandbox", label: "Sandbox Environment", type: "toggle", required: false, defaultValue: false },
+        ],
+      },
+    ],
+  },
+  {
+    connectorId: "apache kafka",
+    connectorName: "Apache Kafka",
+    authMethods: [
+      {
+        id: "kafka-sasl",
+        name: "SASL Authentication",
+        description: "Authenticate using SASL/PLAIN or SASL/SCRAM",
+        fields: [
+          { name: "bootstrapServers", label: "Bootstrap Servers", type: "text", required: true, placeholder: "broker1:9092,broker2:9092", validation: { minLength: 5 } },
+          { name: "securityProtocol", label: "Security Protocol", type: "select", required: true, options: [{ label: "SASL_SSL", value: "SASL_SSL" }, { label: "SASL_PLAINTEXT", value: "SASL_PLAINTEXT" }, { label: "SSL", value: "SSL" }] },
+          { name: "saslMechanism", label: "SASL Mechanism", type: "select", required: true, options: [{ label: "PLAIN", value: "PLAIN" }, { label: "SCRAM-SHA-256", value: "SCRAM-SHA-256" }, { label: "SCRAM-SHA-512", value: "SCRAM-SHA-512" }] },
+          { name: "username", label: "Username", type: "text", required: true, placeholder: "kafka-user", validation: { minLength: 1 } },
+          { name: "password", label: "Password", type: "password", required: true, placeholder: "Enter password" },
+        ],
+      },
+    ],
+  },
+  {
+    connectorId: "rest api",
+    connectorName: "REST API",
+    authMethods: [
+      {
+        id: "rest-bearer",
+        name: "Bearer Token",
+        description: "Authenticate using a bearer token",
+        fields: [
+          { name: "baseUrl", label: "Base URL", type: "text", required: true, placeholder: "https://api.example.com/v1", validation: { minLength: 10, pattern: "^https?://" } },
+          { name: "token", label: "Bearer Token", type: "password", required: true, placeholder: "Enter token" },
+          { name: "headers", label: "Custom Headers (JSON)", type: "text", required: false, placeholder: '{"X-Custom": "value"}' },
+        ],
+      },
+      {
+        id: "rest-api-key",
+        name: "API Key",
+        description: "Authenticate using an API key in headers or query params",
+        fields: [
+          { name: "baseUrl", label: "Base URL", type: "text", required: true, placeholder: "https://api.example.com/v1", validation: { minLength: 10, pattern: "^https?://" } },
+          { name: "apiKeyName", label: "API Key Header/Param Name", type: "text", required: true, placeholder: "x-api-key", validation: { minLength: 1 } },
+          { name: "apiKeyValue", label: "API Key Value", type: "password", required: true, placeholder: "Enter API key" },
+          { name: "keyLocation", label: "Key Location", type: "select", required: true, options: [{ label: "Header", value: "header" }, { label: "Query Parameter", value: "query" }] },
+        ],
+      },
+    ],
+  },
+  {
+    connectorId: "sftp",
+    connectorName: "SFTP",
+    authMethods: [
+      {
+        id: "sftp-password",
+        name: "Username & Password",
+        description: "Authenticate using SFTP credentials",
+        fields: [
+          { name: "host", label: "Host", type: "text", required: true, placeholder: "sftp.example.com", validation: { minLength: 1 } },
+          { name: "port", label: "Port", type: "text", required: true, placeholder: "22", defaultValue: "22", validation: { pattern: "^[0-9]{1,5}$" } },
+          { name: "username", label: "Username", type: "text", required: true, placeholder: "sftp-user", validation: { minLength: 1 } },
+          { name: "password", label: "Password", type: "password", required: true, placeholder: "Enter password" },
+          { name: "remotePath", label: "Remote Path", type: "text", required: false, placeholder: "/data/incoming/" },
+        ],
+      },
+      {
+        id: "sftp-key",
+        name: "SSH Key",
+        description: "Authenticate using an SSH private key",
+        fields: [
+          { name: "host", label: "Host", type: "text", required: true, placeholder: "sftp.example.com", validation: { minLength: 1 } },
+          { name: "port", label: "Port", type: "text", required: true, placeholder: "22", defaultValue: "22", validation: { pattern: "^[0-9]{1,5}$" } },
+          { name: "username", label: "Username", type: "text", required: true, placeholder: "sftp-user", validation: { minLength: 1 } },
+          { name: "privateKey", label: "Private Key", type: "password", required: true, placeholder: "Paste SSH private key" },
+          { name: "passphrase", label: "Key Passphrase", type: "password", required: false, placeholder: "Optional passphrase" },
+          { name: "remotePath", label: "Remote Path", type: "text", required: false, placeholder: "/data/incoming/" },
+        ],
+      },
+    ],
+  },
 ];
 
 
@@ -1119,6 +1247,41 @@ export const connectorLoadTypes: ConnectorLoadTypes[] = [
     loadTypes: [
       { id: mockId("lt"), name: "Full Query", description: "Execute the full query and extract all results.", icon: "download" },
       { id: mockId("lt"), name: "Cursor-based Pagination", description: "Paginate through results using cursor-based incremental fetching.", icon: "update" },
+    ],
+  },
+  {
+    connectorId: "amazon s3",
+    loadTypes: [
+      { id: mockId("lt"), name: "Full Sync", description: "Sync all objects from the bucket on each run.", icon: "download" },
+      { id: mockId("lt"), name: "New Files Only", description: "Only process objects added since the last sync.", icon: "update" },
+    ],
+  },
+  {
+    connectorId: "salesforce",
+    loadTypes: [
+      { id: mockId("lt"), name: "Full Sync", description: "Fetch all records from Salesforce objects.", icon: "download" },
+      { id: mockId("lt"), name: "Incremental Sync", description: "Fetch only records modified since the last sync using SystemModstamp.", icon: "update" },
+    ],
+  },
+  {
+    connectorId: "apache kafka",
+    loadTypes: [
+      { id: mockId("lt"), name: "Real-time Stream", description: "Continuously consume messages from Kafka topics.", icon: "stream" },
+      { id: mockId("lt"), name: "Batch Consume", description: "Read messages in batches at scheduled intervals.", icon: "download" },
+    ],
+  },
+  {
+    connectorId: "rest api",
+    loadTypes: [
+      { id: mockId("lt"), name: "Full Fetch", description: "Fetch all data from the API endpoint.", icon: "download" },
+      { id: mockId("lt"), name: "Paginated Fetch", description: "Fetch data using pagination parameters.", icon: "update" },
+    ],
+  },
+  {
+    connectorId: "sftp",
+    loadTypes: [
+      { id: mockId("lt"), name: "Full Sync", description: "Download all files from the remote directory.", icon: "download" },
+      { id: mockId("lt"), name: "New Files Only", description: "Only download files added since the last sync.", icon: "update" },
     ],
   },
 ];

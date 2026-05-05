@@ -15,10 +15,10 @@ export function LoadTypeStep() {
   );
   const setLoadType = useConnectionWizardStore((s) => s.setLoadType);
 
-  // Find load types for the selected connector (match by name since store IDs differ)
+  // Find load types for the selected connector (flexible name matching)
   const connectorName = selectedConnector?.name.toLowerCase() ?? "";
   const connectorConfig = connectorLoadTypes.find(
-    (c) => c.connectorId === connectorName || c.connectorId === selectedConnector?.id
+    (c) => c.connectorId === connectorName || connectorName.includes(c.connectorId) || c.connectorId === selectedConnector?.id
   );
   const loadTypes = connectorConfig?.loadTypes ?? [];
 

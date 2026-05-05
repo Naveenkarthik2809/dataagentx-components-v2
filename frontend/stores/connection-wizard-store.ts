@@ -7,6 +7,7 @@ import { create } from "zustand";
 import { mockId } from "@/lib/mock/generators/helpers";
 import {
   sourceSchemas as mockSourceSchemas,
+  environmentConfigs,
   type SourceSchema,
   type EnvironmentConfig,
   type TargetTable,
@@ -16,6 +17,7 @@ import {
 } from "@/lib/mock/generators/connection-wizard";
 import type { Connector } from "@/lib/mock/generators/connectors";
 import { useDataSourcesStore } from "./data-sources-store";
+import { useConnectorsStore } from "./connectors-store";
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -29,6 +31,8 @@ export interface ConnectionWizardState {
   currentStep: WizardStep;
   submitting: boolean;
   submitError: string | null;
+  editMode: boolean;
+  editingConnectionId: string | null;
 
   // Step 1: Connector selection
   selectedConnector: Connector | null;
@@ -56,6 +60,7 @@ export interface ConnectionWizardState {
 export interface ConnectionWizardActions {
   // Lifecycle
   openWizard: () => void;
+  openWizardForEdit: (connectionId: string) => void;
   closeWizard: () => void;
   resetWizard: () => void;
 
@@ -101,6 +106,8 @@ const initialState: ConnectionWizardState = {
   currentStep: 1 as WizardStep,
   submitting: false,
   submitError: null,
+  editMode: false,
+  editingConnectionId: null,
 
   selectedConnector: null,
 
@@ -129,6 +136,39 @@ export const useConnectionWizardStore = create<
   // ── Lifecycle ───────────────────────────────────────────────────────────
 
   openWizard: () => set({ isOpen: true }),
+
+  openWizardForEdit: (connectionId: string) => {
+    // Find the connection in the data sources store
+    const dataSourcesStore = useDataSourcesStore.getState();
+    const connection = dataSourcesStore.data.find((d: { id: string }) => d.id === connectionId) as unknown as ConnectionRecord | undefined;
+    if (!connection) return;
+
+    // Find the connector from the connectors store
+    const allConnectors = useConnectorsStore.getState().data;
+    const connector = allConnectors.find((c: Connector) =>
+      c.name.toLowerCase() === connection.connectorType.toLowerCase()
+    ) ?? null;
+
+    // Restore wizard state from snapshot or basic fields
+    const snapshot = connection.wizardSnapshot;
+
+    set({
+      isOpen: true,
+      editMode: true,
+      editingConnectionId: connectionId,
+      currentStep: 7 as WizardStep, // Open on review step for edit
+      selectedConnector: connector,
+      selectedAuthMethod: snapshot?.authMethod ?? null,
+      authConfig: snapshot?.authConfig ?? {},
+      sourceSchemas: mockSourceSchemas,
+      selectedTables: snapshot?.selectedTableIds ?? [],
+      selectedEnvironment: snapshot ? (environmentConfigs.find((e) => e.id === snapshot.environmentId) ?? null) : null,
+      targetSchema: snapshot?.targetSchema ?? null,
+      targetTables: [],
+      mappings: [],
+      selectedLoadType: snapshot ? { id: "restored", name: snapshot.loadTypeName, description: "", icon: "sync" } : null,
+    });
+  },
 
   closeWizard: () => {
     get().resetWizard();
@@ -200,7 +240,18 @@ export const useConnectionWizardStore = create<
 
   addTargetTable: (table: TargetTable) => {
     const { targetTables } = get();
-    set({ targetTables: [...targetTables, table] });
+    // Upsert: replace if same ID exists, otherwise append
+    const exists = targetTables.some((t) => t.id === table.id);
+    if (exists) {
+      set({ targetTables: targetTables.map((t) => (t.id === table.id ? table : t)) });
+    } else {
+      set({ targetTables: [...targetTables, table] });
+    }
+  },
+
+  removeTargetTable: (tableId: string) => {
+    const { targetTables } = get();
+    set({ targetTables: targetTables.filter((t) => t.id !== tableId) });
   },
 
   // ── Step 5: Mappings ────────────────────────────────────────────────────
@@ -244,6 +295,20 @@ export const useConnectionWizardStore = create<
         status: "healthy",
         createdAt: new Date().toISOString(),
         owner: "Current User",
+        wizardSnapshot: {
+          connectorId: state.selectedConnector?.id ?? "",
+          connectorName: state.selectedConnector?.name ?? "",
+          connectorIcon: state.selectedConnector?.icon ?? "database",
+          authMethod: state.selectedAuthMethod ?? "",
+          authConfig: state.authConfig,
+          selectedTableIds: state.selectedTables,
+          environmentId: state.selectedEnvironment?.id ?? "",
+          environmentName: state.selectedEnvironment?.name ?? "",
+          targetSchema: state.targetSchema,
+          targetTableIds: state.targetTables.map((t) => t.id),
+          mappingCount: state.mappings.length,
+          loadTypeName: state.selectedLoadType?.name ?? "",
+        },
       };
 
       // Add to data sources store

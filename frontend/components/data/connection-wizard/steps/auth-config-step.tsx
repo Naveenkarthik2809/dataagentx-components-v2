@@ -18,13 +18,17 @@ export function AuthConfigStep() {
 
   const formRef = useRef<DynamicFormRendererHandle>(null);
 
-  // Find the auth config for the selected connector (match by name since store IDs differ from mock config IDs)
+  // Find the auth config for the selected connector (match by name or ID)
   const authConfig = useMemo(() => {
     if (!selectedConnector) return null;
-    const connectorName = selectedConnector.name.toLowerCase();
+    const name = selectedConnector.name.toLowerCase();
     return (
       connectorAuthConfigs.find(
-        (c) => c.connectorName.toLowerCase() === connectorName || c.connectorId === connectorName
+        (c) =>
+          c.connectorName.toLowerCase() === name ||
+          c.connectorId === name ||
+          name.includes(c.connectorId) ||
+          name.includes(c.connectorName.toLowerCase())
       ) ?? null
     );
   }, [selectedConnector]);

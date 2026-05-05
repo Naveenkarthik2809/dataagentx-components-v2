@@ -1,26 +1,10 @@
 "use client";
 
 import { Icon } from "@/components/ui/icon";
+import { ConnectorIcon } from "@/components/ui/connector-icon";
 import { useConnectorsStore } from "@/stores/connectors-store";
 import { useConnectionWizardStore } from "@/stores/connection-wizard-store";
 import type { Connector } from "@/lib/mock/generators/connectors";
-
-// Material Symbols that are known to be valid — used to detect invalid icon names
-const VALID_MATERIAL_ICONS = new Set([
-  "database", "storage", "bolt", "ac_unit", "cloud_circle", "rocket_launch",
-  "hub", "inventory_2", "cloud_upload", "swap_vert", "stream", "cloud",
-  "business", "payments", "support", "api", "extension", "cable",
-  "table_chart", "schema", "key", "add", "close", "check", "check_circle",
-  "arrow_back", "arrow_forward", "expand_more", "chevron_right",
-  "warning", "error", "search_off", "extension_off", "sync_disabled",
-  "auto_awesome", "smart_toy", "view_column", "change_history",
-  "download", "update", "history", "progress_activity", "account_tree",
-  "lock", "sync", "visibility", "visibility_off",
-]);
-
-function isValidMaterialIcon(name: string): boolean {
-  return VALID_MATERIAL_ICONS.has(name);
-}
 
 // ── ConnectorSelectStep ─────────────────────────────────────────────────────
 
@@ -67,7 +51,6 @@ export function ConnectorSelectStep() {
         <div className="grid grid-cols-1 gap-3">
           {installedConnectors.map((connector) => {
             const isSelected = selectedConnector?.id === connector.id;
-            const hasValidIcon = isValidMaterialIcon(connector.icon);
 
             return (
               <button
@@ -90,13 +73,7 @@ export function ConnectorSelectStep() {
                       : "bg-surface-container-high text-on-surface-variant"
                   }`}
                 >
-                  {hasValidIcon ? (
-                    <Icon name={connector.icon} size={20} />
-                  ) : (
-                    <span className="font-headline font-bold text-[11px] uppercase leading-none">
-                      {connector.name.slice(0, 2)}
-                    </span>
-                  )}
+                  <ConnectorIcon connectorName={connector.name} size={20} className={isSelected ? "text-on-primary" : "text-primary"} />
                 </div>
 
                 {/* Connector Info */}
