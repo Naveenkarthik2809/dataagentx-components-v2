@@ -57,7 +57,7 @@ export function AgentChatSidebar() {
 
     // Simulate AI response with typing animation
     setIsTyping(true);
-    const delay = 1000 + Math.random() * 1500;
+    const delay = AGENT_CHAT_MIN_DELAY + Math.random() * (AGENT_CHAT_MAX_DELAY - AGENT_CHAT_MIN_DELAY);
     setTimeout(() => {
       setIsTyping(false);
       const response = getAgentChatMockResponse(trimmed, planMode);
@@ -77,10 +77,10 @@ export function AgentChatSidebar() {
 
     // Simulate AI response
     setIsTyping(true);
-    const delay = 1000 + Math.random() * 1500;
+    const delay = AGENT_CHAT_MIN_DELAY + Math.random() * (AGENT_CHAT_MAX_DELAY - AGENT_CHAT_MIN_DELAY);
     setTimeout(() => {
       setIsTyping(false);
-      const response = getMockResponse(question, planMode);
+      const response = getAgentChatMockResponse(question, planMode);
       useAgentChatStore.setState((state) => ({
         messages: [...state.messages, {
           id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
@@ -131,7 +131,7 @@ export function AgentChatSidebar() {
             <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-2">
               Try asking
             </p>
-            {suggestedQuestions.map((q) => (
+            {agentChatSuggestedQuestions.map((q) => (
               <button
                 key={q}
                 type="button"
