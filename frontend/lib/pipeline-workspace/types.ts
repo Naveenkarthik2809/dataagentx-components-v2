@@ -402,6 +402,7 @@ export type SidebarTab =
   | "prepare"
   | "join"
   | "parse"
+  | "logic"
   | "rules"
   | "report"
   | "target"

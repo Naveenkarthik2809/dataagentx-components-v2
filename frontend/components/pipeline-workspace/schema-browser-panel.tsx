@@ -92,36 +92,44 @@ function TreeNodeItem({ node, depth, searchQuery }: { node: SchemaTreeNode; dept
         {isTablesFolder && (
           <button
             type="button"
-            onClick={(e) => { e.stopPropagation(); setContextMenuTarget(showContextMenu ? null : node.id); }}
+            onClick={(e) => { e.stopPropagation(); startCreateSchema(node.id); }}
             className="opacity-0 group-hover:opacity-100 p-0.5 hover:bg-surface-container-low transition-all"
-            aria-label="More actions"
+            aria-label="Add table"
           >
-            <Icon name="more_horiz" size={16} className="text-on-surface-variant" />
+            <Icon name="add" size={16} className="text-primary" />
           </button>
         )}
       </div>
 
-      {/* Context menu */}
-      {showContextMenu && isTablesFolder && (
-        <div className="ml-8 mr-2 mb-1 border border-outline-variant bg-surface-container-lowest shadow-brutalist-soft" style={{ marginLeft: `${depth * 16 + 24}px` }}>
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); startCreateSchema(node.id); }}
-            className="w-full flex items-center gap-2 px-3 py-2 text-sm text-on-surface hover:bg-surface-container-high transition-colors"
-          >
-            <Icon name="add" size={14} className="text-primary" />
-            <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest">Create Table</span>
-          </button>
+      {/* Inline create input — shown AFTER children (at the bottom) */}
+
+      {/* Children */}
+      {shouldExpand && visibleChildren && (
+        <div role="group">
+          {visibleChildren.map((child) => (
+            <TreeNodeItem key={child.id} node={child} depth={depth + 1} searchQuery={searchQuery} />
+          ))}
+          {/* Inline create form — at the end after all tables */}
+          {isTablesFolder && creatingSchemaIn === node.id && (
+            <InlineCreateInput tablesFolderId={node.id} depth={depth + 1} schemaTree={schemaTree} />
+          )}
+          {/* Add Table button — below last table in tables-folder */}
+          {isTablesFolder && !creatingSchemaIn && (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); startCreateSchema(node.id); }}
+              className="flex items-center gap-2 py-1.5 px-2 text-on-surface-variant hover:text-primary hover:bg-surface-container-high transition-colors w-full"
+              style={{ paddingLeft: `${(depth + 1) * 16 + 8}px` }}
+            >
+              <Icon name="add_circle_outline" size={16} className="shrink-0" />
+              <span className="text-xs font-label uppercase tracking-widest">Add Table</span>
+            </button>
+          )}
         </div>
       )}
 
-      {/* Inline create input */}
-      {creatingSchemaIn === node.id && (
-        <InlineCreateInput tablesFolderId={node.id} depth={depth + 1} schemaTree={schemaTree} />
-      )}
-
       {/* Table columns (shown when table is expanded) */}
-      {isTable && isExpanded && node.columns && node.columns.length > 0 && (
+      {isTable && shouldExpand && node.columns && node.columns.length > 0 && (
         <div style={{ paddingLeft: `${(depth + 1) * 16 + 24}px` }}>
           {node.columns.map((col, i) => (
             <div key={i} className="flex items-center gap-2 py-1 text-xs text-on-surface-variant">
@@ -129,15 +137,6 @@ function TreeNodeItem({ node, depth, searchQuery }: { node: SchemaTreeNode; dept
               <span className="font-mono text-on-surface">{col.name}</span>
               <span className="font-mono text-on-surface-variant/70">{col.dataType}</span>
             </div>
-          ))}
-        </div>
-      )}
-
-      {/* Children */}
-      {shouldExpand && visibleChildren && (
-        <div role="group">
-          {visibleChildren.map((child) => (
-            <TreeNodeItem key={child.id} node={child} depth={depth + 1} searchQuery={searchQuery} />
           ))}
         </div>
       )}
