@@ -100,7 +100,7 @@ export function AgentChatSidebar() {
   };
 
   return (
-    <div className="w-[360px] border-r border-outline-variant bg-surface-container-lowest flex flex-col shrink-0 overflow-hidden">
+    <div className="w-full h-full border-r border-outline-variant bg-surface-container-lowest flex flex-col overflow-hidden">
       {/* Header */}
       <div className="flex items-center justify-between px-3 py-2 border-b border-outline-variant">
         <div className="flex items-center gap-2">

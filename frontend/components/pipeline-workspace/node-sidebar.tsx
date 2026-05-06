@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback } from "react";
+import { useState, useCallback } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { SourceTargetPicker } from "./source-target-picker";
@@ -144,10 +144,36 @@ function NodeCardGrid({
   );
 }
 
+// ── Resize constraints ──────────────────────────────────────────────────────
+
+const NODE_SIDEBAR_MIN_WIDTH = 360;
+const NODE_SIDEBAR_MAX_WIDTH = 600;
+
 // ── NodeSidebar ─────────────────────────────────────────────────────────────
 
 export function NodeSidebar() {
   const { sidebarOpen, sidebarTab, closeSidebar } = useWorkspaceStore();
+  const [sidebarWidth, setSidebarWidth] = useState(480);
+
+  const handleResizeStart = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = sidebarWidth;
+
+    const handleMouseMove = (moveEvent: MouseEvent) => {
+      const delta = startX - moveEvent.clientX;
+      const newWidth = Math.min(NODE_SIDEBAR_MAX_WIDTH, Math.max(NODE_SIDEBAR_MIN_WIDTH, startWidth + delta));
+      setSidebarWidth(newWidth);
+    };
+
+    const handleMouseUp = () => {
+      document.removeEventListener("mousemove", handleMouseMove);
+      document.removeEventListener("mouseup", handleMouseUp);
+    };
+
+    document.addEventListener("mousemove", handleMouseMove);
+    document.addEventListener("mouseup", handleMouseUp);
+  }, [sidebarWidth]);
 
   if (!sidebarOpen || !sidebarTab) return null;
 
@@ -174,7 +200,12 @@ export function NodeSidebar() {
   const title = tabTitles[sidebarTab] ?? sidebarTab;
 
   return (
-    <div className="w-[480px] border-l border-outline-variant bg-surface-container-lowest flex flex-col shrink-0 overflow-hidden">
+    <div className="border-l border-outline-variant bg-surface-container-lowest flex flex-col shrink-0 overflow-hidden relative" style={{ width: `${sidebarWidth}px` }}>
+      {/* Resize handle — left edge */}
+      <div
+        className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-blue-400/40 active:bg-blue-500/50 z-10"
+        onMouseDown={handleResizeStart}
+      />
       {/* Header */}
       <div className="flex items-center justify-between px-3 py-2 border-b border-outline-variant">
         <span className="font-headline text-[length:var(--text-title-sm)] text-on-surface uppercase tracking-widest">

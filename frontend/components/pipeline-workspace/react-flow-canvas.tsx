@@ -209,7 +209,7 @@ export function ReactFlowCanvas() {
   // ── Render ───────────────────────────────────────────────────────────────
 
   return (
-    <div className="flex-1 h-full w-full" role="application" aria-label="Pipeline canvas">
+    <div className="flex-1 h-full w-full relative" role="application" aria-label="Pipeline canvas">
       <ReactFlow
         nodes={flowNodes}
         edges={flowEdges}

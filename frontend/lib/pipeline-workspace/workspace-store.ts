@@ -21,7 +21,12 @@ import type {
   LogLine,
   ExecutionMetrics,
   ValidationError,
+  NodeConfigSchema,
+  NodeCategory,
+  NodeRunResult,
+  PanelSizes,
 } from "./types";
+import { PANEL_CONSTRAINTS } from "./types";
 import { validateEnvironment } from "./environment-validator";
 import {
   defaultNodes,
@@ -30,6 +35,10 @@ import {
   createMockExecution,
 } from "./mock-data";
 import { generateLogs, generateMetrics } from "./mock/mock-execution-data";
+import {
+  nodeConfigSchemas as mockNodeConfigSchemas,
+  nodeCategories as mockNodeCategories,
+} from "./mock/node-configs-mock";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -145,6 +154,25 @@ interface WorkspaceState {
 
   // Environment validation errors
   validationErrors: ValidationError[];
+
+  // Add Node Sidebar
+  addNodeSidebarOpen: boolean;
+  addNodeSearchQuery: string;
+  nodeConfigSchemas: Map<string, NodeConfigSchema>;
+  nodeCategories: NodeCategory[];
+
+  // Node Run Drawer
+  nodeRunDrawerOpen: boolean;
+  nodeRunDrawerHeight: number;
+  nodeRunningNodeId: string | null;
+  nodeRunStatus: 'idle' | 'running' | 'success' | 'error';
+  nodeRunResult: NodeRunResult | null;
+
+  // Panel Sizes
+  panelSizes: PanelSizes;
+
+  // Config Sidebar (derived from selected node)
+  configSidebarOpen: boolean;
 }
 
 interface WorkspaceActions {
@@ -233,6 +261,22 @@ interface WorkspaceActions {
   // Pipeline sidebar collapse
   togglePipelineSidebar: () => void;
   setPipelineSidebarCollapsed: (collapsed: boolean) => void;
+
+  // Add Node Sidebar
+  toggleAddNodeSidebar: () => void;
+  setAddNodeSearchQuery: (query: string) => void;
+  loadNodeConfigData: () => void;
+
+  // Node Run Drawer
+  runNode: (nodeId: string) => void;
+  closeNodeRunDrawer: () => void;
+  setNodeRunDrawerHeight: (height: number) => void;
+
+  // Panel Sizes
+  setPanelSize: (panel: keyof PanelSizes, size: number) => void;
+
+  // Config Schema
+  getNodeConfigSchema: (nodeType: string) => NodeConfigSchema | undefined;
 }
 
 type WorkspaceStore = WorkspaceState & WorkspaceActions;
@@ -299,6 +343,29 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   // Environment validation errors
   validationErrors: [],
 
+  // Add Node Sidebar
+  addNodeSidebarOpen: false,
+  addNodeSearchQuery: "",
+  nodeConfigSchemas: new Map<string, NodeConfigSchema>(),
+  nodeCategories: [],
+
+  // Node Run Drawer
+  nodeRunDrawerOpen: false,
+  nodeRunDrawerHeight: PANEL_CONSTRAINTS.nodeRunDrawer.min,
+  nodeRunningNodeId: null,
+  nodeRunStatus: 'idle',
+  nodeRunResult: null,
+
+  // Panel Sizes
+  panelSizes: {
+    aiChatWidth: 320,
+    configSidebarWidth: 360,
+    nodeRunDrawerHeight: PANEL_CONSTRAINTS.nodeRunDrawer.min,
+  },
+
+  // Config Sidebar (derived from selected node)
+  configSidebarOpen: false,
+
   // ── Actions ─────────────────────────────────────────────────────────────
 
   setPipelineName: (name) => set({ pipelineName: name, isDraft: true }),
@@ -360,9 +427,13 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       const next = multi ? new Set(s.selectedNodeIds) : new Set<string>();
       if (next.has(id)) next.delete(id);
       else next.add(id);
+      const hasSelection = next.size > 0;
       return {
         selectedNodeIds: next,
         nodes: s.nodes.map((n) => ({ ...n, selected: next.has(n.id) })),
+        configSidebarOpen: hasSelection,
+        // Close conflicting right-side panels when config sidebar opens
+        ...(hasSelection ? { sidebarOpen: false, sidebarTab: null, inspectorOpen: false, inspectorNodeId: null, addNodeSidebarOpen: false } : {}),
       };
     }),
 
@@ -370,6 +441,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     set((s) => ({
       selectedNodeIds: new Set(),
       nodes: s.nodes.map((n) => ({ ...n, selected: false })),
+      configSidebarOpen: false,
     })),
 
   addConnection: (sourceId, targetId) => {
@@ -425,7 +497,16 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       if (s.inspectorNodeId === nodeId && s.inspectorOpen) {
         return { inspectorOpen: false, inspectorNodeId: null };
       }
-      return { inspectorOpen: true, inspectorNodeId: nodeId, sidebarOpen: false, sidebarTab: null };
+      return {
+        inspectorOpen: true,
+        inspectorNodeId: nodeId,
+        sidebarOpen: false,
+        sidebarTab: null,
+        // Close config sidebar and deselect nodes
+        configSidebarOpen: false,
+        selectedNodeIds: new Set(),
+        nodes: s.nodes.map((n) => ({ ...n, selected: false })),
+      };
     }),
 
   setSourceModalOpen: (open) => set({ sourceModalOpen: open }),
@@ -440,7 +521,16 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       if (s.sidebarTab === tab && s.sidebarOpen) {
         return { sidebarOpen: false, sidebarTab: null };
       }
-      return { sidebarOpen: true, sidebarTab: tab, inspectorOpen: false, inspectorNodeId: null };
+      return {
+        sidebarOpen: true,
+        sidebarTab: tab,
+        inspectorOpen: false,
+        inspectorNodeId: null,
+        // Close config sidebar and deselect nodes
+        configSidebarOpen: false,
+        selectedNodeIds: new Set(),
+        nodes: s.nodes.map((n) => ({ ...n, selected: false })),
+      };
     }),
   closeSidebar: () => set({ sidebarOpen: false, sidebarTab: null }),
   navigateToFile: (fileName) => set({ viewMode: "file-tree", pendingFileNavigation: fileName, inspectorOpen: false, inspectorNodeId: null }),
@@ -667,4 +757,100 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     }
     set({ pipelineSidebarCollapsed: collapsed });
   },
+
+  // ── Add Node Sidebar ──────────────────────────────────────────────────────
+
+  toggleAddNodeSidebar: () => set((s) => {
+    const willOpen = !s.addNodeSidebarOpen;
+    return {
+      addNodeSidebarOpen: willOpen,
+      // Close conflicting right panels when opening
+      ...(willOpen ? { configSidebarOpen: false, sidebarOpen: false, sidebarTab: null, inspectorOpen: false, inspectorNodeId: null, selectedNodeIds: new Set(), nodes: s.nodes.map((n) => ({ ...n, selected: false })) } : {}),
+    };
+  }),
+
+  setAddNodeSearchQuery: (query) => set({ addNodeSearchQuery: query }),
+
+  loadNodeConfigData: () => {
+    const schemaMap = new Map<string, NodeConfigSchema>();
+    for (const schema of mockNodeConfigSchemas) {
+      schemaMap.set(schema.nodeType, schema);
+    }
+    set({ nodeConfigSchemas: schemaMap, nodeCategories: mockNodeCategories });
+  },
+
+  // ── Node Run Drawer ───────────────────────────────────────────────────────
+
+  runNode: (nodeId) => {
+    set({
+      nodeRunDrawerOpen: true,
+      nodeRunningNodeId: nodeId,
+      nodeRunStatus: 'running',
+      nodeRunResult: null,
+    });
+
+    // Simulate execution completion after a timeout (mock)
+    setTimeout(() => {
+      const state = get();
+      if (state.nodeRunningNodeId === nodeId && state.nodeRunStatus === 'running') {
+        set({
+          nodeRunStatus: 'success',
+          nodeRunResult: {
+            columns: ["id", "name", "value"],
+            rows: [
+              { id: 1, name: "Row 1", value: 100 },
+              { id: 2, name: "Row 2", value: 200 },
+              { id: 3, name: "Row 3", value: 300 },
+            ],
+            rowCount: 3,
+            executionTimeMs: 1250,
+          },
+        });
+      }
+    }, 2000);
+  },
+
+  closeNodeRunDrawer: () => set({
+    nodeRunDrawerOpen: false,
+    nodeRunningNodeId: null,
+    nodeRunStatus: 'idle',
+    nodeRunResult: null,
+  }),
+
+  setNodeRunDrawerHeight: (height) => {
+    const clamped = Math.max(
+      PANEL_CONSTRAINTS.nodeRunDrawer.min,
+      Math.min(height, PANEL_CONSTRAINTS.nodeRunDrawer.max),
+    );
+    set((s) => ({
+      nodeRunDrawerHeight: clamped,
+      panelSizes: { ...s.panelSizes, nodeRunDrawerHeight: clamped },
+    }));
+  },
+
+  // ── Panel Sizes ───────────────────────────────────────────────────────────
+
+  setPanelSize: (panel, size) => {
+    const constraints = {
+      aiChatWidth: PANEL_CONSTRAINTS.aiChat,
+      configSidebarWidth: PANEL_CONSTRAINTS.configSidebar,
+      nodeRunDrawerHeight: PANEL_CONSTRAINTS.nodeRunDrawer,
+    };
+    const constraint = constraints[panel];
+    if (!constraint) return;
+    const clamped = Math.max(constraint.min, Math.min(size, constraint.max));
+    set((s) => ({
+      panelSizes: { ...s.panelSizes, [panel]: clamped },
+    }));
+  },
+
+  // ── Config Schema ─────────────────────────────────────────────────────────
+
+  getNodeConfigSchema: (nodeType) => {
+    return get().nodeConfigSchemas.get(nodeType);
+  },
 }));
+
+// ── Store Initialization ────────────────────────────────────────────────────
+// Load node config data (schemas and categories) on store creation
+useWorkspaceStore.getState().loadNodeConfigData();

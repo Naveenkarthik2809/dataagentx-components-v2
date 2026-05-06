@@ -6,7 +6,9 @@ import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
 import { Pagination } from "@/components/ui/pagination";
 import { SourcesSearchFilterBar } from "@/components/data/sources-search-filter-bar";
 import { DataPreviewDrawer } from "@/components/data/data-preview-drawer";
+import { ConnectionWizardPanel } from "@/components/data/connection-wizard/connection-wizard-panel";
 import { useDataSourcesStore } from "@/stores/data-sources-store";
+import { useConnectionWizardStore } from "@/stores/connection-wizard-store";
 import type { Source } from "@/lib/mock/generators";
 
 export default function ConnectionsPage() {
@@ -18,6 +20,11 @@ export default function ConnectionsPage() {
   const pageSize = useDataSourcesStore((s) => s.pageSize);
   const setPage = useDataSourcesStore((s) => s.setPage);
   const setPageSize = useDataSourcesStore((s) => s.setPageSize);
+
+  const isOpen = useConnectionWizardStore((s) => s.isOpen);
+  const openWizard = useConnectionWizardStore((s) => s.openWizard);
+  const openWizardForEdit = useConnectionWizardStore((s) => s.openWizardForEdit);
+  const closeWizard = useConnectionWizardStore((s) => s.closeWizard);
 
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewSource, setPreviewSource] = useState<Source | null>(null);
@@ -81,6 +88,7 @@ export default function ConnectionsPage() {
       <div className="flex justify-end mb-6">
         <button
           type="button"
+          onClick={openWizard}
           className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2.5 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
         >
           <Icon name="add" size={20} />
@@ -124,7 +132,17 @@ export default function ConnectionsPage() {
                   <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
                     {source.connectorType}
                   </span>
-                  <StatusBadge status={source.status === "paused" ? "stopped" : source.status as StatusType} />
+                  <div className="flex items-center gap-1.5">
+                    <StatusBadge status={source.status === "paused" ? "stopped" : source.status as StatusType} />
+                    <button
+                      type="button"
+                      onClick={() => openWizardForEdit(source.id)}
+                      className="p-1 text-on-surface-variant hover:text-primary hover:bg-primary/5 transition-colors border border-outline-variant/30"
+                      aria-label={`Edit ${source.name}`}
+                    >
+                      <Icon name="open_in_new" size={14} />
+                    </button>
+                  </div>
                 </div>
 
                 <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">
@@ -133,10 +151,10 @@ export default function ConnectionsPage() {
 
                 <div className="flex items-center justify-between text-on-surface-variant">
                   <span className="font-label text-[length:var(--text-label-sm)]">
-                    {source.transferRate}
+                    {source.transferRate ?? "—"}
                   </span>
                   <span className="font-label text-[length:var(--text-label-sm)]">
-                    {source.recordCount.toLocaleString()} records
+                    {source.recordCount?.toLocaleString() ?? "0"} records
                   </span>
                 </div>
               </div>
@@ -159,6 +177,8 @@ export default function ConnectionsPage() {
         title={previewSource?.name ?? ""}
         filterKey={previewSource?.connectorType ?? ""}
       />
+
+      <ConnectionWizardPanel open={isOpen} onClose={closeWizard} />
     </div>
   );
 }

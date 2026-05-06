@@ -20,12 +20,12 @@ interface RuntimeOption {
 
 const templates: PipelineTemplate[] = [
   {
-    id: "etl-standard",
-    name: "Standard ETL Pipeline",
+    id: "elt-standard",
+    name: "Standard ELT Pipeline",
     description:
-      "Extract data from sources, apply transformations, and load into your target warehouse. Includes deduplication, type-casting, and null-handling steps.",
+      "Extract data from sources, load into your target warehouse, then apply transformations. Includes deduplication, type-casting, and null-handling steps.",
     icon: "swap_horiz",
-    type: "ETL",
+    type: "ELT",
   },
   {
     id: "streaming-realtime",

@@ -6,12 +6,21 @@ import { useSideNavState } from "@/components/layout/app-shell";
 import { navigationItems } from "@/lib/navigation";
 import { SearchBar } from "@/components/layout/search-bar";
 import { WorkspaceSwitcher } from "@/components/layout/workspace-switcher";
-import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
+import { useSidebarCollapseStore } from "@/stores/sidebar-collapse-store";
 
 export function TopBar() {
   const pathname = usePathname();
   const { collapsed: sideNavCollapsed, hidden: sideNavHidden } = useSideNavState();
-  const pipelineSidebarCollapsed = useWorkspaceStore((s) => s.pipelineSidebarCollapsed);
+  const activeSidebarSection = pathname.startsWith("/pipelines")
+    ? "pipelines"
+    : pathname.startsWith("/models/domain-models")
+      ? "domain-models"
+      : pathname.startsWith("/models/semantic")
+        ? "semantic"
+        : null;
+  const sidebarCollapsed = useSidebarCollapseStore((s) =>
+    activeSidebarSection ? s.isCollapsed(activeSidebarSection) : false,
+  );
 
   // Find active section and page from navigation config
   const segments = pathname.split("/").filter(Boolean);
@@ -19,7 +28,7 @@ export function TopBar() {
   const activePage = activeSection?.children?.find((child) => child.href === pathname);
 
   const leftOffset = sideNavHidden
-    ? (pipelineSidebarCollapsed ? "56px" : "var(--sidenav-width)")
+    ? (sidebarCollapsed ? "56px" : "var(--sidenav-width)")
     : sideNavCollapsed
       ? "var(--sidenav-collapsed-width)"
       : "var(--sidenav-width)";

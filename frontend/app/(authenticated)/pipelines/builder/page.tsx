@@ -1,11 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { ReactFlowProvider } from "@xyflow/react";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import { useAgentChatStore } from "@/stores/agent-chat-store";
+import { useSidebarCollapseStore } from "@/stores/sidebar-collapse-store";
 import { WorkspaceTopBar } from "@/components/pipeline-workspace/workspace-topbar";
+import { PipelineTabBar } from "@/components/pipeline-workspace/pipeline-tab-bar";
+import { AddNodeSidebar } from "@/components/pipeline-workspace/add-node-sidebar";
 import { ReactFlowCanvas } from "@/components/pipeline-workspace/react-flow-canvas";
 import { ContextMenu } from "@/components/pipeline-workspace/context-menu";
 import { InspectorPanel } from "@/components/pipeline-workspace/inspector-panel";
@@ -17,6 +20,10 @@ import { OnboardingOverlay } from "@/components/pipeline-workspace/onboarding-ov
 import { NodeSidebar } from "@/components/pipeline-workspace/node-sidebar";
 import { PipelineOnboarding } from "@/components/pipelines/pipeline-onboarding";
 import { AgentChatSidebar } from "@/components/pipeline-workspace/agent-chat-sidebar";
+import { ResizablePanel } from "@/components/pipeline-workspace/resizable-panel";
+import { DynamicConfigSidebar } from "@/components/pipeline-workspace/dynamic-config-sidebar";
+import { NodeRunDrawer } from "@/components/pipeline-workspace/node-run-drawer";
+import { PANEL_CONSTRAINTS } from "@/lib/pipeline-workspace/types";
 import { Icon } from "@/components/ui/icon";
 
 /**
@@ -26,18 +33,25 @@ import { Icon } from "@/components/ui/icon";
 export default function PipelineBuilderPage() {
   const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
   const [showOnboarding, setShowOnboarding] = useState(!currentPipelineId);
+  const setCollapsed = useSidebarCollapseStore((s) => s.setCollapsed);
+
+  // Auto-collapse the pipeline sidebar when entering the builder (needs max canvas space)
+  useEffect(() => {
+    setCollapsed("pipelines", true);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleTemplateSelect = (templateId: string, runtime: string) => {
     const name =
-      templateId === "etl-standard"
-        ? "New ETL Pipeline"
+      templateId === "elt-standard"
+        ? "New ELT Pipeline"
         : "New Streaming Pipeline";
     usePipelineBuilderStore.getState().createPipeline({
       project: "Healthcare Analytics",
       name,
-      type: templateId === "etl-standard" ? "ETL" : "Streaming",
+      type: templateId === "elt-standard" ? "ELT" : "Streaming",
       version: "1.0",
-      environment: runtime === "databricks" ? "Databricks" : "Snowflake",
+      environment: "DEV",
+      runtime: runtime === "databricks" ? "databricks" : runtime === "snowflake" ? "snowflake" : "dataagentx",
     });
     setShowOnboarding(false);
   };
@@ -46,9 +60,10 @@ export default function PipelineBuilderPage() {
     usePipelineBuilderStore.getState().createPipeline({
       project: "Healthcare Analytics",
       name: "Untitled Pipeline",
-      type: "ETL",
+      type: "ELT",
       version: "1.0",
-      environment: runtime === "databricks" ? "Databricks" : "Snowflake",
+      environment: "DEV",
+      runtime: runtime === "databricks" ? "databricks" : runtime === "snowflake" ? "snowflake" : "dataagentx",
     });
     setShowOnboarding(false);
   };
@@ -63,12 +78,47 @@ export default function PipelineBuilderPage() {
 /**
  * Pipeline Workspace — Full-page visual ETL builder.
  *
- * Layout: TopBar → [Sidebar | Canvas/FileTree | Inspector] → Runner
- * Sidebar and Inspector are mutually exclusive (store enforces this).
+ * Layout: TopBar → TabBar → [Chat | Canvas + AddNodeSidebar | ConfigSidebar | NodeSidebar | Inspector] → Runner
+ * Config Sidebar shows when a node is selected.
  */
 function PipelineWorkspacePage() {
-  const { viewMode, inspectorOpen, sidebarOpen, contextMenu } = useWorkspaceStore();
+  const { viewMode, inspectorOpen, sidebarOpen, contextMenu, configSidebarOpen, addNodeSidebarOpen, panelSizes, setPanelSize } = useWorkspaceStore();
   const agentChatOpen = useAgentChatStore((s) => s.isOpen);
+  const [saveIndicator, setSaveIndicator] = useState(false);
+
+  // Auto-save workspace state to pipeline builder store (debounced 300ms)
+  useEffect(() => {
+    let timeoutId: NodeJS.Timeout | null = null;
+
+    const unsubscribe = useWorkspaceStore.subscribe((state) => {
+      if (timeoutId) clearTimeout(timeoutId);
+      timeoutId = setTimeout(() => {
+        const currentPipelineId = usePipelineBuilderStore.getState().currentPipelineId;
+        if (!currentPipelineId) return;
+
+        usePipelineBuilderStore.setState((s) => ({
+          pipelineCanvasMap: {
+            ...s.pipelineCanvasMap,
+            [currentPipelineId]: { nodes: state.nodes, connections: state.connections },
+          },
+          pipelines: s.pipelines.map((p) =>
+            p.id === currentPipelineId
+              ? { ...p, nodeCount: state.nodes.length, connectionCount: state.connections.length, lastUpdated: "Just now" }
+              : p,
+          ),
+        }));
+
+        // Show "Saved" indicator briefly
+        setSaveIndicator(true);
+        setTimeout(() => setSaveIndicator(false), 2000);
+      }, 300);
+    });
+
+    return () => {
+      unsubscribe();
+      if (timeoutId) clearTimeout(timeoutId);
+    };
+  }, []);
 
   return (
     <ReactFlowProvider>
@@ -82,11 +132,30 @@ function PipelineWorkspacePage() {
         }}
       >
         <WorkspaceTopBar />
+        {saveIndicator && (
+          <div className="absolute top-2 right-4 z-50 px-2 py-1 text-xs text-on-surface-variant bg-surface-container rounded shadow-sm animate-in fade-in duration-200">
+            ✓ Saved
+          </div>
+        )}
+        <PipelineTabBar />
         <div className="flex flex-1 overflow-hidden relative">
-          {/* Agent Chat Sidebar — left side, next to PipelineSidebar from layout */}
-          {agentChatOpen && <AgentChatSidebar />}
+          {/* Agent Chat Sidebar — left side */}
+          {agentChatOpen && (
+            <ResizablePanel
+              direction="horizontal"
+              minSize={PANEL_CONSTRAINTS.aiChat.min}
+              maxSize={PANEL_CONSTRAINTS.aiChat.max}
+              currentSize={panelSizes.aiChatWidth}
+              topOffset={0}
+              onResize={(size) => setPanelSize('aiChatWidth', size)}
+              handlePosition="end"
+              className="shrink-0 border-r border-outline-variant"
+            >
+              <AgentChatSidebar />
+            </ResizablePanel>
+          )}
 
-          {/* Main canvas or file tree view — takes remaining space */}
+          {/* Canvas area — fills remaining center space */}
           <div className="flex-1 flex flex-col overflow-hidden min-w-[400px] relative">
             {viewMode === "canvas" ? (
               <ReactFlowCanvas />
@@ -94,25 +163,70 @@ function PipelineWorkspacePage() {
               <FileTreeView />
             )}
 
-            {/* Floating Agent button — top-left of canvas */}
-            {!agentChatOpen && (
+            {/* Floating canvas action buttons */}
+            <div className="absolute top-3 left-3 z-30 flex items-center gap-1.5">
+              {/* Floating Agent button — only when chat is closed */}
+              {!agentChatOpen && (
+                <button
+                  type="button"
+                  onClick={() => useAgentChatStore.getState().toggleChat()}
+                  className="w-10 h-10 flex items-center justify-center bg-primary text-on-primary shadow-brutalist hover:opacity-90 transition-opacity"
+                  title="Agent"
+                  aria-label="Open Agent Chat"
+                >
+                  <Icon name="smart_toy" size={20} />
+                </button>
+              )}
+
+              {/* Add Node button — same size as agent button */}
               <button
                 type="button"
-                onClick={() => useAgentChatStore.getState().toggleChat()}
-                className="absolute top-3 left-3 z-30 w-10 h-10 flex items-center justify-center bg-primary text-on-primary shadow-brutalist hover:opacity-90 transition-opacity"
-                title="Agent"
-                aria-label="Open Agent Chat"
+                onClick={() => useWorkspaceStore.getState().toggleAddNodeSidebar()}
+                className="w-10 h-10 flex items-center justify-center border border-outline-variant bg-surface-container-lowest/90 shadow-brutalist hover:bg-surface-container-high transition-colors"
+                aria-label="Add node"
+                title="Add node"
               >
-                <Icon name="smart_toy" size={20} />
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <line x1="12" y1="5" x2="12" y2="19" />
+                  <line x1="5" y1="12" x2="19" y2="12" />
+                </svg>
               </button>
-            )}
+            </div>
+
+            {/* Add Node Sidebar — absolutely positioned, overlays the canvas from right */}
+            <AddNodeSidebar />
           </div>
 
-          {/* Right Panel Stack — node sidebar, inspector */}
-          {sidebarOpen && <NodeSidebar />}
-          {inspectorOpen && !sidebarOpen && <InspectorPanel />}
+          {/* Right Panel — mutually exclusive: Config Sidebar OR NodeSidebar OR Inspector */}
+          {configSidebarOpen && !sidebarOpen && !inspectorOpen && !addNodeSidebarOpen && (
+            <ResizablePanel
+              direction="horizontal"
+              minSize={PANEL_CONSTRAINTS.configSidebar.min}
+              maxSize={PANEL_CONSTRAINTS.configSidebar.max}
+              currentSize={panelSizes.configSidebarWidth}
+              topOffset={0}
+              onResize={(size) => setPanelSize('configSidebarWidth', size)}
+              handlePosition="start"
+              className="shrink-0 border-l border-outline-variant bg-surface-container-lowest"
+            >
+              <DynamicConfigSidebar />
+            </ResizablePanel>
+          )}
+          {sidebarOpen && !configSidebarOpen && !addNodeSidebarOpen && <NodeSidebar />}
+          {inspectorOpen && !sidebarOpen && !configSidebarOpen && !addNodeSidebarOpen && <InspectorPanel />}
         </div>
         <PipelineRunner />
+        <NodeRunDrawer />
         <DestinationSelector />
         <ColumnMapper />
         <OnboardingOverlay />

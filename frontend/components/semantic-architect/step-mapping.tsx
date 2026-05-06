@@ -40,6 +40,7 @@ export function StepMapping() {
       retentionPolicy: "1 year",
       accessLevel: "All Teams",
       sourceColumns: [],
+      enabled: true,
     });
     setNewEntityName("");
     setShowAddPanel(false);

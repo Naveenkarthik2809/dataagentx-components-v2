@@ -19,6 +19,7 @@ export interface ConnectorsState extends BaseStoreState<Connector> {
   sortBy: "nameAsc" | "nameDesc";
   page: number;
   pageSize: number;
+  installingIds: string[]; // IDs of connectors currently being installed
 }
 
 export interface ConnectorsActions extends BaseStoreActions<Connector> {
@@ -27,6 +28,7 @@ export interface ConnectorsActions extends BaseStoreActions<Connector> {
   setSortBy: (sort: ConnectorsState["sortBy"]) => void;
   setPage: (page: number) => void;
   setPageSize: (size: number) => void;
+  installConnector: (id: string) => Promise<void>;
 }
 
 // ── Initial State ───────────────────────────────────────────────────────────
@@ -45,6 +47,7 @@ const initialState: ConnectorsState = {
   sortBy: "nameAsc",
   page: 1,
   pageSize: 10,
+  installingIds: [],
 };
 
 // ── Store ───────────────────────────────────────────────────────────────────
@@ -120,5 +123,19 @@ export const useConnectorsStore = create<ConnectorsState & ConnectorsActions>(
     setPage: (page) => set({ page }),
 
     setPageSize: (size) => set({ pageSize: size, page: 1 }),
+
+    installConnector: async (id) => {
+      // Add to installing list
+      set((s) => ({ installingIds: [...s.installingIds, id] }));
+
+      // Simulate installation delay (5 seconds)
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+
+      // Update connector status to "installed" and remove from installing list
+      set((s) => ({
+        data: s.data.map((c) => (c.id === id ? { ...c, status: "installed" as const } : c)),
+        installingIds: s.installingIds.filter((i) => i !== id),
+      }));
+    },
   })
 );

@@ -49,7 +49,6 @@ function PipelineRectNodeComponent({
     e.stopPropagation();
     const store = useWorkspaceStore.getState();
     store.selectNode(canvasNode.id);
-    store.toggleInspector(canvasNode.id);
   };
 
   const handleContextMenu = (e: React.MouseEvent) => {
