@@ -77,6 +77,7 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         type: data.type,
         version: data.version,
         environment: data.environment,
+        runtime: data.runtime,
         status: "DRAFT",
         lastUpdated: "Just now",
         nodeCount: 1,

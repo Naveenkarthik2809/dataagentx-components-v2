@@ -6,6 +6,7 @@ import type { DataModel } from "@/lib/semantic-architect/types";
 interface SemanticModelListingCardProps {
   model: DataModel;
   onOpen: () => void;
+  showRunTime?: boolean;
 }
 
 const statusColorMap: Record<string, string> = {
@@ -14,7 +15,7 @@ const statusColorMap: Record<string, string> = {
   deprecated: "bg-error text-on-primary",
 };
 
-export function SemanticModelListingCard({ model, onOpen }: SemanticModelListingCardProps) {
+export function SemanticModelListingCard({ model, onOpen, showRunTime }: SemanticModelListingCardProps) {
   return (
     <article className="bg-surface-container-lowest border border-outline-variant/30 shadow-sm p-3 flex flex-col">
       <div className="flex items-center gap-2 mb-1">
@@ -41,6 +42,15 @@ export function SemanticModelListingCard({ model, onOpen }: SemanticModelListing
           {model.status}
         </span>
       </div>
+
+      {showRunTime && model.lastActivity && (
+        <div className="flex items-center gap-1 mt-2 text-on-surface-variant">
+          <Icon name="schedule" size={12} />
+          <span className="font-label text-[10px] uppercase tracking-widest">
+            {model.lastActivity}
+          </span>
+        </div>
+      )}
     </article>
   );
 }

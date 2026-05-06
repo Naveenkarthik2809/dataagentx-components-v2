@@ -104,7 +104,7 @@ export function WorkspaceTopBar() {
               </button>
             )}
             {isDraft && (
-              <span className="px-1.5 py-0.5 bg-tertiary-container text-on-surface font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest shrink-0">
+              <span className="px-1.5 py-0.5 bg-secondary-container text-on-secondary-container font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest shrink-0">
                 Draft
               </span>
             )}

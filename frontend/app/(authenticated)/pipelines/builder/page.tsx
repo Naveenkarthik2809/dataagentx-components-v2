@@ -50,7 +50,8 @@ export default function PipelineBuilderPage() {
       name,
       type: templateId === "elt-standard" ? "ELT" : "Streaming",
       version: "1.0",
-      environment: runtime === "databricks" ? "Databricks" : runtime === "snowflake" ? "Snowflake" : "DataAgentX",
+      environment: "DEV",
+      runtime: runtime === "databricks" ? "databricks" : runtime === "snowflake" ? "snowflake" : "dataagentx",
     });
     setShowOnboarding(false);
   };
@@ -61,7 +62,8 @@ export default function PipelineBuilderPage() {
       name: "Untitled Pipeline",
       type: "ELT",
       version: "1.0",
-      environment: runtime === "databricks" ? "Databricks" : runtime === "snowflake" ? "Snowflake" : "DataAgentX",
+      environment: "DEV",
+      runtime: runtime === "databricks" ? "databricks" : runtime === "snowflake" ? "snowflake" : "dataagentx",
     });
     setShowOnboarding(false);
   };
@@ -161,42 +163,45 @@ function PipelineWorkspacePage() {
               <FileTreeView />
             )}
 
-            {/* Add Node floating button — always visible on canvas */}
-            <button
-              type="button"
-              onClick={() => useWorkspaceStore.getState().toggleAddNodeSidebar()}
-              className="absolute top-3 left-3 z-30 flex items-center justify-center w-8 h-8 rounded border border-outline-variant bg-surface-container-lowest/90 shadow-brutalist hover:bg-surface-container-high transition-colors"
-              aria-label="Add node"
-              title="Add node"
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <line x1="12" y1="5" x2="12" y2="19" />
-                <line x1="5" y1="12" x2="19" y2="12" />
-              </svg>
-            </button>
+            {/* Floating canvas action buttons */}
+            <div className="absolute top-3 left-3 z-30 flex items-center gap-1.5">
+              {/* Floating Agent button — only when chat is closed */}
+              {!agentChatOpen && (
+                <button
+                  type="button"
+                  onClick={() => useAgentChatStore.getState().toggleChat()}
+                  className="w-10 h-10 flex items-center justify-center bg-primary text-on-primary shadow-brutalist hover:opacity-90 transition-opacity"
+                  title="Agent"
+                  aria-label="Open Agent Chat"
+                >
+                  <Icon name="smart_toy" size={20} />
+                </button>
+              )}
 
-            {/* Floating Agent button — next to Add Node button, only when chat is closed */}
-            {!agentChatOpen && (
+              {/* Add Node button — same size as agent button */}
               <button
                 type="button"
-                onClick={() => useAgentChatStore.getState().toggleChat()}
-                className="absolute top-3 left-14 z-30 w-10 h-10 flex items-center justify-center bg-primary text-on-primary shadow-brutalist hover:opacity-90 transition-opacity"
-                title="Agent"
-                aria-label="Open Agent Chat"
+                onClick={() => useWorkspaceStore.getState().toggleAddNodeSidebar()}
+                className="w-10 h-10 flex items-center justify-center border border-outline-variant bg-surface-container-lowest/90 shadow-brutalist hover:bg-surface-container-high transition-colors"
+                aria-label="Add node"
+                title="Add node"
               >
-                <Icon name="smart_toy" size={20} />
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <line x1="12" y1="5" x2="12" y2="19" />
+                  <line x1="5" y1="12" x2="19" y2="12" />
+                </svg>
               </button>
-            )}
+            </div>
 
             {/* Add Node Sidebar — absolutely positioned, overlays the canvas from right */}
             <AddNodeSidebar />

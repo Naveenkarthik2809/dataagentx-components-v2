@@ -378,6 +378,7 @@ export interface PipelineListItem {
   type: "ETL" | "ELT" | "Ingestion" | "Transformation" | "Streaming";
   version: string;
   environment: "DEV" | "STAGING" | "PROD";
+  runtime?: "databricks" | "snowflake" | "dataagentx";
   status: "DRAFT" | "ACTIVE" | "DEPRECATED";
   lastUpdated: string;
   nodeCount: number;
@@ -390,6 +391,7 @@ export interface CreatePipelineFormData {
   type: PipelineListItem["type"];
   version: string;
   environment: PipelineListItem["environment"];
+  runtime?: PipelineListItem["runtime"];
 }
 
 // ── Connector & Semantic Model Definitions ──────────────────────────────────
