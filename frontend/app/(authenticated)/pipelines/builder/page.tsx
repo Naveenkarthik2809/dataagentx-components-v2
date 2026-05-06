@@ -6,6 +6,8 @@ import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import { useAgentChatStore } from "@/stores/agent-chat-store";
 import { WorkspaceTopBar } from "@/components/pipeline-workspace/workspace-topbar";
+import { PipelineTabBar } from "@/components/pipeline-workspace/pipeline-tab-bar";
+import { AddNodeSidebar } from "@/components/pipeline-workspace/add-node-sidebar";
 import { ReactFlowCanvas } from "@/components/pipeline-workspace/react-flow-canvas";
 import { ContextMenu } from "@/components/pipeline-workspace/context-menu";
 import { InspectorPanel } from "@/components/pipeline-workspace/inspector-panel";
@@ -17,6 +19,10 @@ import { OnboardingOverlay } from "@/components/pipeline-workspace/onboarding-ov
 import { NodeSidebar } from "@/components/pipeline-workspace/node-sidebar";
 import { PipelineOnboarding } from "@/components/pipelines/pipeline-onboarding";
 import { AgentChatSidebar } from "@/components/pipeline-workspace/agent-chat-sidebar";
+import { ResizablePanel } from "@/components/pipeline-workspace/resizable-panel";
+import { DynamicConfigSidebar } from "@/components/pipeline-workspace/dynamic-config-sidebar";
+import { NodeRunDrawer } from "@/components/pipeline-workspace/node-run-drawer";
+import { PANEL_CONSTRAINTS } from "@/lib/pipeline-workspace/types";
 import { Icon } from "@/components/ui/icon";
 
 /**
@@ -63,11 +69,11 @@ export default function PipelineBuilderPage() {
 /**
  * Pipeline Workspace — Full-page visual ETL builder.
  *
- * Layout: TopBar → [Sidebar | Canvas/FileTree | Inspector] → Runner
- * Sidebar and Inspector are mutually exclusive (store enforces this).
+ * Layout: TopBar → TabBar → [Chat | Canvas + AddNodeSidebar | ConfigSidebar | NodeSidebar | Inspector] → Runner
+ * Config Sidebar shows when a node is selected.
  */
 function PipelineWorkspacePage() {
-  const { viewMode, inspectorOpen, sidebarOpen, contextMenu } = useWorkspaceStore();
+  const { viewMode, inspectorOpen, sidebarOpen, contextMenu, configSidebarOpen, addNodeSidebarOpen, panelSizes, setPanelSize } = useWorkspaceStore();
   const agentChatOpen = useAgentChatStore((s) => s.isOpen);
 
   return (
@@ -82,11 +88,25 @@ function PipelineWorkspacePage() {
         }}
       >
         <WorkspaceTopBar />
+        <PipelineTabBar />
         <div className="flex flex-1 overflow-hidden relative">
-          {/* Agent Chat Sidebar — left side, next to PipelineSidebar from layout */}
-          {agentChatOpen && <AgentChatSidebar />}
+          {/* Agent Chat Sidebar — left side */}
+          {agentChatOpen && (
+            <ResizablePanel
+              direction="horizontal"
+              minSize={PANEL_CONSTRAINTS.aiChat.min}
+              maxSize={PANEL_CONSTRAINTS.aiChat.max}
+              currentSize={panelSizes.aiChatWidth}
+              topOffset={0}
+              onResize={(size) => setPanelSize('aiChatWidth', size)}
+              handlePosition="end"
+              className="shrink-0 border-r border-outline-variant"
+            >
+              <AgentChatSidebar />
+            </ResizablePanel>
+          )}
 
-          {/* Main canvas or file tree view — takes remaining space */}
+          {/* Canvas area — fills remaining center space */}
           <div className="flex-1 flex flex-col overflow-hidden min-w-[400px] relative">
             {viewMode === "canvas" ? (
               <ReactFlowCanvas />
@@ -106,13 +126,31 @@ function PipelineWorkspacePage() {
                 <Icon name="smart_toy" size={20} />
               </button>
             )}
+
+            {/* Add Node Sidebar — absolutely positioned, overlays the canvas from right */}
+            <AddNodeSidebar />
           </div>
 
-          {/* Right Panel Stack — node sidebar, inspector */}
-          {sidebarOpen && <NodeSidebar />}
-          {inspectorOpen && !sidebarOpen && <InspectorPanel />}
+          {/* Right Panel — mutually exclusive: Config Sidebar OR NodeSidebar OR Inspector */}
+          {configSidebarOpen && !sidebarOpen && !inspectorOpen && !addNodeSidebarOpen && (
+            <ResizablePanel
+              direction="horizontal"
+              minSize={PANEL_CONSTRAINTS.configSidebar.min}
+              maxSize={PANEL_CONSTRAINTS.configSidebar.max}
+              currentSize={panelSizes.configSidebarWidth}
+              topOffset={0}
+              onResize={(size) => setPanelSize('configSidebarWidth', size)}
+              handlePosition="start"
+              className="shrink-0 border-l border-outline-variant bg-surface-container-lowest"
+            >
+              <DynamicConfigSidebar />
+            </ResizablePanel>
+          )}
+          {sidebarOpen && !configSidebarOpen && !addNodeSidebarOpen && <NodeSidebar />}
+          {inspectorOpen && !sidebarOpen && !configSidebarOpen && !addNodeSidebarOpen && <InspectorPanel />}
         </div>
         <PipelineRunner />
+        <NodeRunDrawer />
         <DestinationSelector />
         <ColumnMapper />
         <OnboardingOverlay />

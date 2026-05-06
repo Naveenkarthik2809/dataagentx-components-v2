@@ -2,27 +2,15 @@
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
+import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
-import type { ViewMode, SidebarTab, RuntimeEnvironment } from "@/lib/pipeline-workspace/types";
+import type { ViewMode, RuntimeEnvironment } from "@/lib/pipeline-workspace/types";
 import { RUNTIME_CONFIGS } from "@/lib/pipeline-workspace/types";
 
-/** Toolbar items — clicking opens the respective sidebar tab */
-const toolbarItems: { icon: string; label: string; sidebarTab: SidebarTab; iconColor?: string }[] = [
-  { icon: "swap_horiz", label: "Source / Target", sidebarTab: "source-target" },
-  { icon: "transform", label: "Transform", sidebarTab: "transform" },
-  { icon: "circle", label: "Prepare", sidebarTab: "prepare", iconColor: "text-purple-600" },
-  { icon: "favorite", label: "Join / Parse", sidebarTab: "join", iconColor: "text-purple-600" },
-  { icon: "account_tree", label: "Logic", sidebarTab: "logic", iconColor: "text-blue-600" },
-  { icon: "gavel", label: "Rules", sidebarTab: "rules", iconColor: "text-amber-600" },
-  { icon: "warning", label: "Report", sidebarTab: "report", iconColor: "text-orange-600" },
-  { icon: "view_in_ar", label: "Semantic Models", sidebarTab: "semantic-models" },
-  { icon: "account_tree", label: "Domain Models", sidebarTab: "domain-models" },
-  { icon: "pentagon", label: "Custom", sidebarTab: "custom", iconColor: "text-pink-600" },
-];
-
 export function WorkspaceTopBar() {
+  const router = useRouter();
   const {
     pipelineName, setPipelineName, isDraft,
     viewMode, setViewMode,
@@ -81,13 +69,21 @@ export function WorkspaceTopBar() {
   );
 
   const handleNameSubmit = () => {
-    if (editValue.trim()) setPipelineName(editValue.trim());
+    if (editValue.trim()) {
+      setPipelineName(editValue.trim());
+      // Sync with active tab label in pipeline builder store
+      const { tabs } = usePipelineBuilderStore.getState();
+      const activeTab = tabs.find((t) => t.isActive);
+      if (activeTab) {
+        usePipelineBuilderStore.setState((s) => ({
+          tabs: s.tabs.map((t) =>
+            t.isActive ? { ...t, label: editValue.trim() } : t
+          ),
+        }));
+      }
+    }
     setEditing(false);
   };
-
-  const handleToolbarClick = useCallback((tab: SidebarTab) => {
-    setSidebarTab(tab);
-  }, [setSidebarTab]);
 
   const selectedCount = selectedNodeIds.size;
 
@@ -100,7 +96,10 @@ export function WorkspaceTopBar() {
           {/* Back to Pipelines */}
           <button
             type="button"
-            onClick={() => usePipelineBuilderStore.getState().closePipeline()}
+            onClick={() => {
+              router.push("/pipelines/dashboard");
+              usePipelineBuilderStore.getState().closePipeline();
+            }}
             className="p-1 md:p-1.5 text-on-surface-variant hover:text-primary transition-colors shrink-0"
             aria-label="Back to Pipelines"
           >
@@ -141,9 +140,11 @@ export function WorkspaceTopBar() {
               <button
                 type="button"
                 onClick={() => { setEditValue(pipelineName); setEditing(true); }}
-                className="font-headline text-sm md:text-[length:var(--text-title-md)] text-on-surface hover:text-primary transition-colors truncate max-w-[120px] md:max-w-none"
+                className="group flex items-center gap-1.5 font-headline text-sm md:text-[length:var(--text-title-md)] text-on-surface hover:text-primary transition-colors truncate max-w-[120px] md:max-w-none border-b border-dashed border-transparent hover:border-on-surface-variant"
+                title="Click to rename"
               >
                 {pipelineName}
+                <Icon name="edit" size={14} className="opacity-0 group-hover:opacity-60 transition-opacity shrink-0" />
               </button>
             )}
             {isDraft && (
@@ -250,50 +251,6 @@ export function WorkspaceTopBar() {
             <span className="hidden sm:inline">Publish</span>
           </button>
         </div>
-      </div>
-
-      {/* ── Row 2: Node-type toolbar (horizontally scrollable) ─────────── */}
-      <div className="h-9 md:h-10 lg:h-12 flex items-center border-b border-outline-variant bg-surface-container-low">
-        <div className="flex items-center gap-1 md:gap-1.5 lg:gap-2 px-2 md:px-4 lg:px-6 overflow-x-auto scrollbar-none">
-          {toolbarItems.map((item) => (
-            <button
-              key={item.sidebarTab}
-              type="button"
-              onClick={() => handleToolbarClick(item.sidebarTab)}
-              className={`flex items-center gap-1 md:gap-1.5 px-2 py-0.5 md:px-3 md:py-1 lg:px-3.5 lg:py-1.5 border border-outline-variant font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors whitespace-nowrap shrink-0 ${
-                sidebarOpen && sidebarTab === item.sidebarTab
-                  ? "bg-primary text-on-primary"
-                  : "bg-surface-container-lowest text-on-surface-variant hover:text-primary hover:border-primary"
-              }`}
-            >
-              <Icon name={item.icon} size={14} className={item.iconColor} />
-              {item.label}
-            </button>
-          ))}
-
-          {/* Browse button */}
-          <button
-            type="button"
-            onClick={() => setSidebarTab("browse")}
-            className={`flex items-center gap-1 md:gap-1.5 px-2 py-0.5 md:px-3 md:py-1 lg:px-3.5 lg:py-1.5 font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors whitespace-nowrap shrink-0 ${
-              sidebarOpen && sidebarTab === "browse"
-                ? "bg-primary text-on-primary"
-                : "bg-primary text-on-primary hover:opacity-90"
-            }`}
-          >
-            <Icon name="add" size={14} />
-            Browse
-          </button>
-        </div>
-
-        {/* Settings gear (right-aligned) */}
-        <button
-          type="button"
-          className="ml-auto p-1 md:p-1.5 mr-2 md:mr-4 text-on-surface-variant hover:text-on-surface transition-colors shrink-0"
-          aria-label="Workspace settings"
-        >
-          <Icon name="settings" size={18} />
-        </button>
       </div>
 
       {/* Toast — portal to body so it's above everything */}

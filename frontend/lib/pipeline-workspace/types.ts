@@ -8,6 +8,7 @@ export type NodeType =
   | "source"
   | "source-table"
   | "transform"
+  | "transform-pipeline"
   | "model"
   | "virtual-object"
   | "test"
@@ -15,7 +16,21 @@ export type NodeType =
   | "exposure"
   | "semantic-model"
   | "domain-model"
-  | "start";
+  | "start"
+  | "ddl"
+  | "transaction"
+  | "join"
+  | "merge"
+  | "filter"
+  | "aggregate"
+  | "logic"
+  | "rules"
+  | "import"
+  | "custom";
+
+export type DdlSubtype = "create-table" | "alter-table" | "drop-table";
+
+export type TransactionSubtype = "begin" | "commit" | "rollback";
 
 export type TransformSubtype =
   | "deduplication"
@@ -430,3 +445,97 @@ export interface SchemaColumn {
   name: string;
   dataType: string;
 }
+
+// ── Config Schema (Dynamic Config Sidebar) ──────────────────────────────────
+
+export type ConfigFieldType =
+  | "text"
+  | "number"
+  | "select"
+  | "multi-select"
+  | "boolean"
+  | "textarea"
+  | "column-definition-list";
+
+export interface ConfigFieldValidation {
+  required?: boolean;
+  minLength?: number;
+  maxLength?: number;
+  pattern?: string;
+  custom?: string;
+}
+
+export interface ConditionalVisibility {
+  field: string;
+  operator: "eq" | "neq" | "in" | "notIn";
+  value: unknown;
+}
+
+export interface ConfigField {
+  name: string;
+  type: ConfigFieldType;
+  label: string;
+  description?: string;
+  defaultValue?: unknown;
+  options?: Array<{ label: string; value: string }>;
+  validation?: ConfigFieldValidation;
+  visibleWhen?: ConditionalVisibility;
+  order: number;
+}
+
+export interface NodeConfigSchema {
+  nodeType: string;
+  label: string;
+  fields: ConfigField[];
+}
+
+// ── Node Card & Category (Add Node Sidebar) ─────────────────────────────────
+
+export interface NodeCardMeta {
+  nodeType: string;
+  label: string;
+  description: string;
+  icon: string;
+  defaultConfig: Record<string, unknown>;
+}
+
+export interface NodeCategory {
+  id: string;
+  label: string;
+  cards: NodeCardMeta[];
+}
+
+// ── Pipeline Tabs ───────────────────────────────────────────────────────────
+
+export interface PipelineTab {
+  id: string;
+  label: string;
+  pipelineId: string | null;
+  isActive: boolean;
+  isDirty: boolean;
+}
+
+// ── Node Run Result ─────────────────────────────────────────────────────────
+
+export interface NodeRunResult {
+  columns: string[];
+  rows: Record<string, unknown>[];
+  rowCount: number;
+  executionTimeMs: number;
+  error?: string;
+}
+
+// ── Panel Sizes & Constraints ───────────────────────────────────────────────
+
+export interface PanelSizes {
+  aiChatWidth: number;
+  configSidebarWidth: number;
+  nodeRunDrawerHeight: number;
+}
+
+export const PANEL_CONSTRAINTS = {
+  aiChat: { min: 240, max: 480 },
+  configSidebar: { min: 280, max: 520 },
+  nodeRunDrawer: { min: 150, max: 600 },
+  topBarHeight: 48,
+} as const;

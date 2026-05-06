@@ -13,6 +13,7 @@ const NODE_TYPE_MAP: Record<NodeType, string> = {
   source: "pipelineSource",
   "source-table": "pipelineSourceTable",
   transform: "pipelineTransform",
+  "transform-pipeline": "pipelineTransform",
   model: "pipelineModel",
   "virtual-object": "pipelineVirtualObject",
   test: "pipelineTest",
@@ -21,6 +22,16 @@ const NODE_TYPE_MAP: Record<NodeType, string> = {
   "semantic-model": "pipelineSemanticModel",
   "domain-model": "pipelineDomainModel",
   start: "pipelineStart",
+  join: "pipelineTransform",
+  merge: "pipelineTransform",
+  filter: "pipelineTransform",
+  aggregate: "pipelineTransform",
+  logic: "pipelineTransform",
+  rules: "pipelineTransform",
+  ddl: "pipelineTransform",
+  transaction: "pipelineTransform",
+  import: "pipelineTransform",
+  custom: "pipelineTransform",
 };
 
 // ── CanvasNode[] → React Flow Node[] ────────────────────────────────────────

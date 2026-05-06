@@ -80,6 +80,7 @@ export function ReactFlowCanvas() {
   const updateNodePosition = useWorkspaceStore((s) => s.updateNodePosition);
   const selectNode = useWorkspaceStore((s) => s.selectNode);
   const deselectAll = useWorkspaceStore((s) => s.deselectAll);
+  const toggleAddNodeSidebar = useWorkspaceStore((s) => s.toggleAddNodeSidebar);
 
   // Convert store state to React Flow format
   const flowNodes = useMemo(() => canvasNodesToFlowNodes(nodes), [nodes]);
@@ -209,7 +210,30 @@ export function ReactFlowCanvas() {
   // ── Render ───────────────────────────────────────────────────────────────
 
   return (
-    <div className="flex-1 h-full w-full" role="application" aria-label="Pipeline canvas">
+    <div className="flex-1 h-full w-full relative" role="application" aria-label="Pipeline canvas">
+      {/* Add Node floating button */}
+      <button
+        type="button"
+        onClick={toggleAddNodeSidebar}
+        className="absolute top-3 left-3 z-10 flex items-center justify-center w-8 h-8 rounded border border-outline-variant bg-surface-container-lowest/90 shadow-brutalist hover:bg-surface-container-high transition-colors"
+        aria-label="Add node"
+        title="Add node"
+      >
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <line x1="12" y1="5" x2="12" y2="19" />
+          <line x1="5" y1="12" x2="19" y2="12" />
+        </svg>
+      </button>
       <ReactFlow
         nodes={flowNodes}
         edges={flowEdges}

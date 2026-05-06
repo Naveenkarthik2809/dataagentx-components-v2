@@ -7,6 +7,7 @@ import { create } from "zustand";
 import type {
   PipelineListItem,
   CreatePipelineFormData,
+  PipelineTab,
   CanvasNode,
   CanvasConnection,
 } from "@/lib/pipeline-workspace/types";
@@ -16,12 +17,21 @@ import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 
 // ── Interfaces ──────────────────────────────────────────────────────────────
 
+const DEFAULT_TAB: PipelineTab = {
+  id: "tab-1",
+  label: "Untitled Pipeline",
+  pipelineId: null,
+  isActive: true,
+  isDirty: false,
+};
+
 interface PipelineBuilderState {
   pipelines: PipelineListItem[];
   currentPipelineId: string | null;
   loading: boolean;
   error: string | null;
   pipelineCanvasMap: Record<string, { nodes: CanvasNode[]; connections: CanvasConnection[] }>;
+  tabs: PipelineTab[];
 }
 
 interface PipelineBuilderActions {
@@ -31,6 +41,10 @@ interface PipelineBuilderActions {
   openPipeline: (id: string) => void;
   closePipeline: () => void;
   syncCanvasState: () => void;
+  addTab: () => void;
+  closeTab: (tabId: string) => void;
+  switchTab: (tabId: string) => void;
+  reorderTabs: (fromIndex: number, toIndex: number) => void;
 }
 
 // ── Store ───────────────────────────────────────────────────────────────────
@@ -45,6 +59,7 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
     pipelineCanvasMap: {
       "pl-1": { nodes: defaultNodes, connections: defaultConnections },
     },
+    tabs: [{ ...DEFAULT_TAB }],
 
     // ── Actions ───────────────────────────────────────────────────────────
 
@@ -180,6 +195,162 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
             : p,
         ),
       }));
+    },
+
+    // ── Tab Management Actions ────────────────────────────────────────────
+
+    addTab: () => {
+      const newTab: PipelineTab = {
+        id: `tab-${Date.now()}`,
+        label: "Untitled Pipeline",
+        pipelineId: null,
+        isActive: true,
+        isDirty: false,
+      };
+
+      // Save current active tab's canvas state before switching
+      const { tabs } = get();
+      const currentTab = tabs.find((t) => t.isActive);
+      if (currentTab) {
+        const ws = useWorkspaceStore.getState();
+        const canvasKey = currentTab.pipelineId || currentTab.id;
+        set((s) => ({
+          pipelineCanvasMap: {
+            ...s.pipelineCanvasMap,
+            [canvasKey]: { nodes: ws.nodes, connections: ws.connections },
+          },
+        }));
+      }
+
+      set((s) => ({
+        tabs: [
+          ...s.tabs.map((t) => ({ ...t, isActive: false })),
+          newTab,
+        ],
+      }));
+
+      // Load empty canvas for the new tab
+      useWorkspaceStore.setState({
+        nodes: [],
+        connections: [],
+        pipelineName: "Untitled Pipeline",
+      });
+    },
+
+    closeTab: (tabId) => {
+      const { tabs } = get();
+
+      if (tabs.length === 1) {
+        // Closing the last tab — create a new default tab
+        const newDefault: PipelineTab = {
+          id: `tab-${Date.now()}`,
+          label: "Untitled Pipeline",
+          pipelineId: null,
+          isActive: true,
+          isDirty: false,
+        };
+
+        set((s) => {
+          const closedTab = s.tabs[0];
+          const canvasKey = closedTab.pipelineId || closedTab.id;
+          const { [canvasKey]: _, ...restCanvasMap } = s.pipelineCanvasMap;
+          return {
+            tabs: [newDefault],
+            pipelineCanvasMap: restCanvasMap,
+          };
+        });
+
+        // Load empty canvas for the new default tab
+        useWorkspaceStore.setState({
+          nodes: [],
+          connections: [],
+          pipelineName: "Untitled Pipeline",
+        });
+        return;
+      }
+
+      const closedTabIndex = tabs.findIndex((t) => t.id === tabId);
+      const closedTab = tabs[closedTabIndex];
+      const remainingTabs = tabs.filter((t) => t.id !== tabId);
+
+      // If the closed tab was active, activate the adjacent tab
+      let updatedTabs = remainingTabs;
+      if (closedTab.isActive) {
+        // Prefer the tab to the right, fall back to the left
+        const newActiveIndex = Math.min(closedTabIndex, remainingTabs.length - 1);
+        updatedTabs = remainingTabs.map((t, i) => ({
+          ...t,
+          isActive: i === newActiveIndex,
+        }));
+
+        // Load the newly active tab's canvas state
+        const newActiveTab = updatedTabs[newActiveIndex];
+        const canvasKey = newActiveTab.pipelineId || newActiveTab.id;
+        const canvasState = get().pipelineCanvasMap[canvasKey];
+
+        useWorkspaceStore.setState({
+          nodes: canvasState?.nodes ?? [],
+          connections: canvasState?.connections ?? [],
+          pipelineName: newActiveTab.label,
+        });
+      }
+
+      // Remove closed tab's canvas state from the map
+      const closedCanvasKey = closedTab.pipelineId || closedTab.id;
+      set((s) => {
+        const { [closedCanvasKey]: _, ...restCanvasMap } = s.pipelineCanvasMap;
+        return {
+          tabs: updatedTabs,
+          pipelineCanvasMap: restCanvasMap,
+        };
+      });
+    },
+
+    switchTab: (tabId) => {
+      const { tabs } = get();
+      const currentTab = tabs.find((t) => t.isActive);
+      const targetTab = tabs.find((t) => t.id === tabId);
+
+      if (!targetTab || targetTab.isActive) return;
+
+      // Save current active tab's canvas state
+      if (currentTab) {
+        const ws = useWorkspaceStore.getState();
+        const canvasKey = currentTab.pipelineId || currentTab.id;
+        set((s) => ({
+          pipelineCanvasMap: {
+            ...s.pipelineCanvasMap,
+            [canvasKey]: { nodes: ws.nodes, connections: ws.connections },
+          },
+        }));
+      }
+
+      // Update active tab
+      set((s) => ({
+        tabs: s.tabs.map((t) => ({
+          ...t,
+          isActive: t.id === tabId,
+        })),
+      }));
+
+      // Load target tab's canvas state
+      const canvasKey = targetTab.pipelineId || targetTab.id;
+      const canvasState = get().pipelineCanvasMap[canvasKey];
+
+      useWorkspaceStore.setState({
+        nodes: canvasState?.nodes ?? [],
+        connections: canvasState?.connections ?? [],
+        pipelineName: targetTab.label,
+      });
+    },
+
+    reorderTabs: (fromIndex, toIndex) => {
+      set((s) => {
+        const newTabs = [...s.tabs];
+        const [movedTab] = newTabs.splice(fromIndex, 1);
+        newTabs.splice(toIndex, 0, movedTab);
+        return { tabs: newTabs };
+      });
     },
   }),
 );
