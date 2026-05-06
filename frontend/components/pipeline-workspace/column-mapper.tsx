@@ -9,8 +9,8 @@ import {
   ModalPrimaryButton,
 } from "./workspace-modal";
 
-/** Available destination columns the user can pick from */
-const destinationColumns = [
+/** Fallback destination columns if none provided dynamically */
+const fallbackDestinationColumns = [
   { name: "customer_id", type: "INTEGER" },
   { name: "name", type: "VARCHAR(128)" },
   { name: "email_hash", type: "VARCHAR(64)" },
@@ -25,8 +25,14 @@ export function ColumnMapper() {
   const {
     columnMapperOpen, setColumnMapperOpen,
     columnMappings, setColumnMappings,
+    columnMapperDestinations,
     loadType, setLoadType,
   } = useWorkspaceStore();
+
+  // Use dynamic destinations if provided, otherwise fallback
+  const destinationColumns = columnMapperDestinations.length > 0
+    ? columnMapperDestinations
+    : fallbackDestinationColumns;
 
   // Local draft state so changes only apply on "Apply"
   const [draft, setDraft] = useState(columnMappings);

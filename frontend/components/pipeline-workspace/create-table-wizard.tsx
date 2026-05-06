@@ -71,10 +71,12 @@ export function CreateTableWizard({
   const clusteringKeys = (currentConfig.clusteringKeys as string) ?? "";
   const ifNotExists = (currentConfig.ifNotExists as boolean) ?? true;
 
-  // Target & Mapping state (Stage 2)
-  const [targetSchema, setTargetSchema] = useState<string>("");
-  const [targetTable, setTargetTable] = useState<string>("");
-  const [mappedCount, setMappedCount] = useState<number>(0);
+  // Derive mapped count from workspace store column mappings
+  const columnMappings = useWorkspaceStore((s) => s.columnMappings);
+  const mappedCount = useMemo(
+    () => columnMappings.filter((m) => m.mapped).length,
+    [columnMappings],
+  );
 
   // ── Upstream source-table detection ─────────────────────────────────────────
 
@@ -246,30 +248,6 @@ export function CreateTableWizard({
     }
   }, [database, effectiveDatabase]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Target stage: lock database to current environment's first DB from schema tree
-  const targetEffectiveDatabase = useMemo(() => {
-    const tree = getRuntimeSchemaTree(runtimeEnvironment);
-    return tree.databases.length > 0 ? tree.databases[0].name : "";
-  }, [runtimeEnvironment]);
-
-  // Target stage: get schemas for the locked database
-  const targetSchemaOptions = useMemo(() => {
-    const tree = getRuntimeSchemaTree(runtimeEnvironment);
-    const db = tree.databases.find((d) => d.name === targetEffectiveDatabase);
-    if (!db) return [];
-    return db.schemas.map((s) => ({ label: s.name, value: s.name }));
-  }, [runtimeEnvironment, targetEffectiveDatabase]);
-
-  const targetTableOptions = useMemo(() => {
-    if (!targetEffectiveDatabase || !targetSchema) return [];
-    return getRuntimeTables(runtimeEnvironment, targetEffectiveDatabase, targetSchema);
-  }, [runtimeEnvironment, targetEffectiveDatabase, targetSchema]);
-
-  const targetColumns = useMemo(() => {
-    if (!targetEffectiveDatabase || !targetSchema || !targetTable) return [];
-    return getRuntimeTableColumns(runtimeEnvironment, targetEffectiveDatabase, targetSchema, targetTable);
-  }, [runtimeEnvironment, targetEffectiveDatabase, targetSchema, targetTable]);
-
   // ── Handlers ────────────────────────────────────────────────────────────────
 
   const handleModeChange = useCallback(
@@ -351,9 +329,62 @@ export function CreateTableWizard({
     onFieldChange("createTableColumns", updated);
   }, [columns, onFieldChange]);
 
+  // Source tables with columns from upstream source node(s)
+  const sourceTablesWithColumns = useMemo(() => {
+    const result: Array<{ tableName: string; columns: Array<{ name: string; type: string }> }> = [];
+    for (const sourceNode of upstreamSourceNodes) {
+      const selectedTableIds = (sourceNode.config.selectedTables as string[] | undefined) ?? [];
+      const selectedColumnsMap = (sourceNode.config.selectedColumns as Record<string, string[]> | undefined) ?? {};
+      for (const db of mockSchemaTree) {
+        for (const sch of db.schemas) {
+          for (const table of sch.tables) {
+            if (selectedTableIds.includes(table.id)) {
+              const colIds = selectedColumnsMap[table.id] ?? table.columns.map((c) => c.id);
+              const cols = table.columns
+                .filter((c) => colIds.includes(c.id))
+                .map((c) => ({ name: c.name, type: c.type }));
+              result.push({ tableName: table.name, columns: cols });
+            }
+          }
+        }
+      }
+    }
+    return result;
+  }, [upstreamSourceNodes]);
+
   const handleMapColumns = useCallback(() => {
-    setColumnMapperOpen(true);
-  }, [setColumnMapperOpen]);
+    // Source columns = all columns from upstream source tables
+    const sourceColumns: Array<{ name: string; type: string }> = [];
+    for (const table of sourceTablesWithColumns) {
+      for (const col of table.columns) {
+        sourceColumns.push({ name: `${table.tableName}.${col.name}`, type: col.type });
+      }
+    }
+
+    // Target columns = this node's columns (from Stage 1)
+    // Build mappings: source → target
+    const newMappings = sourceColumns.map((srcCol) => {
+      const existing = useWorkspaceStore.getState().columnMappings.find(
+        (m) => m.sourceColumn === srcCol.name,
+      );
+      // Try to auto-match by column name (without table prefix)
+      const srcColName = srcCol.name.split(".").pop() ?? srcCol.name;
+      const matchedTarget = columns.find(
+        (c) => c.name.toLowerCase() === srcColName.toLowerCase(),
+      );
+      return {
+        sourceColumn: srcCol.name,
+        sourceType: srcCol.type,
+        destinationColumn: existing?.destinationColumn ?? matchedTarget?.name ?? "",
+        destinationType: existing?.destinationType ?? matchedTarget?.type ?? "",
+        mapped: existing?.mapped ?? false,
+      };
+    });
+    useWorkspaceStore.getState().setColumnMappings(newMappings);
+    // Pass target columns (this node's columns) as destination options
+    const destinations = columns.map((c) => ({ name: c.name, type: c.type }));
+    setColumnMapperOpen(true, destinations);
+  }, [sourceTablesWithColumns, columns, setColumnMapperOpen]);
 
   const addUserCreatedTable = useWorkspaceStore((s) => s.addUserCreatedTable);
 
@@ -372,6 +403,10 @@ export function CreateTableWizard({
 
   const handleSave = useCallback(() => {
     onFieldChange("createTableWizardStage", currentStage);
+    // Save column mappings from workspace store
+    const currentMappings = useWorkspaceStore.getState().columnMappings;
+    onFieldChange("columnMappings", currentMappings.filter((m) => m.mapped));
+    onFieldChange("mappedColumnCount", currentMappings.filter((m) => m.mapped).length);
     deselectAll();
   }, [onFieldChange, currentStage, deselectAll]);
 
@@ -653,120 +688,77 @@ export function CreateTableWizard({
 
   const renderStage2 = () => (
     <div className="space-y-4">
-      {/* Target Database — locked to current environment */}
+      {/* Source Tables */}
       <div className="space-y-1">
         <label className="block text-xs font-medium text-gray-700">
-          Target Database
+          Source Tables
         </label>
-        <input
-          type="text"
-          value={targetEffectiveDatabase}
-          disabled
-          className="w-full rounded border border-gray-300 bg-gray-100 px-3 py-2 text-sm text-gray-700 cursor-not-allowed"
-        />
-      </div>
-
-      {/* Target Schema — dynamic based on locked database */}
-      <div className="space-y-1">
-        <label className="block text-xs font-medium text-gray-700">
-          Target Schema
-        </label>
-        <select
-          value={targetSchema}
-          onChange={(e) => {
-            setTargetSchema(e.target.value);
-            setTargetTable("");
-          }}
-          className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-        >
-          <option value="">Select Schema...</option>
-          {targetSchemaOptions.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {/* Target Table — dynamic based on schema selection */}
-      <div className="space-y-1">
-        <label className="block text-xs font-medium text-gray-700">
-          Target Table
-        </label>
-        <select
-          value={targetTable}
-          onChange={(e) => setTargetTable(e.target.value)}
-          disabled={!targetSchema}
-          className={`w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 ${!targetSchema ? "opacity-60 cursor-not-allowed bg-gray-100" : ""}`}
-        >
-          <option value="">Select Table...</option>
-          {targetTableOptions.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {/* Source Columns (from Stage 1) */}
-      <div className="space-y-1">
-        <label className="block text-xs font-medium text-gray-700">
-          Source Columns (from Create Table)
-        </label>
-        <div className="border border-gray-200 rounded overflow-hidden">
-          {columns.length === 0 ? (
+        <div className="border border-gray-200 rounded overflow-hidden max-h-60 overflow-y-auto">
+          {sourceTablesWithColumns.length === 0 ? (
             <div className="px-3 py-3 text-center text-xs text-gray-400">
-              No columns defined in Stage 1.
+              No source tables found.
             </div>
           ) : (
-            columns.map((col, index) => (
-              <div
-                key={`${col.name}-${index}`}
-                className="flex items-center gap-2 px-3 py-1.5 border-b border-gray-100 last:border-b-0"
-              >
-                <Icon name="view_column" size={14} className="text-blue-500" />
-                <span className="flex-1 text-xs text-gray-700">{col.name}</span>
-                <span className="text-xs text-gray-400 font-mono">{col.type}</span>
+            sourceTablesWithColumns.map((table) => (
+              <div key={table.tableName} className="border-b border-gray-100 last:border-b-0">
+                <div className="flex items-center gap-2 px-3 py-2 bg-gray-50">
+                  <Icon name="table_chart" size={14} className="text-blue-500" />
+                  <span className="text-xs font-medium text-gray-800">{table.tableName}</span>
+                  <span className="text-[10px] text-gray-400 ml-auto">{table.columns.length} cols</span>
+                </div>
+                <div className="pl-6">
+                  {table.columns.map((col, idx) => (
+                    <div key={`${col.name}-${idx}`} className="flex items-center gap-2 px-3 py-1 border-b border-gray-50 last:border-b-0">
+                      <span className="text-xs text-gray-600">{col.name}</span>
+                      <span className="text-[10px] text-gray-400 font-mono ml-auto">{col.type}</span>
+                    </div>
+                  ))}
+                </div>
               </div>
             ))
           )}
         </div>
       </div>
 
-      {/* Target Columns Preview */}
-      {targetTable && (
-        <div className="space-y-1">
-          <label className="block text-xs font-medium text-gray-700">
-            Target Columns
-          </label>
-          <div className="border border-gray-200 rounded overflow-hidden">
-            {targetColumns.length === 0 ? (
-              <div className="px-3 py-3 text-center text-xs text-gray-400">
-                No columns found for selected target table.
+      {/* Target Table */}
+      <div className="space-y-1">
+        <label className="block text-xs font-medium text-gray-700">
+          Target Table
+        </label>
+        <div className="border border-gray-200 rounded overflow-hidden">
+          {tableName ? (
+            <div>
+              <div className="flex items-center gap-2 px-3 py-2 bg-green-50">
+                <Icon name="table_chart" size={14} className="text-green-600" />
+                <span className="text-xs font-medium text-gray-800">{tableName}</span>
+                <span className="text-[10px] text-gray-400 ml-auto">
+                  {effectiveDatabase}.{schema}
+                </span>
               </div>
-            ) : (
-              targetColumns.map((col, index) => (
-                <div
-                  key={`${col.name}-${index}`}
-                  className="flex items-center gap-2 px-3 py-1.5 border-b border-gray-100 last:border-b-0"
-                >
-                  <Icon name="view_column" size={14} className="text-green-500" />
-                  <span className="flex-1 text-xs text-gray-700">{col.name}</span>
-                  <span className="text-xs text-gray-400 font-mono">{col.type}</span>
-                </div>
-              ))
-            )}
-          </div>
+              <div className="pl-6">
+                {columns.map((col, idx) => (
+                  <div key={`${col.name}-${idx}`} className="flex items-center gap-2 px-3 py-1 border-b border-gray-50 last:border-b-0">
+                    <span className="text-xs text-gray-600">{col.name}</span>
+                    <span className="text-[10px] text-gray-400 font-mono ml-auto">{col.type}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="px-3 py-3 text-center text-xs text-gray-400">
+              No table configured.
+            </div>
+          )}
         </div>
-      )}
+      </div>
 
       {/* Map Columns Button */}
       <button
         type="button"
         onClick={handleMapColumns}
-        disabled={columns.length === 0 || !targetTable}
+        disabled={columns.length === 0 || sourceTablesWithColumns.length === 0}
         className={`w-full flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium rounded border transition-colors ${
-          columns.length === 0 || !targetTable
+          columns.length === 0 || sourceTablesWithColumns.length === 0
             ? "border-gray-200 text-gray-400 bg-gray-50 cursor-not-allowed"
             : "border-blue-300 text-blue-700 bg-blue-50 hover:bg-blue-100"
         }`}

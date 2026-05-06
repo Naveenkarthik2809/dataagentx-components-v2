@@ -109,6 +109,7 @@ interface WorkspaceState {
   transformModalOpen: boolean;
   destinationModalOpen: boolean;
   columnMapperOpen: boolean;
+  columnMapperDestinations: Array<{ name: string; type: string }>;
   runnerOpen: boolean;
   runnerMode: "run" | "dry-run" | null;
   runnerCollapsed: boolean;
@@ -210,7 +211,7 @@ interface WorkspaceActions {
   setTargetModalOpen: (open: boolean) => void;
   setTransformModalOpen: (open: boolean) => void;
   setDestinationModalOpen: (open: boolean) => void;
-  setColumnMapperOpen: (open: boolean) => void;
+  setColumnMapperOpen: (open: boolean, destinations?: Array<{ name: string; type: string }>) => void;
   setShowMinimap: (show: boolean) => void;
   setShowOnboarding: (show: boolean) => void;
   setSidebarTab: (tab: SidebarTab) => void;
@@ -319,6 +320,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   transformModalOpen: false,
   destinationModalOpen: false,
   columnMapperOpen: false,
+  columnMapperDestinations: [],
   runnerOpen: false,
   runnerMode: null,
   runnerCollapsed: false,
@@ -530,7 +532,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   setTargetModalOpen: (open) => set({ targetModalOpen: open }),
   setTransformModalOpen: (open) => set({ transformModalOpen: open }),
   setDestinationModalOpen: (open) => set({ destinationModalOpen: open }),
-  setColumnMapperOpen: (open) => set({ columnMapperOpen: open }),
+  setColumnMapperOpen: (open, destinations) => set({ columnMapperOpen: open, ...(destinations ? { columnMapperDestinations: destinations } : {}) }),
   setShowMinimap: (show) => set({ showMinimap: show }),
   setShowOnboarding: (show) => set({ showOnboarding: show }),
   setSidebarTab: (tab) =>
@@ -810,17 +812,55 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     setTimeout(() => {
       const state = get();
       if (state.nodeRunningNodeId === nodeId && state.nodeRunStatus === 'running') {
+        // Use node config to generate realistic mock results
+        const node = state.nodes.find((n) => n.id === nodeId);
+        const config = node?.config ?? {};
+
+        // Determine columns from node config
+        let resultColumns: string[] = ["id", "name", "value"];
+        if (config.createTableColumns && Array.isArray(config.createTableColumns) && config.createTableColumns.length > 0) {
+          resultColumns = (config.createTableColumns as Array<{ name: string }>).map((c) => c.name);
+        } else if (config.columns && Array.isArray(config.columns) && config.columns.length > 0) {
+          resultColumns = (config.columns as Array<{ name: string }>).map((c) => c.name);
+        }
+
+        // Generate mock rows using the config columns
+        const mockRowCount = Math.floor(Math.random() * 8) + 3;
+        const rows: Record<string, unknown>[] = [];
+        for (let i = 0; i < mockRowCount; i++) {
+          const row: Record<string, unknown> = {};
+          for (const col of resultColumns) {
+            const colLower = col.toLowerCase();
+            if (colLower.includes("id")) {
+              row[col] = i + 1;
+            } else if (colLower.includes("date") || colLower.includes("time") || colLower.includes("at")) {
+              row[col] = new Date(Date.now() - Math.random() * 86400000 * 30).toISOString().slice(0, 19);
+            } else if (colLower.includes("amount") || colLower.includes("price") || colLower.includes("total") || colLower.includes("value") || colLower.includes("revenue")) {
+              row[col] = Math.round(Math.random() * 10000) / 100;
+            } else if (colLower.includes("count") || colLower.includes("qty") || colLower.includes("quantity")) {
+              row[col] = Math.floor(Math.random() * 500);
+            } else if (colLower.includes("status")) {
+              row[col] = ["ACTIVE", "PENDING", "COMPLETED", "FAILED"][Math.floor(Math.random() * 4)];
+            } else if (colLower.includes("email")) {
+              row[col] = `user${i + 1}@example.com`;
+            } else if (colLower.includes("name")) {
+              row[col] = ["Alice", "Bob", "Charlie", "Diana", "Eve", "Frank"][i % 6];
+            } else if (colLower.includes("bool") || colLower.includes("flag") || colLower.includes("is_")) {
+              row[col] = Math.random() > 0.5;
+            } else {
+              row[col] = `val_${i + 1}_${col.slice(0, 3)}`;
+            }
+          }
+          rows.push(row);
+        }
+
         set({
           nodeRunStatus: 'success',
           nodeRunResult: {
-            columns: ["id", "name", "value"],
-            rows: [
-              { id: 1, name: "Row 1", value: 100 },
-              { id: 2, name: "Row 2", value: 200 },
-              { id: 3, name: "Row 3", value: 300 },
-            ],
-            rowCount: 3,
-            executionTimeMs: 1250,
+            columns: resultColumns,
+            rows,
+            rowCount: mockRowCount,
+            executionTimeMs: Math.floor(Math.random() * 2000) + 500,
           },
         });
       }
