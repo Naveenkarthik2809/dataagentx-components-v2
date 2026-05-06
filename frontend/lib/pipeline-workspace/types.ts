@@ -139,6 +139,17 @@ export interface NodeConfig {
     type: string;
     description: string;
   }>;
+  // Source Config Wizard
+  selectedTables?: string[];
+  selectedColumns?: Record<string, string[]>;
+  wizardCompleted?: boolean;
+  connectionAuth?: Record<string, unknown>;
+  // Create Table Wizard
+  createTableMode?: "select-existing" | "create-new";
+  createTableWizardStage?: 1 | 2;
+  createTableColumns?: ColumnDef[];
+  importedFromSource?: boolean;
+  sourceNodeId?: string;
   // General
   description?: string;
   tags?: string[];
@@ -154,6 +165,7 @@ export interface ColumnDef {
   description?: string;
   mapped?: boolean;
   mappedTo?: string;
+  selected?: boolean;
 }
 
 export interface CanvasConnection {
@@ -486,6 +498,7 @@ export interface ConfigField {
   validation?: ConfigFieldValidation;
   visibleWhen?: ConditionalVisibility;
   order: number;
+  disabled?: boolean;
 }
 
 export interface NodeConfigSchema {

@@ -173,6 +173,14 @@ interface WorkspaceState {
 
   // Config Sidebar (derived from selected node)
   configSidebarOpen: boolean;
+
+  // User-created tables (synced to schema browser)
+  userCreatedTables: Array<{
+    database: string;
+    schema: string;
+    tableName: string;
+    columns: Array<{ name: string; type: string; nullable?: boolean }>;
+  }>;
 }
 
 interface WorkspaceActions {
@@ -277,6 +285,12 @@ interface WorkspaceActions {
 
   // Config Schema
   getNodeConfigSchema: (nodeType: string) => NodeConfigSchema | undefined;
+
+  // Upstream node lookup
+  getUpstreamNodes: (nodeId: string) => CanvasNode[];
+
+  // User-created tables
+  addUserCreatedTable: (table: { database: string; schema: string; tableName: string; columns: Array<{ name: string; type: string; nullable?: boolean }> }) => void;
 }
 
 type WorkspaceStore = WorkspaceState & WorkspaceActions;
@@ -365,6 +379,9 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
 
   // Config Sidebar (derived from selected node)
   configSidebarOpen: false,
+
+  // User-created tables
+  userCreatedTables: [],
 
   // ── Actions ─────────────────────────────────────────────────────────────
 
@@ -848,6 +865,24 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
 
   getNodeConfigSchema: (nodeType) => {
     return get().nodeConfigSchemas.get(nodeType);
+  },
+
+  // ── Upstream Node Lookup ──────────────────────────────────────────────────
+
+  getUpstreamNodes: (nodeId) => {
+    const { connections, nodes } = get();
+    const upstreamIds = connections
+      .filter((c) => c.targetNodeId === nodeId)
+      .map((c) => c.sourceNodeId);
+    return nodes.filter((n) => upstreamIds.includes(n.id));
+  },
+
+  // ── User-Created Tables ───────────────────────────────────────────────────
+
+  addUserCreatedTable: (table) => {
+    set((s) => ({
+      userCreatedTables: [...s.userCreatedTables, table],
+    }));
   },
 }));
 

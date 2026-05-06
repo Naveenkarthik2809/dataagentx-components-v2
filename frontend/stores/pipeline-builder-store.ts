@@ -10,10 +10,31 @@ import type {
   PipelineTab,
   CanvasNode,
   CanvasConnection,
+  RuntimeEnvironment,
 } from "@/lib/pipeline-workspace/types";
 import { mockPipelineList } from "@/lib/pipeline-workspace/mock/pipeline-builder-mock";
 import { defaultNodes, defaultConnections } from "@/lib/pipeline-workspace/mock-data";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
+
+/**
+ * Maps a pipeline's runtime value to the workspace RuntimeEnvironment type.
+ * Pipeline items use "dataagentx" while the workspace store uses "dataagentx-runtime".
+ */
+export function mapPipelineRuntimeToEnvironment(
+  runtime: PipelineListItem["runtime"] | undefined,
+): RuntimeEnvironment {
+  switch (runtime) {
+    case "snowflake":
+      return "snowflake";
+    case "databricks":
+      return "databricks";
+    case "dataagentx":
+    default:
+      return "dataagentx-runtime";
+  }
+}
 
 // ── Interfaces ──────────────────────────────────────────────────────────────
 
@@ -110,6 +131,7 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         nodes: [startNode],
         connections: [],
         pipelineName: data.name,
+        runtimeEnvironment: mapPipelineRuntimeToEnvironment(data.runtime),
       });
 
       return id;
@@ -156,6 +178,7 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         nodes: canvasState?.nodes ?? [],
         connections: canvasState?.connections ?? [],
         pipelineName: pipeline?.name ?? "Untitled Pipeline",
+        runtimeEnvironment: mapPipelineRuntimeToEnvironment(pipeline?.runtime),
       });
 
       // Sync counts after loading
