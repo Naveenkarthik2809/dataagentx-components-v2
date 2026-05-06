@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { ReactFlowProvider } from "@xyflow/react";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
@@ -75,6 +75,41 @@ export default function PipelineBuilderPage() {
 function PipelineWorkspacePage() {
   const { viewMode, inspectorOpen, sidebarOpen, contextMenu, configSidebarOpen, addNodeSidebarOpen, panelSizes, setPanelSize } = useWorkspaceStore();
   const agentChatOpen = useAgentChatStore((s) => s.isOpen);
+  const [saveIndicator, setSaveIndicator] = useState(false);
+
+  // Auto-save workspace state to pipeline builder store (debounced 300ms)
+  useEffect(() => {
+    let timeoutId: NodeJS.Timeout | null = null;
+
+    const unsubscribe = useWorkspaceStore.subscribe((state) => {
+      if (timeoutId) clearTimeout(timeoutId);
+      timeoutId = setTimeout(() => {
+        const currentPipelineId = usePipelineBuilderStore.getState().currentPipelineId;
+        if (!currentPipelineId) return;
+
+        usePipelineBuilderStore.setState((s) => ({
+          pipelineCanvasMap: {
+            ...s.pipelineCanvasMap,
+            [currentPipelineId]: { nodes: state.nodes, connections: state.connections },
+          },
+          pipelines: s.pipelines.map((p) =>
+            p.id === currentPipelineId
+              ? { ...p, nodeCount: state.nodes.length, connectionCount: state.connections.length, lastUpdated: "Just now" }
+              : p,
+          ),
+        }));
+
+        // Show "Saved" indicator briefly
+        setSaveIndicator(true);
+        setTimeout(() => setSaveIndicator(false), 2000);
+      }, 300);
+    });
+
+    return () => {
+      unsubscribe();
+      if (timeoutId) clearTimeout(timeoutId);
+    };
+  }, []);
 
   return (
     <ReactFlowProvider>
@@ -88,6 +123,11 @@ function PipelineWorkspacePage() {
         }}
       >
         <WorkspaceTopBar />
+        {saveIndicator && (
+          <div className="absolute top-2 right-4 z-50 px-2 py-1 text-xs text-on-surface-variant bg-surface-container rounded shadow-sm animate-in fade-in duration-200">
+            ✓ Saved
+          </div>
+        )}
         <PipelineTabBar />
         <div className="flex flex-1 overflow-hidden relative">
           {/* Agent Chat Sidebar — left side */}
@@ -114,12 +154,36 @@ function PipelineWorkspacePage() {
               <FileTreeView />
             )}
 
-            {/* Floating Agent button — top-left of canvas */}
+            {/* Add Node floating button — always visible on canvas */}
+            <button
+              type="button"
+              onClick={() => useWorkspaceStore.getState().toggleAddNodeSidebar()}
+              className="absolute top-3 left-3 z-30 flex items-center justify-center w-8 h-8 rounded border border-outline-variant bg-surface-container-lowest/90 shadow-brutalist hover:bg-surface-container-high transition-colors"
+              aria-label="Add node"
+              title="Add node"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+            </button>
+
+            {/* Floating Agent button — next to Add Node button, only when chat is closed */}
             {!agentChatOpen && (
               <button
                 type="button"
                 onClick={() => useAgentChatStore.getState().toggleChat()}
-                className="absolute top-3 left-3 z-30 w-10 h-10 flex items-center justify-center bg-primary text-on-primary shadow-brutalist hover:opacity-90 transition-opacity"
+                className="absolute top-3 left-14 z-30 w-10 h-10 flex items-center justify-center bg-primary text-on-primary shadow-brutalist hover:opacity-90 transition-opacity"
                 title="Agent"
                 aria-label="Open Agent Chat"
               >

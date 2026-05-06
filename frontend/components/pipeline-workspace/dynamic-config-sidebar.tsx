@@ -8,6 +8,7 @@ import {
   mapAuthFieldsToConfigFields,
 } from "@/lib/pipeline-workspace/mock/node-configs-mock";
 import { SourceConfigWizard } from "@/components/pipeline-workspace/source-config-wizard";
+import { Icon } from "@/components/ui/icon";
 
 // ── Visibility Evaluation ───────────────────────────────────────────────────
 
@@ -416,9 +417,6 @@ export function DynamicConfigSidebar() {
   const nodes = useWorkspaceStore((s) => s.nodes);
   const getNodeConfigSchema = useWorkspaceStore((s) => s.getNodeConfigSchema);
   const updateNodeConfig = useWorkspaceStore((s) => s.updateNodeConfig);
-  const runNode = useWorkspaceStore((s) => s.runNode);
-  const nodeRunStatus = useWorkspaceStore((s) => s.nodeRunStatus);
-  const nodeRunningNodeId = useWorkspaceStore((s) => s.nodeRunningNodeId);
 
   // Get the first selected node
   const selectedNodeId = useMemo(() => {
@@ -471,11 +469,21 @@ export function DynamicConfigSidebar() {
   if (!schema) {
     return (
       <div className="flex h-full flex-col border-l border-gray-200 bg-white">
-        <div className="border-b border-gray-200 px-4 py-3">
-          <h3 className="text-sm font-semibold text-gray-900">
-            {selectedNode.label}
-          </h3>
-          <p className="text-xs text-gray-500">{selectedNode.type}</p>
+        <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
+          <div>
+            <h3 className="text-sm font-semibold text-gray-900">
+              {selectedNode.label}
+            </h3>
+            <p className="text-xs text-gray-500">{selectedNode.type}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => useWorkspaceStore.getState().deselectAll()}
+            className="p-1 text-gray-400 hover:text-gray-600 transition-colors"
+            aria-label="Close"
+          >
+            <Icon name="close" size={18} />
+          </button>
         </div>
         <div className="flex flex-1 items-center justify-center p-4">
           <p className="text-center text-sm text-gray-500">
@@ -567,9 +575,6 @@ export function DynamicConfigSidebar() {
     }
   };
 
-  const isRunDisabled =
-    nodeRunStatus === "running" && nodeRunningNodeId !== selectedNodeId;
-
   // ── Source-table nodes use the wizard ───────────────────────────────────────
   if (selectedNode.type === "source-table") {
     // If wizard is completed, show a compact summary with an Edit button
@@ -583,11 +588,21 @@ export function DynamicConfigSidebar() {
       return (
         <div className="flex h-full flex-col border-l border-gray-200 bg-white">
           {/* Header */}
-          <div className="border-b border-gray-200 px-4 py-3">
-            <h3 className="text-sm font-semibold text-gray-900">
-              {schema.label}
-            </h3>
-            <p className="text-xs text-gray-500">{selectedNode.type}</p>
+          <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
+            <div>
+              <h3 className="text-sm font-semibold text-gray-900">
+                {schema.label}
+              </h3>
+              <p className="text-xs text-gray-500">{selectedNode.type}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => useWorkspaceStore.getState().deselectAll()}
+              className="p-1 text-gray-400 hover:text-gray-600 transition-colors"
+              aria-label="Close"
+            >
+              <Icon name="close" size={18} />
+            </button>
           </div>
 
           {/* Summary view */}
@@ -620,18 +635,14 @@ export function DynamicConfigSidebar() {
             </div>
           </div>
 
-          {/* Run button at the bottom */}
+          {/* Save button at the bottom */}
           <div className="border-t border-gray-200 px-4 py-3">
             <button
               type="button"
-              onClick={() => runNode(selectedNodeId)}
-              disabled={isRunDisabled}
-              className="w-full rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={() => useWorkspaceStore.getState().deselectAll()}
+              className="w-full rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
             >
-              {nodeRunStatus === "running" &&
-              nodeRunningNodeId === selectedNodeId
-                ? "Running..."
-                : "Run"}
+              Save
             </button>
           </div>
         </div>
@@ -654,9 +665,19 @@ export function DynamicConfigSidebar() {
   return (
     <div className="flex h-full flex-col border-l border-gray-200 bg-white">
       {/* Header */}
-      <div className="border-b border-gray-200 px-4 py-3">
-        <h3 className="text-sm font-semibold text-gray-900">{schema.label}</h3>
-        <p className="text-xs text-gray-500">{selectedNode.type}</p>
+      <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
+        <div>
+          <h3 className="text-sm font-semibold text-gray-900">{schema.label}</h3>
+          <p className="text-xs text-gray-500">{selectedNode.type}</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => useWorkspaceStore.getState().deselectAll()}
+          className="p-1 text-gray-400 hover:text-gray-600 transition-colors"
+          aria-label="Close"
+        >
+          <Icon name="close" size={18} />
+        </button>
       </div>
 
       {/* Scrollable form area */}
@@ -692,17 +713,14 @@ export function DynamicConfigSidebar() {
         </div>
       </div>
 
-      {/* Run button at the bottom */}
+      {/* Save button at the bottom */}
       <div className="border-t border-gray-200 px-4 py-3">
         <button
           type="button"
-          onClick={() => runNode(selectedNodeId)}
-          disabled={isRunDisabled}
-          className="w-full rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+          onClick={() => useWorkspaceStore.getState().deselectAll()}
+          className="w-full rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
         >
-          {nodeRunStatus === "running" && nodeRunningNodeId === selectedNodeId
-            ? "Running..."
-            : "Run"}
+          Save
         </button>
       </div>
     </div>

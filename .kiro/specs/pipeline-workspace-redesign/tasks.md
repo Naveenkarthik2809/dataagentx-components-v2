@@ -393,6 +393,68 @@ This plan implements the comprehensive pipeline workspace redesign in incrementa
       - "Use Grid Variable" toggle at top (optional)
     - Props: `sourceColumns: Column[]`, `selectedColumns: Column[]`, `onSave: (selected: Column[]) => void`, `onCancel: () => void`
 
+- [x] 27. Replace "Run" button with "Save" in Config Sidebar and Source Wizard
+  - [x] 27.1 Replace "Run" with "Save" in `DynamicConfigSidebar`
+    - Change the bottom button from "Run" to "Save" for all node types
+    - On click, save the current config to the node (already happens via `updateNodeConfig`) and close the sidebar
+    - Run is only available via the node hover toolbar on the canvas
+  - [x] 27.2 Add close button (×) to the top of the Config Sidebar
+    - Add a close/× button in the header area of `DynamicConfigSidebar` and `SourceConfigWizard`
+    - On click, deselect the node and close the config sidebar (`deselectAll()`)
+
+- [x] 28. Fix "+" Add Node button visibility — always show on canvas
+  - [x] 28.1 Move the "+" Add Node button outside the `!agentChatOpen` conditional
+    - Currently the "+" button is inside the `{!agentChatOpen && (...)}` block in `page.tsx`, so it only shows when agent chat is closed
+    - Move it outside that block so it always renders on the canvas (top-left corner)
+    - The Agent toggle button should remain inside the `!agentChatOpen` conditional (only shows when chat is closed)
+    - The "+" Add Node button should always be visible regardless of chat state
+
+- [x] 29. Auto-save pipeline state as draft and persist to pipeline listing
+  - [x] 29.1 Implement auto-save on every workspace action
+    - After any node add/remove/move, connection change, or config update, auto-save the current canvas state to `pipelineCanvasMap` in `usePipelineBuilderStore`
+    - Use a debounced save (300ms) to avoid excessive writes
+    - Add a `lastSavedAt` timestamp to the pipeline state
+    - Show a subtle "Saved" indicator in the top bar (auto-dismiss after 2s)
+  - [x] 29.2 Ensure new pipelines appear in the pipeline listing store
+    - When a pipeline is created (from onboarding), it should immediately appear in `usePipelineBuilderStore.pipelines` with status "DRAFT"
+    - When the user navigates back to the pipeline dashboard, the new pipeline should be visible in the list
+    - Store all workspace state (nodes, connections, config) so when the user re-opens the pipeline, everything is restored
+  - [x] 29.3 Restore workspace state when re-opening a pipeline
+    - When `openPipeline(id)` is called, load the saved canvas state from `pipelineCanvasMap`
+    - Restore all nodes with their configs, connections, and positions
+    - Restore the pipeline name, runtime environment, and draft status
+    - The user should see exactly where they left off
+
+- [ ] 30. Make runtime environment the destination — dynamic schema browser
+  - [ ] 30.1 Create runtime-aware schema data in mock
+    - In `node-configs-mock.ts`, add mock data for each runtime's full schema tree:
+      - Snowflake: databases → schemas → tables → columns (with types)
+      - Databricks: catalogs → schemas → tables → columns
+      - DataAgentX: databases → schemas → tables → columns
+    - Each table should have: name, columns (name + type), row count estimate
+    - This data is used by the Schema Browser, DDL operations, and Target Table selection
+  - [ ] 30.2 Update the Schema Browser panel (`SchemaBrowserPanel`) to show runtime-specific data
+    - Read `runtimeEnvironment` from workspace store
+    - Show the selected runtime's databases, schemas, tables, and columns in a tree view
+    - When clicking a table, expand to show table info (columns, types, row count)
+    - Add inline "add" placeholder rows at the end of tables list and columns list — clicking the placeholder creates a new item with an inline editor
+    - Double-clicking an existing table or column name opens an inline editor to rename/update it
+    - Follow the same inline-edit pattern used in the schema discovery tree (click to add, double-click to edit)
+    - **Create provision**: At the end of each schema's table list, show a "+ New Table" link. Clicking it shows an inline form to enter table name and confirm. At the end of each table's column list, show an "ADD COLUMN" inline form with: Column name (text input), Type (select: STRING/INTEGER/TIMESTAMP/DECIMAL/BOOLEAN/JSONB), Nullable (checkbox), Add/Cancel buttons
+    - **Update provision**: Double-clicking a table name opens inline rename editor. Double-clicking a column shows inline editor to change name/type/nullable. Changes are saved to the runtime schema mock data in the store
+    - Tables should be expandable to show column details
+  - [ ] 30.3 Update all DDL node config schemas to use dynamic runtime data
+    - The Database dropdown in DDL nodes should call `getRuntimeDatabases(runtime)` dynamically
+    - The Schema dropdown should call `getRuntimeSchemas(runtime)` dynamically
+    - The Table field should show available tables from the selected database/schema (from the runtime mock data)
+    - For "Create Table" — user can type a new table name (text field)
+    - For "Alter Table", "Drop Table", "Truncate Table" — show existing tables as select options
+  - [ ] 30.4 Update Source Config Wizard target table selection to use runtime schema data
+    - In Stage 3 (Target & Mapping), the target table dropdown should show tables from the selected runtime's schema
+    - First show Database selector, then Schema selector, then Table selector (cascading)
+    - Columns for mapping should come from the selected target table's column definitions
+    - All data is dynamic based on the selected runtime environment
+
 ## Notes
 
 - All node config schemas and category data live in a single mock file (`node-configs-mock.ts`) loaded via Zustand
