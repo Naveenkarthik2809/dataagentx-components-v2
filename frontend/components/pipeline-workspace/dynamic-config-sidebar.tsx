@@ -7,6 +7,7 @@ import {
   connectorAuthConfigs,
   mapAuthFieldsToConfigFields,
 } from "@/lib/pipeline-workspace/mock/node-configs-mock";
+import { SourceConfigWizard } from "@/components/pipeline-workspace/source-config-wizard";
 
 // ── Visibility Evaluation ───────────────────────────────────────────────────
 
@@ -431,7 +432,14 @@ export function DynamicConfigSidebar() {
   );
 
   const schema = useMemo(
-    () => (selectedNode ? getNodeConfigSchema(selectedNode.type) : undefined),
+    () => {
+      if (!selectedNode) return undefined;
+      // For DDL and transaction nodes, look up schema by subtype
+      if ((selectedNode.type === "ddl" || selectedNode.type === "transaction") && selectedNode.config.subtype) {
+        return getNodeConfigSchema(selectedNode.config.subtype as string);
+      }
+      return getNodeConfigSchema(selectedNode.type);
+    },
     [selectedNode, getNodeConfigSchema],
   );
 
@@ -562,6 +570,87 @@ export function DynamicConfigSidebar() {
   const isRunDisabled =
     nodeRunStatus === "running" && nodeRunningNodeId !== selectedNodeId;
 
+  // ── Source-table nodes use the wizard ───────────────────────────────────────
+  if (selectedNode.type === "source-table") {
+    // If wizard is completed, show a compact summary with an Edit button
+    if (currentConfig.wizardCompleted) {
+      const connectorName =
+        (currentConfig.connector as string) ?? "Unknown Connector";
+      const selectedTables = Array.isArray(currentConfig.selectedTables)
+        ? (currentConfig.selectedTables as string[])
+        : [];
+
+      return (
+        <div className="flex h-full flex-col border-l border-gray-200 bg-white">
+          {/* Header */}
+          <div className="border-b border-gray-200 px-4 py-3">
+            <h3 className="text-sm font-semibold text-gray-900">
+              {schema.label}
+            </h3>
+            <p className="text-xs text-gray-500">{selectedNode.type}</p>
+          </div>
+
+          {/* Summary view */}
+          <div className="flex-1 overflow-y-auto px-4 py-3">
+            <div className="space-y-3">
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+                Source Configuration
+              </h4>
+              <div className="rounded border border-gray-200 bg-gray-50 p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-gray-500">Connector</span>
+                  <span className="text-xs font-medium text-gray-900">
+                    {connectorName}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-gray-500">Tables Selected</span>
+                  <span className="text-xs font-medium text-gray-900">
+                    {selectedTables.length}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleFieldChange("wizardCompleted", false)}
+                className="w-full rounded border border-blue-300 bg-blue-50 px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+              >
+                Edit Configuration
+              </button>
+            </div>
+          </div>
+
+          {/* Run button at the bottom */}
+          <div className="border-t border-gray-200 px-4 py-3">
+            <button
+              type="button"
+              onClick={() => runNode(selectedNodeId)}
+              disabled={isRunDisabled}
+              className="w-full rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {nodeRunStatus === "running" &&
+              nodeRunningNodeId === selectedNodeId
+                ? "Running..."
+                : "Run"}
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    // Show the wizard for source-table nodes that haven't completed config
+    return (
+      <SourceConfigWizard
+        nodeId={selectedNodeId}
+        connectorId={(selectedNode.config.connector as string) ?? ""}
+        currentConfig={currentConfig}
+        onFieldChange={handleFieldChange}
+      />
+    );
+  }
+
+  // ── All other node types use the standard schema-driven form ────────────────
+
   return (
     <div className="flex h-full flex-col border-l border-gray-200 bg-white">
       {/* Header */}
@@ -573,9 +662,8 @@ export function DynamicConfigSidebar() {
       {/* Scrollable form area */}
       <div className="flex-1 overflow-y-auto px-4 py-3">
         <div className="space-y-4">
-          {/* Connection auth section for source-table and destination nodes */}
-          {(selectedNode.type === "source-table" ||
-            selectedNode.type === "destination") && (
+          {/* Connection auth section for destination nodes */}
+          {selectedNode.type === "destination" && (
             <ConnectionAuthSection
               nodeId={selectedNodeId}
               currentConfig={currentConfig}

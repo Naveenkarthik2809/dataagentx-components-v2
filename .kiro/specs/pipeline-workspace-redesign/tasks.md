@@ -238,6 +238,161 @@ This plan implements the comprehensive pipeline workspace redesign in incrementa
     - Reuse the `buildZodSchema` and `buildDefaultValues` utilities from `frontend/lib/schemas/connection-wizard.ts` for validation
     - Store the auth config values in the node's config under a `connectionAuth` key
 
+- [ ] 19. Redesign Source Table Config Sidebar as a 3-stage wizard
+  - [x] 19.1 Create `frontend/components/pipeline-workspace/source-config-wizard.tsx` with 3-stage stepper
+    - Replace the current `ConnectionAuthSection` in the Config Sidebar for source-table nodes with a full 3-stage wizard
+    - Stage indicator/breadcrumb at the top showing: 1. Configure Auth → 2. Discover Schemas → 3. Preview
+    - Wizard state managed locally: `currentStage`, `authConfig`, `selectedTables`, `selectedColumns`
+    - Render inside the Config Sidebar (right panel) when a source-table node is selected
+  - [x] 19.2 Implement Stage 1: Configure Auth
+    - Show dynamic auth form based on the node's connector type (from `canvasNode.config.connector`)
+    - Load the matching `ConnectorAuthConfig` from `connectorAuthConfigs` using the connector ID
+    - Render auth method selector (if multiple methods available) and dynamic auth fields using `mapAuthFieldsToConfigFields`
+    - Add a "Select Existing" button at the top of the stage
+    - When "Select Existing" is clicked, show a dropdown/list of existing connections from the connections store (`useConnectionWizardStore` or connections data) filtered by the selected connector type
+    - If user selects an existing connection, auto-fill all auth fields from that connection's `wizardSnapshot.authConfig` and auto-advance to Stage 2
+    - "Next" button validates required fields and advances to Stage 2
+    - Store auth values in node config under `connectionAuth` key
+  - [x] 19.3 Implement Stage 2: Discover Schemas (table/column selection with checkboxes)
+    - After auth is configured, show a tree browser: databases → schemas → tables → columns
+    - Reuse the mock data pattern from `DatabaseTreeBrowser` (databases, schemas, tables with columns)
+    - Tables are selectable via checkboxes (multi-select)
+    - When a table is expanded, show its columns as checkboxes (select/deselect individual columns)
+    - "Select All" / "Deselect All" buttons for convenience
+    - Show selected count summary (e.g., "3 tables, 12 columns selected")
+    - "Next" button advances to Stage 3
+    - Store selections in node config under `selectedTables` and `selectedColumns` keys
+  - [x] 19.4 Implement Stage 3: Preview
+    - Show a read-only summary of the configuration:
+      - Connector type and auth method
+      - Selected tables with their column counts
+      - Total rows estimate (from mock data)
+    - "Confirm" button saves all config to the node and closes the wizard (returns to normal config view)
+    - "Back" button returns to Stage 2
+  - [x] 19.5 Integrate the wizard into `DynamicConfigSidebar`
+    - When a source-table node is selected, render `SourceConfigWizard` instead of the generic `ConnectionAuthSection` + schema fields
+    - If the node already has a completed config (all 3 stages done), show a summary view with an "Edit" button to re-enter the wizard
+    - Other node types continue to use the existing `DynamicConfigSidebar` behavior
+
+- [ ] 20. Make NodeSidebar (old right panel) resizable
+  - [x] 20.1 Add resize handle to `frontend/components/pipeline-workspace/node-sidebar.tsx`
+    - Add a drag handle on the left edge of the NodeSidebar (same pattern as AddNodeSidebar)
+    - Min width: 360px, Max width: 600px
+    - Store width in local state (or workspace store under `panelSizes.nodeSidebarWidth`)
+    - Replace the hardcoded `w-[480px]` with dynamic width via inline style
+
+- [ ] 21. Fix source-table node click to show SourceConfigWizard instead of InspectorPanel
+  - [x] 21.1 Update `PipelineRectNode` click handler to not open Inspector
+    - In `frontend/components/pipeline-workspace/flow-nodes/pipeline-rect-node.tsx`, modify `handleClick`:
+      - Remove the `toggleInspector(canvasNode.id)` call from the click handler
+      - Only call `selectNode(canvasNode.id)` — this opens the Config Sidebar which renders the SourceConfigWizard for source-table nodes and DynamicConfigSidebar for others
+      - The Inspector can still be accessed via double-click or hover toolbar if needed
+    - This ensures clicking any node opens the Config Sidebar (right panel) with the appropriate content:
+      - source-table → SourceConfigWizard (3-stage wizard)
+      - other nodes → DynamicConfigSidebar (schema-driven form)
+  - [x] 21.2 Ensure the Config Sidebar is properly resizable for the wizard
+    - Verify the existing ResizablePanel wrapper in `page.tsx` works correctly
+    - The Config Sidebar already uses `ResizablePanel` with min 280px / max 520px — confirm this applies when the wizard is shown
+
+- [ ] 22. Fix "No auth configuration found" for most connectors
+  - [x] 22.1 Update connector IDs in `nodeCategories` (Source/Target) to match `connectorAuthConfigs` IDs
+    - In `frontend/lib/pipeline-workspace/mock/node-configs-mock.ts`, update the `defaultConfig.connector` values:
+      - `"postgres"` → `"postgresql"`
+      - `"mssql"` → `"mysql"` (or add a new auth config for MSSQL)
+      - `"oracle"` → add auth config or map to generic
+      - `"hana"` → add auth config or map to generic
+      - `"synapse"` → add auth config or map to generic
+      - `"google-analytics"` → add auth config or map to generic
+      - `"quickbooks"` → add auth config or map to generic
+      - `"adls"` → map to `"azure blob"`
+      - `"onedrive"` → add auth config or map to generic
+      - `"sharepoint"` → add auth config or map to generic
+      - `"smartsheet"` → add auth config or map to generic
+      - `"google-sheets"` → add auth config or map to generic
+      - `"excel"` → add auth config or map to generic
+      - `"kafka"` → `"apache kafka"`
+      - `"s3"` → `"amazon s3"`
+      - `"rest-api"` → `"rest api"`
+    - For connectors without a matching auth config, either:
+      - Add a new `ConnectorAuthConfig` entry in `connection-wizard.ts`, OR
+      - Create a generic fallback auth config (host/port/username/password) in the wizard component
+  - [x] 22.2 Add fallback auth config in `SourceConfigWizard` for unmatched connectors
+    - If `connectorAuthConfigs.find(c => c.connectorId === connectorId)` returns null, show a generic auth form with: host, port, username, password, SSL toggle
+    - This ensures every connector can at least show a basic auth form
+
+- [ ] 23. Remove duplicate View Switch toggle from the top bar
+  - [x] 23.1 Remove the View Switch (Graph/Files toggle) from `workspace-topbar.tsx`
+    - The View Switch already exists in `pipeline-tab-bar.tsx` (the secondary bar below)
+    - Remove the `{/* View toggle */}` section from the top bar's left section in `frontend/components/pipeline-workspace/workspace-topbar.tsx`
+    - Keep only the back button and pipeline name in the top bar's left section
+
+- [ ] 24. Change onboarding from "ETL" to "ELT" and lock runtime after selection
+  - [x] 24.1 Update the pipeline onboarding page to show "ELT" instead of "ETL"
+    - In the pipeline onboarding component, change "Standard ETL Pipeline" to "Standard ELT Pipeline"
+    - Change the template ID from `"etl-standard"` to `"elt-standard"` (or just update the label)
+    - Update the description text accordingly
+  - [x] 24.2 Lock the runtime selector in the workspace top bar after initial selection
+    - The runtime chosen on the onboarding page should be set and then disabled/locked in the workspace header
+    - In `workspace-topbar.tsx`, make the runtime dropdown disabled (non-clickable) — show the selected runtime but don't allow changing it
+    - Add a visual indicator that it's locked (e.g., a lock icon or grayed-out state)
+    - The runtime can only be changed by going back to the onboarding/creation flow
+
+- [ ] 25. Add Begin/Commit/Rollback to DDL/Transaction sidebar and create full config schemas for all DDL/Transaction nodes
+  - [x] 25.1 Update `NodeConfigSchema` entries in `node-configs-mock.ts` for all DDL/Transaction node types
+    - Replace the existing minimal schemas with full field definitions matching the reference UI:
+    - **Create Table**: Database (select), Schema (select), Table (text, editable), Table Type (select: Permanent/Temporary/Transient), Columns (column-definition-list), Default DDL Collation (text, optional), Primary Keys (text, optional), Clustering Keys (text, optional), IF NOT EXISTS (boolean)
+    - **Alter Table**: Database (select), Schema (select), Table (text), Operation (select: Add Column/Drop Column/Rename Column/Modify Type/Add Constraint/Drop Constraint), Column Name (text), Column Type (text, visible when operation is add/modify), New Name (text, visible when operation is rename), Constraint (text, visible when operation is add-constraint)
+    - **Drop Table**: Database (select), Schema (select), Table (text), IF EXISTS (boolean), CASCADE (boolean)
+    - **Create External Table**: Database (select), Schema (select), Table (text), Location (text — S3/GCS/Azure path), File Format (select: CSV/JSON/Parquet/Avro/ORC), Partition Columns (text, optional), Auto Refresh (boolean)
+    - **Create Stream**: Database (select), Schema (select), Stream Name (text), Source Object (text — table or view name), Append Only (boolean), Show Initial Rows (boolean)
+    - **Delete Tables**: Database (select), Schema (select), Tables (multi-select or text — comma-separated list), IF EXISTS (boolean)
+    - **Refresh External Table**: Database (select), Schema (select), Table (text), Subpath (text, optional)
+    - **SQL Script**: Database (select, optional), Schema (select, optional), SQL Code (textarea), Execution Mode (select: Sequential/Parallel)
+    - **Truncate Table**: Database (select), Schema (select), Table (text), IF EXISTS (boolean)
+    - **Begin Transaction**: Isolation Level (select: Read Committed/Repeatable Read/Serializable), Read Only (boolean), Timeout in seconds (number)
+    - **Commit**: Comment (text, optional — for audit logging)
+    - **Rollback**: Savepoint (text, optional), Reason (textarea, optional — for audit logging)
+    - All schemas should use shared Database/Schema select options: Database options = ["SNOWFLAKE", "ANALYTICS_DB", "RAW_DB", "STAGING_DB"], Schema options = ["[Environment Default]", "PUBLIC", "STAGING", "RAW", "ANALYTICS", "MARTS"]
+  - [x] 25.2 Ensure the `DynamicConfigSidebar` renders these fields correctly for DDL/Transaction nodes
+    - When a DDL or Transaction node is selected, the Config Sidebar should render the full schema-driven form (not the source wizard)
+    - Verify conditional visibility works (e.g., Column Type only shows when Operation is "Add Column" or "Modify Type")
+    - Verify column-definition-list field type renders properly for Create Table's Columns field
+  - [x] 25.3 Make Database dropdown options runtime-aware
+    - The Database select field options should be based on the selected runtime environment (from workspace store `runtimeEnvironment`)
+    - If runtime is "snowflake": show Snowflake databases ["SNOWFLAKE", "ANALYTICS_DB", "RAW_DB", "STAGING_DB"]
+    - If runtime is "databricks": show Databricks catalogs ["hive_metastore", "unity_catalog", "analytics", "raw"]
+    - If runtime is "dataagentx": show DataAgentX databases ["default", "analytics", "staging", "raw"]
+    - Read `runtimeEnvironment` from the workspace store in the DynamicConfigSidebar and pass it to the schema or use it to filter options
+    - Create a helper `getRuntimeDatabases(runtime: string)` and `getRuntimeSchemas(runtime: string)` in `node-configs-mock.ts`
+
+- [ ] 26. Add Target Table + Column Mapping stage to Source Config Wizard
+  - [x] 26.1 Add Stage 2.5 (Target Table Selection) between Discover Schemas and Preview
+    - Update the wizard to have 4 stages: 1. Configure Auth → 2. Discover Schemas → 3. Target & Mapping → 4. Preview
+    - Stage 3 (Target & Mapping) shows:
+      - **Target Table** dropdown — lists available tables from the selected runtime (use mock data based on runtime)
+      - **Load Columns** button — when clicked, opens a mapping drawer/modal
+    - The mapping drawer shows a dual-list transfer UI (like the screenshot):
+      - Left panel: "Load columns" — available source columns from selected tables (from Stage 2)
+      - Right panel: "Selected Load columns" — columns mapped to target
+      - Transfer buttons (>>, >, <, <<) to move columns between lists
+      - Search in both panels
+      - Save/Cancel buttons
+    - Store target table and column mappings in node config under `targetTable` and `columnMappings` keys
+  - [x] 26.2 Update Stage 4 (Preview) to include target table and mapping info
+    - Show target table name in the preview summary
+    - Show mapped column count (e.g., "5 of 12 columns mapped to HIVE_STAGING_TABLE")
+    - Show Format and File Type if applicable
+  - [x] 26.3 Create the column mapping drawer component
+    - Create `frontend/components/pipeline-workspace/column-mapping-drawer.tsx`
+    - Dual-list transfer UI with:
+      - Left: available source columns (from selected tables in Stage 2)
+      - Right: selected/mapped columns for the target
+      - Transfer buttons: move right (>), move all right (>>), move left (<), move all left (<<)
+      - Reorder buttons: move up (^), move down (v)
+      - Search filter in both panels
+      - "Use Grid Variable" toggle at top (optional)
+    - Props: `sourceColumns: Column[]`, `selectedColumns: Column[]`, `onSave: (selected: Column[]) => void`, `onCancel: () => void`
+
 ## Notes
 
 - All node config schemas and category data live in a single mock file (`node-configs-mock.ts`) loaded via Zustand

@@ -77,6 +77,126 @@ export function mapAuthFieldsToConfigFields(
   });
 }
 
+// ── Shared Options ──────────────────────────────────────────────────────────
+
+const SHARED_DATABASE_OPTIONS = [
+  { label: "SNOWFLAKE", value: "SNOWFLAKE" },
+  { label: "ANALYTICS_DB", value: "ANALYTICS_DB" },
+  { label: "RAW_DB", value: "RAW_DB" },
+  { label: "STAGING_DB", value: "STAGING_DB" },
+];
+
+const SHARED_SCHEMA_OPTIONS = [
+  { label: "[Environment Default]", value: "environment-default" },
+  { label: "PUBLIC", value: "PUBLIC" },
+  { label: "STAGING", value: "STAGING" },
+  { label: "RAW", value: "RAW" },
+  { label: "ANALYTICS", value: "ANALYTICS" },
+  { label: "MARTS", value: "MARTS" },
+];
+
+/**
+ * Returns database options based on the selected runtime environment.
+ * Used by DDL/Transaction node config forms to show runtime-specific databases.
+ */
+export function getRuntimeDatabases(runtime: string): Array<{ label: string; value: string }> {
+  switch (runtime) {
+    case "snowflake":
+      return [
+        { label: "SNOWFLAKE", value: "SNOWFLAKE" },
+        { label: "ANALYTICS_DB", value: "ANALYTICS_DB" },
+        { label: "RAW_DB", value: "RAW_DB" },
+        { label: "STAGING_DB", value: "STAGING_DB" },
+      ];
+    case "databricks":
+      return [
+        { label: "hive_metastore", value: "hive_metastore" },
+        { label: "unity_catalog", value: "unity_catalog" },
+        { label: "analytics", value: "analytics" },
+        { label: "raw", value: "raw" },
+      ];
+    case "dataagentx":
+      return [
+        { label: "default", value: "default" },
+        { label: "analytics", value: "analytics" },
+        { label: "staging", value: "staging" },
+        { label: "raw", value: "raw" },
+      ];
+    default:
+      return SHARED_DATABASE_OPTIONS;
+  }
+}
+
+/**
+ * Returns schema options based on the selected runtime environment.
+ */
+export function getRuntimeSchemas(runtime: string): Array<{ label: string; value: string }> {
+  switch (runtime) {
+    case "snowflake":
+      return [
+        { label: "[Environment Default]", value: "environment-default" },
+        { label: "PUBLIC", value: "PUBLIC" },
+        { label: "STAGING", value: "STAGING" },
+        { label: "RAW", value: "RAW" },
+        { label: "ANALYTICS", value: "ANALYTICS" },
+        { label: "MARTS", value: "MARTS" },
+        { label: "INFORMATION_SCHEMA", value: "INFORMATION_SCHEMA" },
+      ];
+    case "databricks":
+      return [
+        { label: "default", value: "default" },
+        { label: "bronze", value: "bronze" },
+        { label: "silver", value: "silver" },
+        { label: "gold", value: "gold" },
+      ];
+    case "dataagentx":
+      return [
+        { label: "public", value: "public" },
+        { label: "staging", value: "staging" },
+        { label: "raw", value: "raw" },
+        { label: "analytics", value: "analytics" },
+      ];
+    default:
+      return SHARED_SCHEMA_OPTIONS;
+  }
+}
+
+/**
+ * Returns available target tables based on the selected runtime environment.
+ * Used by the Source Config Wizard's target table selection stage.
+ */
+export function getRuntimeTargetTables(runtime: string): Array<{ label: string; value: string }> {
+  switch (runtime) {
+    case "snowflake":
+      return [
+        { label: "HIVE_STAGING_TABLE", value: "HIVE_STAGING_TABLE" },
+        { label: "CUSTOMER_DIM", value: "CUSTOMER_DIM" },
+        { label: "ORDER_FACT", value: "ORDER_FACT" },
+        { label: "PRODUCT_DIM", value: "PRODUCT_DIM" },
+        { label: "RAW_EVENTS", value: "RAW_EVENTS" },
+        { label: "SESSION_LOG", value: "SESSION_LOG" },
+      ];
+    case "databricks":
+      return [
+        { label: "bronze_events", value: "bronze_events" },
+        { label: "silver_customers", value: "silver_customers" },
+        { label: "gold_analytics", value: "gold_analytics" },
+        { label: "raw_ingestion", value: "raw_ingestion" },
+      ];
+    case "dataagentx":
+      return [
+        { label: "staging_load", value: "staging_load" },
+        { label: "analytics_output", value: "analytics_output" },
+        { label: "raw_import", value: "raw_import" },
+      ];
+    default:
+      return [
+        { label: "target_table_1", value: "target_table_1" },
+        { label: "target_table_2", value: "target_table_2" },
+      ];
+  }
+}
+
 // ── Node Config Schemas ─────────────────────────────────────────────────────
 
 const sourceTableFields: ConfigField[] = [
@@ -158,42 +278,75 @@ const createTableSchema: NodeConfigSchema = {
   label: "Create Table",
   fields: [
     {
-      name: "tableName",
-      type: "text",
-      label: "Table Name",
-      description: "Name of the new table",
-      validation: { required: true, minLength: 1, maxLength: 128, pattern: "^[a-zA-Z_][a-zA-Z0-9_]*$" },
+      name: "database",
+      type: "select",
+      label: "Database",
+      options: SHARED_DATABASE_OPTIONS,
+      validation: { required: true },
       order: 1,
     },
     {
       name: "schema",
       type: "select",
-      label: "Target Schema",
-      description: "Schema where the table will be created",
-      options: [
-        { label: "public", value: "public" },
-        { label: "staging", value: "staging" },
-        { label: "raw", value: "raw" },
-        { label: "marts", value: "marts" },
-      ],
+      label: "Schema",
+      options: SHARED_SCHEMA_OPTIONS,
       validation: { required: true },
       order: 2,
     },
     {
+      name: "tableName",
+      type: "text",
+      label: "Table",
+      validation: { required: true, minLength: 1, maxLength: 128 },
+      order: 3,
+    },
+    {
+      name: "tableType",
+      type: "select",
+      label: "Table Type",
+      options: [
+        { label: "Permanent", value: "permanent" },
+        { label: "Temporary", value: "temporary" },
+        { label: "Transient", value: "transient" },
+      ],
+      defaultValue: "permanent",
+      validation: { required: true },
+      order: 4,
+    },
+    {
       name: "columns",
       type: "column-definition-list",
-      label: "Column Definitions",
-      description: "Define the columns for the new table",
+      label: "Columns",
       validation: { required: true },
-      order: 3,
+      order: 5,
+    },
+    {
+      name: "ddlCollation",
+      type: "text",
+      label: "Default DDL Collation",
+      validation: { required: false },
+      order: 6,
+    },
+    {
+      name: "primaryKeys",
+      type: "text",
+      label: "Primary Keys",
+      validation: { required: false },
+      order: 7,
+    },
+    {
+      name: "clusteringKeys",
+      type: "text",
+      label: "Clustering Keys",
+      validation: { required: false },
+      order: 8,
     },
     {
       name: "ifNotExists",
       type: "boolean",
       label: "IF NOT EXISTS",
-      description: "Only create if the table does not already exist",
       defaultValue: true,
-      order: 4,
+      order: 9,
     },
   ],
 };
@@ -203,42 +356,70 @@ const alterTableSchema: NodeConfigSchema = {
   label: "Alter Table",
   fields: [
     {
+      name: "database",
+      type: "select",
+      label: "Database",
+      options: SHARED_DATABASE_OPTIONS,
+      validation: { required: true },
+      order: 1,
+    },
+    {
+      name: "schema",
+      type: "select",
+      label: "Schema",
+      options: SHARED_SCHEMA_OPTIONS,
+      validation: { required: true },
+      order: 2,
+    },
+    {
       name: "tableName",
       type: "text",
-      label: "Table Name",
-      description: "Name of the table to alter",
-      validation: { required: true, minLength: 1, maxLength: 128 },
-      order: 1,
+      label: "Table",
+      validation: { required: true },
+      order: 3,
     },
     {
       name: "operation",
       type: "select",
       label: "Operation",
-      description: "Type of alteration",
       options: [
         { label: "Add Column", value: "add-column" },
         { label: "Drop Column", value: "drop-column" },
         { label: "Rename Column", value: "rename-column" },
         { label: "Modify Type", value: "modify-type" },
+        { label: "Add Constraint", value: "add-constraint" },
+        { label: "Drop Constraint", value: "drop-constraint" },
       ],
       validation: { required: true },
-      order: 2,
+      order: 4,
     },
     {
       name: "columnName",
       type: "text",
       label: "Column Name",
-      description: "Name of the column to add, drop, or rename",
-      validation: { required: true, minLength: 1 },
-      order: 3,
+      validation: { required: true },
+      order: 5,
     },
     {
       name: "columnType",
       type: "text",
       label: "Column Type",
-      description: "Data type for the column (for add/modify operations)",
       visibleWhen: { field: "operation", operator: "in", value: ["add-column", "modify-type"] },
-      order: 4,
+      order: 6,
+    },
+    {
+      name: "newName",
+      type: "text",
+      label: "New Name",
+      visibleWhen: { field: "operation", operator: "eq", value: "rename-column" },
+      order: 7,
+    },
+    {
+      name: "constraint",
+      type: "text",
+      label: "Constraint",
+      visibleWhen: { field: "operation", operator: "eq", value: "add-constraint" },
+      order: 8,
     },
   ],
 };
@@ -248,28 +429,41 @@ const dropTableSchema: NodeConfigSchema = {
   label: "Drop Table",
   fields: [
     {
+      name: "database",
+      type: "select",
+      label: "Database",
+      options: SHARED_DATABASE_OPTIONS,
+      validation: { required: true },
+      order: 1,
+    },
+    {
+      name: "schema",
+      type: "select",
+      label: "Schema",
+      options: SHARED_SCHEMA_OPTIONS,
+      validation: { required: true },
+      order: 2,
+    },
+    {
       name: "tableName",
       type: "text",
-      label: "Table Name",
-      description: "Name of the table to drop",
-      validation: { required: true, minLength: 1, maxLength: 128 },
-      order: 1,
+      label: "Table",
+      validation: { required: true },
+      order: 3,
     },
     {
       name: "ifExists",
       type: "boolean",
       label: "IF EXISTS",
-      description: "Only drop if the table exists",
       defaultValue: true,
-      order: 2,
+      order: 4,
     },
     {
       name: "cascade",
       type: "boolean",
       label: "CASCADE",
-      description: "Drop dependent objects as well",
       defaultValue: false,
-      order: 3,
+      order: 5,
     },
   ],
 };
@@ -282,7 +476,6 @@ const beginTransactionSchema: NodeConfigSchema = {
       name: "isolationLevel",
       type: "select",
       label: "Isolation Level",
-      description: "Transaction isolation level",
       options: [
         { label: "Read Committed", value: "read-committed" },
         { label: "Repeatable Read", value: "repeatable-read" },
@@ -295,7 +488,6 @@ const beginTransactionSchema: NodeConfigSchema = {
       name: "readOnly",
       type: "boolean",
       label: "Read Only",
-      description: "Mark transaction as read-only",
       defaultValue: false,
       order: 2,
     },
@@ -303,9 +495,7 @@ const beginTransactionSchema: NodeConfigSchema = {
       name: "timeoutSeconds",
       type: "number",
       label: "Timeout (seconds)",
-      description: "Maximum duration before the transaction is automatically rolled back",
       defaultValue: 300,
-      validation: { required: false },
       order: 3,
     },
   ],
@@ -320,7 +510,7 @@ const commitSchema: NodeConfigSchema = {
       type: "text",
       label: "Comment",
       description: "Optional commit comment for audit logging",
-      validation: { maxLength: 256 },
+      validation: { required: false },
       order: 1,
     },
   ],
@@ -334,7 +524,7 @@ const rollbackSchema: NodeConfigSchema = {
       name: "savepoint",
       type: "text",
       label: "Savepoint",
-      description: "Rollback to a specific savepoint (leave empty for full rollback)",
+      validation: { required: false },
       order: 1,
     },
     {
@@ -342,8 +532,279 @@ const rollbackSchema: NodeConfigSchema = {
       type: "textarea",
       label: "Reason",
       description: "Reason for rollback (for audit logging)",
-      validation: { maxLength: 512 },
+      validation: { required: false },
       order: 2,
+    },
+  ],
+};
+
+const createExternalTableSchema: NodeConfigSchema = {
+  nodeType: "create-external-table",
+  label: "Create External Table",
+  fields: [
+    {
+      name: "database",
+      type: "select",
+      label: "Database",
+      options: SHARED_DATABASE_OPTIONS,
+      validation: { required: true },
+      order: 1,
+    },
+    {
+      name: "schema",
+      type: "select",
+      label: "Schema",
+      options: SHARED_SCHEMA_OPTIONS,
+      validation: { required: true },
+      order: 2,
+    },
+    {
+      name: "tableName",
+      type: "text",
+      label: "Table",
+      validation: { required: true },
+      order: 3,
+    },
+    {
+      name: "location",
+      type: "text",
+      label: "Location",
+      description: "S3/GCS/Azure path",
+      validation: { required: true },
+      order: 4,
+    },
+    {
+      name: "fileFormat",
+      type: "select",
+      label: "File Format",
+      options: [
+        { label: "CSV", value: "csv" },
+        { label: "JSON", value: "json" },
+        { label: "Parquet", value: "parquet" },
+        { label: "Avro", value: "avro" },
+        { label: "ORC", value: "orc" },
+      ],
+      validation: { required: true },
+      order: 5,
+    },
+    {
+      name: "partitionColumns",
+      type: "text",
+      label: "Partition Columns",
+      validation: { required: false },
+      order: 6,
+    },
+    {
+      name: "autoRefresh",
+      type: "boolean",
+      label: "Auto Refresh",
+      defaultValue: false,
+      order: 7,
+    },
+  ],
+};
+
+const createStreamSchema: NodeConfigSchema = {
+  nodeType: "create-stream",
+  label: "Create Stream",
+  fields: [
+    {
+      name: "database",
+      type: "select",
+      label: "Database",
+      options: SHARED_DATABASE_OPTIONS,
+      validation: { required: true },
+      order: 1,
+    },
+    {
+      name: "schema",
+      type: "select",
+      label: "Schema",
+      options: SHARED_SCHEMA_OPTIONS,
+      validation: { required: true },
+      order: 2,
+    },
+    {
+      name: "streamName",
+      type: "text",
+      label: "Stream Name",
+      validation: { required: true },
+      order: 3,
+    },
+    {
+      name: "sourceObject",
+      type: "text",
+      label: "Source Object",
+      description: "Table or view name",
+      validation: { required: true },
+      order: 4,
+    },
+    {
+      name: "appendOnly",
+      type: "boolean",
+      label: "Append Only",
+      defaultValue: false,
+      order: 5,
+    },
+    {
+      name: "showInitialRows",
+      type: "boolean",
+      label: "Show Initial Rows",
+      defaultValue: false,
+      order: 6,
+    },
+  ],
+};
+
+const deleteTablesSchema: NodeConfigSchema = {
+  nodeType: "delete-tables",
+  label: "Delete Tables",
+  fields: [
+    {
+      name: "database",
+      type: "select",
+      label: "Database",
+      options: SHARED_DATABASE_OPTIONS,
+      validation: { required: true },
+      order: 1,
+    },
+    {
+      name: "schema",
+      type: "select",
+      label: "Schema",
+      options: SHARED_SCHEMA_OPTIONS,
+      validation: { required: true },
+      order: 2,
+    },
+    {
+      name: "tables",
+      type: "text",
+      label: "Tables",
+      description: "Comma-separated list of table names",
+      validation: { required: true },
+      order: 3,
+    },
+    {
+      name: "ifExists",
+      type: "boolean",
+      label: "IF EXISTS",
+      defaultValue: true,
+      order: 4,
+    },
+  ],
+};
+
+const refreshExternalTableSchema: NodeConfigSchema = {
+  nodeType: "refresh-external-table",
+  label: "Refresh External Table",
+  fields: [
+    {
+      name: "database",
+      type: "select",
+      label: "Database",
+      options: SHARED_DATABASE_OPTIONS,
+      validation: { required: true },
+      order: 1,
+    },
+    {
+      name: "schema",
+      type: "select",
+      label: "Schema",
+      options: SHARED_SCHEMA_OPTIONS,
+      validation: { required: true },
+      order: 2,
+    },
+    {
+      name: "tableName",
+      type: "text",
+      label: "Table",
+      validation: { required: true },
+      order: 3,
+    },
+    {
+      name: "subpath",
+      type: "text",
+      label: "Subpath",
+      validation: { required: false },
+      order: 4,
+    },
+  ],
+};
+
+const sqlScriptSchema: NodeConfigSchema = {
+  nodeType: "sql-script",
+  label: "SQL Script",
+  fields: [
+    {
+      name: "database",
+      type: "select",
+      label: "Database",
+      options: SHARED_DATABASE_OPTIONS,
+      validation: { required: false },
+      order: 1,
+    },
+    {
+      name: "schema",
+      type: "select",
+      label: "Schema",
+      options: SHARED_SCHEMA_OPTIONS,
+      validation: { required: false },
+      order: 2,
+    },
+    {
+      name: "code",
+      type: "textarea",
+      label: "SQL Code",
+      validation: { required: true },
+      order: 3,
+    },
+    {
+      name: "executionMode",
+      type: "select",
+      label: "Execution Mode",
+      options: [
+        { label: "Sequential", value: "sequential" },
+        { label: "Parallel", value: "parallel" },
+      ],
+      defaultValue: "sequential",
+      order: 4,
+    },
+  ],
+};
+
+const truncateTableSchema: NodeConfigSchema = {
+  nodeType: "truncate-table",
+  label: "Truncate Table",
+  fields: [
+    {
+      name: "database",
+      type: "select",
+      label: "Database",
+      options: SHARED_DATABASE_OPTIONS,
+      validation: { required: true },
+      order: 1,
+    },
+    {
+      name: "schema",
+      type: "select",
+      label: "Schema",
+      options: SHARED_SCHEMA_OPTIONS,
+      validation: { required: true },
+      order: 2,
+    },
+    {
+      name: "tableName",
+      type: "text",
+      label: "Table",
+      validation: { required: true },
+      order: 3,
+    },
+    {
+      name: "ifExists",
+      type: "boolean",
+      label: "IF EXISTS",
+      defaultValue: true,
+      order: 4,
     },
   ],
 };
@@ -764,6 +1225,12 @@ export const nodeConfigSchemas: NodeConfigSchema[] = [
   createTableSchema,
   alterTableSchema,
   dropTableSchema,
+  createExternalTableSchema,
+  createStreamSchema,
+  deleteTablesSchema,
+  refreshExternalTableSchema,
+  sqlScriptSchema,
+  truncateTableSchema,
   beginTransactionSchema,
   commitSchema,
   rollbackSchema,
@@ -787,7 +1254,7 @@ export const nodeCategories: NodeCategory[] = [
     label: "Source/Target",
     cards: [
       { nodeType: "source-table", label: "MySQL", description: "Connect to a MySQL database", icon: "storage", defaultConfig: { connector: "mysql" } },
-      { nodeType: "source-table", label: "PostgreSQL", description: "Connect to a PostgreSQL database", icon: "database", defaultConfig: { connector: "postgres" } },
+      { nodeType: "source-table", label: "PostgreSQL", description: "Connect to a PostgreSQL database", icon: "database", defaultConfig: { connector: "postgresql" } },
       { nodeType: "source-table", label: "MSSQL", description: "Connect to Microsoft SQL Server", icon: "storage", defaultConfig: { connector: "mssql" } },
       { nodeType: "source-table", label: "Oracle", description: "Connect to Oracle Database", icon: "dns", defaultConfig: { connector: "oracle" } },
       { nodeType: "source-table", label: "MongoDB", description: "Connect to MongoDB", icon: "leaf", defaultConfig: { connector: "mongodb" } },
@@ -797,24 +1264,24 @@ export const nodeCategories: NodeCategory[] = [
       { nodeType: "source-table", label: "Synapse", description: "Connect to Azure Synapse Analytics", icon: "neurology", defaultConfig: { connector: "synapse" } },
       { nodeType: "source-table", label: "Hana", description: "Connect to SAP HANA", icon: "storage", defaultConfig: { connector: "hana" } },
       { nodeType: "source-table", label: "Databricks", description: "Connect to Databricks lakehouse", icon: "settings_suggest", defaultConfig: { connector: "databricks" } },
-      { nodeType: "source-table", label: "S3", description: "Read from Amazon S3 bucket", icon: "inventory_2", defaultConfig: { connector: "s3" } },
+      { nodeType: "source-table", label: "S3", description: "Read from Amazon S3 bucket", icon: "inventory_2", defaultConfig: { connector: "amazon s3" } },
       { nodeType: "source-table", label: "GCS", description: "Read from Google Cloud Storage", icon: "cloud_circle", defaultConfig: { connector: "gcs" } },
-      { nodeType: "source-table", label: "Azure Blob", description: "Read from Azure Blob Storage", icon: "cloud_upload", defaultConfig: { connector: "azure-blob" } },
+      { nodeType: "source-table", label: "Azure Blob", description: "Read from Azure Blob Storage", icon: "cloud_upload", defaultConfig: { connector: "azure blob" } },
       { nodeType: "source-table", label: "SFTP", description: "Read from SFTP server", icon: "swap_vert", defaultConfig: { connector: "sftp" } },
-      { nodeType: "source-table", label: "ADLS", description: "Read from Azure Data Lake Storage", icon: "cloud_upload", defaultConfig: { connector: "adls" } },
+      { nodeType: "source-table", label: "ADLS", description: "Read from Azure Data Lake Storage", icon: "cloud_upload", defaultConfig: { connector: "azure blob" } },
       { nodeType: "source-table", label: "OneDrive", description: "Read from Microsoft OneDrive", icon: "cloud", defaultConfig: { connector: "onedrive" } },
       { nodeType: "source-table", label: "Sharepoint", description: "Read from Microsoft SharePoint", icon: "share", defaultConfig: { connector: "sharepoint" } },
       { nodeType: "source-table", label: "Smartsheet", description: "Read from Smartsheet", icon: "grid_on", defaultConfig: { connector: "smartsheet" } },
       { nodeType: "source-table", label: "Google Sheets", description: "Read from Google Sheets", icon: "grid_on", defaultConfig: { connector: "google-sheets" } },
       { nodeType: "source-table", label: "Excel", description: "Read from Microsoft Excel files", icon: "table_chart", defaultConfig: { connector: "excel" } },
-      { nodeType: "source-table", label: "Kafka", description: "Stream from Apache Kafka", icon: "stream", defaultConfig: { connector: "kafka" } },
+      { nodeType: "source-table", label: "Kafka", description: "Stream from Apache Kafka", icon: "stream", defaultConfig: { connector: "apache kafka" } },
       { nodeType: "source-table", label: "Kinesis", description: "Stream from Amazon Kinesis", icon: "dynamic_feed", defaultConfig: { connector: "kinesis" } },
       { nodeType: "source-table", label: "Salesforce", description: "Connect to Salesforce CRM", icon: "cloud", defaultConfig: { connector: "salesforce" } },
       { nodeType: "source-table", label: "Google Analytics", description: "Read from Google Analytics", icon: "analytics", defaultConfig: { connector: "google-analytics" } },
       { nodeType: "source-table", label: "HubSpot", description: "Connect to HubSpot", icon: "hub", defaultConfig: { connector: "hubspot" } },
       { nodeType: "source-table", label: "Stripe", description: "Connect to Stripe payments", icon: "payments", defaultConfig: { connector: "stripe" } },
       { nodeType: "source-table", label: "QuickBooks", description: "Connect to QuickBooks", icon: "receipt_long", defaultConfig: { connector: "quickbooks" } },
-      { nodeType: "source-table", label: "REST API", description: "Connect to any REST API", icon: "api", defaultConfig: { connector: "rest-api" } },
+      { nodeType: "source-table", label: "REST API", description: "Connect to any REST API", icon: "api", defaultConfig: { connector: "rest api" } },
     ],
   },
   {

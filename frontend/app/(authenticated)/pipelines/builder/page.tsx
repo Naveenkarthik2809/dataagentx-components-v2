@@ -35,15 +35,15 @@ export default function PipelineBuilderPage() {
 
   const handleTemplateSelect = (templateId: string, runtime: string) => {
     const name =
-      templateId === "etl-standard"
-        ? "New ETL Pipeline"
+      templateId === "elt-standard"
+        ? "New ELT Pipeline"
         : "New Streaming Pipeline";
     usePipelineBuilderStore.getState().createPipeline({
       project: "Healthcare Analytics",
       name,
-      type: templateId === "etl-standard" ? "ETL" : "Streaming",
+      type: templateId === "elt-standard" ? "ELT" : "Streaming",
       version: "1.0",
-      environment: runtime === "databricks" ? "Databricks" : "Snowflake",
+      environment: runtime === "databricks" ? "Databricks" : runtime === "snowflake" ? "Snowflake" : "DataAgentX",
     });
     setShowOnboarding(false);
   };
@@ -52,9 +52,9 @@ export default function PipelineBuilderPage() {
     usePipelineBuilderStore.getState().createPipeline({
       project: "Healthcare Analytics",
       name: "Untitled Pipeline",
-      type: "ETL",
+      type: "ELT",
       version: "1.0",
-      environment: runtime === "databricks" ? "Databricks" : "Snowflake",
+      environment: runtime === "databricks" ? "Databricks" : runtime === "snowflake" ? "Snowflake" : "DataAgentX",
     });
     setShowOnboarding(false);
   };

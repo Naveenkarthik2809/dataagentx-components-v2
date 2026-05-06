@@ -6,14 +6,13 @@ import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
-import type { ViewMode, RuntimeEnvironment } from "@/lib/pipeline-workspace/types";
+import type { RuntimeEnvironment } from "@/lib/pipeline-workspace/types";
 import { RUNTIME_CONFIGS } from "@/lib/pipeline-workspace/types";
 
 export function WorkspaceTopBar() {
   const router = useRouter();
   const {
     pipelineName, setPipelineName, isDraft,
-    viewMode, setViewMode,
     branch,
     selectedNodeIds,
     startExecution,
@@ -21,16 +20,12 @@ export function WorkspaceTopBar() {
     sidebarOpen,
     sidebarTab,
     runtimeEnvironment,
-    setRuntimeEnvironment,
-    setTemplateMode,
   } = useWorkspaceStore();
 
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(pipelineName);
   const [toast, setToast] = useState<string | null>(null);
-  const [runtimeDropdownOpen, setRuntimeDropdownOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const runtimeDropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (editing && inputRef.current) inputRef.current.focus();
@@ -42,26 +37,6 @@ export function WorkspaceTopBar() {
     const t = setTimeout(() => setToast(null), 2500);
     return () => clearTimeout(t);
   }, [toast]);
-
-  // Close runtime dropdown on click outside
-  useEffect(() => {
-    if (!runtimeDropdownOpen) return;
-    const handleClickOutside = (e: MouseEvent) => {
-      if (runtimeDropdownRef.current && !runtimeDropdownRef.current.contains(e.target as Node)) {
-        setRuntimeDropdownOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [runtimeDropdownOpen]);
-
-  const handleRuntimeSelect = useCallback((env: RuntimeEnvironment) => {
-    setRuntimeEnvironment(env);
-    if (env === "databricks" || env === "snowflake") {
-      setTemplateMode("sql");
-    }
-    setRuntimeDropdownOpen(false);
-  }, [setRuntimeEnvironment, setTemplateMode]);
 
   const showComingSoon = useCallback(
     (feature: string) => setToast(`${feature} — Coming soon`),
@@ -105,25 +80,6 @@ export function WorkspaceTopBar() {
           >
             <Icon name="arrow_back" size={18} />
           </button>
-
-          {/* View toggle */}
-          <div className="flex border border-outline-variant shrink-0">
-            {(["canvas", "file-tree"] as ViewMode[]).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => setViewMode(mode)}
-                className={`flex items-center gap-1 px-2 py-0.5 md:px-2.5 md:py-1 lg:px-3 lg:py-1.5 font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
-                  viewMode === mode
-                    ? "bg-primary text-on-primary"
-                    : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high"
-                }`}
-              >
-                <Icon name={mode === "canvas" ? "account_tree" : "folder_open"} size={14} />
-                <span className="hidden sm:inline">{mode === "canvas" ? "Graph" : "Files"}</span>
-              </button>
-            ))}
-          </div>
 
           {/* Pipeline name */}
           <div className="flex items-center gap-2 min-w-0">
@@ -171,42 +127,16 @@ export function WorkspaceTopBar() {
             <span className="hidden md:inline">Schemas</span>
           </button>
 
-          {/* Runtime Environment selector */}
-          <div className="relative" ref={runtimeDropdownRef}>
-            <button
-              type="button"
-              onClick={() => setRuntimeDropdownOpen(!runtimeDropdownOpen)}
-              className="flex items-center gap-1 md:gap-1.5 px-1.5 py-0.5 md:px-2.5 md:py-1 lg:px-3 lg:py-1.5 border border-outline-variant font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-on-surface hover:border-primary transition-colors"
+          {/* Runtime Environment — locked after initial selection */}
+          <div className="relative">
+            <div
+              className="flex items-center gap-1 md:gap-1.5 px-1.5 py-0.5 md:px-2.5 md:py-1 lg:px-3 lg:py-1.5 border border-outline-variant font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant/60 cursor-not-allowed"
+              title="Runtime is locked — set during pipeline creation"
             >
               <Icon name={RUNTIME_CONFIGS[runtimeEnvironment].icon} size={14} />
               <span className="hidden md:inline">{RUNTIME_CONFIGS[runtimeEnvironment].label}</span>
-              <Icon name="expand_more" size={14} />
-            </button>
-            {runtimeDropdownOpen && (
-              <div className="absolute top-full right-0 mt-1 z-50 min-w-[200px] border border-outline-variant bg-surface-container-lowest shadow-brutalist-soft">
-                {(Object.keys(RUNTIME_CONFIGS) as RuntimeEnvironment[]).map((env) => {
-                  const config = RUNTIME_CONFIGS[env];
-                  return (
-                    <button
-                      key={env}
-                      type="button"
-                      onClick={() => handleRuntimeSelect(env)}
-                      className={`w-full flex items-center gap-2 px-3 py-2 font-label text-[length:var(--text-label-sm)] transition-colors ${
-                        runtimeEnvironment === env
-                          ? "bg-primary/10 text-primary"
-                          : "text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
-                      }`}
-                    >
-                      <Icon name={config.icon} size={16} />
-                      <span>{config.label}</span>
-                      {runtimeEnvironment === env && (
-                        <Icon name="check" size={14} className="ml-auto" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+              <Icon name="lock" size={12} className="ml-0.5 opacity-50" />
+            </div>
           </div>
 
           {/* Branch selector — disabled */}
