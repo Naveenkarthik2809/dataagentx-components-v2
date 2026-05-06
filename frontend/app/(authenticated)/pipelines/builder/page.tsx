@@ -79,10 +79,10 @@ export default function PipelineBuilderPage() {
  * Pipeline Workspace — Full-page visual ETL builder.
  *
  * Layout: TopBar → TabBar → [Chat | Canvas + AddNodeSidebar | ConfigSidebar | NodeSidebar | Inspector] → Runner
- * Config Sidebar shows when a node is selected.
+ * Config Sidebar shows when a node is selected. Add Node Sidebar overlays from the left.
  */
 function PipelineWorkspacePage() {
-  const { viewMode, inspectorOpen, sidebarOpen, contextMenu, configSidebarOpen, addNodeSidebarOpen, panelSizes, setPanelSize } = useWorkspaceStore();
+  const { viewMode, inspectorOpen, sidebarOpen, contextMenu, configSidebarOpen, panelSizes, setPanelSize } = useWorkspaceStore();
   const agentChatOpen = useAgentChatStore((s) => s.isOpen);
   const [saveIndicator, setSaveIndicator] = useState(false);
 
@@ -203,12 +203,12 @@ function PipelineWorkspacePage() {
               </button>
             </div>
 
-            {/* Add Node Sidebar — absolutely positioned, overlays the canvas from right */}
+            {/* Add Node Sidebar — absolutely positioned, overlays the canvas from left */}
             <AddNodeSidebar />
           </div>
 
           {/* Right Panel — mutually exclusive: Config Sidebar OR NodeSidebar OR Inspector */}
-          {configSidebarOpen && !sidebarOpen && !inspectorOpen && !addNodeSidebarOpen && (
+          {configSidebarOpen && !sidebarOpen && !inspectorOpen && (
             <ResizablePanel
               direction="horizontal"
               minSize={PANEL_CONSTRAINTS.configSidebar.min}
@@ -222,8 +222,8 @@ function PipelineWorkspacePage() {
               <DynamicConfigSidebar />
             </ResizablePanel>
           )}
-          {sidebarOpen && !configSidebarOpen && !addNodeSidebarOpen && <NodeSidebar />}
-          {inspectorOpen && !sidebarOpen && !configSidebarOpen && !addNodeSidebarOpen && <InspectorPanel />}
+          {sidebarOpen && !configSidebarOpen && <NodeSidebar />}
+          {inspectorOpen && !sidebarOpen && !configSidebarOpen && <InspectorPanel />}
         </div>
         <PipelineRunner />
         <NodeRunDrawer />

@@ -5,21 +5,12 @@ import { Icon } from "@/components/ui/icon";
 import {
   connectorAuthConfigs,
   mapAuthFieldsToConfigFields,
-  getRuntimeTargetTables,
-  getRuntimeSchemaTree,
-  getRuntimeDatabases,
-  getRuntimeSchemas,
-  getRuntimeTables,
-  getRuntimeTableColumns,
-  type RuntimeColumn as RuntimeCol,
 } from "@/lib/pipeline-workspace/mock/node-configs-mock";
 import {
   TextField,
   SelectField,
   BooleanField,
 } from "@/components/pipeline-workspace/config-fields";
-import type { ColumnItem } from "@/components/pipeline-workspace/column-mapping-drawer";
-import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import type { ConfigField } from "@/lib/pipeline-workspace/types";
 import type { AuthField } from "@/lib/mock/generators/connection-wizard";
 
@@ -47,7 +38,7 @@ interface DatabaseEntry {
   schemas: SchemaEntry[];
 }
 
-const mockSchemaTree: DatabaseEntry[] = [
+export const mockSchemaTree: DatabaseEntry[] = [
   {
     database: "analytics_db",
     schemas: [
@@ -80,7 +71,7 @@ export interface SourceConfigWizardProps {
 }
 
 interface WizardStage {
-  id: 1 | 2 | 3 | 4;
+  id: 1 | 2 | 3;
   label: string;
   icon: string;
 }
@@ -90,8 +81,7 @@ interface WizardStage {
 const STAGES: WizardStage[] = [
   { id: 1, label: "Configure Auth", icon: "lock" },
   { id: 2, label: "Discover Schemas", icon: "schema" },
-  { id: 3, label: "Target & Mapping", icon: "swap_horiz" },
-  { id: 4, label: "Preview", icon: "preview" },
+  { id: 3, label: "Preview", icon: "preview" },
 ];
 
 // ── Fallback Auth Fields ────────────────────────────────────────────────────
@@ -118,10 +108,10 @@ const mockExistingConnections = [
 // ── Component ───────────────────────────────────────────────────────────────
 
 /**
- * SourceConfigWizard — 4-stage configuration wizard for source-table nodes.
+ * SourceConfigWizard — 3-stage configuration wizard for source-table nodes.
  *
  * Replaces the flat ConnectionAuthSection with a guided flow:
- *   1. Configure Auth → 2. Discover Schemas → 3. Target & Mapping → 4. Preview
+ *   1. Configure Auth → 2. Discover Schemas → 3. Preview
  */
 export function SourceConfigWizard({
   nodeId,
@@ -129,7 +119,7 @@ export function SourceConfigWizard({
   currentConfig,
   onFieldChange,
 }: SourceConfigWizardProps) {
-  const [currentStage, setCurrentStage] = useState<1 | 2 | 3 | 4>(1);
+  const [currentStage, setCurrentStage] = useState<1 | 2 | 3>(1);
   const [authConfig, setAuthConfig] = useState<Record<string, unknown>>({});
   const [selectedTables, setSelectedTables] = useState<string[]>([]);
   const [selectedColumns, setSelectedColumns] = useState<Record<string, string[]>>({});
@@ -137,11 +127,6 @@ export function SourceConfigWizard({
   const [selectedAuthMethodId, setSelectedAuthMethodId] = useState<string | null>(null);
   const [expandedSchemas, setExpandedSchemas] = useState<string[]>([]);
   const [expandedTables, setExpandedTables] = useState<string[]>([]);
-  const [targetTable, setTargetTable] = useState<string>("");
-  const [targetDatabase, setTargetDatabase] = useState<string>("");
-  const [targetSchema, setTargetSchema] = useState<string>("");
-
-  const runtimeEnvironment = useWorkspaceStore((s) => s.runtimeEnvironment);
 
   // ── Derived data ──────────────────────────────────────────────────────────
 
@@ -584,227 +569,9 @@ export function SourceConfigWizard({
     );
   };
 
-  // ── Stage 3 Content (Target & Mapping) ─────────────────────────────────────
+  // ── Stage 3 Content (Preview) ───────────────────────────────────────────────
 
-  const renderStage3 = () => {
-    // Get runtime-aware cascading options
-    const databaseOptions = getRuntimeDatabases(runtimeEnvironment);
-    const schemaOptions = targetDatabase
-      ? getRuntimeSchemas(runtimeEnvironment)
-      : [];
-    const tableOptions = targetDatabase && targetSchema
-      ? getRuntimeTables(runtimeEnvironment, targetDatabase, targetSchema)
-      : [];
-
-    // Get columns for the selected target table (for mapping)
-    const targetColumns: RuntimeCol[] = targetDatabase && targetSchema && targetTable
-      ? getRuntimeTableColumns(runtimeEnvironment, targetDatabase, targetSchema, targetTable)
-      : [];
-
-    // Build source columns from selected tables/columns in Stage 2
-    const sourceColumnsForMapping: ColumnItem[] = [];
-    for (const table of allTables) {
-      if (!selectedTables.includes(table.id)) continue;
-      const colIds = selectedColumns[table.id] ?? [];
-      for (const col of table.columns) {
-        if (colIds.includes(col.id)) {
-          sourceColumnsForMapping.push({ id: col.id, name: `${table.name}.${col.name}`, type: col.type });
-        }
-      }
-    }
-
-    // Get current column mappings from workspace store
-    const storeMappings = useWorkspaceStore.getState().columnMappings;
-    const mappedCount = storeMappings.filter((m) => m.mapped).length;
-
-    const handleOpenMapper = () => {
-      // Populate workspace store with source columns for the ColumnMapper to use
-      const newMappings: import("@/lib/pipeline-workspace/types").ColumnMapping[] = sourceColumnsForMapping.map((col) => {
-        // Check if there's an existing mapping for this column
-        const existing = storeMappings.find((m) => m.sourceColumn === col.name);
-        return {
-          sourceColumn: col.name,
-          sourceType: col.type,
-          destinationColumn: existing?.destinationColumn ?? "",
-          destinationType: existing?.destinationType ?? "",
-          mapped: existing?.mapped ?? false,
-        };
-      });
-      useWorkspaceStore.getState().setColumnMappings(newMappings);
-      useWorkspaceStore.getState().setColumnMapperOpen(true);
-    };
-
-    const handleRemoveSourceColumn = (colId: string) => {
-      // Find which table this column belongs to and remove it
-      for (const table of allTables) {
-        const colIds = selectedColumns[table.id] ?? [];
-        if (colIds.includes(colId)) {
-          const nextCols = colIds.filter((id) => id !== colId);
-          if (nextCols.length === 0) {
-            setSelectedTables((prev) => prev.filter((id) => id !== table.id));
-            setSelectedColumns((prev) => {
-              const next = { ...prev };
-              delete next[table.id];
-              return next;
-            });
-          } else {
-            setSelectedColumns((prev) => ({ ...prev, [table.id]: nextCols }));
-          }
-          break;
-        }
-      }
-    };
-
-    return (
-      <div className="space-y-4">
-        {/* Cascading Target Selectors */}
-        <div className="space-y-3">
-          {/* Database selector */}
-          <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">
-              Database<span className="text-red-400 ml-0.5">*</span>
-            </label>
-            <select
-              value={targetDatabase}
-              onChange={(e) => {
-                setTargetDatabase(e.target.value);
-                setTargetSchema("");
-                setTargetTable("");
-              }}
-              className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:border-blue-500 focus:ring-blue-500"
-            >
-              <option value="">Select database...</option>
-              {databaseOptions.map((opt) => (
-                <option key={opt.value} value={opt.value}>{opt.label}</option>
-              ))}
-            </select>
-          </div>
-
-          {/* Schema selector */}
-          <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">
-              Schema<span className="text-red-400 ml-0.5">*</span>
-            </label>
-            <select
-              value={targetSchema}
-              onChange={(e) => {
-                setTargetSchema(e.target.value);
-                setTargetTable("");
-              }}
-              disabled={!targetDatabase}
-              className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:border-blue-500 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <option value="">Select schema...</option>
-              {schemaOptions.map((opt) => (
-                <option key={opt.value} value={opt.value}>{opt.label}</option>
-              ))}
-            </select>
-          </div>
-
-          {/* Table selector */}
-          <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">
-              Target Table<span className="text-red-400 ml-0.5">*</span>
-            </label>
-            <select
-              value={targetTable}
-              onChange={(e) => setTargetTable(e.target.value)}
-              disabled={!targetSchema}
-              className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:border-blue-500 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <option value="">Select target table...</option>
-              {tableOptions.map((opt) => (
-                <option key={opt.value} value={opt.value}>{opt.label}</option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Target table columns preview */}
-        {targetTable && targetColumns.length > 0 && (
-          <div>
-            <label className="text-xs font-medium text-gray-600 mb-1 block">
-              Target Columns ({targetColumns.length})
-            </label>
-            <div className="border border-gray-200 rounded max-h-32 overflow-y-auto divide-y divide-gray-100">
-              {targetColumns.map((col, idx) => (
-                <div key={idx} className="flex items-center justify-between px-3 py-1 text-xs">
-                  <span className="text-gray-800 font-mono">{col.name}</span>
-                  <span className="text-gray-400 font-mono">{col.type}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Source Columns List (with delete) */}
-        <div>
-          <div className="flex items-center justify-between mb-1">
-            <label className="text-xs font-medium text-gray-600">
-              Source Columns ({sourceColumnsForMapping.length})
-            </label>
-          </div>
-          <div className="border border-gray-200 rounded max-h-48 overflow-y-auto divide-y divide-gray-100">
-            {sourceColumnsForMapping.length === 0 ? (
-              <div className="px-3 py-3 text-xs text-gray-400 text-center">No columns selected</div>
-            ) : (
-              sourceColumnsForMapping.map((col) => (
-                <div key={col.id} className="flex items-center justify-between px-3 py-1.5 hover:bg-gray-50">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-sm text-gray-800 truncate">{col.name}</span>
-                    <span className="text-[10px] text-gray-400 font-mono shrink-0">{col.type}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveSourceColumn(col.id)}
-                    className="p-0.5 text-gray-400 hover:text-red-500 transition-colors shrink-0"
-                    title="Remove column"
-                  >
-                    <Icon name="close" size={12} />
-                  </button>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-
-        {/* Map Columns button — opens existing ColumnMapper modal */}
-        {targetTable && sourceColumnsForMapping.length > 0 && (
-          <div>
-            <button
-              type="button"
-              onClick={handleOpenMapper}
-              className="flex items-center gap-2 w-full px-3 py-2.5 text-sm font-medium text-blue-600 border border-blue-200 rounded hover:bg-blue-50 transition-colors"
-            >
-              <Icon name="swap_horiz" size={18} />
-              <span>
-                {mappedCount > 0
-                  ? `Edit Column Mapping (${mappedCount} mapped)`
-                  : "Map Columns to Target"}
-              </span>
-            </button>
-            {mappedCount > 0 && (
-              <p className="text-xs text-green-600 mt-1 flex items-center gap-1">
-                <Icon name="check_circle" size={12} />
-                {mappedCount} of {sourceColumnsForMapping.length} columns mapped
-              </p>
-            )}
-          </div>
-        )}
-
-        {/* Hint when no target selected */}
-        {!targetTable && (
-          <div className="text-xs text-gray-400 text-center py-2">
-            Select a target table to configure column mapping
-          </div>
-        )}
-      </div>
-    );
-  };
-
-  // ── Stage 4 Content (Preview) ─────────────────────────────────────────────
-
-  const renderStage4 = () => {
+  const renderStage3Preview = () => {
     const connectorName = connectorConfig?.connectorId ?? connectorId;
     const authMethodName = activeAuthMethod?.name ?? "Default";
 
@@ -869,31 +636,6 @@ export function SourceConfigWizard({
             {selectedTableDetails.length} table{selectedTableDetails.length !== 1 ? "s" : ""}, {totalColumns} column{totalColumns !== 1 ? "s" : ""}
           </span>
         </div>
-
-        {/* Target & Mapping Info */}
-        <div className="border border-gray-200 rounded p-3 space-y-2">
-          <div className="text-xs font-medium text-gray-500 uppercase tracking-wide">
-            Target & Mapping
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-gray-700">Target Table</span>
-            <span className="text-sm font-medium text-gray-900">
-              {targetTable || "Not selected"}
-            </span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-gray-700">Mapped Columns</span>
-            <span className="text-sm font-medium text-gray-900">
-              {(() => {
-                const storeMappings = useWorkspaceStore.getState().columnMappings;
-                const mapped = storeMappings.filter((m) => m.mapped).length;
-                return mapped > 0
-                  ? `${mapped} of ${totalColumns} columns mapped`
-                  : "No columns mapped";
-              })()}
-            </span>
-          </div>
-        </div>
       </div>
     );
   };
@@ -904,12 +646,8 @@ export function SourceConfigWizard({
     onFieldChange("connectionAuth", authConfig);
     onFieldChange("selectedTables", selectedTables);
     onFieldChange("selectedColumns", selectedColumns);
-    onFieldChange("targetTable", targetTable);
-    // Save column mappings from workspace store
-    const currentMappings = useWorkspaceStore.getState().columnMappings;
-    onFieldChange("columnMappings", currentMappings.filter((m) => m.mapped));
     onFieldChange("wizardCompleted", true);
-  }, [onFieldChange, authConfig, selectedTables, selectedColumns, targetTable]);
+  }, [onFieldChange, authConfig, selectedTables, selectedColumns]);
 
   // ── Main Render ───────────────────────────────────────────────────────────
 
@@ -947,28 +685,27 @@ export function SourceConfigWizard({
       <div className="flex-1 overflow-y-auto px-4 py-3">
         {currentStage === 1 && renderStage1()}
         {currentStage === 2 && renderStage2()}
-        {currentStage === 3 && renderStage3()}
-        {currentStage === 4 && renderStage4()}
+        {currentStage === 3 && renderStage3Preview()}
       </div>
 
       {/* Navigation */}
       <div className="flex items-center justify-between px-4 py-3 border-t border-gray-200">
         <button
           type="button"
-          onClick={() => setCurrentStage((s) => Math.max(1, s - 1) as 1 | 2 | 3 | 4)}
+          onClick={() => setCurrentStage((s) => Math.max(1, s - 1) as 1 | 2 | 3)}
           disabled={currentStage === 1}
           className="px-3 py-1.5 text-sm text-gray-600 border border-gray-300 rounded hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
         >
           Back
         </button>
-        {currentStage < 4 ? (
+        {currentStage < 3 ? (
           <button
             type="button"
             onClick={() => {
               if (currentStage === 1) {
                 handleNextFromStage1();
               } else {
-                setCurrentStage((s) => Math.min(4, s + 1) as 1 | 2 | 3 | 4);
+                setCurrentStage((s) => Math.min(3, s + 1) as 1 | 2 | 3);
               }
             }}
             className="px-3 py-1.5 text-sm text-white bg-blue-600 rounded hover:bg-blue-700"

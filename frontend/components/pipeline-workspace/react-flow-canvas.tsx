@@ -248,9 +248,10 @@ export function ReactFlowCanvas() {
         />
         <Background
           variant={BackgroundVariant.Dots}
-          gap={20}
-          size={2}
-          color="var(--color-outline)"
+          gap={24}
+          size={1.5}
+          color="#d1d5db"
+          style={{ backgroundColor: "#f8fafc" }}
         />
       </ReactFlow>
     </div>

@@ -63,8 +63,8 @@ export function AddNodeSidebar() {
     const startWidth = sidebarWidth;
 
     const handleMouseMove = (moveEvent: MouseEvent) => {
-      // Dragging left edge: moving left increases width
-      const delta = startX - moveEvent.clientX;
+      // Dragging right edge: moving right increases width
+      const delta = moveEvent.clientX - startX;
       const newWidth = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, startWidth + delta));
       setSidebarWidth(newWidth);
     };
@@ -160,15 +160,15 @@ export function AddNodeSidebar() {
   return (
     <div
       ref={sidebarRef}
-      className={`absolute right-0 top-0 z-50 h-full bg-white dark:bg-gray-900 border-l border-gray-200 dark:border-gray-700 shadow-lg flex flex-col transition-transform duration-300 ease-in-out ${
-        addNodeSidebarOpen ? "translate-x-0" : "translate-x-full"
+      className={`absolute left-0 top-0 z-50 h-full bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-700 shadow-lg flex flex-col transition-transform duration-300 ease-in-out ${
+        addNodeSidebarOpen ? "translate-x-0" : "-translate-x-full"
       }`}
       style={{ width: `${sidebarWidth}px` }}
       aria-label="Add Node Sidebar"
     >
-      {/* Resize handle — left edge */}
+      {/* Resize handle — right edge */}
       <div
-        className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-blue-400/40 active:bg-blue-500/50 z-10"
+        className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-blue-400/40 active:bg-blue-500/50 z-10"
         onMouseDown={handleResizeStart}
       />
       {/* Header */}

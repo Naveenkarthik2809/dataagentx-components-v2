@@ -328,6 +328,8 @@ export function SchemaBrowserPanel() {
   const [addingColumnIn, setAddingColumnIn] = useState<string | null>(null); // "db.schema.table"
 
   // Local mutable copy of the schema tree for inline edits
+  const userCreatedTables = useWorkspaceStore((s) => s.userCreatedTables);
+
   const [localTree, setLocalTree] = useState<RuntimeDatabase[]>(() =>
     JSON.parse(JSON.stringify(getRuntimeSchemaTree(runtimeEnvironment).databases))
   );
@@ -343,6 +345,36 @@ export function SchemaBrowserPanel() {
     setAddingTableIn(null);
     setAddingColumnIn(null);
   }, [runtimeEnvironment]);
+
+  // Sync user-created tables into the local tree
+  useEffect(() => {
+    if (userCreatedTables.length === 0) return;
+    setLocalTree((prev) => {
+      const updated = JSON.parse(JSON.stringify(prev)) as RuntimeDatabase[];
+      for (const created of userCreatedTables) {
+        let db = updated.find((d) => d.name === created.database);
+        if (!db) {
+          db = { name: created.database, schemas: [] };
+          updated.push(db);
+        }
+        let sch = db.schemas.find((s) => s.name === created.schema);
+        if (!sch) {
+          sch = { name: created.schema, tables: [] };
+          db.schemas.push(sch);
+        }
+        // Only add if not already present
+        const exists = sch.tables.some((t) => t.name === created.tableName);
+        if (!exists) {
+          sch.tables.push({
+            name: created.tableName,
+            columns: created.columns.map((c) => ({ name: c.name, type: c.type, nullable: c.nullable })),
+            rowCountEstimate: 0,
+          });
+        }
+      }
+      return updated;
+    });
+  }, [userCreatedTables]);
 
   // ── Toggle helpers ──────────────────────────────────────────────────────────
 

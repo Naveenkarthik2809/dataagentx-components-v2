@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useEffect } from "react";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import type { ConfigField, ConditionalVisibility } from "@/lib/pipeline-workspace/types";
 import {
@@ -11,6 +11,7 @@ import {
   getRuntimeTables,
 } from "@/lib/pipeline-workspace/mock/node-configs-mock";
 import { SourceConfigWizard } from "@/components/pipeline-workspace/source-config-wizard";
+import { CreateTableWizard } from "@/components/pipeline-workspace/create-table-wizard";
 import { Icon } from "@/components/ui/icon";
 
 // ── Visibility Evaluation ───────────────────────────────────────────────────
@@ -94,7 +95,8 @@ function SelectField({
     <select
       value={value ?? ""}
       onChange={(e) => onChange(e.target.value)}
-      className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+      disabled={field.disabled}
+      className={`w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 ${field.disabled ? "cursor-not-allowed opacity-60 bg-gray-100" : ""}`}
     >
       <option value="">Select {field.label}...</option>
       {field.options?.map((opt) => (
@@ -488,7 +490,7 @@ export function DynamicConfigSidebar() {
 
   /**
    * Override field options dynamically for DDL/Transaction nodes.
-   * - "database" field → runtime databases
+   * - "database" field → runtime databases (disabled — determined by workspace environment)
    * - "schema" field → runtime schemas
    * - "tableName" / "tables" field → runtime tables (for alter/drop/truncate)
    */
@@ -496,7 +498,7 @@ export function DynamicConfigSidebar() {
     if (!isDdlOrTransaction) return field;
 
     if (field.name === "database" && field.type === "select") {
-      return { ...field, options: runtimeDatabaseOptions };
+      return { ...field, options: runtimeDatabaseOptions, disabled: true };
     }
     if (field.name === "schema" && field.type === "select") {
       return { ...field, options: runtimeSchemaOptions };
@@ -513,6 +515,24 @@ export function DynamicConfigSidebar() {
     }
     return field;
   };
+
+  // Auto-populate database field from runtime environment for DDL/Transaction nodes
+  const autoPopulatedDatabase = useMemo(() => {
+    if (!isDdlOrTransaction || runtimeDatabaseOptions.length === 0) return null;
+    return runtimeDatabaseOptions[0]?.value ?? null;
+  }, [isDdlOrTransaction, runtimeDatabaseOptions]);
+
+  // If database field is not set but we have a default from the runtime, auto-set it
+  useEffect(() => {
+    if (
+      isDdlOrTransaction &&
+      selectedNodeId &&
+      autoPopulatedDatabase &&
+      !currentConfig.database
+    ) {
+      updateNodeConfig(selectedNodeId, { database: autoPopulatedDatabase });
+    }
+  }, [isDdlOrTransaction, selectedNodeId, autoPopulatedDatabase, currentConfig.database, updateNodeConfig]);
 
   // No node selected — don't render
   if (!selectedNodeId || !selectedNode) {
@@ -716,6 +736,19 @@ export function DynamicConfigSidebar() {
 
   // ── All other node types use the standard schema-driven form ────────────────
 
+  // ── Create-table nodes use the wizard ───────────────────────────────────────
+  if (selectedNode.type === "ddl" && selectedNode.config.subtype === "create-table") {
+    return (
+      <CreateTableWizard
+        nodeId={selectedNodeId}
+        currentConfig={currentConfig}
+        onFieldChange={handleFieldChange}
+      />
+    );
+  }
+
+  // ── Standard schema-driven form ────────────────────────────────────────────
+
   return (
     <div className="flex h-full flex-col border-l border-gray-200 bg-white">
       {/* Header */}
@@ -760,6 +793,11 @@ export function DynamicConfigSidebar() {
                 </label>
                 {field.description && field.type !== "boolean" && (
                   <p className="text-xs text-gray-400">{field.description}</p>
+                )}
+                {field.disabled && field.name === "database" && (
+                  <p className="text-xs text-amber-600">
+                    Database is determined by the workspace environment
+                  </p>
                 )}
                 {renderField(field)}
               </div>
