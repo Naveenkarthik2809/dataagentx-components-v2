@@ -26,6 +26,7 @@ export type NodeType =
   | "logic"
   | "rules"
   | "import"
+  | "destination"
   | "custom";
 
 export type DdlSubtype = "create-table" | "alter-table" | "drop-table";
@@ -81,6 +82,8 @@ export interface VirtualObjectJoin {
 
 export interface NodeConfig {
   // Source
+  connector?: string;
+  subtype?: string;
   database?: string;
   schema?: string;
   table?: string;

@@ -201,12 +201,12 @@ describe("Feature: semantic-architect, Property 6: Schema search filtering", () 
   it("all filtered columns contain the search query as case-insensitive substring", () => {
     fc.assert(
       fc.property(fc.string({ minLength: 1, maxLength: 10 }), (query) => {
-        const { rawSchemaTables } = useSemanticArchitectStore.getState();
+        const { tables } = useSemanticArchitectStore.getState();
         const lowerQuery = query.toLowerCase();
 
         // Apply the filtering logic: filter columns by search query
-        const filteredColumns = rawSchemaTables.flatMap((table) =>
-          table.columns.filter((col) => col.name.toLowerCase().includes(lowerQuery))
+        const filteredColumns = tables.flatMap((table: { columns: { name: string }[] }) =>
+          table.columns.filter((col: { name: string }) => col.name.toLowerCase().includes(lowerQuery))
         );
 
         // Every column in the result must contain the query
@@ -366,17 +366,17 @@ describe("Feature: semantic-architect, Property 11: Column masking update", () =
 
     fc.assert(
       fc.property(
-        fc.constantFrom(...useSemanticArchitectStore.getState().columnMaskings.map((cm) => cm.column)),
+        fc.constantFrom(...useSemanticArchitectStore.getState().columnMaskings.map((cm) => ({ column: cm.column, entity: cm.entity }))),
         maskingPatternArb,
-        (column, pattern) => {
+        ({ column, entity }, pattern) => {
           // Reset store for each run
           useSemanticArchitectStore.setState(useSemanticArchitectStore.getInitialState());
 
-          useSemanticArchitectStore.getState().updateColumnMasking(column, pattern);
+          useSemanticArchitectStore.getState().updateColumnMasking(column, entity, pattern);
 
           const masking = useSemanticArchitectStore
             .getState()
-            .columnMaskings.find((cm) => cm.column === column)!;
+            .columnMaskings.find((cm) => cm.column === column && cm.entity === entity)!;
 
           expect(masking.currentPattern).toBe(pattern);
         }

@@ -31,6 +31,7 @@ const NODE_TYPE_MAP: Record<NodeType, string> = {
   ddl: "pipelineTransform",
   transaction: "pipelineTransform",
   import: "pipelineTransform",
+  destination: "pipelineDestination",
   custom: "pipelineTransform",
 };
 
