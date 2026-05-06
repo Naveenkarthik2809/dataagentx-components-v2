@@ -161,6 +161,386 @@ export function getRuntimeSchemas(runtime: string): Array<{ label: string; value
   }
 }
 
+// ── Runtime Schema Tree Data ────────────────────────────────────────────────
+
+/**
+ * Full schema tree data for each runtime environment.
+ * Used by the Schema Browser, DDL operations, and Target Table selection.
+ * Structure: databases → schemas → tables → columns (with types and row count estimates)
+ */
+
+export interface RuntimeColumn {
+  name: string;
+  type: string;
+  nullable?: boolean;
+}
+
+export interface RuntimeTable {
+  name: string;
+  columns: RuntimeColumn[];
+  rowCountEstimate: number;
+}
+
+export interface RuntimeSchema {
+  name: string;
+  tables: RuntimeTable[];
+}
+
+export interface RuntimeDatabase {
+  name: string;
+  schemas: RuntimeSchema[];
+}
+
+export interface RuntimeSchemaTree {
+  databases: RuntimeDatabase[];
+}
+
+const snowflakeSchemaTree: RuntimeSchemaTree = {
+  databases: [
+    {
+      name: "ANALYTICS_DB",
+      schemas: [
+        {
+          name: "PUBLIC",
+          tables: [
+            {
+              name: "CUSTOMER_DIM",
+              columns: [
+                { name: "CUSTOMER_ID", type: "INTEGER", nullable: false },
+                { name: "FIRST_NAME", type: "STRING", nullable: false },
+                { name: "LAST_NAME", type: "STRING", nullable: false },
+                { name: "EMAIL", type: "STRING", nullable: true },
+                { name: "CREATED_AT", type: "TIMESTAMP", nullable: false },
+                { name: "SEGMENT", type: "STRING", nullable: true },
+              ],
+              rowCountEstimate: 125000,
+            },
+            {
+              name: "ORDER_FACT",
+              columns: [
+                { name: "ORDER_ID", type: "INTEGER", nullable: false },
+                { name: "CUSTOMER_ID", type: "INTEGER", nullable: false },
+                { name: "ORDER_DATE", type: "TIMESTAMP", nullable: false },
+                { name: "TOTAL_AMOUNT", type: "DECIMAL", nullable: false },
+                { name: "STATUS", type: "STRING", nullable: false },
+                { name: "DISCOUNT", type: "DECIMAL", nullable: true },
+              ],
+              rowCountEstimate: 2400000,
+            },
+            {
+              name: "PRODUCT_DIM",
+              columns: [
+                { name: "PRODUCT_ID", type: "INTEGER", nullable: false },
+                { name: "NAME", type: "STRING", nullable: false },
+                { name: "CATEGORY", type: "STRING", nullable: true },
+                { name: "PRICE", type: "DECIMAL", nullable: false },
+                { name: "SKU", type: "STRING", nullable: false },
+              ],
+              rowCountEstimate: 8500,
+            },
+          ],
+        },
+        {
+          name: "STAGING",
+          tables: [
+            {
+              name: "RAW_EVENTS",
+              columns: [
+                { name: "EVENT_ID", type: "STRING", nullable: false },
+                { name: "EVENT_TYPE", type: "STRING", nullable: false },
+                { name: "PAYLOAD", type: "STRING", nullable: true },
+                { name: "RECEIVED_AT", type: "TIMESTAMP", nullable: false },
+              ],
+              rowCountEstimate: 15000000,
+            },
+            {
+              name: "SESSION_LOG",
+              columns: [
+                { name: "SESSION_ID", type: "STRING", nullable: false },
+                { name: "USER_ID", type: "INTEGER", nullable: false },
+                { name: "STARTED_AT", type: "TIMESTAMP", nullable: false },
+                { name: "ENDED_AT", type: "TIMESTAMP", nullable: true },
+                { name: "DURATION_SEC", type: "INTEGER", nullable: true },
+              ],
+              rowCountEstimate: 3200000,
+            },
+          ],
+        },
+        {
+          name: "ANALYTICS",
+          tables: [
+            {
+              name: "DAILY_REVENUE",
+              columns: [
+                { name: "DATE", type: "TIMESTAMP", nullable: false },
+                { name: "REVENUE", type: "DECIMAL", nullable: false },
+                { name: "ORDER_COUNT", type: "INTEGER", nullable: false },
+                { name: "AVG_ORDER_VALUE", type: "DECIMAL", nullable: true },
+              ],
+              rowCountEstimate: 1825,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      name: "RAW_DB",
+      schemas: [
+        {
+          name: "RAW",
+          tables: [
+            {
+              name: "HIVE_STAGING_TABLE",
+              columns: [
+                { name: "ID", type: "INTEGER", nullable: false },
+                { name: "DATA", type: "STRING", nullable: true },
+                { name: "SOURCE", type: "STRING", nullable: false },
+                { name: "INGESTED_AT", type: "TIMESTAMP", nullable: false },
+              ],
+              rowCountEstimate: 50000000,
+            },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+const databricksSchemaTree: RuntimeSchemaTree = {
+  databases: [
+    {
+      name: "unity_catalog",
+      schemas: [
+        {
+          name: "bronze",
+          tables: [
+            {
+              name: "bronze_events",
+              columns: [
+                { name: "event_id", type: "STRING", nullable: false },
+                { name: "event_type", type: "STRING", nullable: false },
+                { name: "user_id", type: "INTEGER", nullable: true },
+                { name: "payload", type: "STRING", nullable: true },
+                { name: "event_timestamp", type: "TIMESTAMP", nullable: false },
+              ],
+              rowCountEstimate: 45000000,
+            },
+            {
+              name: "raw_ingestion",
+              columns: [
+                { name: "record_id", type: "STRING", nullable: false },
+                { name: "source_system", type: "STRING", nullable: false },
+                { name: "raw_data", type: "STRING", nullable: true },
+                { name: "ingested_at", type: "TIMESTAMP", nullable: false },
+              ],
+              rowCountEstimate: 12000000,
+            },
+          ],
+        },
+        {
+          name: "silver",
+          tables: [
+            {
+              name: "silver_customers",
+              columns: [
+                { name: "customer_id", type: "INTEGER", nullable: false },
+                { name: "full_name", type: "STRING", nullable: false },
+                { name: "email", type: "STRING", nullable: true },
+                { name: "phone", type: "STRING", nullable: true },
+                { name: "region", type: "STRING", nullable: true },
+                { name: "updated_at", type: "TIMESTAMP", nullable: false },
+              ],
+              rowCountEstimate: 250000,
+            },
+            {
+              name: "silver_orders",
+              columns: [
+                { name: "order_id", type: "INTEGER", nullable: false },
+                { name: "customer_id", type: "INTEGER", nullable: false },
+                { name: "order_total", type: "DECIMAL", nullable: false },
+                { name: "order_date", type: "TIMESTAMP", nullable: false },
+                { name: "status", type: "STRING", nullable: false },
+              ],
+              rowCountEstimate: 5000000,
+            },
+          ],
+        },
+        {
+          name: "gold",
+          tables: [
+            {
+              name: "gold_analytics",
+              columns: [
+                { name: "metric_date", type: "TIMESTAMP", nullable: false },
+                { name: "metric_name", type: "STRING", nullable: false },
+                { name: "metric_value", type: "DECIMAL", nullable: false },
+                { name: "dimension", type: "STRING", nullable: true },
+              ],
+              rowCountEstimate: 365000,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      name: "hive_metastore",
+      schemas: [
+        {
+          name: "default",
+          tables: [
+            {
+              name: "legacy_users",
+              columns: [
+                { name: "user_id", type: "INTEGER", nullable: false },
+                { name: "username", type: "STRING", nullable: false },
+                { name: "created_date", type: "TIMESTAMP", nullable: false },
+              ],
+              rowCountEstimate: 80000,
+            },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+const dataagentxSchemaTree: RuntimeSchemaTree = {
+  databases: [
+    {
+      name: "analytics",
+      schemas: [
+        {
+          name: "public",
+          tables: [
+            {
+              name: "staging_load",
+              columns: [
+                { name: "load_id", type: "INTEGER", nullable: false },
+                { name: "source_name", type: "STRING", nullable: false },
+                { name: "record_count", type: "INTEGER", nullable: false },
+                { name: "loaded_at", type: "TIMESTAMP", nullable: false },
+                { name: "status", type: "STRING", nullable: false },
+              ],
+              rowCountEstimate: 45000,
+            },
+            {
+              name: "analytics_output",
+              columns: [
+                { name: "output_id", type: "INTEGER", nullable: false },
+                { name: "pipeline_id", type: "STRING", nullable: false },
+                { name: "metric_name", type: "STRING", nullable: false },
+                { name: "metric_value", type: "DECIMAL", nullable: false },
+                { name: "computed_at", type: "TIMESTAMP", nullable: false },
+              ],
+              rowCountEstimate: 890000,
+            },
+          ],
+        },
+        {
+          name: "staging",
+          tables: [
+            {
+              name: "raw_import",
+              columns: [
+                { name: "import_id", type: "INTEGER", nullable: false },
+                { name: "file_name", type: "STRING", nullable: false },
+                { name: "content", type: "JSONB", nullable: true },
+                { name: "imported_at", type: "TIMESTAMP", nullable: false },
+              ],
+              rowCountEstimate: 2300000,
+            },
+            {
+              name: "transform_queue",
+              columns: [
+                { name: "queue_id", type: "INTEGER", nullable: false },
+                { name: "payload", type: "JSONB", nullable: false },
+                { name: "priority", type: "INTEGER", nullable: false },
+                { name: "created_at", type: "TIMESTAMP", nullable: false },
+                { name: "processed", type: "BOOLEAN", nullable: false },
+              ],
+              rowCountEstimate: 150000,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      name: "default",
+      schemas: [
+        {
+          name: "public",
+          tables: [
+            {
+              name: "system_config",
+              columns: [
+                { name: "key", type: "STRING", nullable: false },
+                { name: "value", type: "STRING", nullable: true },
+                { name: "updated_at", type: "TIMESTAMP", nullable: false },
+              ],
+              rowCountEstimate: 120,
+            },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+/**
+ * Returns the full schema tree for a given runtime environment.
+ * Used by the Schema Browser panel, DDL operations, and Target Table selection.
+ */
+export function getRuntimeSchemaTree(runtime: string): RuntimeSchemaTree {
+  switch (runtime) {
+    case "snowflake":
+      return snowflakeSchemaTree;
+    case "databricks":
+      return databricksSchemaTree;
+    case "dataagentx-runtime":
+    case "dataagentx":
+      return dataagentxSchemaTree;
+    default:
+      return dataagentxSchemaTree;
+  }
+}
+
+/**
+ * Returns tables for a specific database and schema in the given runtime.
+ * Used by DDL node config forms for table selection.
+ */
+export function getRuntimeTables(
+  runtime: string,
+  database: string,
+  schema: string,
+): Array<{ label: string; value: string }> {
+  const tree = getRuntimeSchemaTree(runtime);
+  const db = tree.databases.find((d) => d.name === database);
+  if (!db) return [];
+  const sch = db.schemas.find((s) => s.name === schema);
+  if (!sch) return [];
+  return sch.tables.map((t) => ({ label: t.name, value: t.name }));
+}
+
+/**
+ * Returns columns for a specific table in the given runtime/database/schema.
+ * Used by the Schema Browser and column mapping.
+ */
+export function getRuntimeTableColumns(
+  runtime: string,
+  database: string,
+  schema: string,
+  tableName: string,
+): RuntimeColumn[] {
+  const tree = getRuntimeSchemaTree(runtime);
+  const db = tree.databases.find((d) => d.name === database);
+  if (!db) return [];
+  const sch = db.schemas.find((s) => s.name === schema);
+  if (!sch) return [];
+  const table = sch.tables.find((t) => t.name === tableName);
+  if (!table) return [];
+  return table.columns;
+}
+
 /**
  * Returns available target tables based on the selected runtime environment.
  * Used by the Source Config Wizard's target table selection stage.

@@ -5,6 +5,7 @@ import { ReactFlowProvider } from "@xyflow/react";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import { useAgentChatStore } from "@/stores/agent-chat-store";
+import { useSidebarCollapseStore } from "@/stores/sidebar-collapse-store";
 import { WorkspaceTopBar } from "@/components/pipeline-workspace/workspace-topbar";
 import { PipelineTabBar } from "@/components/pipeline-workspace/pipeline-tab-bar";
 import { AddNodeSidebar } from "@/components/pipeline-workspace/add-node-sidebar";
@@ -32,6 +33,12 @@ import { Icon } from "@/components/ui/icon";
 export default function PipelineBuilderPage() {
   const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
   const [showOnboarding, setShowOnboarding] = useState(!currentPipelineId);
+  const setCollapsed = useSidebarCollapseStore((s) => s.setCollapsed);
+
+  // Auto-collapse the pipeline sidebar when entering the builder (needs max canvas space)
+  useEffect(() => {
+    setCollapsed("pipelines", true);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleTemplateSelect = (templateId: string, runtime: string) => {
     const name =

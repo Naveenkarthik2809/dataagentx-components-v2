@@ -6,6 +6,9 @@ import type { ConfigField, ConditionalVisibility } from "@/lib/pipeline-workspac
 import {
   connectorAuthConfigs,
   mapAuthFieldsToConfigFields,
+  getRuntimeDatabases,
+  getRuntimeSchemas,
+  getRuntimeTables,
 } from "@/lib/pipeline-workspace/mock/node-configs-mock";
 import { SourceConfigWizard } from "@/components/pipeline-workspace/source-config-wizard";
 import { Icon } from "@/components/ui/icon";
@@ -417,6 +420,7 @@ export function DynamicConfigSidebar() {
   const nodes = useWorkspaceStore((s) => s.nodes);
   const getNodeConfigSchema = useWorkspaceStore((s) => s.getNodeConfigSchema);
   const updateNodeConfig = useWorkspaceStore((s) => s.updateNodeConfig);
+  const runtimeEnvironment = useWorkspaceStore((s) => s.runtimeEnvironment);
 
   // Get the first selected node
   const selectedNodeId = useMemo(() => {
@@ -459,6 +463,56 @@ export function DynamicConfigSidebar() {
     }
     return config;
   }, [selectedNode, sortedFields]);
+
+  // Determine if this is a DDL/Transaction node that needs runtime-aware options
+  const isDdlOrTransaction = selectedNode?.type === "ddl" || selectedNode?.type === "transaction";
+
+  // Get runtime-aware options for DDL fields
+  const runtimeDatabaseOptions = useMemo(
+    () => getRuntimeDatabases(runtimeEnvironment),
+    [runtimeEnvironment],
+  );
+  const runtimeSchemaOptions = useMemo(
+    () => getRuntimeSchemas(runtimeEnvironment),
+    [runtimeEnvironment],
+  );
+
+  // Get runtime-aware table options based on selected database and schema
+  const runtimeTableOptions = useMemo(() => {
+    if (!isDdlOrTransaction || !currentConfig) return [];
+    const db = currentConfig.database as string | undefined;
+    const sch = currentConfig.schema as string | undefined;
+    if (!db || !sch) return [];
+    return getRuntimeTables(runtimeEnvironment, db, sch);
+  }, [isDdlOrTransaction, currentConfig, runtimeEnvironment]);
+
+  /**
+   * Override field options dynamically for DDL/Transaction nodes.
+   * - "database" field → runtime databases
+   * - "schema" field → runtime schemas
+   * - "tableName" / "tables" field → runtime tables (for alter/drop/truncate)
+   */
+  const getFieldWithRuntimeOptions = (field: ConfigField): ConfigField => {
+    if (!isDdlOrTransaction) return field;
+
+    if (field.name === "database" && field.type === "select") {
+      return { ...field, options: runtimeDatabaseOptions };
+    }
+    if (field.name === "schema" && field.type === "select") {
+      return { ...field, options: runtimeSchemaOptions };
+    }
+    // For Alter Table, Drop Table, Truncate Table — show existing tables as select
+    const subtype = currentConfig.subtype as string | undefined;
+    if (
+      field.name === "tableName" &&
+      subtype &&
+      ["alter-table", "drop-table", "truncate-table"].includes(subtype) &&
+      runtimeTableOptions.length > 0
+    ) {
+      return { ...field, type: "select", options: runtimeTableOptions };
+    }
+    return field;
+  };
 
   // No node selected — don't render
   if (!selectedNodeId || !selectedNode) {
@@ -692,7 +746,8 @@ export function DynamicConfigSidebar() {
             />
           )}
 
-          {sortedFields.map((field) => {
+          {sortedFields.map((rawField) => {
+            const field = getFieldWithRuntimeOptions(rawField);
             if (!isFieldVisible(field)) return null;
 
             return (

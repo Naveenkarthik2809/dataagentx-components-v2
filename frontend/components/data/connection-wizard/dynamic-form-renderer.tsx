@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useImperativeHandle, useMemo, useState } from "react";
+import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Icon } from "@/components/ui/icon";
@@ -220,12 +220,24 @@ export const DynamicFormRenderer = forwardRef<
   const {
     register,
     handleSubmit,
+    watch,
     formState: { errors },
   } = useForm<Record<string, unknown>>({
     resolver: zodResolver(schema),
     defaultValues: defaultValues ?? computedDefaults,
     mode: "onBlur",
   });
+
+  // Sync form values to parent on every change for real-time validation
+  const watchedValues = watch();
+  const watchedValuesStr = JSON.stringify(watchedValues);
+  const prevValuesRef = useRef<string>("");
+
+  if (watchedValuesStr !== prevValuesRef.current) {
+    prevValuesRef.current = watchedValuesStr;
+    // Use setTimeout to avoid calling setState during render
+    setTimeout(() => onSubmit(watchedValues), 0);
+  }
 
   // Expose submit method to parent via ref
   useImperativeHandle(ref, () => ({

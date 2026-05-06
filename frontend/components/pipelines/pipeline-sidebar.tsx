@@ -2,15 +2,21 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useEffect } from "react";
 import { Icon } from "@/components/ui/icon";
-import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
+import { useSidebarCollapseStore } from "@/stores/sidebar-collapse-store";
 
 export function PipelineSidebar() {
   const pathname = usePathname();
   const router = useRouter();
-  const { pipelineSidebarCollapsed, togglePipelineSidebar } = useWorkspaceStore();
+  const collapsed = useSidebarCollapseStore((s) => s.isCollapsed("pipelines"));
+  const toggleCollapse = useSidebarCollapseStore((s) => s.toggle);
+  const resetSection = useSidebarCollapseStore((s) => s.resetSection);
 
-  const collapsed = pipelineSidebarCollapsed;
+  // Reset to expanded when entering the pipelines section
+  useEffect(() => {
+    resetSection("pipelines");
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const navItems = [
     { label: "Dashboard", icon: "dashboard", href: "/pipelines/dashboard" },
@@ -123,11 +129,10 @@ export function PipelineSidebar() {
         </Link>
       </div>
 
-      {/* Collapse toggle */}
       <div className="border-t border-outline-variant/30 p-2">
         <button
           type="button"
-          onClick={togglePipelineSidebar}
+          onClick={() => toggleCollapse("pipelines")}
           className="w-full py-2 flex items-center justify-center font-label text-[length:var(--text-label-sm)] text-on-surface-variant hover:text-primary transition-colors"
           title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}

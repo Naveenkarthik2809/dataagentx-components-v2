@@ -1,18 +1,20 @@
 /**
  * Connection Wizard Store — Manages the multi-step "New Connection" wizard
  * state including step progression, per-step data, validation, and submission.
+ *
+ * Steps:
+ *   1 – Select Connector
+ *   2 – Configure Auth
+ *   3 – Discover Schema
+ *   4 – Review & Submit
  */
 
 import { create } from "zustand";
 import { mockId } from "@/lib/mock/generators/helpers";
 import {
   sourceSchemas as mockSourceSchemas,
-  environmentConfigs,
+  connectorAuthConfigs,
   type SourceSchema,
-  type EnvironmentConfig,
-  type TargetTable,
-  type ColumnMapping,
-  type LoadTypeOption,
   type ConnectionRecord,
 } from "@/lib/mock/generators/connection-wizard";
 import type { Connector } from "@/lib/mock/generators/connectors";
@@ -21,7 +23,9 @@ import { useConnectorsStore } from "./connectors-store";
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
-export type WizardStep = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export type WizardStep = 1 | 2 | 3 | 4;
+
+export const TOTAL_STEPS = 4;
 
 // ── Interfaces ──────────────────────────────────────────────────────────────
 
@@ -45,18 +49,7 @@ export interface ConnectionWizardState {
   sourceSchemas: SourceSchema[];
   selectedTables: string[];
 
-  // Step 4: Environment
-  selectedEnvironment: EnvironmentConfig | null;
-  targetSchema: string | null;
-  targetTables: TargetTable[];
-
-  // Step 5: Mappings
-  mappings: ColumnMapping[];
-
-  // Step 6: Load type
-  selectedLoadType: LoadTypeOption | null;
-
-  // Connection name
+  // Connection name (set on review step)
   connectionName: string;
 }
 
@@ -83,22 +76,10 @@ export interface ConnectionWizardActions {
   loadSourceSchemas: () => void;
   toggleTableSelection: (tableId: string) => void;
 
-  // Step 4
-  setEnvironment: (env: EnvironmentConfig) => void;
-  setTargetSchema: (schema: string) => void;
-  addTargetTable: (table: TargetTable) => void;
-
-  // Step 5
-  addMapping: (mapping: ColumnMapping) => void;
-  removeMapping: (mappingId: string) => void;
-
-  // Step 6
-  setLoadType: (loadType: LoadTypeOption) => void;
-
   // Connection name
   setConnectionName: (name: string) => void;
 
-  // Step 7
+  // Step 4 (Review & Submit)
   submit: () => Promise<void>;
 
   // Validation
@@ -122,14 +103,6 @@ const initialState: ConnectionWizardState = {
 
   sourceSchemas: [],
   selectedTables: [],
-
-  selectedEnvironment: null,
-  targetSchema: null,
-  targetTables: [],
-
-  mappings: [],
-
-  selectedLoadType: null,
 
   connectionName: "",
 };
@@ -164,17 +137,13 @@ export const useConnectionWizardStore = create<
       isOpen: true,
       editMode: true,
       editingConnectionId: connectionId,
-      currentStep: 7 as WizardStep, // Open on review step for edit
+      currentStep: 1 as WizardStep, // Open on step 1 for edit so user can review all steps
       selectedConnector: connector,
       selectedAuthMethod: snapshot?.authMethod ?? null,
       authConfig: snapshot?.authConfig ?? {},
       sourceSchemas: mockSourceSchemas,
       selectedTables: snapshot?.selectedTableIds ?? [],
-      selectedEnvironment: snapshot ? (environmentConfigs.find((e) => e.id === snapshot.environmentId) ?? null) : null,
-      targetSchema: snapshot?.targetSchema ?? null,
-      targetTables: [],
-      mappings: [],
-      selectedLoadType: snapshot ? { id: "restored", name: snapshot.loadTypeName, description: "", icon: "sync" } : null,
+      connectionName: connection.name ?? "",
     });
   },
 
@@ -189,7 +158,7 @@ export const useConnectionWizardStore = create<
   nextStep: () => {
     const { currentStep, canProceed } = get();
     if (!canProceed()) return;
-    const next = Math.min(currentStep + 1, 7) as WizardStep;
+    const next = Math.min(currentStep + 1, TOTAL_STEPS) as WizardStep;
     set({ currentStep: next });
   },
 
@@ -201,7 +170,7 @@ export const useConnectionWizardStore = create<
   },
 
   goToStep: (step: WizardStep) => {
-    const clamped = Math.max(1, Math.min(7, step)) as WizardStep;
+    const clamped = Math.max(1, Math.min(TOTAL_STEPS, step)) as WizardStep;
     set({ currentStep: clamped });
   },
 
@@ -236,55 +205,13 @@ export const useConnectionWizardStore = create<
     }
   },
 
-  // ── Step 4: Environment ─────────────────────────────────────────────────
-
-  setEnvironment: (env: EnvironmentConfig) => {
-    set({ selectedEnvironment: env });
-  },
-
-  setTargetSchema: (schema: string) => {
-    set({ targetSchema: schema });
-  },
-
-  addTargetTable: (table: TargetTable) => {
-    const { targetTables } = get();
-    // Upsert: replace if same ID exists, otherwise append
-    const exists = targetTables.some((t) => t.id === table.id);
-    if (exists) {
-      set({ targetTables: targetTables.map((t) => (t.id === table.id ? table : t)) });
-    } else {
-      set({ targetTables: [...targetTables, table] });
-    }
-  },
-
-  removeTargetTable: (tableId: string) => {
-    const { targetTables } = get();
-    set({ targetTables: targetTables.filter((t) => t.id !== tableId) });
-  },
-
-  // ── Step 5: Mappings ────────────────────────────────────────────────────
-
-  addMapping: (mapping: ColumnMapping) => {
-    const { mappings } = get();
-    set({ mappings: [...mappings, mapping] });
-  },
-
-  removeMapping: (mappingId: string) => {
-    const { mappings } = get();
-    set({ mappings: mappings.filter((m) => m.id !== mappingId) });
-  },
-
-  // ── Step 6: Load Type ───────────────────────────────────────────────────
-
-  setLoadType: (loadType: LoadTypeOption) => {
-    set({ selectedLoadType: loadType });
-  },
+  // ── Connection Name ─────────────────────────────────────────────────────
 
   setConnectionName: (name: string) => {
     set({ connectionName: name });
   },
 
-  // ── Step 7: Submit ──────────────────────────────────────────────────────
+  // ── Step 4: Submit ──────────────────────────────────────────────────────
 
   submit: async () => {
     const state = get();
@@ -293,17 +220,17 @@ export const useConnectionWizardStore = create<
     try {
       // Build the connection record from wizard state
       const record: ConnectionRecord = {
-        id: mockId("conn"),
+        id: state.editMode && state.editingConnectionId ? state.editingConnectionId : mockId("conn"),
         name: state.connectionName || `${state.selectedConnector?.name ?? "Unknown"} Connection`,
         connectorType: state.selectedConnector?.name ?? "Unknown",
         connectorIcon: state.selectedConnector?.icon ?? "database",
-        environment: state.selectedEnvironment?.name ?? "Default",
+        environment: "Default",
         mappingSummary: {
           sourceTableCount: state.selectedTables.length,
-          targetTableCount: state.targetTables.length,
-          columnMappingCount: state.mappings.length,
+          targetTableCount: 0,
+          columnMappingCount: 0,
         },
-        loadType: state.selectedLoadType?.name ?? "Full Load",
+        loadType: "Full Load",
         status: "healthy",
         createdAt: new Date().toISOString(),
         owner: "Current User",
@@ -314,18 +241,24 @@ export const useConnectionWizardStore = create<
           authMethod: state.selectedAuthMethod ?? "",
           authConfig: state.authConfig,
           selectedTableIds: state.selectedTables,
-          environmentId: state.selectedEnvironment?.id ?? "",
-          environmentName: state.selectedEnvironment?.name ?? "",
-          targetSchema: state.targetSchema,
-          targetTableIds: state.targetTables.map((t) => t.id),
-          mappingCount: state.mappings.length,
-          loadTypeName: state.selectedLoadType?.name ?? "",
+          environmentId: "",
+          environmentName: "Default",
+          targetSchema: null,
+          targetTableIds: [],
+          mappingCount: 0,
+          loadTypeName: "Full Load",
         },
       };
 
-      // Add to data sources store
       const dataSourcesStore = useDataSourcesStore.getState();
-      await dataSourcesStore.create(record as unknown as Parameters<typeof dataSourcesStore.create>[0]);
+
+      if (state.editMode && state.editingConnectionId) {
+        // Update existing connection
+        await dataSourcesStore.update(state.editingConnectionId, record as unknown as Parameters<typeof dataSourcesStore.update>[1]);
+      } else {
+        // Add new connection to data sources store
+        await dataSourcesStore.create(record as unknown as Parameters<typeof dataSourcesStore.create>[0]);
+      }
 
       // Close and reset wizard on success
       set({ ...initialState });
@@ -347,40 +280,33 @@ export const useConnectionWizardStore = create<
       case 1:
         return state.selectedConnector !== null;
 
-      case 2:
-        return state.selectedAuthMethod !== null;
+      case 2: {
+        // Must have auth method selected AND all required fields filled
+        if (!state.selectedAuthMethod || !state.selectedConnector) return false;
+        const connectorName = state.selectedConnector.name.toLowerCase();
+        const config = connectorAuthConfigs.find(
+          (c) =>
+            c.connectorName.toLowerCase() === connectorName ||
+            c.connectorId === connectorName ||
+            connectorName.includes(c.connectorId) ||
+            connectorName.includes(c.connectorName.toLowerCase())
+        );
+        const method = config?.authMethods.find((m) => m.id === state.selectedAuthMethod);
+        if (!method) return false;
+        // Check all required fields have non-empty values in authConfig
+        const requiredFields = method.fields.filter((f) => f.required && f.type !== "toggle");
+        return requiredFields.every((f) => {
+          const val = state.authConfig[f.name];
+          return val !== undefined && val !== null && String(val).trim() !== "";
+        });
+      }
 
       case 3:
         return state.selectedTables.length > 0;
 
       case 4:
-        return state.selectedEnvironment !== null;
-
-      case 5: {
-        if (state.mappings.length === 0) return false;
-        // Check that all primary key columns in selected tables have mappings
-        const pkColumnIds: string[] = [];
-        for (const schema of state.sourceSchemas) {
-          for (const table of schema.tables) {
-            if (state.selectedTables.includes(table.id)) {
-              for (const col of table.columns) {
-                if (col.isPrimaryKey) {
-                  pkColumnIds.push(col.id);
-                }
-              }
-            }
-          }
-        }
-        return pkColumnIds.every((colId) =>
-          state.mappings.some((m) => m.sourceColumnId === colId)
-        );
-      }
-
-      case 6:
-        return state.selectedLoadType !== null;
-
-      case 7:
-        return true;
+        // Review step — require connection name to submit
+        return state.connectionName.trim().length > 0;
 
       default:
         return false;

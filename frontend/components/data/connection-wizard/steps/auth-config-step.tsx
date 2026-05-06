@@ -13,6 +13,7 @@ import {
 export function AuthConfigStep() {
   const selectedConnector = useConnectionWizardStore((s) => s.selectedConnector);
   const selectedAuthMethod = useConnectionWizardStore((s) => s.selectedAuthMethod);
+  const storedAuthConfig = useConnectionWizardStore((s) => s.authConfig);
   const setAuthMethod = useConnectionWizardStore((s) => s.setAuthMethod);
   const setAuthConfig = useConnectionWizardStore((s) => s.setAuthConfig);
 
@@ -57,6 +58,11 @@ export function AuthConfigStep() {
   const handleFormSubmit = (values: Record<string, unknown>) => {
     setAuthConfig(values);
   };
+
+  // Build a stable key for the form to force remount when auth method changes
+  // or when entering edit mode (editMode + connector ensures proper initialization)
+  const editMode = useConnectionWizardStore((s) => s.editMode);
+  const formKey = `${selectedConnector?.id ?? ""}-${selectedAuthMethod ?? ""}-${editMode ? "edit" : "new"}`;
 
   if (!selectedConnector) {
     return (
@@ -128,9 +134,11 @@ export function AuthConfigStep() {
       {/* Dynamic form for the selected auth method */}
       {activeMethod && (
         <DynamicFormRenderer
+          key={formKey}
           ref={formRef}
           fields={activeMethod.fields}
           onSubmit={handleFormSubmit}
+          defaultValues={Object.keys(storedAuthConfig).length > 0 ? storedAuthConfig : undefined}
         />
       )}
     </div>

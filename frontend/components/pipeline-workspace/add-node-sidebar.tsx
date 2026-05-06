@@ -53,7 +53,7 @@ export function AddNodeSidebar() {
   const addNode = useWorkspaceStore((s) => s.addNode);
 
   const sidebarRef = useRef<HTMLDivElement>(null);
-  const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
+  const [expandedCategories, setExpandedCategories] = useState<Set<string>>(new Set());
   const [sidebarWidth, setSidebarWidth] = useState(420);
 
   // Resize logic
@@ -122,18 +122,25 @@ export function AddNodeSidebar() {
     return { filteredCategories: filtered, matchingCategoryIds: matchingIds };
   }, [nodeCategories, addNodeSearchQuery]);
 
-  // Auto-expand first matching category on search; collapse all when search is cleared
+  // Auto-expand ALL matching categories on search; collapse all when search is cleared
   useEffect(() => {
     if (addNodeSearchQuery.trim()) {
-      const firstMatch = Array.from(matchingCategoryIds)[0] ?? null;
-      setExpandedCategory(firstMatch);
+      setExpandedCategories(new Set(matchingCategoryIds));
     } else {
-      setExpandedCategory(null);
+      setExpandedCategories(new Set());
     }
   }, [addNodeSearchQuery, matchingCategoryIds]);
 
   function toggleCategory(categoryId: string) {
-    setExpandedCategory((prev) => (prev === categoryId ? null : categoryId));
+    setExpandedCategories((prev) => {
+      const next = new Set(prev);
+      if (next.has(categoryId)) {
+        next.delete(categoryId);
+      } else {
+        next.add(categoryId);
+      }
+      return next;
+    });
   }
 
   function handleCardClick(card: NodeCardMeta) {
@@ -236,7 +243,7 @@ export function AddNodeSidebar() {
               <svg
                 xmlns="http://www.w3.org/2000/svg"
                 className={`h-4 w-4 text-gray-400 transition-transform duration-200 ${
-                  expandedCategory === category.id ? "rotate-180" : ""
+                  expandedCategories.has(category.id) ? "rotate-180" : ""
                 }`}
                 viewBox="0 0 20 20"
                 fill="currentColor"
@@ -250,7 +257,7 @@ export function AddNodeSidebar() {
             </button>
 
             {/* Cards Grid */}
-            {expandedCategory === category.id && (
+            {expandedCategories.has(category.id) && (
               <div className="grid grid-cols-2 gap-2 px-1 pb-2">
                 {category.cards.map((card) => (
                   <button

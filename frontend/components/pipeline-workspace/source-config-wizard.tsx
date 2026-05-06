@@ -6,6 +6,12 @@ import {
   connectorAuthConfigs,
   mapAuthFieldsToConfigFields,
   getRuntimeTargetTables,
+  getRuntimeSchemaTree,
+  getRuntimeDatabases,
+  getRuntimeSchemas,
+  getRuntimeTables,
+  getRuntimeTableColumns,
+  type RuntimeColumn as RuntimeCol,
 } from "@/lib/pipeline-workspace/mock/node-configs-mock";
 import {
   TextField,
@@ -132,6 +138,8 @@ export function SourceConfigWizard({
   const [expandedSchemas, setExpandedSchemas] = useState<string[]>([]);
   const [expandedTables, setExpandedTables] = useState<string[]>([]);
   const [targetTable, setTargetTable] = useState<string>("");
+  const [targetDatabase, setTargetDatabase] = useState<string>("");
+  const [targetSchema, setTargetSchema] = useState<string>("");
 
   const runtimeEnvironment = useWorkspaceStore((s) => s.runtimeEnvironment);
 
@@ -579,7 +587,19 @@ export function SourceConfigWizard({
   // ── Stage 3 Content (Target & Mapping) ─────────────────────────────────────
 
   const renderStage3 = () => {
-    const targetTables = getRuntimeTargetTables(runtimeEnvironment);
+    // Get runtime-aware cascading options
+    const databaseOptions = getRuntimeDatabases(runtimeEnvironment);
+    const schemaOptions = targetDatabase
+      ? getRuntimeSchemas(runtimeEnvironment)
+      : [];
+    const tableOptions = targetDatabase && targetSchema
+      ? getRuntimeTables(runtimeEnvironment, targetDatabase, targetSchema)
+      : [];
+
+    // Get columns for the selected target table (for mapping)
+    const targetColumns: RuntimeCol[] = targetDatabase && targetSchema && targetTable
+      ? getRuntimeTableColumns(runtimeEnvironment, targetDatabase, targetSchema, targetTable)
+      : [];
 
     // Build source columns from selected tables/columns in Stage 2
     const sourceColumnsForMapping: ColumnItem[] = [];
@@ -637,22 +657,85 @@ export function SourceConfigWizard({
 
     return (
       <div className="space-y-4">
-        {/* Target Table selector */}
-        <div>
-          <label className="block text-xs font-medium text-gray-600 mb-1">
-            Target Table<span className="text-red-400 ml-0.5">*</span>
-          </label>
-          <select
-            value={targetTable}
-            onChange={(e) => setTargetTable(e.target.value)}
-            className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:border-blue-500 focus:ring-blue-500"
-          >
-            <option value="">Select target table...</option>
-            {targetTables.map((t) => (
-              <option key={t.value} value={t.value}>{t.label}</option>
-            ))}
-          </select>
+        {/* Cascading Target Selectors */}
+        <div className="space-y-3">
+          {/* Database selector */}
+          <div>
+            <label className="block text-xs font-medium text-gray-600 mb-1">
+              Database<span className="text-red-400 ml-0.5">*</span>
+            </label>
+            <select
+              value={targetDatabase}
+              onChange={(e) => {
+                setTargetDatabase(e.target.value);
+                setTargetSchema("");
+                setTargetTable("");
+              }}
+              className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:border-blue-500 focus:ring-blue-500"
+            >
+              <option value="">Select database...</option>
+              {databaseOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* Schema selector */}
+          <div>
+            <label className="block text-xs font-medium text-gray-600 mb-1">
+              Schema<span className="text-red-400 ml-0.5">*</span>
+            </label>
+            <select
+              value={targetSchema}
+              onChange={(e) => {
+                setTargetSchema(e.target.value);
+                setTargetTable("");
+              }}
+              disabled={!targetDatabase}
+              className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:border-blue-500 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <option value="">Select schema...</option>
+              {schemaOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* Table selector */}
+          <div>
+            <label className="block text-xs font-medium text-gray-600 mb-1">
+              Target Table<span className="text-red-400 ml-0.5">*</span>
+            </label>
+            <select
+              value={targetTable}
+              onChange={(e) => setTargetTable(e.target.value)}
+              disabled={!targetSchema}
+              className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:border-blue-500 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <option value="">Select target table...</option>
+              {tableOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+          </div>
         </div>
+
+        {/* Target table columns preview */}
+        {targetTable && targetColumns.length > 0 && (
+          <div>
+            <label className="text-xs font-medium text-gray-600 mb-1 block">
+              Target Columns ({targetColumns.length})
+            </label>
+            <div className="border border-gray-200 rounded max-h-32 overflow-y-auto divide-y divide-gray-100">
+              {targetColumns.map((col, idx) => (
+                <div key={idx} className="flex items-center justify-between px-3 py-1 text-xs">
+                  <span className="text-gray-800 font-mono">{col.name}</span>
+                  <span className="text-gray-400 font-mono">{col.type}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Source Columns List (with delete) */}
         <div>

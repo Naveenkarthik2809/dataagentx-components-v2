@@ -425,15 +425,15 @@ This plan implements the comprehensive pipeline workspace redesign in incrementa
     - Restore the pipeline name, runtime environment, and draft status
     - The user should see exactly where they left off
 
-- [ ] 30. Make runtime environment the destination — dynamic schema browser
-  - [ ] 30.1 Create runtime-aware schema data in mock
+- [x] 30. Make runtime environment the destination — dynamic schema browser
+  - [x] 30.1 Create runtime-aware schema data in mock
     - In `node-configs-mock.ts`, add mock data for each runtime's full schema tree:
       - Snowflake: databases → schemas → tables → columns (with types)
       - Databricks: catalogs → schemas → tables → columns
       - DataAgentX: databases → schemas → tables → columns
     - Each table should have: name, columns (name + type), row count estimate
     - This data is used by the Schema Browser, DDL operations, and Target Table selection
-  - [ ] 30.2 Update the Schema Browser panel (`SchemaBrowserPanel`) to show runtime-specific data
+  - [x] 30.2 Update the Schema Browser panel (`SchemaBrowserPanel`) to show runtime-specific data
     - Read `runtimeEnvironment` from workspace store
     - Show the selected runtime's databases, schemas, tables, and columns in a tree view
     - When clicking a table, expand to show table info (columns, types, row count)
@@ -443,13 +443,13 @@ This plan implements the comprehensive pipeline workspace redesign in incrementa
     - **Create provision**: At the end of each schema's table list, show a "+ New Table" link. Clicking it shows an inline form to enter table name and confirm. At the end of each table's column list, show an "ADD COLUMN" inline form with: Column name (text input), Type (select: STRING/INTEGER/TIMESTAMP/DECIMAL/BOOLEAN/JSONB), Nullable (checkbox), Add/Cancel buttons
     - **Update provision**: Double-clicking a table name opens inline rename editor. Double-clicking a column shows inline editor to change name/type/nullable. Changes are saved to the runtime schema mock data in the store
     - Tables should be expandable to show column details
-  - [ ] 30.3 Update all DDL node config schemas to use dynamic runtime data
+  - [x] 30.3 Update all DDL node config schemas to use dynamic runtime data
     - The Database dropdown in DDL nodes should call `getRuntimeDatabases(runtime)` dynamically
     - The Schema dropdown should call `getRuntimeSchemas(runtime)` dynamically
     - The Table field should show available tables from the selected database/schema (from the runtime mock data)
     - For "Create Table" — user can type a new table name (text field)
     - For "Alter Table", "Drop Table", "Truncate Table" — show existing tables as select options
-  - [ ] 30.4 Update Source Config Wizard target table selection to use runtime schema data
+  - [x] 30.4 Update Source Config Wizard target table selection to use runtime schema data
     - In Stage 3 (Target & Mapping), the target table dropdown should show tables from the selected runtime's schema
     - First show Database selector, then Schema selector, then Table selector (cascading)
     - Columns for mapping should come from the selected target table's column definitions

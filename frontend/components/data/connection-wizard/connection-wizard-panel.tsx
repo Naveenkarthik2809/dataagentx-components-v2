@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icon";
-import { useConnectionWizardStore, type WizardStep } from "@/stores/connection-wizard-store";
+import { useConnectionWizardStore, TOTAL_STEPS, type WizardStep } from "@/stores/connection-wizard-store";
 import { useCopilotState } from "@/components/layout/app-shell";
 import { useProjectNavigatorStore } from "@/stores/project-navigator-store";
 import { useCreateProjectStore } from "@/stores/create-project-store";
@@ -11,9 +11,6 @@ import { NavigationControls } from "./navigation-controls";
 import { ConnectorSelectStep } from "./steps/connector-select-step";
 import { AuthConfigStep } from "./steps/auth-config-step";
 import { SchemaDiscoveryStep } from "./steps/schema-discovery-step";
-import { EnvironmentSelectStep } from "./steps/environment-select-step";
-import { MappingStep } from "./steps/mapping-step";
-import { LoadTypeStep } from "./steps/load-type-step";
 import { ReviewSubmitStep } from "./steps/review-submit-step";
 
 // ── Resize Constants ────────────────────────────────────────────────────────
@@ -29,9 +26,6 @@ const STEP_LABELS: { label: string }[] = [
   { label: "Select Connector" },
   { label: "Configure Auth" },
   { label: "Discover Schema" },
-  { label: "Select Environment" },
-  { label: "Map Columns" },
-  { label: "Load Type" },
   { label: "Review & Submit" },
 ];
 
@@ -53,12 +47,6 @@ function StepContent({ step }: { step: WizardStep }) {
     case 3:
       return <SchemaDiscoveryStep />;
     case 4:
-      return <EnvironmentSelectStep />;
-    case 5:
-      return <MappingStep />;
-    case 6:
-      return <LoadTypeStep />;
-    case 7:
       return <ReviewSubmitStep />;
     default: {
       const label = STEP_LABELS[step - 1]?.label ?? "Unknown Step";
@@ -109,13 +97,20 @@ export function ConnectionWizardPanel({ open, onClose }: ConnectionWizardPanelPr
   const nextStep = useConnectionWizardStore((s) => s.nextStep);
   const prevStep = useConnectionWizardStore((s) => s.prevStep);
   const submit = useConnectionWizardStore((s) => s.submit);
+
+  // Subscribe to the state that canProceed depends on so the component re-renders
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const selectedConnector = useConnectionWizardStore((s) => s.selectedConnector);
-  const authConfig = useConnectionWizardStore((s) => s.authConfig);
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const selectedAuthMethod = useConnectionWizardStore((s) => s.selectedAuthMethod);
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const selectedTables = useConnectionWizardStore((s) => s.selectedTables);
-  const selectedEnvironment = useConnectionWizardStore((s) => s.selectedEnvironment);
-  const mappings = useConnectionWizardStore((s) => s.mappings);
-  const selectedLoadType = useConnectionWizardStore((s) => s.selectedLoadType);
-  const canProceed = useConnectionWizardStore((s) => s.canProceed);
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const authConfig = useConnectionWizardStore((s) => s.authConfig);
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const connectionName = useConnectionWizardStore((s) => s.connectionName);
+  const canProceedFn = useConnectionWizardStore((s) => s.canProceed);
+  const canProceedValue = canProceedFn();
 
   // Build step indicator data
   const steps = STEP_LABELS.map((s, i) => ({
@@ -252,7 +247,7 @@ export function ConnectionWizardPanel({ open, onClose }: ConnectionWizardPanelPr
         <div className="px-6 py-3 border-b border-outline-variant/15 shrink-0">
           <StepIndicator
             currentStep={currentStep}
-            totalSteps={7}
+            totalSteps={TOTAL_STEPS}
             steps={steps}
             compact={width < 480}
           />
@@ -267,8 +262,8 @@ export function ConnectionWizardPanel({ open, onClose }: ConnectionWizardPanelPr
         <div className="px-6 py-4 border-t border-outline-variant/30 shrink-0">
           <NavigationControls
             canGoBack={currentStep > 1}
-            canGoNext={canProceed()}
-            isLastStep={currentStep === 7}
+            canGoNext={canProceedValue}
+            isLastStep={currentStep === TOTAL_STEPS}
             onBack={prevStep}
             onNext={nextStep}
             onSubmit={submit}

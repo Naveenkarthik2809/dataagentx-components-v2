@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { Icon } from "@/components/ui/icon";
+import { ConnectorIcon } from "@/components/ui/connector-icon";
 import { useConnectionWizardStore } from "@/stores/connection-wizard-store";
 import { connectorAuthConfigs } from "@/lib/mock/generators/connection-wizard";
 
@@ -14,13 +15,9 @@ export function ReviewSubmitStep() {
   const selectedAuthMethod = useConnectionWizardStore(
     (s) => s.selectedAuthMethod
   );
+  const authConfig = useConnectionWizardStore((s) => s.authConfig);
   const selectedTables = useConnectionWizardStore((s) => s.selectedTables);
   const sourceSchemas = useConnectionWizardStore((s) => s.sourceSchemas);
-  const selectedEnvironment = useConnectionWizardStore(
-    (s) => s.selectedEnvironment
-  );
-  const mappings = useConnectionWizardStore((s) => s.mappings);
-  const selectedLoadType = useConnectionWizardStore((s) => s.selectedLoadType);
   const submitting = useConnectionWizardStore((s) => s.submitting);
   const submitError = useConnectionWizardStore((s) => s.submitError);
   const connectionName = useConnectionWizardStore((s) => s.connectionName);
@@ -51,6 +48,27 @@ export function ReviewSubmitStep() {
     }
     return names;
   }, [sourceSchemas, selectedTables]);
+
+  // Resolve auth config display values (mask passwords)
+  const authConfigDisplay = useMemo(() => {
+    if (!selectedConnector || !authConfig || Object.keys(authConfig).length === 0) return [];
+    const connectorName = selectedConnector.name.toLowerCase();
+    const config = connectorAuthConfigs.find(
+      (c) => c.connectorName.toLowerCase() === connectorName || c.connectorId === connectorName
+    );
+    const method = config?.authMethods.find(
+      (m) => m.id === selectedAuthMethod
+    );
+    if (!method) return [];
+
+    return method.fields.map((field) => {
+      const value = authConfig[field.name];
+      const displayValue = field.type === "password" && value
+        ? "••••••••"
+        : String(value ?? "—");
+      return { label: field.label, value: displayValue };
+    });
+  }, [selectedConnector, selectedAuthMethod, authConfig]);
 
   return (
     <div className="p-6">
@@ -100,8 +118,8 @@ export function ReviewSubmitStep() {
         <SummarySection icon="extension" label="Connector">
           {selectedConnector ? (
             <div className="flex items-center gap-2">
-              <Icon
-                name={selectedConnector.icon}
+              <ConnectorIcon
+                connectorName={selectedConnector.name}
                 size={18}
                 className="text-on-surface-variant"
               />
@@ -116,9 +134,24 @@ export function ReviewSubmitStep() {
 
         {/* Auth Method */}
         <SummarySection icon="lock" label="Authentication">
-          <span className="font-label text-[length:var(--text-label-lg)] text-on-surface">
-            {authMethodName}
-          </span>
+          <div>
+            <span className="font-label text-[length:var(--text-label-lg)] text-on-surface">
+              {authMethodName}
+            </span>
+            {authConfigDisplay.length > 0 && (
+              <ul className="mt-1 space-y-0.5">
+                {authConfigDisplay.map((item) => (
+                  <li
+                    key={item.label}
+                    className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant pl-2"
+                  >
+                    <span className="text-on-surface-variant/70">{item.label}:</span>{" "}
+                    <span className="text-on-surface">{item.value}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </SummarySection>
 
         {/* Source Tables */}
@@ -142,51 +175,6 @@ export function ReviewSubmitStep() {
             )}
           </div>
         </SummarySection>
-
-        {/* Target Environment */}
-        <SummarySection icon="cloud" label="Target Environment">
-          {selectedEnvironment ? (
-            <div className="flex items-center gap-2">
-              <Icon
-                name={selectedEnvironment.icon}
-                size={18}
-                className="text-on-surface-variant"
-              />
-              <span className="font-label text-[length:var(--text-label-lg)] text-on-surface">
-                {selectedEnvironment.name}
-              </span>
-              <span className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant">
-                ({selectedEnvironment.type})
-              </span>
-            </div>
-          ) : (
-            <span className="text-on-surface-variant">Not selected</span>
-          )}
-        </SummarySection>
-
-        {/* Mappings */}
-        <SummarySection icon="account_tree" label="Column Mappings">
-          <span className="font-label text-[length:var(--text-label-lg)] text-on-surface">
-            {mappings.length} mapping{mappings.length !== 1 ? "s" : ""}{" "}
-            configured
-          </span>
-        </SummarySection>
-
-        {/* Load Type */}
-        <SummarySection icon="sync" label="Load Type">
-          {selectedLoadType ? (
-            <div>
-              <span className="font-label text-[length:var(--text-label-lg)] text-on-surface">
-                {selectedLoadType.name}
-              </span>
-              <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant mt-0.5">
-                {selectedLoadType.description}
-              </p>
-            </div>
-          ) : (
-            <span className="text-on-surface-variant">Not selected</span>
-          )}
-        </SummarySection>
       </div>
 
       {/* Submitting indicator */}
@@ -194,7 +182,7 @@ export function ReviewSubmitStep() {
         <div className="mt-6 flex items-center gap-2 text-on-surface-variant">
           <Icon name="progress_activity" size={18} className="animate-spin" />
           <span className="font-body text-[length:var(--text-body-sm)]">
-            Creating connection...
+            {connectionName ? `Saving "${connectionName}"...` : "Creating connection..."}
           </span>
         </div>
       )}
