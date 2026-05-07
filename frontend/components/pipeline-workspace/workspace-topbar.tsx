@@ -48,16 +48,6 @@ export function WorkspaceTopBar() {
   const handleNameSubmit = () => {
     if (editValue.trim()) {
       setPipelineName(editValue.trim());
-      // Sync with active tab label in pipeline builder store
-      const { tabs } = usePipelineBuilderStore.getState();
-      const activeTab = tabs.find((t) => t.isActive);
-      if (activeTab) {
-        usePipelineBuilderStore.setState((s) => ({
-          tabs: s.tabs.map((t) =>
-            t.isActive ? { ...t, label: editValue.trim() } : t
-          ),
-        }));
-      }
     }
     setEditing(false);
   };

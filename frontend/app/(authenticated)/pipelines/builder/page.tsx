@@ -139,7 +139,7 @@ function PipelineWorkspacePage() {
         )}
         <PipelineTabBar />
         <div className="flex flex-1 overflow-hidden relative">
-          {/* Agent Chat Sidebar — left side */}
+          {/* D.Ai Sidebar — left side */}
           {agentChatOpen && (
             <ResizablePanel
               direction="horizontal"
@@ -173,7 +173,7 @@ function PipelineWorkspacePage() {
                   onClick={() => useAgentChatStore.getState().toggleChat()}
                   className="w-10 h-10 flex items-center justify-center bg-primary text-on-primary shadow-brutalist hover:opacity-90 transition-opacity"
                   title="Agent"
-                  aria-label="Open Agent Chat"
+                  aria-label="Open D.Ai"
                 >
                   <Icon name="smart_toy" size={20} />
                 </button>

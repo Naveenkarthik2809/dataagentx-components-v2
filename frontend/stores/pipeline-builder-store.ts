@@ -275,11 +275,10 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         },
       }));
 
-      // Initialize workspace with Start node and pipeline name
+      // Initialize workspace with Start node
       useWorkspaceStore.setState({
         nodes: [startNode],
         connections: [],
-        pipelineName: data.name,
       });
 
       // Add corresponding folder in the file sync store
@@ -403,7 +402,6 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
       useWorkspaceStore.setState({
         nodes: canvasState?.nodes ?? [],
         connections: canvasState?.connections ?? [],
-        pipelineName: targetTab.label,
       });
     },
 
@@ -425,13 +423,6 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
           t.id === tabId ? { ...t, label: newName, isDirty: true } : t,
         ),
       }));
-
-      // Sync pipelineName in workspace store if the renamed tab is active
-      const { tabs } = get();
-      const renamedTab = tabs.find((t) => t.id === tabId);
-      if (renamedTab?.isActive) {
-        useWorkspaceStore.setState({ pipelineName: newName });
-      }
 
       // Sync folder name in file sync store
       const fileSyncState = useFileSyncStore.getState();
