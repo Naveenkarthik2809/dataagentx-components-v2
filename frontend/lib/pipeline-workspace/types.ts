@@ -404,7 +404,12 @@ export interface PipelineListItem {
 
 export interface CreatePipelineFormData {
   name: string;
-  pipelineType: "orchestration" | "transformation";
+  pipelineType?: "orchestration" | "transformation";
+  project?: string;
+  type?: "ETL" | "ELT" | "Ingestion" | "Transformation" | "Streaming";
+  version?: string;
+  environment?: "DEV" | "STAGING" | "PROD";
+  runtime?: "databricks" | "snowflake" | "dataagentx";
 }
 
 // ── Connector & Semantic Model Definitions ──────────────────────────────────

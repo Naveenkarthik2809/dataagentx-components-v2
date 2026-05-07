@@ -64,7 +64,7 @@ interface PipelineBuilderActions {
   openPipeline: (id: string) => void;
   closePipeline: () => void;
   syncCanvasState: () => void;
-  addTab: (data: CreatePipelineFormData) => void;
+  addTab: (data?: CreatePipelineFormData) => void;
   closeTab: (tabId: string) => void;
   switchTab: (tabId: string) => void;
   reorderTabs: (fromIndex: number, toIndex: number) => void;
@@ -98,10 +98,10 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
       const newPipeline: PipelineListItem = {
         id,
         name: data.name,
-        project: data.project,
-        type: data.type,
-        version: data.version,
-        environment: data.environment,
+        project: data.project ?? "Default Project",
+        type: data.type ?? "ELT",
+        version: data.version ?? "1.0",
+        environment: data.environment ?? "DEV",
         runtime: data.runtime,
         status: "DRAFT",
         lastUpdated: "Just now",
@@ -227,13 +227,13 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
 
     // ── Tab Management Actions ────────────────────────────────────────────
 
-    addTab: (data: CreatePipelineFormData) => {
+    addTab: (data?: CreatePipelineFormData) => {
       const newTabId = `tab-${Date.now()}`;
       const newTab: PipelineTab = {
         id: newTabId,
-        label: data.name,
+        label: data?.name ?? "Untitled Pipeline",
         pipelineId: null,
-        pipelineType: data.pipelineType,
+        pipelineType: data?.pipelineType ?? "orchestration",
         isActive: true,
         isDirty: false,
       };
@@ -284,7 +284,7 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
       // Add corresponding folder in the file sync store
       const fileSyncState = useFileSyncStore.getState();
       if (fileSyncState.fileTree.name !== "") {
-        fileSyncState.addPipelineFolder(newTabId, data.name);
+        fileSyncState.addPipelineFolder(newTabId, data?.name ?? "Untitled Pipeline");
         fileSyncState.updateReadme(
           [...get().tabs.map((t) => t.label)],
         );
