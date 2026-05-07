@@ -1,8 +1,11 @@
 "use client";
 
+import { useState, useRef, useEffect } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
+import { CreatePipelineModal } from "./CreatePipelineModal";
+import { PipelineTypeIndicator } from "./PipelineTypeIndicator";
 import type { ViewMode } from "@/lib/pipeline-workspace/types";
 
 /**
@@ -13,7 +16,37 @@ import type { ViewMode } from "@/lib/pipeline-workspace/types";
  */
 export function PipelineTabBar() {
   const { viewMode, setViewMode } = useWorkspaceStore();
-  const { tabs, addTab, closeTab, switchTab } = usePipelineBuilderStore();
+  const { tabs, closeTab, switchTab, renameTab } = usePipelineBuilderStore();
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [editingTabId, setEditingTabId] = useState<string | null>(null);
+  const [editValue, setEditValue] = useState("");
+  const editInputRef = useRef<HTMLInputElement>(null);
+
+  // Auto-focus the inline input when editing starts
+  useEffect(() => {
+    if (editingTabId && editInputRef.current) {
+      editInputRef.current.focus();
+      editInputRef.current.select();
+    }
+  }, [editingTabId]);
+
+  const startEditing = (tabId: string, currentLabel: string) => {
+    setEditingTabId(tabId);
+    setEditValue(currentLabel);
+  };
+
+  const confirmRename = () => {
+    if (editingTabId) {
+      renameTab(editingTabId, editValue);
+      setEditingTabId(null);
+      setEditValue("");
+    }
+  };
+
+  const cancelEditing = () => {
+    setEditingTabId(null);
+    setEditValue("");
+  };
 
   return (
     <div className="h-9 flex items-center justify-start gap-2 border-b border-outline-variant bg-surface-container-low px-2">
@@ -39,7 +72,8 @@ export function PipelineTabBar() {
         </div>
       </div>
 
-      {/* ── Pipeline Tabs (left-aligned, immediately after View Switch) ── */}
+      {/* ── Pipeline Tabs (only shown in canvas mode) ── */}
+      {viewMode === "canvas" && (
       <div className="flex items-center gap-0.5 min-w-0 overflow-x-auto">
         {tabs.map((tab) => (
           <div
@@ -53,8 +87,39 @@ export function PipelineTabBar() {
             }`}
             onClick={() => switchTab(tab.id)}
           >
-            {/* Tab label */}
-            <span className="truncate">{tab.label}</span>
+            {/* Pipeline type indicator */}
+            <PipelineTypeIndicator pipelineType={tab.pipelineType} />
+
+            {/* Tab label or inline edit input */}
+            {editingTabId === tab.id ? (
+              <input
+                ref={editInputRef}
+                type="text"
+                value={editValue}
+                onChange={(e) => setEditValue(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    confirmRename();
+                  } else if (e.key === "Escape") {
+                    cancelEditing();
+                  }
+                }}
+                onBlur={confirmRename}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full bg-transparent border border-outline-variant px-1 py-0 text-[11px] font-label tracking-wide outline-none focus:border-primary"
+                aria-label={`Rename tab ${tab.label}`}
+              />
+            ) : (
+              <span
+                className="truncate"
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  startEditing(tab.id, tab.label);
+                }}
+              >
+                {tab.label}
+              </span>
+            )}
 
             {/* Dirty indicator */}
             {tab.isDirty && (
@@ -82,13 +147,20 @@ export function PipelineTabBar() {
         {/* Add tab button */}
         <button
           type="button"
-          onClick={() => addTab()}
+          onClick={() => setIsCreateModalOpen(true)}
           className="flex items-center justify-center w-6 h-6 text-on-surface-variant hover:text-primary hover:bg-surface-container-high transition-colors shrink-0"
           aria-label="Add new tab"
         >
           <Icon name="add" size={16} />
         </button>
       </div>
+      )}
+
+      {/* Create Pipeline Modal */}
+      <CreatePipelineModal
+        isOpen={isCreateModalOpen}
+        onClose={() => setIsCreateModalOpen(false)}
+      />
     </div>
   );
 }

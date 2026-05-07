@@ -106,7 +106,7 @@ export function AgentChatSidebar() {
         <div className="flex items-center gap-2">
           <Icon name="smart_toy" size={18} className="text-primary" />
           <span className="font-headline text-[length:var(--text-title-sm)] text-on-surface uppercase tracking-widest">
-            Agent Chat
+            D.Ai
           </span>
           {planMode && (
             <span className="px-1.5 py-0.5 bg-primary/10 text-primary text-[10px] font-label uppercase tracking-widest">
@@ -118,7 +118,7 @@ export function AgentChatSidebar() {
           type="button"
           onClick={closeChat}
           className="p-1 hover:bg-surface-container-high transition-colors"
-          aria-label="Close agent chat"
+          aria-label="Close D.Ai"
         >
           <Icon name="close" size={16} />
         </button>

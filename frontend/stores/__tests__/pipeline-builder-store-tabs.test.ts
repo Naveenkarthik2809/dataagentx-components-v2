@@ -14,6 +14,7 @@ function resetStores() {
         id: "tab-1",
         label: "Untitled Pipeline",
         pipelineId: null,
+        pipelineType: "orchestration",
         isActive: true,
         isDirty: false,
       },

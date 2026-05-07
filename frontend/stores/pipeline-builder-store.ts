@@ -15,6 +15,7 @@ import type {
 import { mockPipelineList } from "@/lib/pipeline-workspace/mock/pipeline-builder-mock";
 import { defaultNodes, defaultConnections } from "@/lib/pipeline-workspace/mock-data";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
+import { useFileSyncStore } from "@/stores/file-sync-store";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -42,6 +43,7 @@ const DEFAULT_TAB: PipelineTab = {
   id: "tab-1",
   label: "Untitled Pipeline",
   pipelineId: null,
+  pipelineType: "orchestration",
   isActive: true,
   isDirty: false,
 };
@@ -62,10 +64,12 @@ interface PipelineBuilderActions {
   openPipeline: (id: string) => void;
   closePipeline: () => void;
   syncCanvasState: () => void;
-  addTab: () => void;
+  addTab: (data?: CreatePipelineFormData) => void;
   closeTab: (tabId: string) => void;
   switchTab: (tabId: string) => void;
   reorderTabs: (fromIndex: number, toIndex: number) => void;
+  renameTab: (tabId: string, newName: string) => void;
+  getTransformationPipelines: () => PipelineTab[];
 }
 
 // ── Store ───────────────────────────────────────────────────────────────────
@@ -94,10 +98,10 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
       const newPipeline: PipelineListItem = {
         id,
         name: data.name,
-        project: data.project,
-        type: data.type,
-        version: data.version,
-        environment: data.environment,
+        project: data.project ?? "Default Project",
+        type: data.type ?? "ELT",
+        version: data.version ?? "1.0",
+        environment: data.environment ?? "DEV",
         runtime: data.runtime,
         status: "DRAFT",
         lastUpdated: "Just now",
@@ -223,13 +227,27 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
 
     // ── Tab Management Actions ────────────────────────────────────────────
 
-    addTab: () => {
+    addTab: (data?: CreatePipelineFormData) => {
+      const newTabId = `tab-${Date.now()}`;
       const newTab: PipelineTab = {
-        id: `tab-${Date.now()}`,
-        label: "Untitled Pipeline",
+        id: newTabId,
+        label: data?.name ?? "Untitled Pipeline",
         pipelineId: null,
+        pipelineType: data?.pipelineType ?? "orchestration",
         isActive: true,
         isDirty: false,
+      };
+
+      // Default "Start" node for every new pipeline tab
+      const startNode: CanvasNode = {
+        id: "node-start",
+        type: "start",
+        label: "Start",
+        position: { x: 100, y: 200 },
+        width: 180,
+        height: 48,
+        selected: false,
+        config: { nodeMode: "output-only" },
       };
 
       // Save current active tab's canvas state before switching
@@ -251,14 +269,26 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
           ...s.tabs.map((t) => ({ ...t, isActive: false })),
           newTab,
         ],
+        pipelineCanvasMap: {
+          ...s.pipelineCanvasMap,
+          [newTabId]: { nodes: [startNode], connections: [] },
+        },
       }));
 
-      // Load empty canvas for the new tab
+      // Initialize workspace with Start node
       useWorkspaceStore.setState({
-        nodes: [],
+        nodes: [startNode],
         connections: [],
-        pipelineName: "Untitled Pipeline",
       });
+
+      // Add corresponding folder in the file sync store
+      const fileSyncState = useFileSyncStore.getState();
+      if (fileSyncState.fileTree.name !== "") {
+        fileSyncState.addPipelineFolder(newTabId, data?.name ?? "Untitled Pipeline");
+        fileSyncState.updateReadme(
+          [...get().tabs.map((t) => t.label)],
+        );
+      }
     },
 
     closeTab: (tabId) => {
@@ -270,6 +300,7 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
           id: `tab-${Date.now()}`,
           label: "Untitled Pipeline",
           pipelineId: null,
+          pipelineType: "orchestration",
           isActive: true,
           isDirty: false,
         };
@@ -328,6 +359,13 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
           pipelineCanvasMap: restCanvasMap,
         };
       });
+
+      // Remove corresponding folder from file sync store
+      const fileSyncState = useFileSyncStore.getState();
+      if (fileSyncState.fileTree.name !== "") {
+        fileSyncState.removePipelineFolder(tabId);
+        fileSyncState.updateReadme(get().tabs.map((t) => t.label));
+      }
     },
 
     switchTab: (tabId) => {
@@ -364,7 +402,6 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
       useWorkspaceStore.setState({
         nodes: canvasState?.nodes ?? [],
         connections: canvasState?.connections ?? [],
-        pipelineName: targetTab.label,
       });
     },
 
@@ -375,6 +412,28 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         newTabs.splice(toIndex, 0, movedTab);
         return { tabs: newTabs };
       });
+    },
+
+    renameTab: (tabId, newName) => {
+      // If newName is empty, revert to the previous label (no-op)
+      if (!newName.trim()) return;
+
+      set((s) => ({
+        tabs: s.tabs.map((t) =>
+          t.id === tabId ? { ...t, label: newName, isDirty: true } : t,
+        ),
+      }));
+
+      // Sync folder name in file sync store
+      const fileSyncState = useFileSyncStore.getState();
+      if (fileSyncState.fileTree.name !== "") {
+        fileSyncState.renamePipelineFolder(tabId, newName);
+        fileSyncState.updateReadme(get().tabs.map((t) => t.label));
+      }
+    },
+
+    getTransformationPipelines: () => {
+      return get().tabs.filter((t) => t.pipelineType === "transformation");
     },
   }),
 );

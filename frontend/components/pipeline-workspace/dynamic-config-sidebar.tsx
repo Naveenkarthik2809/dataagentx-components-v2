@@ -2,6 +2,7 @@
 
 import { useMemo, useEffect } from "react";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
+import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import type { ConfigField, ConditionalVisibility } from "@/lib/pipeline-workspace/types";
 import {
   connectorAuthConfigs,
@@ -442,6 +443,11 @@ export function DynamicConfigSidebar() {
       if ((selectedNode.type === "ddl" || selectedNode.type === "transaction") && selectedNode.config.subtype) {
         return getNodeConfigSchema(selectedNode.config.subtype as string);
       }
+      // For custom nodes with an action, look up schema by action (e.g., "run-transformation")
+      if (selectedNode.type === "custom" && (selectedNode.config as Record<string, unknown>).action) {
+        const actionSchema = getNodeConfigSchema((selectedNode.config as Record<string, unknown>).action as string);
+        if (actionSchema) return actionSchema;
+      }
       return getNodeConfigSchema(selectedNode.type);
     },
     [selectedNode, getNodeConfigSchema],
@@ -512,6 +518,40 @@ export function DynamicConfigSidebar() {
       runtimeTableOptions.length > 0
     ) {
       return { ...field, type: "select", options: runtimeTableOptions };
+    }
+    return field;
+  };
+
+  // ── Dynamic options for Run Transformation node ─────────────────────────────
+  const isRunTransformationNode =
+    selectedNode?.type === "custom" &&
+    (selectedNode?.config as Record<string, unknown>)?.action === "run-transformation";
+
+  const tabs = usePipelineBuilderStore((s) => s.tabs);
+  const transformationPipelines = useMemo(
+    () => tabs.filter((t) => t.pipelineType === "transformation"),
+    [tabs],
+  );
+
+  const getFieldWithTransformationOptions = (field: ConfigField): ConfigField => {
+    if (!isRunTransformationNode) return field;
+
+    if (field.name === "transformationPipelineId" && field.type === "select") {
+      if (transformationPipelines.length === 0) {
+        return {
+          ...field,
+          options: [{ label: "No transformation pipelines available", value: "" }],
+          disabled: true,
+        };
+      }
+      return {
+        ...field,
+        options: transformationPipelines.map((tab) => ({
+          label: tab.label,
+          value: tab.id,
+        })),
+        disabled: false,
+      };
     }
     return field;
   };
@@ -780,7 +820,8 @@ export function DynamicConfigSidebar() {
           )}
 
           {sortedFields.map((rawField) => {
-            const field = getFieldWithRuntimeOptions(rawField);
+            let field = getFieldWithRuntimeOptions(rawField);
+            field = getFieldWithTransformationOptions(field);
             if (!isFieldVisible(field)) return null;
 
             return (

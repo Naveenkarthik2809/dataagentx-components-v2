@@ -139,7 +139,7 @@ function PipelineWorkspacePage() {
         )}
         <PipelineTabBar />
         <div className="flex flex-1 overflow-hidden relative">
-          {/* Agent Chat Sidebar — left side */}
+          {/* D.Ai Sidebar — left side */}
           {agentChatOpen && (
             <ResizablePanel
               direction="horizontal"
@@ -163,7 +163,8 @@ function PipelineWorkspacePage() {
               <FileTreeView />
             )}
 
-            {/* Floating canvas action buttons */}
+            {/* Floating canvas action buttons — only in canvas mode */}
+            {viewMode === "canvas" && (
             <div className="absolute top-3 left-3 z-30 flex items-center gap-1.5">
               {/* Floating Agent button — only when chat is closed */}
               {!agentChatOpen && (
@@ -172,7 +173,7 @@ function PipelineWorkspacePage() {
                   onClick={() => useAgentChatStore.getState().toggleChat()}
                   className="w-10 h-10 flex items-center justify-center bg-primary text-on-primary shadow-brutalist hover:opacity-90 transition-opacity"
                   title="Agent"
-                  aria-label="Open Agent Chat"
+                  aria-label="Open D.Ai"
                 >
                   <Icon name="smart_toy" size={20} />
                 </button>
@@ -202,6 +203,7 @@ function PipelineWorkspacePage() {
                 </svg>
               </button>
             </div>
+            )}
 
             {/* Add Node Sidebar — absolutely positioned, overlays the canvas from left */}
             <AddNodeSidebar />

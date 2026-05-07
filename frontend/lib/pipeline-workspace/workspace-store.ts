@@ -36,9 +36,15 @@ import {
 } from "./mock-data";
 import { generateLogs, generateMetrics } from "./mock/mock-execution-data";
 import {
+  createConfigExecution,
+  generateConfigLogs,
+  generateConfigMetrics,
+} from "./mock/config-execution-engine";
+import {
   nodeConfigSchemas as mockNodeConfigSchemas,
   nodeCategories as mockNodeCategories,
 } from "./mock/node-configs-mock";
+import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -50,6 +56,143 @@ function genNodeId() {
 }
 function genConnId() {
   return `conn-${++connCounter}`;
+}
+
+const NODE_DEFAULT_WIDTH = 180;
+const NODE_DEFAULT_HEIGHT = 48;
+const NODE_PADDING = 20; // minimum gap between nodes
+
+/**
+ * Check if two rectangles overlap (with padding).
+ */
+function rectsOverlap(
+  a: { x: number; y: number; w: number; h: number },
+  b: { x: number; y: number; w: number; h: number },
+  padding: number
+): boolean {
+  return !(
+    a.x + a.w + padding <= b.x ||
+    b.x + b.w + padding <= a.x ||
+    a.y + a.h + padding <= b.y ||
+    b.y + b.h + padding <= a.y
+  );
+}
+
+/**
+ * Find a position for a new node that doesn't overlap with existing nodes.
+ * Tries the requested position first, then searches nearby positions in a spiral pattern.
+ */
+function findNonOverlappingPosition(
+  requestedPos: Position,
+  existingNodes: CanvasNode[],
+  nodeWidth = NODE_DEFAULT_WIDTH,
+  nodeHeight = NODE_DEFAULT_HEIGHT
+): Position {
+  if (existingNodes.length === 0) return requestedPos;
+
+  const newRect = { x: requestedPos.x, y: requestedPos.y, w: nodeWidth, h: nodeHeight };
+
+  const hasOverlap = existingNodes.some((node) =>
+    rectsOverlap(newRect, { x: node.position.x, y: node.position.y, w: node.width, h: node.height }, NODE_PADDING)
+  );
+
+  if (!hasOverlap) return requestedPos;
+
+  // Spiral outward to find an empty spot
+  const stepX = nodeWidth + NODE_PADDING;
+  const stepY = nodeHeight + NODE_PADDING;
+
+  for (let ring = 1; ring <= 10; ring++) {
+    // Try positions below, right, above, left in expanding rings
+    const candidates: Position[] = [
+      { x: requestedPos.x, y: requestedPos.y + stepY * ring },           // below
+      { x: requestedPos.x + stepX * ring, y: requestedPos.y },           // right
+      { x: requestedPos.x, y: requestedPos.y - stepY * ring },           // above
+      { x: requestedPos.x - stepX * ring, y: requestedPos.y },           // left
+      { x: requestedPos.x + stepX * ring, y: requestedPos.y + stepY * ring }, // bottom-right
+      { x: requestedPos.x - stepX * ring, y: requestedPos.y + stepY * ring }, // bottom-left
+      { x: requestedPos.x + stepX * ring, y: requestedPos.y - stepY * ring }, // top-right
+      { x: requestedPos.x - stepX * ring, y: requestedPos.y - stepY * ring }, // top-left
+    ];
+
+    for (const candidate of candidates) {
+      // Skip negative positions (off-canvas)
+      if (candidate.x < 0 || candidate.y < 0) continue;
+
+      const candidateRect = { x: candidate.x, y: candidate.y, w: nodeWidth, h: nodeHeight };
+      const overlaps = existingNodes.some((node) =>
+        rectsOverlap(candidateRect, { x: node.position.x, y: node.position.y, w: node.width, h: node.height }, NODE_PADDING)
+      );
+
+      if (!overlaps) return candidate;
+    }
+  }
+
+  // Fallback: offset below all existing nodes
+  const maxY = Math.max(...existingNodes.map((n) => n.position.y + n.height));
+  return { x: requestedPos.x, y: maxY + NODE_PADDING };
+}
+
+/**
+ * Check if a node is a "Run Transformation" custom node.
+ */
+function isRunTransformationNode(node: CanvasNode): boolean {
+  return (
+    node.type === "custom" &&
+    (node.config as Record<string, unknown>)?.action === "run-transformation"
+  );
+}
+
+/**
+ * Resolves a "Run Transformation" node into the nodes and connections of the
+ * referenced transformation pipeline. Returns the sub-pipeline's nodes and
+ * connections if found, otherwise returns the original node in an array.
+ */
+function resolveTransformationPipelineNodes(node: CanvasNode): {
+  nodes: CanvasNode[];
+  connections: CanvasConnection[];
+} {
+  const pipelineId = node.config.transformationPipelineId;
+  if (!pipelineId) {
+    return { nodes: [node], connections: [] };
+  }
+
+  const builderState = usePipelineBuilderStore.getState();
+  const canvasState = builderState.pipelineCanvasMap[pipelineId];
+
+  if (!canvasState || canvasState.nodes.length === 0) {
+    return { nodes: [node], connections: [] };
+  }
+
+  return {
+    nodes: canvasState.nodes,
+    connections: canvasState.connections,
+  };
+}
+
+/**
+ * Expands the given nodes list by replacing any "Run Transformation" nodes
+ * with the nodes from their referenced transformation pipeline.
+ * Returns the expanded nodes and combined connections for execution.
+ */
+function expandRunTransformationNodes(
+  nodes: CanvasNode[],
+  connections: CanvasConnection[],
+): { nodes: CanvasNode[]; connections: CanvasConnection[] } {
+  const expandedNodes: CanvasNode[] = [];
+  const expandedConnections: CanvasConnection[] = [...connections];
+
+  for (const node of nodes) {
+    if (isRunTransformationNode(node)) {
+      const resolved = resolveTransformationPipelineNodes(node);
+      expandedNodes.push(...resolved.nodes);
+      expandedConnections.push(...resolved.connections);
+    } else {
+      expandedNodes.push(node);
+    }
+  }
+
+  return { nodes: expandedNodes, connections: expandedConnections };
 }
 
 /** Detect if adding an edge would create a cycle. */
@@ -151,6 +294,7 @@ interface WorkspaceState {
   // Execution logs & metrics
   executionLogs: LogLine[];
   executionMetrics: ExecutionMetrics | null;
+  executionDataPreview: { columns: string[]; rows: Record<string, unknown>[] } | null;
   logFilter: string;
 
   // Environment validation errors
@@ -231,6 +375,7 @@ interface WorkspaceActions {
 
   // Execution
   startExecution: (mode: "run" | "dry-run") => void;
+  startNodeExecution: (nodeId: string) => void;
   advanceExecution: () => void;
   stopExecution: () => void;
   closeRunner: () => void;
@@ -354,6 +499,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   // Execution logs & metrics
   executionLogs: [],
   executionMetrics: null,
+  executionDataPreview: null,
   logFilter: "",
 
   // Environment validation errors
@@ -394,11 +540,13 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
 
   addNode: (type, position, label, config = {}) => {
     const id = genNodeId();
+    const { nodes } = get();
+    const safePosition = findNonOverlappingPosition(position, nodes);
     const node: CanvasNode = {
       id,
       type,
       label,
-      position,
+      position: safePosition,
       width: 180,
       height: 48,
       selected: false,
@@ -572,7 +720,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   endConnecting: () => set({ connectingFrom: null }),
 
   startExecution: (mode) => {
-    const { nodes, runtimeEnvironment } = get();
+    const { nodes, connections, runtimeEnvironment } = get();
 
     // Validate environment compatibility before execution
     const validationResult = validateEnvironment(nodes, runtimeEnvironment);
@@ -584,27 +732,195 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     // Clear any previous validation errors
     set({ validationErrors: [] });
 
-    const execution = createMockExecution(mode);
-    set({ execution, runnerOpen: true, runnerMode: mode, runnerCollapsed: false, runnerHeight: 350, runnerElapsed: 0, executionLogs: [], executionMetrics: null });
+    // Expand any "Run Transformation" nodes into their sub-pipeline nodes
+    const expanded = expandRunTransformationNodes(nodes, connections);
 
-    // For full-run mode, generate logs and metrics from mock data
-    if (mode === "run") {
-      const firstTaskId = execution.tasks[0]?.id ?? "task-1";
-      const logs = generateLogs(firstTaskId);
-      const metrics = generateMetrics();
+    // Create execution from expanded nodes and connections
+    const execution = createConfigExecution(mode, expanded.nodes, expanded.connections);
+    set({ execution, runnerOpen: true, runnerMode: mode, runnerCollapsed: false, runnerHeight: 350, runnerElapsed: 0, executionLogs: [], executionMetrics: null, executionDataPreview: null });
 
-      // Simulate logs arriving over time
-      logs.forEach((log, index) => {
-        setTimeout(() => {
-          get().appendLog(log);
-        }, (index + 1) * 150);
-      });
+    // Generate logs and metrics from expanded pipeline configuration
+    const logs = generateConfigLogs(expanded.nodes, expanded.connections);
+    const metrics = generateConfigMetrics(expanded.nodes, expanded.connections);
 
-      // Set metrics after logs are mostly done
+    // Simulate logs arriving over time
+    logs.forEach((log, index) => {
       setTimeout(() => {
-        get().setExecutionMetrics(metrics);
-      }, logs.length * 150 + 200);
+        get().appendLog(log);
+      }, (index + 1) * 150);
+    });
+
+    // Set metrics after logs are mostly done
+    setTimeout(() => {
+      get().setExecutionMetrics(metrics);
+    }, logs.length * 150 + 200);
+
+    // Generate data preview from the last executable node's config
+    setTimeout(() => {
+      const executableNodes = expanded.nodes.filter((n) => n.type !== "start");
+      const lastNode = executableNodes[executableNodes.length - 1];
+      if (lastNode) {
+        const config = lastNode.config;
+        let previewColumns: string[] = ["id", "name", "value"];
+
+        if (config.createTableColumns && Array.isArray(config.createTableColumns) && config.createTableColumns.length > 0) {
+          previewColumns = (config.createTableColumns as Array<{ name: string }>).map((c) => c.name);
+        } else if (config.columns && Array.isArray(config.columns) && config.columns.length > 0) {
+          previewColumns = (config.columns as Array<{ name: string }>).map((c) => c.name);
+        } else if (config.selectedColumns) {
+          const allCols = Object.values(config.selectedColumns as Record<string, string[]>).flat();
+          if (allCols.length > 0) previewColumns = allCols.slice(0, 10);
+        } else if (config.table) {
+          previewColumns = ["id", config.table + "_name", "status", "created_at"];
+        }
+
+        const rowCount = Math.floor(Math.random() * 12) + 5;
+        const rows: Record<string, unknown>[] = [];
+        for (let i = 0; i < rowCount; i++) {
+          const row: Record<string, unknown> = {};
+          for (const col of previewColumns) {
+            const colLower = col.toLowerCase();
+            if (colLower.includes("id")) row[col] = i + 1;
+            else if (colLower.includes("date") || colLower.includes("time") || colLower.includes("_at")) row[col] = new Date(Date.now() - Math.random() * 86400000 * 30).toISOString().slice(0, 19);
+            else if (colLower.includes("amount") || colLower.includes("price") || colLower.includes("total") || colLower.includes("value") || colLower.includes("revenue")) row[col] = Math.round(Math.random() * 10000) / 100;
+            else if (colLower.includes("count") || colLower.includes("qty")) row[col] = Math.floor(Math.random() * 500);
+            else if (colLower.includes("status")) row[col] = ["ACTIVE", "PENDING", "COMPLETED", "FAILED"][Math.floor(Math.random() * 4)];
+            else if (colLower.includes("email")) row[col] = `user${i + 1}@example.com`;
+            else if (colLower.includes("name")) row[col] = ["Alice", "Bob", "Charlie", "Diana", "Eve", "Frank", "Grace", "Henry"][i % 8];
+            else if (colLower.includes("bool") || colLower.includes("flag") || colLower.includes("is_")) row[col] = Math.random() > 0.5;
+            else if (colLower.includes("type") || colLower.includes("category")) row[col] = ["TypeA", "TypeB", "TypeC"][Math.floor(Math.random() * 3)];
+            else row[col] = `val_${i + 1}`;
+          }
+          rows.push(row);
+        }
+        set({ executionDataPreview: { columns: previewColumns, rows } });
+      }
+    }, logs.length * 150 + 400);
+
+    // Start elapsed timer
+    const timerInterval = setInterval(() => {
+      const state = get();
+      if (!state.execution || state.execution.phase === "completed" || state.execution.phase === "failed") {
+        clearInterval(timerInterval);
+        return;
+      }
+      get().tickElapsed();
+    }, 1000);
+    // Simulate progression
+    setTimeout(() => get().advanceExecution(), 800);
+  },
+
+  startNodeExecution: (nodeId) => {
+    const { nodes, connections } = get();
+    const node = nodes.find((n) => n.id === nodeId);
+    if (!node) return;
+
+    // If this is a "Run Transformation" node, expand it to execute all nodes
+    // from the referenced transformation pipeline
+    let executionNodes: CanvasNode[];
+    let executionConnections: CanvasConnection[];
+
+    if (isRunTransformationNode(node)) {
+      const resolved = resolveTransformationPipelineNodes(node);
+      executionNodes = resolved.nodes;
+      executionConnections = resolved.connections;
+    } else {
+      executionNodes = [node];
+      executionConnections = [];
     }
+
+    // Create execution tasks from the resolved nodes (excluding start nodes)
+    const executableNodes = executionNodes.filter((n) => n.type !== "start");
+    const tasks = executableNodes.length > 0
+      ? executableNodes.map((n) => ({ id: `task-${n.id}`, name: n.label, status: "pending" as const }))
+      : [{ id: `task-${node.id}`, name: node.label, status: "pending" as const }];
+
+    const execution: PipelineExecution = {
+      id: `exec-node-${Date.now()}`,
+      phase: "initialization",
+      mode: "run",
+      tasks,
+      startedAt: new Date().toISOString(),
+    };
+
+    set({
+      execution,
+      runnerOpen: true,
+      runnerMode: "run",
+      runnerCollapsed: false,
+      runnerHeight: 350,
+      runnerElapsed: 0,
+      executionLogs: [],
+      executionMetrics: null,
+      executionDataPreview: null,
+    });
+
+    // Generate logs for the resolved nodes
+    const logs = generateConfigLogs(executionNodes, executionConnections);
+    const metrics = generateConfigMetrics(executionNodes, executionConnections);
+
+    // Simulate logs arriving
+    logs.forEach((log, index) => {
+      setTimeout(() => {
+        get().appendLog(log);
+      }, (index + 1) * 150);
+    });
+
+    // Set metrics
+    setTimeout(() => {
+      get().setExecutionMetrics(metrics);
+    }, logs.length * 150 + 200);
+
+    // Generate data preview based on the last executable node's config
+    setTimeout(() => {
+      const lastExecNode = executableNodes[executableNodes.length - 1] ?? node;
+      const config = lastExecNode.config;
+      let previewColumns: string[] = ["id", "name", "value"];
+
+      if (config.createTableColumns && Array.isArray(config.createTableColumns) && config.createTableColumns.length > 0) {
+        previewColumns = (config.createTableColumns as Array<{ name: string }>).map((c) => c.name);
+      } else if (config.columns && Array.isArray(config.columns) && config.columns.length > 0) {
+        previewColumns = (config.columns as Array<{ name: string }>).map((c) => c.name);
+      } else if (config.selectedColumns) {
+        const allCols = Object.values(config.selectedColumns as Record<string, string[]>).flat();
+        if (allCols.length > 0) previewColumns = allCols.slice(0, 10);
+      } else if (config.table) {
+        previewColumns = ["id", config.table + "_name", "status", "created_at"];
+      }
+
+      const rowCount = Math.floor(Math.random() * 12) + 5;
+      const rows: Record<string, unknown>[] = [];
+      for (let i = 0; i < rowCount; i++) {
+        const row: Record<string, unknown> = {};
+        for (const col of previewColumns) {
+          const colLower = col.toLowerCase();
+          if (colLower.includes("id")) {
+            row[col] = i + 1;
+          } else if (colLower.includes("date") || colLower.includes("time") || colLower.includes("_at")) {
+            row[col] = new Date(Date.now() - Math.random() * 86400000 * 30).toISOString().slice(0, 19);
+          } else if (colLower.includes("amount") || colLower.includes("price") || colLower.includes("total") || colLower.includes("value") || colLower.includes("revenue")) {
+            row[col] = Math.round(Math.random() * 10000) / 100;
+          } else if (colLower.includes("count") || colLower.includes("qty") || colLower.includes("quantity")) {
+            row[col] = Math.floor(Math.random() * 500);
+          } else if (colLower.includes("status")) {
+            row[col] = ["ACTIVE", "PENDING", "COMPLETED", "FAILED"][Math.floor(Math.random() * 4)];
+          } else if (colLower.includes("email")) {
+            row[col] = `user${i + 1}@example.com`;
+          } else if (colLower.includes("name")) {
+            row[col] = ["Alice", "Bob", "Charlie", "Diana", "Eve", "Frank", "Grace", "Henry"][i % 8];
+          } else if (colLower.includes("bool") || colLower.includes("flag") || colLower.includes("is_")) {
+            row[col] = Math.random() > 0.5;
+          } else if (colLower.includes("type") || colLower.includes("category")) {
+            row[col] = ["TypeA", "TypeB", "TypeC"][Math.floor(Math.random() * 3)];
+          } else {
+            row[col] = `val_${i + 1}`;
+          }
+        }
+        rows.push(row);
+      }
+
+      set({ executionDataPreview: { columns: previewColumns, rows } });
+    }, logs.length * 150 + 400);
 
     // Start elapsed timer
     const timerInterval = setInterval(() => {
@@ -814,7 +1130,20 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       if (state.nodeRunningNodeId === nodeId && state.nodeRunStatus === 'running') {
         // Use node config to generate realistic mock results
         const node = state.nodes.find((n) => n.id === nodeId);
-        const config = node?.config ?? {};
+        if (!node) return;
+
+        // If this is a "Run Transformation" node, resolve to sub-pipeline nodes
+        let resolvedNodes: CanvasNode[];
+        if (isRunTransformationNode(node)) {
+          const resolved = resolveTransformationPipelineNodes(node);
+          resolvedNodes = resolved.nodes.filter((n) => n.type !== "start");
+        } else {
+          resolvedNodes = [node];
+        }
+
+        // Use the last resolved node's config for data preview
+        const lastNode = resolvedNodes[resolvedNodes.length - 1] ?? node;
+        const config = lastNode.config ?? {};
 
         // Determine columns from node config
         let resultColumns: string[] = ["id", "name", "value"];
@@ -860,7 +1189,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
             columns: resultColumns,
             rows,
             rowCount: mockRowCount,
-            executionTimeMs: Math.floor(Math.random() * 2000) + 500,
+            executionTimeMs: Math.floor(Math.random() * 2000) + 500 + (resolvedNodes.length > 1 ? resolvedNodes.length * 300 : 0),
           },
         });
       }

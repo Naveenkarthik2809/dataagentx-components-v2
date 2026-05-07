@@ -150,6 +150,8 @@ export interface NodeConfig {
   createTableColumns?: ColumnDef[];
   importedFromSource?: boolean;
   sourceNodeId?: string;
+  // Run Transformation
+  transformationPipelineId?: string;
   // General
   description?: string;
   tags?: string[];
@@ -401,12 +403,13 @@ export interface PipelineListItem {
 }
 
 export interface CreatePipelineFormData {
-  project: string;
   name: string;
-  type: PipelineListItem["type"];
-  version: string;
-  environment: PipelineListItem["environment"];
-  runtime?: PipelineListItem["runtime"];
+  pipelineType?: "orchestration" | "transformation";
+  project?: string;
+  type?: "ETL" | "ELT" | "Ingestion" | "Transformation" | "Streaming";
+  version?: string;
+  environment?: "DEV" | "STAGING" | "PROD";
+  runtime?: "databricks" | "snowflake" | "dataagentx";
 }
 
 // ── Connector & Semantic Model Definitions ──────────────────────────────────
@@ -529,6 +532,7 @@ export interface PipelineTab {
   id: string;
   label: string;
   pipelineId: string | null;
+  pipelineType: "orchestration" | "transformation";
   isActive: boolean;
   isDirty: boolean;
 }

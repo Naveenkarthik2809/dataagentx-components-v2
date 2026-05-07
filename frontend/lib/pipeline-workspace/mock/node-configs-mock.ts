@@ -1598,6 +1598,24 @@ const customSchema: NodeConfigSchema = {
   ],
 };
 
+const runTransformationSchema: NodeConfigSchema = {
+  nodeType: "run-transformation",
+  label: "Run Transformation",
+  fields: [
+    {
+      name: "transformationPipelineId",
+      type: "select",
+      label: "Transformation Pipeline",
+      description: "Select a transformation pipeline to execute",
+      options: [],
+      defaultValue: undefined,
+      validation: { required: true },
+      order: 1,
+      disabled: false,
+    },
+  ],
+};
+
 // ── All Schemas Map ─────────────────────────────────────────────────────────
 
 export const nodeConfigSchemas: NodeConfigSchema[] = [
@@ -1624,6 +1642,7 @@ export const nodeConfigSchemas: NodeConfigSchema[] = [
   importSchema,
   semanticModelSchema,
   customSchema,
+  runTransformationSchema,
 ];
 
 // ── Node Categories & Card Metadata ─────────────────────────────────────────
