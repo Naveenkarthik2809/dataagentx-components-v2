@@ -54,18 +54,6 @@ export function PipelineOnboarding({ onSelect, onBlank }: PipelineOnboardingProp
   const [selectedTemplate, setSelectedTemplate] = useState<string | null>(null);
   const [selectedRuntime, setSelectedRuntime] = useState<string | null>(null);
 
-  const canGo = selectedTemplate !== null && selectedRuntime !== null;
-
-  const handleGo = () => {
-    if (canGo && selectedTemplate && selectedRuntime) {
-      onSelect(selectedTemplate, selectedRuntime);
-    }
-  };
-
-  const handleBlank = () => {
-    if (selectedRuntime) onBlank(selectedRuntime);
-  };
-
   return (
     <div className="p-[var(--content-padding)] max-w-4xl mx-auto">
       {/* Header */}
@@ -87,10 +75,7 @@ export function PipelineOnboarding({ onSelect, onBlank }: PipelineOnboardingProp
           <button
             key={t.id}
             type="button"
-            onClick={() => {
-              setSelectedTemplate(t.id);
-              setSelectedRuntime(null);
-            }}
+            onClick={() => setSelectedTemplate(t.id)}
             className={`text-left p-8 border-2 transition-all ${
               selectedTemplate === t.id
                 ? "border-primary bg-primary/5 shadow-sm"
@@ -115,60 +100,56 @@ export function PipelineOnboarding({ onSelect, onBlank }: PipelineOnboardingProp
         ))}
       </div>
 
-      {/* Runtime selector — radio button group */}
-      {selectedTemplate && (
-        <div className="mt-8">
-          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-3 block">
-            Runtime
-          </span>
-          <div className="flex items-center gap-3 flex-wrap" role="radiogroup" aria-label="Select runtime">
-            {runtimes.map((r) => {
-              const isSelected = selectedRuntime === r.id;
-              return (
-                <button
-                  key={r.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={isSelected}
-                  onClick={() => setSelectedRuntime(r.id)}
-                  className={`flex items-center gap-2.5 px-4 py-2.5 border-2 transition-colors ${
-                    isSelected
-                      ? "border-primary bg-primary/5"
-                      : "border-outline-variant/30 bg-surface-container-lowest hover:border-outline-variant"
-                  }`}
-                >
-                  <Icon name={r.icon} size={18} className={isSelected ? "text-primary" : "text-on-surface-variant"} filled />
-                  <span className={`font-headline text-[length:var(--text-label-lg)] tracking-tight ${isSelected ? "text-primary" : "text-on-surface"}`}>
-                    {r.name}
-                  </span>
-                  <span className="px-2 py-0.5 font-label text-[10px] font-bold uppercase tracking-wider bg-surface-container-high text-on-surface">
-                    {r.badge}
-                  </span>
-                  {isSelected && <Icon name="check_circle" size={16} className="text-primary" filled />}
-                </button>
-              );
-            })}
-          </div>
+      {/* Runtime selector — radio button group (always visible, mandatory) */}
+      <div className="mt-8">
+        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-3 block">
+          Runtime
+        </span>
+        <div className="flex items-center gap-3 flex-wrap" role="radiogroup" aria-label="Select runtime">
+          {runtimes.map((r) => {
+            const isSelected = selectedRuntime === r.id;
+            return (
+              <button
+                key={r.id}
+                type="button"
+                role="radio"
+                aria-checked={isSelected}
+                onClick={() => setSelectedRuntime(r.id)}
+                className={`flex items-center gap-2.5 px-4 py-2.5 border-2 transition-colors ${
+                  isSelected
+                    ? "border-primary bg-primary/5"
+                    : "border-outline-variant/30 bg-surface-container-lowest hover:border-outline-variant"
+                }`}
+              >
+                <Icon name={r.icon} size={18} className={isSelected ? "text-primary" : "text-on-surface-variant"} filled />
+                <span className={`font-headline text-[length:var(--text-label-lg)] tracking-tight ${isSelected ? "text-primary" : "text-on-surface"}`}>
+                  {r.name}
+                </span>
+                <span className="px-2 py-0.5 font-label text-[10px] font-bold uppercase tracking-wider bg-surface-container-high text-on-surface">
+                  {r.badge}
+                </span>
+                {isSelected && <Icon name="check_circle" size={16} className="text-primary" filled />}
+              </button>
+            );
+          })}
         </div>
-      )}
+      </div>
 
-      {/* Actions */}
-      <div className="flex items-center justify-center gap-4 mt-8">
+      {/* Action */}
+      <div className="flex items-center justify-center mt-8">
         <button
           type="button"
-          onClick={handleBlank}
+          onClick={() => {
+            if (selectedTemplate && selectedRuntime) {
+              onSelect(selectedTemplate, selectedRuntime);
+            } else if (selectedRuntime) {
+              onBlank(selectedRuntime);
+            }
+          }}
           disabled={!selectedRuntime}
-          className="border border-outline-variant text-on-surface font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest px-6 py-3 hover:bg-surface-container-low transition-colors disabled:opacity-40 disabled:pointer-events-none"
-        >
-          Start Blank
-        </button>
-        <button
-          type="button"
-          onClick={handleGo}
-          disabled={!canGo}
           className="bg-primary text-on-primary font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest px-8 py-3 shadow-sm hover:shadow-md transition-shadow disabled:opacity-50 disabled:pointer-events-none"
         >
-          Go
+          {selectedTemplate ? "Create Pipeline" : "Start Blank"}
         </button>
       </div>
     </div>
