@@ -62,7 +62,7 @@ function PipelineRectNodeComponent({
 
   const handleRun = (e: React.MouseEvent) => {
     e.stopPropagation();
-    useWorkspaceStore.getState().startExecution("run");
+    useWorkspaceStore.getState().startNodeExecution(canvasNode.id);
   };
 
   const handleRunAll = (e: React.MouseEvent) => {

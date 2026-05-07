@@ -90,14 +90,14 @@ const tagColors: Record<string, string> = {
 
 // ── Component ───────────────────────────────────────────────────────────────
 
-type RunnerTab = "logs" | "metrics";
+type RunnerTab = "logs" | "metrics" | "data-preview";
 
 export function PipelineRunner() {
   const {
     runnerOpen, runnerMode, execution,
     closeRunner, stopExecution, startExecution, toggleRunnerCollapsed,
     runnerCollapsed, runnerHeight, setRunnerHeight, runnerElapsed,
-    executionLogs, executionMetrics, logFilter, setLogFilter,
+    executionLogs, executionMetrics, executionDataPreview, logFilter, setLogFilter,
   } = useWorkspaceStore();
 
   const [activeTab, setActiveTab] = useState<RunnerTab>("logs");
@@ -390,11 +390,13 @@ export function PipelineRunner() {
             {/* Tab bar */}
             <div className="flex items-center justify-between px-4 py-1.5 border-b border-outline-variant shrink-0">
               <div className="flex items-center gap-1">
-                {(["logs", "metrics"] as RunnerTab[]).map((tab) => {
-                  // Show "Live Logs" label in full-run mode, "Logs" in dry-run
+                {(["logs", "metrics", "data-preview"] as RunnerTab[]).map((tab) => {
                   const tabLabel = tab === "logs"
                     ? (isFullRun ? "Live Logs" : "Logs")
-                    : "Metrics";
+                    : tab === "metrics"
+                    ? "Metrics"
+                    : "Data Preview";
+                  const tabIcon = tab === "logs" ? "terminal" : tab === "metrics" ? "monitoring" : "table_view";
                   return (
                     <button
                       key={tab}
@@ -406,7 +408,7 @@ export function PipelineRunner() {
                           : "text-on-surface-variant hover:text-on-surface"
                       }`}
                     >
-                      <Icon name={tab === "logs" ? "terminal" : "monitoring"} size={12} />
+                      <Icon name={tabIcon} size={12} />
                       {tabLabel}
                     </button>
                   );
@@ -529,6 +531,62 @@ export function PipelineRunner() {
                         <Icon name="monitoring" size={32} className="mx-auto mb-2 text-on-surface-variant/50" />
                         <span className="font-label text-[length:var(--text-label-sm)]">
                           {isRunning ? "Metrics will appear once execution completes..." : "No metrics available"}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {activeTab === "data-preview" && (
+                <div className="p-4">
+                  {executionDataPreview ? (
+                    <div className="border border-outline-variant overflow-hidden">
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-sm">
+                          <thead>
+                            <tr className="bg-surface-container-high border-b border-outline-variant">
+                              <th className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant w-10">#</th>
+                              {executionDataPreview.columns.map((col) => (
+                                <th key={col} className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+                                  {col}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {executionDataPreview.rows.map((row, idx) => (
+                              <tr key={idx} className="border-b border-outline-variant/50 last:border-b-0 hover:bg-surface-container-high/50">
+                                <td className="px-3 py-1.5 font-mono text-xs text-on-surface-variant">{idx + 1}</td>
+                                {executionDataPreview.columns.map((col) => (
+                                  <td key={col} className="px-3 py-1.5 font-mono text-xs text-on-surface whitespace-nowrap">
+                                    {row[col] === null || row[col] === undefined
+                                      ? <span className="text-on-surface-variant/50 italic">NULL</span>
+                                      : typeof row[col] === "boolean"
+                                      ? <span className={row[col] ? "text-tertiary" : "text-error"}>{String(row[col])}</span>
+                                      : String(row[col])}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <div className="px-3 py-2 bg-surface-container-low border-t border-outline-variant flex items-center justify-between">
+                        <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
+                          {executionDataPreview.rows.length} rows returned
+                        </span>
+                        <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
+                          {executionDataPreview.columns.length} columns
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-center h-32 text-on-surface-variant">
+                      <div className="text-center">
+                        <Icon name="table_view" size={32} className="mx-auto mb-2 text-on-surface-variant/50" />
+                        <span className="font-label text-[length:var(--text-label-sm)]">
+                          {isRunning ? "Data preview will appear after execution..." : "No data preview available. Run a single node to see data."}
                         </span>
                       </div>
                     </div>
