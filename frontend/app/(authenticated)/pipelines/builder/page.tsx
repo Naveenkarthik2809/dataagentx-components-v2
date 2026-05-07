@@ -163,7 +163,8 @@ function PipelineWorkspacePage() {
               <FileTreeView />
             )}
 
-            {/* Floating canvas action buttons */}
+            {/* Floating canvas action buttons — only in canvas mode */}
+            {viewMode === "canvas" && (
             <div className="absolute top-3 left-3 z-30 flex items-center gap-1.5">
               {/* Floating Agent button — only when chat is closed */}
               {!agentChatOpen && (
@@ -202,6 +203,7 @@ function PipelineWorkspacePage() {
                 </svg>
               </button>
             </div>
+            )}
 
             {/* Add Node Sidebar — absolutely positioned, overlays the canvas from left */}
             <AddNodeSidebar />

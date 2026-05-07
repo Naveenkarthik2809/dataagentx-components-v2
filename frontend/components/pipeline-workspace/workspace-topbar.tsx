@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
+import { CommitDialog } from "./CommitDialog";
 import type { RuntimeEnvironment } from "@/lib/pipeline-workspace/types";
 import { RUNTIME_CONFIGS } from "@/lib/pipeline-workspace/types";
 
@@ -25,6 +26,7 @@ export function WorkspaceTopBar() {
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(pipelineName);
   const [toast, setToast] = useState<string | null>(null);
+  const [isCommitDialogOpen, setIsCommitDialogOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -174,7 +176,7 @@ export function WorkspaceTopBar() {
           {/* Publish */}
           <button
             type="button"
-            onClick={() => showComingSoon("Publish")}
+            onClick={() => setIsCommitDialogOpen(true)}
             className="flex items-center gap-1 md:gap-1.5 px-2 py-1 md:px-3 md:py-1.5 lg:px-4 lg:py-2 border border-primary text-primary font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-primary hover:text-on-primary transition-colors"
           >
             <Icon name="cloud_upload" size={14} />
@@ -182,6 +184,12 @@ export function WorkspaceTopBar() {
           </button>
         </div>
       </div>
+
+      {/* Commit Dialog */}
+      <CommitDialog
+        isOpen={isCommitDialogOpen}
+        onClose={() => setIsCommitDialogOpen(false)}
+      />
 
       {/* Toast — portal to body so it's above everything */}
       {toast && typeof document !== "undefined" && createPortal(

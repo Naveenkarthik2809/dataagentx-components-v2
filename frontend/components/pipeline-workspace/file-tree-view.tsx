@@ -4,8 +4,12 @@ import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { Icon } from "@/components/ui/icon";
 import { CodeEditor } from "@/components/ui/code-editor";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
+import { useFileSyncStore } from "@/stores/file-sync-store";
+import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import { generateCode, parseCode } from "@/lib/pipeline-workspace/config-code-engine";
+import { initForwardSync } from "@/lib/pipeline-workspace/forward-sync";
 import type { TemplateMode, CanvasNode } from "@/lib/pipeline-workspace/types";
+import type { VirtualFileNode } from "@/lib/pipeline-workspace/file-sync-types";
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -607,38 +611,166 @@ const levelColors: Record<string, string> = {
   SUCCESS: "text-tertiary",
 };
 
+// ── Git status indicator helper ──────────────────────────────────────────────
+
+function GitStatusBadge({ status }: { status: VirtualFileNode["fileStatus"] }) {
+  switch (status) {
+    case "added":
+      return <span className="inline-block w-2 h-2 rounded-full bg-tertiary shrink-0" title="Added" />;
+    case "modified":
+      return <span className="inline-block w-2 h-2 rounded-full bg-[#E8A317] shrink-0" title="Modified" />;
+    case "deleted":
+      return <span className="inline-block w-2 h-2 rounded-full bg-error shrink-0" title="Deleted" />;
+    case "untracked":
+      return <span className="inline-block w-2 h-2 rounded-full bg-on-surface-variant/50 shrink-0" title="Untracked" />;
+    case "committed":
+    default:
+      return null;
+  }
+}
+
+// ── Virtual file tree node renderer ─────────────────────────────────────────
+
+function VirtualFileTreeNode({
+  node,
+  depth,
+  expandedFolders,
+  toggleFolder,
+  selectedVirtualFilePath,
+  onSelectVirtualFile,
+  onDeleteVirtualFile,
+  buildNodePath,
+}: {
+  node: VirtualFileNode;
+  depth: number;
+  expandedFolders: Set<string>;
+  toggleFolder: (path: string) => void;
+  selectedVirtualFilePath: string | null;
+  onSelectVirtualFile: (node: VirtualFileNode, path: string) => void;
+  onDeleteVirtualFile: (path: string) => void;
+  buildNodePath: (node: VirtualFileNode, parentPath: string) => string;
+}) {
+  const path = `vfs:${node.id}`;
+  const isExpanded = expandedFolders.has(path);
+
+  // Build the full file path for this node (used for sync operations)
+  const fullPath = buildNodePath(node, "");
+
+  if (node.type === "folder") {
+    return (
+      <div>
+        <button
+          type="button"
+          onClick={() => toggleFolder(path)}
+          className="flex items-center gap-1.5 w-full px-2 py-1 hover:bg-surface-container-high transition-colors"
+          style={{ paddingLeft: `${depth * 12 + 8}px` }}
+        >
+          <Icon name={isExpanded ? "expand_more" : "chevron_right"} size={14} className="text-on-surface-variant" />
+          <Icon name={isExpanded ? "folder_open" : "folder"} size={14} className="text-secondary" />
+          <span className="text-sm text-on-surface truncate flex-1 text-left">{node.name}</span>
+          <GitStatusBadge status={node.fileStatus} />
+        </button>
+        {isExpanded && node.children?.map((child) => (
+          <VirtualFileTreeNode
+            key={child.id}
+            node={child}
+            depth={depth + 1}
+            expandedFolders={expandedFolders}
+            toggleFolder={toggleFolder}
+            selectedVirtualFilePath={selectedVirtualFilePath}
+            onSelectVirtualFile={onSelectVirtualFile}
+            onDeleteVirtualFile={onDeleteVirtualFile}
+            buildNodePath={buildNodePath}
+          />
+        ))}
+      </div>
+    );
+  }
+
+  // File node
+  const extIcon = node.extension === ".py" ? "terminal" :
+    node.extension === ".sql" ? "code" :
+    node.extension === ".json" ? "data_object" :
+    node.extension === ".md" ? "description" : "description";
+
+  const isSelected = selectedVirtualFilePath === fullPath;
+
+  return (
+    <div
+      className={`group flex items-center gap-1.5 w-full px-2 py-1 transition-colors cursor-pointer ${
+        isSelected ? "bg-primary-container/30 text-primary" : "text-on-surface hover:bg-surface-container-high"
+      }`}
+      style={{ paddingLeft: `${depth * 12 + 8}px` }}
+      onClick={() => onSelectVirtualFile(node, fullPath)}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") onSelectVirtualFile(node, fullPath); }}
+    >
+      <Icon name={extIcon} size={14} className={isSelected ? "text-primary" : "text-on-surface-variant"} />
+      <span className="text-sm truncate flex-1 text-left">{node.name}</span>
+      <GitStatusBadge status={node.fileStatus} />
+      {/* Delete button — visible on hover */}
+      {node.nodeId && (
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onDeleteVirtualFile(fullPath); }}
+          className="opacity-0 group-hover:opacity-100 p-0.5 text-on-surface-variant hover:text-error transition-all"
+          title="Delete file"
+          aria-label={`Delete ${node.name}`}
+        >
+          <Icon name="delete" size={14} />
+        </button>
+      )}
+    </div>
+  );
+}
+
 // ── Component ───────────────────────────────────────────────────────────────
 
 export function FileTreeView() {
-  const { templateMode, setTemplateMode, pendingFileNavigation, nodes: canvasNodes, updateNodeConfig } = useWorkspaceStore();
+  const { templateMode, setTemplateMode, pendingFileNavigation, nodes: canvasNodes, updateNodeConfig, pipelineName } = useWorkspaceStore();
+  const fileTree = useFileSyncStore((s) => s.fileTree);
+  const initializeProject = useFileSyncStore((s) => s.initializeProject);
   const [selectedFile, setSelectedFile] = useState<FileNode | null>(null);
-  const [activeFilter, setActiveFilter] = useState<FilterTab>("all");
-  const [filterOpen, setFilterOpen] = useState(false);
+  const [selectedVirtualFile, setSelectedVirtualFile] = useState<{ node: VirtualFileNode; path: string } | null>(null);
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(
-    new Set(["sources", "transforms", "targets"]),
+    new Set([]),
   );
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [consoleLogs, setConsoleLogs] = useState<ConsoleLog[]>([]);
   const [isRunning, setIsRunning] = useState(false);
+
+  // Initialize the file sync store project when the component mounts
+  useEffect(() => {
+    if (fileTree.name === "") {
+      initializeProject(pipelineName || "My Pipeline Project");
+      // Create folders for existing tabs and add node files for existing canvas nodes
+      const { tabs } = usePipelineBuilderStore.getState();
+      const fsState = useFileSyncStore.getState();
+      const wsState = useWorkspaceStore.getState();
+      for (const tab of tabs) {
+        fsState.addPipelineFolder(tab.id, tab.label);
+      }
+      // Add node files for current canvas nodes into the active tab's folder
+      const activeTab = tabs.find((t) => t.isActive);
+      if (activeTab) {
+        for (const node of wsState.nodes) {
+          useFileSyncStore.getState().addNodeFile(activeTab.id, node.id, node.label, wsState.templateMode || "sql");
+        }
+      }
+      useFileSyncStore.getState().updateReadme(tabs.map((t) => t.label));
+    }
+  }, [fileTree.name, initializeProject, pipelineName]);
+
+  // Initialize forward sync (canvas → file tree) subscription
+  useEffect(() => {
+    const unsubscribe = initForwardSync();
+    return unsubscribe;
+  }, []);
   const [consoleTab, setConsoleTab] = useState<"output" | "problems">("output");
   const [consoleHeight, setConsoleHeight] = useState(200);
   const [editedContent, setEditedContent] = useState<Record<string, string>>({});
   const isDraggingConsole = useRef(false);
-
-  // Build auto-generated file tree from canvas nodes (Task 16.3)
-  const autoGeneratedTree = useMemo(
-    () => buildAutoGeneratedTree(canvasNodes, templateMode),
-    [canvasNodes, templateMode],
-  );
-
-  // Merge auto-generated tree with static mock tree, preferring auto-generated
-  const mergedFileTree = useMemo(() => {
-    // Use auto-generated tree as the primary source; fall back to mockFileTree for config files
-    const configFiles = mockFileTree.filter(
-      (n) => n.type === "file" && n.category === "config",
-    );
-    return [...autoGeneratedTree, ...configFiles];
-  }, [autoGeneratedTree]);
 
   /** Get the current content for a file — edited version if available, otherwise original */
   const getFileContent = useCallback(
@@ -695,6 +827,62 @@ export function FileTreeView() {
     [selectedFile, templateMode, findCanvasNodeForFile, updateNodeConfig],
   );
 
+  // ── Virtual file tree helpers (Task 12.2) ──────────────────────────────────
+
+  /** Build the full path for a virtual file node by traversing the tree */
+  const buildVirtualNodePath = useCallback(
+    (targetNode: VirtualFileNode, _parentPath: string): string => {
+      // Traverse the file tree to find the path to this node
+      function findPath(node: VirtualFileNode, currentPath: string): string | null {
+        const nodePath = currentPath ? `${currentPath}/${node.name}` : node.name;
+        if (node.id === targetNode.id) return nodePath;
+        if (node.children) {
+          for (const child of node.children) {
+            const found = findPath(child, nodePath);
+            if (found) return found;
+          }
+        }
+        return null;
+      }
+      return findPath(fileTree, "") || targetNode.name;
+    },
+    [fileTree],
+  );
+
+  /** Handle selecting a virtual file for viewing/editing */
+  const handleSelectVirtualFile = useCallback(
+    (node: VirtualFileNode, path: string) => {
+      setSelectedVirtualFile({ node, path });
+      // Deselect any auto-generated file selection
+      setSelectedFile(null);
+    },
+    [],
+  );
+
+  /** Handle code changes for a virtual file — calls onFileEdit for reverse sync */
+  const handleVirtualFileCodeChange = useCallback(
+    (value: string) => {
+      if (!selectedVirtualFile) return;
+      // Call the reverse sync action
+      useFileSyncStore.getState().onFileEdit(selectedVirtualFile.path, value);
+      // Update local state to reflect the change
+      setSelectedVirtualFile((prev) => prev ? { ...prev, node: { ...prev.node, content: value } } : null);
+    },
+    [selectedVirtualFile],
+  );
+
+  /** Handle deleting a virtual file — calls onFileDelete for reverse sync */
+  const handleDeleteVirtualFile = useCallback(
+    (filePath: string) => {
+      useFileSyncStore.getState().onFileDelete(filePath);
+      // If the deleted file was selected, clear selection
+      if (selectedVirtualFile?.path === filePath) {
+        setSelectedVirtualFile(null);
+      }
+    },
+    [selectedVirtualFile],
+  );
+
   const handleConsoleResizeStart = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
     isDraggingConsole.current = true;
@@ -742,27 +930,27 @@ export function FileTreeView() {
   // Auto-select file when navigating from inspector "Take to File"
   useEffect(() => {
     if (!pendingFileNavigation) return;
-    const target = pendingFileNavigation.toLowerCase();
-    // Search all files in the tree for a matching name
-    const found = findFileNode(mergedFileTree, target);
-    if (found) {
-      setSelectedFile(found.node);
-      // Expand parent folders
-      setExpandedFolders((prev: Set<string>) => {
-        const next = new Set(prev);
-        for (const p of found.parents) next.add(p);
-        return next;
-      });
-      // Set filter to matching category or "all"
-      if (found.node.category) {
-        setActiveFilter(found.node.category as FilterTab);
-      } else {
-        setActiveFilter("all");
-      }
-    }
     // Clear the pending navigation
     useWorkspaceStore.setState({ pendingFileNavigation: null });
-  }, [pendingFileNavigation, mergedFileTree]);
+  }, [pendingFileNavigation]);
+
+  // Keep selected virtual file content in sync with file tree updates
+  useEffect(() => {
+    if (!selectedVirtualFile) return;
+    // Find the node in the updated file tree by path
+    const segments = selectedVirtualFile.path.split("/");
+    let current: VirtualFileNode | undefined = fileTree;
+    for (let i = 1; i < segments.length; i++) {
+      if (!current || !current.children) { current = undefined; break; }
+      current = current.children.find((child) => child.name === segments[i]);
+    }
+    if (current && current.type === "file") {
+      setSelectedVirtualFile((prev) => prev ? { ...prev, node: current! } : null);
+    } else {
+      // File was deleted from the tree
+      setSelectedVirtualFile(null);
+    }
+  }, [fileTree]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggleFolder = (path: string) => {
     setExpandedFolders((prev: Set<string>) => {
@@ -773,8 +961,6 @@ export function FileTreeView() {
     });
   };
 
-  const visibleTree = filterTree(mergedFileTree, activeFilter);
-
   const selectedLang = selectedFile ? resolveLanguage(selectedFile, templateMode) : null;
   const selectedFileName = selectedFile ? resolveFileName(selectedFile, templateMode) : "";
   const isYamlOnly = selectedFile?.lang ? (!selectedFile.lang.sql && !selectedFile.lang.python) : true;
@@ -783,71 +969,63 @@ export function FileTreeView() {
     <div className="flex-1 flex overflow-hidden">
       {/* File tree sidebar */}
       <div className="w-60 border-r border-outline-variant bg-surface-container-low overflow-y-auto shrink-0 flex flex-col">
-        {/* Category filter dropdown */}
+        {/* Header */}
         <div className="px-3 py-2 border-b border-outline-variant flex items-center justify-between">
           <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-            Pipeline Files
+            Project Files
           </span>
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setFilterOpen(!filterOpen)}
-              className="flex items-center gap-1.5 px-2 py-1 border border-outline-variant font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-on-surface transition-colors"
-            >
-              <Icon name={filterTabs.find((t) => t.value === activeFilter)?.icon ?? "folder_open"} size={12} />
-              {filterTabs.find((t) => t.value === activeFilter)?.label}
-              <Icon name="expand_more" size={14} />
-            </button>
-            {filterOpen && (
-              <>
-                <div className="fixed inset-0 z-40" onClick={() => setFilterOpen(false)} />
-                <div className="absolute right-0 top-full mt-1 z-50 bg-surface-container-lowest border border-outline-variant shadow-brutalist py-1 min-w-[140px]">
-                  {filterTabs.map((tab) => (
-                    <button
-                      key={tab.value}
-                      type="button"
-                      onClick={() => { setActiveFilter(tab.value); setFilterOpen(false); }}
-                      className={`flex items-center gap-2 w-full px-3 py-1.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
-                        activeFilter === tab.value
-                          ? "text-primary bg-surface-container-high"
-                          : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high"
-                      }`}
-                    >
-                      <Icon name={tab.icon} size={14} />
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
         </div>
 
-        {/* Tree */}
+        {/* Project Files — virtual file tree from useFileSyncStore */}
         <div className="flex-1 overflow-y-auto py-1">
-          {visibleTree.length === 0 ? (
-            <p className="px-3 py-4 text-xs text-on-surface-variant text-center">No files in this category</p>
+          {fileTree.name !== "" ? (
+            <VirtualFileTreeNode
+              node={fileTree}
+              depth={0}
+              expandedFolders={expandedFolders}
+              toggleFolder={toggleFolder}
+              selectedVirtualFilePath={selectedVirtualFile?.path ?? null}
+              onSelectVirtualFile={handleSelectVirtualFile}
+              onDeleteVirtualFile={handleDeleteVirtualFile}
+              buildNodePath={buildVirtualNodePath}
+            />
           ) : (
-            visibleTree.map((node) => (
-              <FileTreeNode
-                key={node.name}
-                node={node}
-                path={node.name}
-                depth={0}
-                expandedFolders={expandedFolders}
-                toggleFolder={toggleFolder}
-                selectedFile={selectedFile}
-                onSelectFile={setSelectedFile}
-                templateMode={templateMode}
-              />
-            ))
+            <p className="px-3 py-4 text-xs text-on-surface-variant text-center">No project initialized</p>
           )}
         </div>
       </div>
 
       {/* File content pane */}
       <div className="flex-1 flex flex-col overflow-hidden">
-        {selectedFile ? (
+        {selectedVirtualFile ? (
+          <>
+            {/* Virtual file header */}
+            <div className="flex items-center gap-2 px-4 py-2 border-b border-outline-variant bg-surface-container-lowest">
+              <Icon
+                name={selectedVirtualFile.node.extension === ".py" ? "terminal" : selectedVirtualFile.node.extension === ".sql" ? "code" : selectedVirtualFile.node.extension === ".json" ? "data_object" : "description"}
+                size={14}
+                className="text-on-surface-variant"
+              />
+              <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface">
+                {selectedVirtualFile.node.name}
+              </span>
+              <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant ml-auto">
+                {selectedVirtualFile.node.extension === ".py" ? "Python" : selectedVirtualFile.node.extension === ".sql" ? "SQL" : selectedVirtualFile.node.extension === ".json" ? "JSON" : "Markdown"}
+              </span>
+            </div>
+
+            {/* Code editor for virtual file */}
+            <div className="flex-1">
+              <CodeEditor
+                value={selectedVirtualFile.node.content ?? ""}
+                onChange={handleVirtualFileCodeChange}
+                language={selectedVirtualFile.node.extension === ".py" ? "python" : selectedVirtualFile.node.extension === ".sql" ? "sql" : selectedVirtualFile.node.extension === ".json" ? "json" : "markdown"}
+                height="100%"
+                className="border-0"
+              />
+            </div>
+          </>
+        ) : selectedFile ? (
           <>
             {/* File header with language toggle + Run button */}
             <div className="flex items-center gap-2 px-4 py-2 border-b border-outline-variant bg-surface-container-lowest">
