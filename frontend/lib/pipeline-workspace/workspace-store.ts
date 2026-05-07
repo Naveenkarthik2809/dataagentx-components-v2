@@ -674,22 +674,62 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     set({ execution, runnerOpen: true, runnerMode: mode, runnerCollapsed: false, runnerHeight: 350, runnerElapsed: 0, executionLogs: [], executionMetrics: null, executionDataPreview: null });
 
     // Generate logs and metrics from actual pipeline configuration
-    if (mode === "run") {
-      const logs = generateConfigLogs(nodes, connections);
-      const metrics = generateConfigMetrics(nodes, connections);
+    const logs = generateConfigLogs(nodes, connections);
+    const metrics = generateConfigMetrics(nodes, connections);
 
-      // Simulate logs arriving over time
-      logs.forEach((log, index) => {
-        setTimeout(() => {
-          get().appendLog(log);
-        }, (index + 1) * 150);
-      });
-
-      // Set metrics after logs are mostly done
+    // Simulate logs arriving over time
+    logs.forEach((log, index) => {
       setTimeout(() => {
-        get().setExecutionMetrics(metrics);
-      }, logs.length * 150 + 200);
-    }
+        get().appendLog(log);
+      }, (index + 1) * 150);
+    });
+
+    // Set metrics after logs are mostly done
+    setTimeout(() => {
+      get().setExecutionMetrics(metrics);
+    }, logs.length * 150 + 200);
+
+    // Generate data preview from the last executable node's config
+    setTimeout(() => {
+      const executableNodes = nodes.filter((n) => n.type !== "start");
+      const lastNode = executableNodes[executableNodes.length - 1];
+      if (lastNode) {
+        const config = lastNode.config;
+        let previewColumns: string[] = ["id", "name", "value"];
+
+        if (config.createTableColumns && Array.isArray(config.createTableColumns) && config.createTableColumns.length > 0) {
+          previewColumns = (config.createTableColumns as Array<{ name: string }>).map((c) => c.name);
+        } else if (config.columns && Array.isArray(config.columns) && config.columns.length > 0) {
+          previewColumns = (config.columns as Array<{ name: string }>).map((c) => c.name);
+        } else if (config.selectedColumns) {
+          const allCols = Object.values(config.selectedColumns as Record<string, string[]>).flat();
+          if (allCols.length > 0) previewColumns = allCols.slice(0, 10);
+        } else if (config.table) {
+          previewColumns = ["id", config.table + "_name", "status", "created_at"];
+        }
+
+        const rowCount = Math.floor(Math.random() * 12) + 5;
+        const rows: Record<string, unknown>[] = [];
+        for (let i = 0; i < rowCount; i++) {
+          const row: Record<string, unknown> = {};
+          for (const col of previewColumns) {
+            const colLower = col.toLowerCase();
+            if (colLower.includes("id")) row[col] = i + 1;
+            else if (colLower.includes("date") || colLower.includes("time") || colLower.includes("_at")) row[col] = new Date(Date.now() - Math.random() * 86400000 * 30).toISOString().slice(0, 19);
+            else if (colLower.includes("amount") || colLower.includes("price") || colLower.includes("total") || colLower.includes("value") || colLower.includes("revenue")) row[col] = Math.round(Math.random() * 10000) / 100;
+            else if (colLower.includes("count") || colLower.includes("qty")) row[col] = Math.floor(Math.random() * 500);
+            else if (colLower.includes("status")) row[col] = ["ACTIVE", "PENDING", "COMPLETED", "FAILED"][Math.floor(Math.random() * 4)];
+            else if (colLower.includes("email")) row[col] = `user${i + 1}@example.com`;
+            else if (colLower.includes("name")) row[col] = ["Alice", "Bob", "Charlie", "Diana", "Eve", "Frank", "Grace", "Henry"][i % 8];
+            else if (colLower.includes("bool") || colLower.includes("flag") || colLower.includes("is_")) row[col] = Math.random() > 0.5;
+            else if (colLower.includes("type") || colLower.includes("category")) row[col] = ["TypeA", "TypeB", "TypeC"][Math.floor(Math.random() * 3)];
+            else row[col] = `val_${i + 1}`;
+          }
+          rows.push(row);
+        }
+        set({ executionDataPreview: { columns: previewColumns, rows } });
+      }
+    }, logs.length * 150 + 400);
 
     // Start elapsed timer
     const timerInterval = setInterval(() => {

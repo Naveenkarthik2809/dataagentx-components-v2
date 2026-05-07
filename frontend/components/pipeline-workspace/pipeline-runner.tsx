@@ -586,7 +586,7 @@ export function PipelineRunner() {
                       <div className="text-center">
                         <Icon name="table_view" size={32} className="mx-auto mb-2 text-on-surface-variant/50" />
                         <span className="font-label text-[length:var(--text-label-sm)]">
-                          {isRunning ? "Data preview will appear after execution..." : "No data preview available. Run a single node to see data."}
+                          {isRunning ? "Data preview will appear after execution..." : "No data preview available yet."}
                         </span>
                       </div>
                     </div>

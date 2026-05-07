@@ -110,6 +110,8 @@ function PipelineRectNodeComponent({
             zIndex: 50,
           }}
         >
+          {canvasNode.type !== "start" && (
+          <>
           <button
             type="button"
             onClick={handleRun}
@@ -152,6 +154,8 @@ function PipelineRectNodeComponent({
           >
             <Icon name="fast_forward" size={16} />
           </button>
+          </>
+          )}
           <button
             type="button"
             onClick={handleDisconnect}
