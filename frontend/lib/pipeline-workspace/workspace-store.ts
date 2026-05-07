@@ -44,6 +44,7 @@ import {
   nodeConfigSchemas as mockNodeConfigSchemas,
   nodeCategories as mockNodeCategories,
 } from "./mock/node-configs-mock";
+import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -130,6 +131,68 @@ function findNonOverlappingPosition(
   // Fallback: offset below all existing nodes
   const maxY = Math.max(...existingNodes.map((n) => n.position.y + n.height));
   return { x: requestedPos.x, y: maxY + NODE_PADDING };
+}
+
+/**
+ * Check if a node is a "Run Transformation" custom node.
+ */
+function isRunTransformationNode(node: CanvasNode): boolean {
+  return (
+    node.type === "custom" &&
+    (node.config as Record<string, unknown>)?.action === "run-transformation"
+  );
+}
+
+/**
+ * Resolves a "Run Transformation" node into the nodes and connections of the
+ * referenced transformation pipeline. Returns the sub-pipeline's nodes and
+ * connections if found, otherwise returns the original node in an array.
+ */
+function resolveTransformationPipelineNodes(node: CanvasNode): {
+  nodes: CanvasNode[];
+  connections: CanvasConnection[];
+} {
+  const pipelineId = node.config.transformationPipelineId;
+  if (!pipelineId) {
+    return { nodes: [node], connections: [] };
+  }
+
+  const builderState = usePipelineBuilderStore.getState();
+  const canvasState = builderState.pipelineCanvasMap[pipelineId];
+
+  if (!canvasState || canvasState.nodes.length === 0) {
+    return { nodes: [node], connections: [] };
+  }
+
+  return {
+    nodes: canvasState.nodes,
+    connections: canvasState.connections,
+  };
+}
+
+/**
+ * Expands the given nodes list by replacing any "Run Transformation" nodes
+ * with the nodes from their referenced transformation pipeline.
+ * Returns the expanded nodes and combined connections for execution.
+ */
+function expandRunTransformationNodes(
+  nodes: CanvasNode[],
+  connections: CanvasConnection[],
+): { nodes: CanvasNode[]; connections: CanvasConnection[] } {
+  const expandedNodes: CanvasNode[] = [];
+  const expandedConnections: CanvasConnection[] = [...connections];
+
+  for (const node of nodes) {
+    if (isRunTransformationNode(node)) {
+      const resolved = resolveTransformationPipelineNodes(node);
+      expandedNodes.push(...resolved.nodes);
+      expandedConnections.push(...resolved.connections);
+    } else {
+      expandedNodes.push(node);
+    }
+  }
+
+  return { nodes: expandedNodes, connections: expandedConnections };
 }
 
 /** Detect if adding an edge would create a cycle. */
@@ -669,13 +732,16 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     // Clear any previous validation errors
     set({ validationErrors: [] });
 
-    // Create execution from actual canvas nodes and connections
-    const execution = createConfigExecution(mode, nodes, connections);
+    // Expand any "Run Transformation" nodes into their sub-pipeline nodes
+    const expanded = expandRunTransformationNodes(nodes, connections);
+
+    // Create execution from expanded nodes and connections
+    const execution = createConfigExecution(mode, expanded.nodes, expanded.connections);
     set({ execution, runnerOpen: true, runnerMode: mode, runnerCollapsed: false, runnerHeight: 350, runnerElapsed: 0, executionLogs: [], executionMetrics: null, executionDataPreview: null });
 
-    // Generate logs and metrics from actual pipeline configuration
-    const logs = generateConfigLogs(nodes, connections);
-    const metrics = generateConfigMetrics(nodes, connections);
+    // Generate logs and metrics from expanded pipeline configuration
+    const logs = generateConfigLogs(expanded.nodes, expanded.connections);
+    const metrics = generateConfigMetrics(expanded.nodes, expanded.connections);
 
     // Simulate logs arriving over time
     logs.forEach((log, index) => {
@@ -691,7 +757,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
 
     // Generate data preview from the last executable node's config
     setTimeout(() => {
-      const executableNodes = nodes.filter((n) => n.type !== "start");
+      const executableNodes = expanded.nodes.filter((n) => n.type !== "start");
       const lastNode = executableNodes[executableNodes.length - 1];
       if (lastNode) {
         const config = lastNode.config;
@@ -749,12 +815,31 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     const node = nodes.find((n) => n.id === nodeId);
     if (!node) return;
 
-    // Create a single-task execution for this node
+    // If this is a "Run Transformation" node, expand it to execute all nodes
+    // from the referenced transformation pipeline
+    let executionNodes: CanvasNode[];
+    let executionConnections: CanvasConnection[];
+
+    if (isRunTransformationNode(node)) {
+      const resolved = resolveTransformationPipelineNodes(node);
+      executionNodes = resolved.nodes;
+      executionConnections = resolved.connections;
+    } else {
+      executionNodes = [node];
+      executionConnections = [];
+    }
+
+    // Create execution tasks from the resolved nodes (excluding start nodes)
+    const executableNodes = executionNodes.filter((n) => n.type !== "start");
+    const tasks = executableNodes.length > 0
+      ? executableNodes.map((n) => ({ id: `task-${n.id}`, name: n.label, status: "pending" as const }))
+      : [{ id: `task-${node.id}`, name: node.label, status: "pending" as const }];
+
     const execution: PipelineExecution = {
       id: `exec-node-${Date.now()}`,
       phase: "initialization",
       mode: "run",
-      tasks: [{ id: `task-${node.id}`, name: node.label, status: "pending" }],
+      tasks,
       startedAt: new Date().toISOString(),
     };
 
@@ -770,9 +855,9 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       executionDataPreview: null,
     });
 
-    // Generate logs for just this node
-    const logs = generateConfigLogs([node], []);
-    const metrics = generateConfigMetrics([node], []);
+    // Generate logs for the resolved nodes
+    const logs = generateConfigLogs(executionNodes, executionConnections);
+    const metrics = generateConfigMetrics(executionNodes, executionConnections);
 
     // Simulate logs arriving
     logs.forEach((log, index) => {
@@ -786,9 +871,10 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       get().setExecutionMetrics(metrics);
     }, logs.length * 150 + 200);
 
-    // Generate data preview based on node config
+    // Generate data preview based on the last executable node's config
     setTimeout(() => {
-      const config = node.config;
+      const lastExecNode = executableNodes[executableNodes.length - 1] ?? node;
+      const config = lastExecNode.config;
       let previewColumns: string[] = ["id", "name", "value"];
 
       if (config.createTableColumns && Array.isArray(config.createTableColumns) && config.createTableColumns.length > 0) {
@@ -1044,7 +1130,20 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       if (state.nodeRunningNodeId === nodeId && state.nodeRunStatus === 'running') {
         // Use node config to generate realistic mock results
         const node = state.nodes.find((n) => n.id === nodeId);
-        const config = node?.config ?? {};
+        if (!node) return;
+
+        // If this is a "Run Transformation" node, resolve to sub-pipeline nodes
+        let resolvedNodes: CanvasNode[];
+        if (isRunTransformationNode(node)) {
+          const resolved = resolveTransformationPipelineNodes(node);
+          resolvedNodes = resolved.nodes.filter((n) => n.type !== "start");
+        } else {
+          resolvedNodes = [node];
+        }
+
+        // Use the last resolved node's config for data preview
+        const lastNode = resolvedNodes[resolvedNodes.length - 1] ?? node;
+        const config = lastNode.config ?? {};
 
         // Determine columns from node config
         let resultColumns: string[] = ["id", "name", "value"];
@@ -1090,7 +1189,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
             columns: resultColumns,
             rows,
             rowCount: mockRowCount,
-            executionTimeMs: Math.floor(Math.random() * 2000) + 500,
+            executionTimeMs: Math.floor(Math.random() * 2000) + 500 + (resolvedNodes.length > 1 ? resolvedNodes.length * 300 : 0),
           },
         });
       }
