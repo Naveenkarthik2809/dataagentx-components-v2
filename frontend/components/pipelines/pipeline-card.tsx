@@ -43,38 +43,14 @@ export function PipelineCard({ pipeline, onOpen, onDelete }: PipelineCardProps) 
         <span className={`px-1.5 py-0.5 font-label text-[9px] font-bold uppercase tracking-wider shrink-0 ${statusColorMap[pipeline.status] ?? ""}`}>
           {statusLabelMap[pipeline.status] ?? pipeline.status}
         </span>
-        <button type="button" onClick={onDelete} className="text-on-surface-variant hover:text-error p-0.5 shrink-0 transition-colors" aria-label="Delete pipeline">
-          <Icon name="delete" size={14} />
+        <button type="button" onClick={onOpen} className="text-on-surface-variant hover:text-primary p-0.5 shrink-0 transition-colors" aria-label="Open pipeline">
+          <Icon name="open_in_new" size={14} />
         </button>
       </div>
 
       <p className="font-body text-xs text-on-surface-variant mb-3 flex-1 line-clamp-2">
         {pipeline.description}
       </p>
-
-      <div className="flex items-center justify-between border-t border-outline-variant/15 pt-3 mt-auto">
-        {pipeline.status === "active" ? (
-          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-green-700 truncate">
-            Published
-          </span>
-        ) : pipeline.status === "draft" ? (
-          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant truncate">
-            Not published
-          </span>
-        ) : (
-          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant truncate">
-            {pipeline.successRate}% success · {pipeline.avgDuration}
-          </span>
-        )}
-        <button
-          type="button"
-          onClick={onOpen}
-          className="flex items-center gap-1 px-2.5 py-1 font-label text-[10px] uppercase tracking-widest text-primary border border-primary hover:bg-primary hover:text-on-primary transition-colors shrink-0"
-        >
-          <Icon name="open_in_new" size={12} />
-          Open
-        </button>
-      </div>
     </article>
   );
 }

@@ -565,6 +565,16 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
         ),
       });
     }
+    // Sync name to the file tree root folder (lazy require to avoid circular dependency)
+    try {
+      const fileSyncModule = require("@/stores/file-sync-store");
+      const fileSyncState = fileSyncModule.useFileSyncStore.getState();
+      if (fileSyncState.fileTree.name !== "") {
+        fileSyncModule.useFileSyncStore.setState({
+          fileTree: { ...fileSyncState.fileTree, name },
+        });
+      }
+    } catch { /* file-sync-store not available yet */ }
   },
   setTemplateMode: (mode) => set({ templateMode: mode }),
   setEnvironment: (env) => set({ environment: env }),

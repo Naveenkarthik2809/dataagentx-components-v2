@@ -248,6 +248,17 @@ export function FileTreeView() {
     return unsubscribe;
   }, []);
 
+  // Auto-expand the root folder when file tree is ready
+  useEffect(() => {
+    if (fileTree.name !== "" && fileTree.id) {
+      setExpandedFolders((prev) => {
+        const next = new Set(prev);
+        next.add(`vfs:${fileTree.id}`);
+        return next;
+      });
+    }
+  }, [fileTree.name, fileTree.id]);
+
   // ── Virtual file tree helpers ──────────────────────────────────────────────
 
   /** Build the full path for a virtual file node by traversing the tree */
