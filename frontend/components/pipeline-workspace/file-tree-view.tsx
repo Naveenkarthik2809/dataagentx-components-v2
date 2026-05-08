@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { Icon } from "@/components/ui/icon";
-import { CodeEditor } from "@/components/ui/code-editor";
+import { CodeEditor, type EditorLanguage } from "@/components/ui/code-editor";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { useFileSyncStore } from "@/stores/file-sync-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
@@ -15,7 +15,7 @@ import type { VirtualFileNode, SupportedLanguage } from "@/lib/pipeline-workspac
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
 /** Map SupportedLanguage to Monaco editor language mode */
-function getMonacoLanguage(lang: SupportedLanguage): string {
+function getMonacoLanguage(lang: SupportedLanguage): EditorLanguage {
   switch (lang) {
     case "sql": return "sql";
     case "python": return "python";
@@ -537,7 +537,7 @@ export function FileTreeView() {
               <CodeEditor
                 value={selectedVirtualFile.node.languages?.[selectedCodeLanguage] ?? selectedVirtualFile.node.content ?? ""}
                 onChange={handleVirtualFileCodeChange}
-                language={selectedVirtualFile.node.languages ? getMonacoLanguage(selectedCodeLanguage) : (selectedVirtualFile.node.extension === ".py" ? "python" : selectedVirtualFile.node.extension === ".sql" ? "sql" : selectedVirtualFile.node.extension === ".json" ? "json" : "markdown")}
+                language={selectedVirtualFile.node.languages ? getMonacoLanguage(selectedCodeLanguage) : (selectedVirtualFile.node.extension === ".py" ? "python" : selectedVirtualFile.node.extension === ".sql" ? "sql" : selectedVirtualFile.node.extension === ".json" ? "json" : "markdown") as EditorLanguage}
                 height="100%"
                 className="border-0"
               />

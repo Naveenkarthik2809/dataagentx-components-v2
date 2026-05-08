@@ -449,25 +449,25 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   const voFields = config.voFields || [];
   const voJoins = config.voJoins || [];
   placeholders.vo_select_sql = voFields.length > 0
-    ? voFields.map((f) => `${f.sourceTable}.${f.name}`).join(",\n  ")
+    ? voFields.map((f) => `${f.sourceTable}.${f.sourceField} AS ${f.alias}`).join(",\n  ")
     : "*";
   placeholders.vo_from_sql = voFields.length > 0 && voFields[0].sourceTable
     ? voFields[0].sourceTable
     : "source_table";
   placeholders.vo_joins_sql = voJoins.length > 0
-    ? voJoins.map((j) => `JOIN ${j.targetTable} ON ${j.sourceColumn} = ${j.targetColumn}`).join("\n")
+    ? voJoins.map((j) => `${j.joinType} ${j.toTable} ON ${j.fromTable}.${j.fromKey} = ${j.toTable}.${j.toKey}`).join("\n")
     : "";
   placeholders.vo_fields_json = voFields.length > 0
-    ? voFields.map((f) => `{"name": "${f.name}", "source": "${f.sourceTable}"}`).join(", ")
-    : `{"name": "id", "source": "source_table"}`;
+    ? voFields.map((f) => `{"alias": "${f.alias}", "source_table": "${f.sourceTable}", "source_field": "${f.sourceField}"}`).join(", ")
+    : `{"alias": "id", "source_table": "source_table", "source_field": "id"}`;
   placeholders.vo_joins_json = voJoins.length > 0
-    ? voJoins.map((j) => `{"source": "${j.sourceColumn}", "target": "${j.targetColumn}"}`).join(", ")
+    ? voJoins.map((j) => `{"join_type": "${j.joinType}", "from": "${j.fromTable}.${j.fromKey}", "to": "${j.toTable}.${j.toKey}"}`).join(", ")
     : "";
   placeholders.vo_fields_yaml = voFields.length > 0
-    ? voFields.map((f) => `- name: ${f.name}\n          source: ${f.sourceTable}`).join("\n        ")
-    : "- name: id\n          source: source_table";
+    ? voFields.map((f) => `- alias: ${f.alias}\n          source_table: ${f.sourceTable}\n          source_field: ${f.sourceField}`).join("\n        ")
+    : "- alias: id\n          source_table: source_table\n          source_field: id";
   placeholders.vo_joins_yaml = voJoins.length > 0
-    ? voJoins.map((j) => `- source_column: ${j.sourceColumn}\n          target_column: ${j.targetColumn}`).join("\n        ")
+    ? voJoins.map((j) => `- join_type: ${j.joinType}\n          from: ${j.fromTable}.${j.fromKey}\n          to: ${j.toTable}.${j.toKey}`).join("\n        ")
     : "[]";
   placeholders.vo_params_py = "df: pd.DataFrame";
   placeholders.vo_body_py = "result = df";
