@@ -475,6 +475,7 @@ export type ConfigFieldType =
   | "multi-select"
   | "boolean"
   | "textarea"
+  | "key-value-list"
   | "column-definition-list";
 
 export interface ConfigFieldValidation {

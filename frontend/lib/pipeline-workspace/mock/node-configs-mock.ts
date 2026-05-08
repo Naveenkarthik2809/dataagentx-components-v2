@@ -1649,17 +1649,17 @@ const runTransformationSchema: NodeConfigSchema = {
       disabled: false,
     },
     {
-      name: "scalarVariables",
-      type: "textarea",
-      label: "Scalar Variables",
-      description: "Define scalar variables for the transformation (one per line, NAME=VALUE)",
+      name: "stateVariables",
+      type: "key-value-list",
+      label: "State Variables",
+      description: "Define state variables as key-value pairs (e.g. NAME=VALUE). Add multiple entries for each variable.",
       order: 2,
     },
     {
-      name: "gridVariables",
-      type: "textarea",
-      label: "Grid Variables",
-      description: "Define grid variables for the transformation (JSON array format)",
+      name: "stateTables",
+      type: "column-definition-list",
+      label: "State Tables",
+      description: "Define state tables with columns and row data based on state variables",
       order: 3,
     },
   ],
@@ -2353,9 +2353,9 @@ const fixedIteratorSchema: NodeConfigSchema = {
   ],
 };
 
-const gridIteratorSchema: NodeConfigSchema = {
-  nodeType: "grid-iterator",
-  label: "Grid Iterator",
+const stateTableIteratorSchema: NodeConfigSchema = {
+  nodeType: "state-table-iterator",
+  label: "State Table Iterator",
   fields: [
     { name: "startValue", type: "number", label: "Start Value", description: "Starting value of the sequence", defaultValue: 0, validation: { required: true }, order: 1 },
     { name: "endValue", type: "number", label: "End Value", description: "Ending value of the sequence", defaultValue: 10, validation: { required: true }, order: 2 },
@@ -2450,9 +2450,9 @@ const assertExternalTableSchema: NodeConfigSchema = {
   ],
 };
 
-const assertScalarVariablesSchema: NodeConfigSchema = {
-  nodeType: "assert-scalar-variables",
-  label: "Assert Scalar Variables",
+const assertStateVariablesSchema: NodeConfigSchema = {
+  nodeType: "assert-state-variables",
+  label: "Assert State Variables",
   fields: [
     { name: "variableName", type: "text", label: "Variable Name", description: "Name of the variable to assert", validation: { required: true }, order: 1 },
     { name: "expectedValue", type: "text", label: "Expected Value", description: "Expected value of the variable", validation: { required: true }, order: 2 },
@@ -2602,11 +2602,11 @@ const sqsMessageSchema: NodeConfigSchema = {
   ],
 };
 
-const updateScalarSchema: NodeConfigSchema = {
-  nodeType: "update-scalar",
-  label: "Update Scalar",
+const updateStateSchema: NodeConfigSchema = {
+  nodeType: "update-state",
+  label: "Update State",
   fields: [
-    { name: "variableName", type: "text", label: "Variable Name", description: "Name of the scalar variable to update", validation: { required: true }, order: 1 },
+    { name: "variableName", type: "text", label: "Variable Name", description: "Name of the state variable to update", validation: { required: true }, order: 1 },
     { name: "newValueExpression", type: "textarea", label: "New Value Expression", description: "Expression for the new value", validation: { required: true }, order: 2 },
     { name: "valueType", type: "select", label: "Value Type", description: "Data type of the value", options: [{ label: "String", value: "string" }, { label: "Number", value: "number" }, { label: "Boolean", value: "boolean" }, { label: "Expression", value: "expression" }], defaultValue: "string", validation: { required: true }, order: 3 },
   ],
@@ -2868,7 +2868,7 @@ export const nodeConfigSchemas: NodeConfigSchema[] = [
   endSuccessSchema,
   fileIteratorSchema,
   fixedIteratorSchema,
-  gridIteratorSchema,
+  stateTableIteratorSchema,
   ifSchema,
   loopIteratorSchema,
   orSchema,
@@ -2878,7 +2878,7 @@ export const nodeConfigSchemas: NodeConfigSchema[] = [
   // Action Category
   alterWarehouseSchema,
   assertExternalTableSchema,
-  assertScalarVariablesSchema,
+  assertStateVariablesSchema,
   assertTableSchema,
   azureQueueStorageMessageSchema,
   cloudPubSubSchema,
@@ -2892,7 +2892,7 @@ export const nodeConfigSchemas: NodeConfigSchema[] = [
   sendEmailSchema,
   snsMessageSchema,
   sqsMessageSchema,
-  updateScalarSchema,
+  updateStateSchema,
   webhookPostSchema,
   // Report Category
   emailReportSchema,
@@ -3008,7 +3008,7 @@ export const nodeCategories: NodeCategory[] = [
       { nodeType: "logic", label: "End Success", description: "Mark the pipeline as succeeded", icon: "check_circle", defaultConfig: {} },
       { nodeType: "logic", label: "File Iterator", description: "Loop over matching files in a remote file system", icon: "folder_open", defaultConfig: {} },
       { nodeType: "logic", label: "Fixed Iterator", description: "Loop over rows of fixed data values", icon: "repeat", defaultConfig: {} },
-      { nodeType: "logic", label: "Grid Iterator", description: "Loop over values of a simple sequence", icon: "grid_view", defaultConfig: {} },
+      { nodeType: "logic", label: "State Table Iterator", description: "Loop over values of a state table sequence", icon: "grid_view", defaultConfig: {} },
       { nodeType: "logic", label: "If", description: "Evaluate a true/false expression and direct flow", icon: "share", defaultConfig: {} },
       { nodeType: "logic", label: "Loop Iterator", description: "Run a component multiple times, iterating a variable", icon: "loop", defaultConfig: {} },
       { nodeType: "logic", label: "Or", description: "Wait for any one input to complete before continuing", icon: "play_circle", defaultConfig: {} },
@@ -3052,7 +3052,7 @@ export const nodeCategories: NodeCategory[] = [
     cards: [
       { nodeType: "custom", label: "Alter Warehouse", description: "Edit the warehouse using Snowflake's Alter Warehouse function", icon: "settings_suggest", defaultConfig: { action: "alter-warehouse" } },
       { nodeType: "custom", label: "Assert External Table", description: "Confirm that an external table has been correctly created", icon: "verified", defaultConfig: { action: "assert-external-table" } },
-      { nodeType: "custom", label: "Assert Scalar Variables", description: "Verify that a variable value is as expected", icon: "attach_money", defaultConfig: { action: "assert-scalar-variables" } },
+      { nodeType: "custom", label: "Assert State Variables", description: "Verify that a state variable value is as expected", icon: "attach_money", defaultConfig: { action: "assert-state-variables" } },
       { nodeType: "custom", label: "Assert Table", description: "Confirm that a target table has been correctly created", icon: "checklist", defaultConfig: { action: "assert-table" } },
       { nodeType: "custom", label: "Azure Queue Storage Message", description: "Post a message to an Azure Queue Storage queue", icon: "inbox", defaultConfig: { action: "azure-queue-message" } },
       { nodeType: "custom", label: "Cloud Pub/Sub", description: "Post a message to a Google Cloud Pub/Sub topic", icon: "cloud_queue", defaultConfig: { action: "cloud-pubsub" } },
@@ -3066,7 +3066,7 @@ export const nodeCategories: NodeCategory[] = [
       { nodeType: "custom", label: "Send Email", description: "Send emails upon any pipeline failure or success", icon: "email", defaultConfig: { action: "send-email" } },
       { nodeType: "custom", label: "SNS Message", description: "Send a simple message to an SNS topic", icon: "campaign", defaultConfig: { action: "sns-message" } },
       { nodeType: "custom", label: "SQS Message", description: "Post a message to an Amazon Simple Queue Service queue", icon: "inbox", defaultConfig: { action: "sqs-message" } },
-      { nodeType: "custom", label: "Update Scalar", description: "Update the values of scalar variables", icon: "sync", defaultConfig: { action: "update-scalar" } },
+      { nodeType: "custom", label: "Update State", description: "Update the values of state variables", icon: "sync", defaultConfig: { action: "update-state" } },
       { nodeType: "custom", label: "Webhook Post", description: "Send a payload or message to a unique URL", icon: "webhook", defaultConfig: { action: "webhook-post" } },
     ],
   },

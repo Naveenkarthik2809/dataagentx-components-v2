@@ -33,8 +33,7 @@ export function OperationsSidebar() {
       </div>
 
       <div className="px-6 py-6 border-b border-outline-variant/30">
-        <div className="w-12 h-12 bg-primary text-on-primary flex items-center justify-center font-headline font-bold text-xl mb-4">OP</div>
-        <h2 className="text-lg font-bold font-headline text-on-surface tracking-tight">Operations</h2>
+        <h2 className="text-xl font-bold font-headline text-on-surface tracking-tight">Operations</h2>
         <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mt-1">System Monitoring</p>
       </div>
 

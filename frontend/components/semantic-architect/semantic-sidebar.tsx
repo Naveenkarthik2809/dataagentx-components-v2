@@ -94,10 +94,10 @@ export function SemanticSidebar() {
 
       {/* Branding block */}
       <div className="px-4 py-4 border-b border-outline-variant/30">
-        <div className="w-10 h-10 bg-primary text-on-primary flex items-center justify-center font-headline font-bold text-base mb-3">
+        {/* <div className="w-10 h-10 bg-primary text-on-primary flex items-center justify-center font-headline font-bold text-base mb-3">
           SM
-        </div>
-        <h2 className="text-sm font-bold font-headline text-on-surface tracking-tight">
+        </div> */}
+        <h2 className="text-xl font-bold font-headline text-on-surface tracking-tight">
           Semantic Architect
         </h2>
         <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mt-0.5">
