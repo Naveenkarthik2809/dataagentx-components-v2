@@ -13,7 +13,6 @@ import type {
   RuntimeEnvironment,
 } from "@/lib/pipeline-workspace/types";
 import { mockPipelineList } from "@/lib/pipeline-workspace/mock/pipeline-builder-mock";
-import { defaultNodes, defaultConnections } from "@/lib/pipeline-workspace/mock-data";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { useFileSyncStore } from "@/stores/file-sync-store";
 
@@ -81,9 +80,7 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
     currentPipelineId: null,
     loading: false,
     error: null,
-    pipelineCanvasMap: {
-      "pl-1": { nodes: defaultNodes, connections: defaultConnections },
-    },
+    pipelineCanvasMap: {},
     tabs: [{ ...DEFAULT_TAB }],
 
     // ── Actions ───────────────────────────────────────────────────────────
