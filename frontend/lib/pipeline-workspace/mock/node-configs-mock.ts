@@ -1648,6 +1648,20 @@ const runTransformationSchema: NodeConfigSchema = {
       order: 1,
       disabled: false,
     },
+    {
+      name: "scalarVariables",
+      type: "textarea",
+      label: "Scalar Variables",
+      description: "Define scalar variables for the transformation (one per line, NAME=VALUE)",
+      order: 2,
+    },
+    {
+      name: "gridVariables",
+      type: "textarea",
+      label: "Grid Variables",
+      description: "Define grid variables for the transformation (JSON array format)",
+      order: 3,
+    },
   ],
 };
 
