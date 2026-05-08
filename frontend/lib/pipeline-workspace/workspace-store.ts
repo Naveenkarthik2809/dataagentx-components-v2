@@ -4,6 +4,7 @@
  */
 
 import { create } from "zustand";
+import type { SupportedLanguage } from "./file-sync-types";
 import type {
   CanvasNode,
   CanvasConnection,
@@ -26,6 +27,8 @@ import type {
   NodeRunResult,
   PanelSizes,
 } from "./types";
+
+export type { SupportedLanguage } from "./file-sync-types";
 import { PANEL_CONSTRAINTS } from "./types";
 import { validateEnvironment } from "./environment-validator";
 import {
@@ -317,6 +320,12 @@ interface WorkspaceState {
   // Config Sidebar (derived from selected node)
   configSidebarOpen: boolean;
 
+  // Language selector (persisted preference for code editor)
+  selectedCodeLanguage: SupportedLanguage;
+
+  // Publish sidebar visibility
+  publishSidebarOpen: boolean;
+
   // User-created tables (synced to schema browser)
   userCreatedTables: Array<{
     database: string;
@@ -389,6 +398,7 @@ interface WorkspaceActions {
   // Draft
   saveDraft: () => void;
   publishDraft: () => void;
+  setIsDraft: (isDraft: boolean) => void;
 
   // Runtime environment
   setRuntimeEnvironment: (env: RuntimeEnvironment) => void;
@@ -432,6 +442,12 @@ interface WorkspaceActions {
 
   // Upstream node lookup
   getUpstreamNodes: (nodeId: string) => CanvasNode[];
+
+  // Language selector
+  setSelectedCodeLanguage: (lang: SupportedLanguage) => void;
+
+  // Publish sidebar
+  setPublishSidebarOpen: (open: boolean) => void;
 
   // User-created tables
   addUserCreatedTable: (table: { database: string; schema: string; tableName: string; columns: Array<{ name: string; type: string; nullable?: boolean }> }) => void;
@@ -525,6 +541,12 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
 
   // Config Sidebar (derived from selected node)
   configSidebarOpen: false,
+
+  // Language selector (persisted preference for code editor)
+  selectedCodeLanguage: "sql",
+
+  // Publish sidebar visibility
+  publishSidebarOpen: false,
 
   // User-created tables
   userCreatedTables: [],
@@ -1018,6 +1040,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
 
   saveDraft: () => set({ isDraft: true }),
   publishDraft: () => set({ isDraft: false }),
+  setIsDraft: (isDraft) => set({ isDraft }),
 
   // ── Runtime Environment ───────────────────────────────────────────────────
 
@@ -1243,6 +1266,14 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       .map((c) => c.sourceNodeId);
     return nodes.filter((n) => upstreamIds.includes(n.id));
   },
+
+  // ── Language Selector ─────────────────────────────────────────────────────
+
+  setSelectedCodeLanguage: (lang) => set({ selectedCodeLanguage: lang }),
+
+  // ── Publish Sidebar ───────────────────────────────────────────────────────
+
+  setPublishSidebarOpen: (open) => set({ publishSidebarOpen: open }),
 
   // ── User-Created Tables ───────────────────────────────────────────────────
 

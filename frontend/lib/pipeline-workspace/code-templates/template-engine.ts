@@ -1,0 +1,641 @@
+/**
+ * Template Engine — Resolves code templates with dynamic placeholders
+ * based on node configuration.
+ *
+ * Each node type maps to a template key. The engine reads the template,
+ * resolves all {{placeholder}} tokens using the node's config, and returns
+ * the final code string for each of the 5 supported languages.
+ */
+
+import type { CanvasNode, NodeConfig } from "../types";
+import type { LanguageMap } from "../file-sync-types";
+
+import sqlTemplates from "./sql-templates.json";
+import pythonTemplates from "./python-templates.json";
+import yamlTemplates from "./yaml-templates.json";
+import jsonTemplates from "./json-templates.json";
+import snowsqlTemplates from "./snowsql-templates.json";
+
+// ── Template Key Resolution ─────────────────────────────────────────────────
+
+/**
+ * Maps a CanvasNode to its template key based on type and subtype/transformType.
+ */
+function getTemplateKey(node: CanvasNode): string {
+  const { type, config, label } = node;
+
+  switch (type) {
+    case "transform": {
+      const transformType = config.transformType || "";
+      const transformMap: Record<string, string> = {
+        deduplication: "dedup",
+        "type-casting": "typecast",
+        "null-handling": "null",
+        "data-validation": "validate",
+        standardization: "standardize",
+        "pii-masking": "pii",
+        filter: "filter",
+        join: "join",
+        aggregate: "aggregate",
+        "custom-expression": "custom",
+      };
+      if (transformType && transformMap[transformType]) {
+        return transformMap[transformType];
+      }
+      // Prepare category nodes (matched by label)
+      const prepareMap: Record<string, string> = {
+        datacleansing: "prepare_cleansing",
+        datamasking: "prepare_masking",
+        deduplicate: "prepare_deduplicate",
+        filter: "prepare_filter",
+        findduplicates: "prepare_find_duplicates",
+        generaterows: "prepare_generate_rows",
+        limit: "prepare_limit",
+        multicolumnedit: "prepare_multi_column_edit",
+        multicolumnrename: "prepare_multi_column_rename",
+        orderby: "prepare_order_by",
+        recordid: "prepare_record_id",
+        reformat: "prepare_reformat",
+      };
+      // Join/Parse category nodes (matched by label)
+      const joinParseMap: Record<string, string> = {
+        except: "join_except",
+        intersect: "join_intersect",
+        union: "join_union",
+        unionbyname: "join_union_by_name",
+        regex: "join_regex",
+        texttocolumns: "join_text_to_columns",
+      };
+      const labelKey = label.toLowerCase().replace(/\s+/g, "");
+      if (prepareMap[labelKey]) return prepareMap[labelKey];
+      if (joinParseMap[labelKey]) return joinParseMap[labelKey];
+      return "custom";
+    }
+    case "transform-pipeline": {
+      const transformType = config.transformType || "custom";
+      const tpMap: Record<string, string> = {
+        deduplication: "dedup",
+        "null-handling": "null",
+        "pii-masking": "pii",
+        aggregate: "aggregate",
+        filter: "filter",
+        "type-casting": "typecast",
+        "data-validation": "validate",
+        pivot: "tp_pivot",
+        unpivot: "tp_unpivot",
+      };
+      return tpMap[transformType] || "transform_pipeline";
+    }
+    case "ddl": {
+      const subtype = config.subtype || "sql-script";
+      const ddlMap: Record<string, string> = {
+        "create-table": "ddl_create_table",
+        "alter-table": "ddl_alter_table",
+        "drop-table": "ddl_drop_table",
+        "truncate-table": "ddl_truncate",
+        "sql-script": "ddl_sql_script",
+        "create-external-table": "ddl_create_external_table",
+        "create-stream": "ddl_create_stream",
+        "delete-tables": "ddl_delete_tables",
+        "refresh-external-table": "ddl_refresh_external_table",
+      };
+      return ddlMap[subtype] || "ddl_sql_script";
+    }
+    case "transaction": {
+      const subtype = config.subtype || "begin";
+      const txnMap: Record<string, string> = {
+        begin: "transaction_begin",
+        commit: "transaction_commit",
+        rollback: "transaction_rollback",
+      };
+      return txnMap[subtype] || "transaction_begin";
+    }
+    case "logic": {
+      const logicLabelMap: Record<string, string> = {
+        and: "logic_and",
+        or: "logic_or",
+        if: "logic_if",
+        "end failure": "logic_end_failure",
+        "end success": "logic_end_success",
+        "file iterator": "logic_file_iterator",
+        "fixed iterator": "logic_fixed_iterator",
+        "grid iterator": "logic_grid_iterator",
+        "loop iterator": "logic_loop_iterator",
+        retry: "logic_retry",
+        start: "logic_start",
+        "table iterator": "logic_table_iterator",
+      };
+      return logicLabelMap[label.toLowerCase()] || "logic";
+    }
+    case "custom": {
+      const action = (config as Record<string, unknown>).action as string || "";
+      const actionMap: Record<string, string> = {
+        "run-transformation": "action_run_transformation",
+        "run-orchestration": "action_run_orchestration",
+        "send-email": "action_send_email",
+        "webhook-post": "action_webhook",
+        "python-pushdown": "action_python_pushdown",
+        "sns-message": "action_sns",
+        "sqs-message": "action_sqs",
+        "azure-queue-message": "action_azure_queue",
+        "cloud-pubsub": "action_pubsub",
+        "cloudwatch-publish": "action_cloudwatch",
+        "alter-warehouse": "action_alter_warehouse",
+        "create-file-format": "action_create_file_format",
+        "print-variables": "action_print_variables",
+        "update-scalar": "action_update_scalar",
+        "powerbi-write": "action_powerbi",
+        "tableau-write": "action_tableau",
+        visualize: "action_visualize",
+        email: "action_send_email",
+      };
+      if (action && actionMap[action]) return actionMap[action];
+      return "custom";
+    }
+    case "join":
+      return "join";
+    case "merge":
+      return "merge";
+    case "filter":
+      return "filter";
+    case "aggregate":
+      return "aggregate";
+    case "rules":
+      return "rules";
+    case "import":
+      return "import";
+    case "destination":
+      return "destination";
+    case "virtual-object":
+      return "virtual_object";
+    case "test":
+      return "test";
+    case "snapshot":
+      return "snapshot";
+    case "semantic-model":
+      return "semantic_model";
+    case "domain-model":
+      return "domain_model";
+    case "source":
+    case "source-table":
+      return "source_table";
+    default:
+      return "custom";
+  }
+}
+
+// ── Placeholder Resolution ──────────────────────────────────────────────────
+
+/**
+ * Builds a map of placeholder values from node config.
+ * All placeholders are resolved to strings.
+ */
+function buildPlaceholders(node: CanvasNode): Record<string, string> {
+  const { config, label } = node;
+  const tc = config.transformConfig || {};
+  const labelSnake = label.toLowerCase().replace(/\s+/g, "_").replace(/[^a-z0-9_]/g, "");
+
+  const placeholders: Record<string, string> = {
+    label,
+    label_snake: labelSnake,
+    label_snake_sql: labelSnake,
+    schema: config.schema || "public",
+    schema_sql: config.schema || "public",
+    schema_py: config.schema || "public",
+    table_name: config.table || "unnamed_table",
+    table_name_sql: config.table || "unnamed_table",
+    table_name_py: config.table || "unnamed_table",
+  };
+
+  // All columns
+  const columns = config.columns || [];
+  const allColNames = columns.length > 0
+    ? columns.map((c) => c.name).join(", ")
+    : "*";
+  placeholders.all_columns_sql = allColNames;
+
+  // Dedup placeholders
+  const keyCol = (tc.column as string) || "id";
+  const keepRule = (tc.keepStrategy as string) || "first";
+  const orderBy = (tc.orderBy as string) || keyCol;
+  placeholders.key_columns_sql = keyCol;
+  placeholders.key_columns_py = `"${keyCol}"`;
+  placeholders.key_columns_json = `"${keyCol}"`;
+  placeholders.key_columns_yaml = `- ${keyCol}`;
+  placeholders.keep_rule = keepRule;
+  placeholders.dedup_order_sql = `${orderBy} ${keepRule === "last" ? "DESC" : "ASC"}`;
+  placeholders.dedup_order_yaml = orderBy;
+  placeholders.dedup_order = orderBy;
+
+  // Typecast placeholders
+  const castCol = (tc.column as string) || "value";
+  const toType = (tc.toType as string) || "VARCHAR";
+  placeholders.typecast_select_sql = `CAST(${castCol} AS ${toType}) AS ${castCol}_casted, *`;
+  placeholders.typecast_select_snowsql = `TRY_CAST(${castCol} AS ${toType}) AS ${castCol}_casted, *`;
+  placeholders.typecast_rules_py = `("${castCol}", "${toType.toLowerCase()}")`;
+  placeholders.typecast_rules_json = `{"column": "${castCol}", "type": "${toType}"}`;
+  placeholders.typecast_rules_yaml = `- column: ${castCol}\n          type: ${toType}`;
+
+  // Null handling placeholders
+  const nullCol = (tc.column as string) || "value";
+  const nullStrategy = (tc.strategy as string) || "static";
+  const staticValue = (tc.staticValue as string) || "0";
+  if (nullStrategy === "drop") {
+    placeholders.null_select_sql = "*";
+    placeholders.null_select_snowsql = "*";
+    placeholders.null_where_sql = `${nullCol} IS NOT NULL`;
+  } else {
+    placeholders.null_select_sql = `COALESCE(${nullCol}, ${staticValue}) AS ${nullCol}, *`;
+    placeholders.null_select_snowsql = `IFF(${nullCol} IS NULL, ${staticValue}, ${nullCol}) AS ${nullCol}, *`;
+    placeholders.null_where_sql = "1=1";
+  }
+  placeholders.null_rules_py = `("${nullCol}", "${nullStrategy}", "${staticValue}")`;
+  placeholders.null_rules_json = `{"column": "${nullCol}", "strategy": "${nullStrategy}", "fill_value": "${staticValue}"}`;
+  placeholders.null_rules_yaml = `- column: ${nullCol}\n          strategy: ${nullStrategy}\n          fill_value: "${staticValue}"`;
+
+  // Validate placeholders
+  const valCol = (tc.column as string) || "email";
+  const valRule = (tc.rule as string) || "not_null";
+  placeholders.validate_where_sql = valRule === "not_null" ? `${valCol} IS NOT NULL` : `${valCol} IS NOT NULL`;
+  placeholders.validate_rules_py = `("${valCol}", "${valRule}", "")`;
+  placeholders.validate_rules_json = `{"column": "${valCol}", "rule": "${valRule}"}`;
+  placeholders.validate_rules_yaml = `- column: ${valCol}\n          rule: ${valRule}`;
+
+  // Standardize placeholders
+  const stdCol = (tc.column as string) || "name";
+  const stdMethod = (tc.method as string) || "trim";
+  placeholders.standardize_select_sql = `LOWER(TRIM(${stdCol})) AS ${stdCol}_standardized, *`;
+  placeholders.standardize_select_snowsql = `LOWER(TRIM(${stdCol})) AS ${stdCol}_standardized, *`;
+  placeholders.standardize_rules_py = `("${stdCol}", "${stdMethod}")`;
+  placeholders.standardize_rules_json = `{"column": "${stdCol}", "method": "${stdMethod}"}`;
+  placeholders.standardize_rules_yaml = `- column: ${stdCol}\n          method: ${stdMethod}`;
+
+  // PII placeholders
+  const piiCol = (tc.column as string) || "ssn";
+  const piiStrategy = (tc.strategy as string) || "full_mask";
+  if (piiStrategy === "hash") {
+    placeholders.pii_select_sql = `MD5(${piiCol}) AS ${piiCol}_masked, *`;
+    placeholders.pii_select_snowsql = `SHA2(${piiCol}, 256) AS ${piiCol}_masked, *`;
+  } else {
+    placeholders.pii_select_sql = `REPEAT('*', LENGTH(${piiCol})) AS ${piiCol}_masked, *`;
+    placeholders.pii_select_snowsql = `REPEAT('*', LENGTH(${piiCol})) AS ${piiCol}_masked, *`;
+  }
+  placeholders.pii_rules_py = `("${piiCol}", "${piiStrategy}")`;
+  placeholders.pii_rules_json = `{"column": "${piiCol}", "method": "${piiStrategy}"}`;
+  placeholders.pii_rules_yaml = `- column: ${piiCol}\n          method: ${piiStrategy}`;
+
+  // Filter placeholders
+  const filterCol = (tc.column as string) || "status";
+  const filterOp = (tc.operator as string) || "eq";
+  const filterVal = (tc.value as string) || "active";
+  const opMap: Record<string, string> = { eq: "=", neq: "!=", gt: ">", lt: "<", gte: ">=", lte: "<=", contains: "LIKE", in: "IN" };
+  const sqlOp = opMap[filterOp] || "=";
+  const sqlVal = filterOp === "contains" ? `'%${filterVal}%'` : filterOp === "in" ? `(${filterVal})` : `'${filterVal}'`;
+  placeholders.filter_column = filterCol;
+  placeholders.filter_operator = filterOp;
+  placeholders.filter_value = filterVal;
+  placeholders.filter_value_py = `"${filterVal}"`;
+  placeholders.filter_value_json = `"${filterVal}"`;
+  placeholders.filter_where_sql = `${filterCol} ${sqlOp} ${sqlVal}`;
+
+  // Join placeholders
+  const joinType = (tc.joinType as string) || "inner";
+  const leftKey = (tc.leftKey as string) || "id";
+  const rightKey = (tc.rightKey as string) || "id";
+  placeholders.join_type = joinType;
+  placeholders.join_sql_type = joinType.toUpperCase();
+  placeholders.join_left_key = leftKey;
+  placeholders.join_right_key = rightKey;
+  placeholders.join_left_key_py = leftKey;
+  placeholders.join_right_key_py = rightKey;
+  placeholders.join_how_py = joinType;
+  placeholders.left_table = "left_source";
+  placeholders.left_table_sql = "{{ ref('left_source') }}";
+  placeholders.right_table = "right_source";
+  placeholders.right_table_sql = "{{ ref('right_source') }}";
+  placeholders.join_select_sql = "l.*, r.*";
+  placeholders.join_condition_sql = `l.${leftKey} = r.${rightKey}`;
+
+  // Aggregate placeholders
+  const groupBy = (tc.groupBy as string[]) || ["category"];
+  const aggregations = (tc.aggregations as Array<{ column: string; function: string }>) || [{ column: "amount", function: "SUM" }];
+  const aggSelectParts = [
+    ...groupBy,
+    ...aggregations.map((a) => `${a.function}(${a.column}) AS ${a.function.toLowerCase()}_${a.column}`),
+  ];
+  placeholders.aggregate_select_sql = aggSelectParts.join(",\n  ");
+  placeholders.aggregate_group_by_sql = groupBy.length > 0 ? `GROUP BY ${groupBy.join(", ")}` : "";
+  placeholders.group_by_columns_py = groupBy.map((c) => `"${c}"`).join(", ");
+  placeholders.group_by_json = groupBy.map((c) => `"${c}"`).join(", ");
+  placeholders.group_by_yaml = groupBy.map((c) => `- ${c}`).join("\n        ");
+  placeholders.aggregate_metrics_py = aggregations.map((a) => `("${a.function.toLowerCase()}", "${a.column}", "${a.function.toLowerCase()}_${a.column}")`).join(", ");
+  placeholders.aggregate_metrics_json = aggregations.map((a) => `{"function": "${a.function}", "column": "${a.column}"}`).join(", ");
+  placeholders.aggregate_metrics_yaml = aggregations.map((a) => `- function: ${a.function}\n          column: ${a.column}`).join("\n        ");
+
+  // DDL placeholders
+  const ddlColumns = config.columns || [];
+  placeholders.column_definitions_sql = ddlColumns.length > 0
+    ? ddlColumns.map((c) => `${c.name} ${c.type}${c.nullable === false ? " NOT NULL" : ""}`).join(",\n  ")
+    : "id INTEGER NOT NULL,\n  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP";
+  placeholders.column_definitions_py = placeholders.column_definitions_sql;
+  placeholders.column_definitions_json = ddlColumns.length > 0
+    ? ddlColumns.map((c) => `{"name": "${c.name}", "type": "${c.type}", "nullable": ${c.nullable !== false}}`).join(", ")
+    : `{"name": "id", "type": "INTEGER", "nullable": false}`;
+  placeholders.column_definitions_yaml = ddlColumns.length > 0
+    ? ddlColumns.map((c) => `- name: ${c.name}\n          type: ${c.type}\n          nullable: ${c.nullable !== false}`).join("\n        ")
+    : "- name: id\n          type: INTEGER\n          nullable: false";
+  placeholders.alter_operations_sql = "ADD COLUMN new_column VARCHAR(255)";
+  placeholders.alter_operations_py = "ADD COLUMN new_column VARCHAR(255)";
+  placeholders.alter_operations_json = `{"action": "add_column", "name": "new_column", "type": "VARCHAR(255)"}`;
+  placeholders.alter_operations_yaml = "- action: add_column\n          name: new_column\n          type: VARCHAR(255)";
+  placeholders.cluster_keys_sql = ddlColumns.length > 0 ? ddlColumns[0].name : "id";
+  placeholders.sql_body = config.code || "SELECT 1;";
+  placeholders.sql_body_yaml = (config.code || "SELECT 1;").replace(/\n/g, "\n      ");
+  placeholders.sql_body_escaped = (config.code || "SELECT 1;").replace(/"/g, '\\"').replace(/\n/g, "\\n");
+
+  // Transaction placeholders
+  const isolationLevel = (config.transformConfig?.isolationLevel as string) || (config as Record<string, unknown>).isolationLevel as string || "read-committed";
+  const readOnly = (config as Record<string, unknown>).readOnly as boolean || false;
+  const timeoutSeconds = (config as Record<string, unknown>).timeoutSeconds as number || 300;
+  placeholders.isolation_level = isolationLevel;
+  placeholders.isolation_level_sql = isolationLevel.toUpperCase().replace(/-/g, " ");
+  placeholders.isolation_level_py = isolationLevel.toUpperCase().replace(/-/g, "_");
+  placeholders.read_only = String(readOnly);
+  placeholders.read_only_sql = readOnly ? "READ ONLY" : "";
+  placeholders.read_only_bool = String(readOnly);
+  placeholders.timeout_seconds = String(timeoutSeconds);
+  const commitComment = (config as Record<string, unknown>).comment as string || "";
+  placeholders.commit_comment = commitComment;
+  placeholders.commit_comment_sql = commitComment ? ` -- ${commitComment}` : "";
+  placeholders.commit_comment_py = commitComment ? ` — ${commitComment}` : "";
+  const savepoint = (config as Record<string, unknown>).savepoint as string || "";
+  const rollbackReason = (config as Record<string, unknown>).reason as string || "";
+  placeholders.savepoint = savepoint;
+  placeholders.savepoint_sql = savepoint ? ` TO SAVEPOINT ${savepoint}` : "";
+  placeholders.rollback_reason = rollbackReason;
+  placeholders.rollback_reason_sql = rollbackReason ? ` -- Reason: ${rollbackReason}` : "";
+  placeholders.rollback_reason_py = rollbackReason ? ` — Reason: ${rollbackReason}` : "";
+
+  // Merge placeholders
+  const mergeKey = (tc.mergeKey as string) || "id";
+  placeholders.target_table = config.table || "target_table";
+  placeholders.target_table_sql = config.table || "target_table";
+  placeholders.source_table = "source_data";
+  placeholders.source_table_sql = "source_data";
+  placeholders.merge_key = mergeKey;
+  placeholders.merge_key_py = mergeKey;
+  placeholders.merge_condition_sql = `target.${mergeKey} = source.${mergeKey}`;
+  placeholders.merge_update_sql = "target.updated_at = source.updated_at";
+  placeholders.merge_insert_cols_sql = mergeKey;
+  placeholders.merge_insert_vals_sql = `source.${mergeKey}`;
+  placeholders.merge_update_yaml = `- column: updated_at`;
+  placeholders.merge_insert_yaml = `- ${mergeKey}`;
+
+  // Logic placeholders
+  const logicCondition = (tc.condition as string) || "1=1";
+  placeholders.logic_condition = logicCondition;
+  placeholders.logic_condition_sql = logicCondition;
+  placeholders.logic_condition_py = logicCondition;
+  placeholders.true_branch = "continue";
+  placeholders.false_branch = "stop";
+
+  // Rules placeholders
+  placeholders.rules_case_sql = "CASE WHEN amount > 1000 THEN 'high' ELSE 'low' END AS risk_level";
+  placeholders.rules_body_py = `df["risk_level"] = df["amount"].apply(lambda x: "high" if x > 1000 else "low")`;
+  placeholders.rules_json = `{"name": "risk_classification", "condition": "amount > 1000", "action": "set_high"}`;
+  placeholders.rules_yaml = `- name: risk_classification\n          condition: \"amount > 1000\"\n          action: set_high`;
+
+  // Import placeholders
+  const importSource = (config as Record<string, unknown>).sourcePath as string || "s3://bucket/data/";
+  const fileFormat = (config as Record<string, unknown>).fileFormat as string || "csv";
+  placeholders.import_source = importSource;
+  placeholders.import_source_sql = importSource;
+  placeholders.import_source_py = importSource;
+  placeholders.file_format = fileFormat;
+  placeholders.file_format_sql = fileFormat.toUpperCase();
+  placeholders.file_format_py = fileFormat;
+  placeholders.stage_name_sql = "my_stage";
+
+  // Virtual Object placeholders
+  const voFields = config.voFields || [];
+  const voJoins = config.voJoins || [];
+  placeholders.vo_select_sql = voFields.length > 0
+    ? voFields.map((f) => `${f.sourceTable}.${f.name}`).join(",\n  ")
+    : "*";
+  placeholders.vo_from_sql = voFields.length > 0 && voFields[0].sourceTable
+    ? voFields[0].sourceTable
+    : "source_table";
+  placeholders.vo_joins_sql = voJoins.length > 0
+    ? voJoins.map((j) => `JOIN ${j.targetTable} ON ${j.sourceColumn} = ${j.targetColumn}`).join("\n")
+    : "";
+  placeholders.vo_fields_json = voFields.length > 0
+    ? voFields.map((f) => `{"name": "${f.name}", "source": "${f.sourceTable}"}`).join(", ")
+    : `{"name": "id", "source": "source_table"}`;
+  placeholders.vo_joins_json = voJoins.length > 0
+    ? voJoins.map((j) => `{"source": "${j.sourceColumn}", "target": "${j.targetColumn}"}`).join(", ")
+    : "";
+  placeholders.vo_fields_yaml = voFields.length > 0
+    ? voFields.map((f) => `- name: ${f.name}\n          source: ${f.sourceTable}`).join("\n        ")
+    : "- name: id\n          source: source_table";
+  placeholders.vo_joins_yaml = voJoins.length > 0
+    ? voJoins.map((j) => `- source_column: ${j.sourceColumn}\n          target_column: ${j.targetColumn}`).join("\n        ")
+    : "[]";
+  placeholders.vo_params_py = "df: pd.DataFrame";
+  placeholders.vo_body_py = "result = df";
+
+  // Test placeholders
+  placeholders.test_condition_sql = "id IS NULL";
+  placeholders.test_condition_py = "df['id'].isna()";
+  placeholders.test_condition = "id IS NOT NULL";
+  placeholders.test_definitions_yaml = "- not_null:\n          column_name: id";
+
+  // Snapshot placeholders
+  const snapshotKey = (config as Record<string, unknown>).uniqueKey as string || "id";
+  const snapshotStrategy = (config as Record<string, unknown>).strategy as string || "timestamp";
+  const snapshotUpdatedAt = (config as Record<string, unknown>).updatedAt as string || "updated_at";
+  placeholders.snapshot_key = snapshotKey;
+  placeholders.snapshot_key_sql = snapshotKey;
+  placeholders.snapshot_key_py = snapshotKey;
+  placeholders.snapshot_strategy = snapshotStrategy;
+  placeholders.snapshot_strategy_sql = snapshotStrategy;
+  placeholders.snapshot_updated_at = snapshotUpdatedAt;
+  placeholders.snapshot_updated_at_sql = snapshotUpdatedAt;
+
+  // Semantic Model placeholders
+  const semanticEntities = config.semanticModelEntities || [];
+  placeholders.semantic_entities_sql = semanticEntities.map((e) => e.name).join(", ") || "entity1, entity2";
+  placeholders.semantic_entities_py = semanticEntities.map((e) => e.name).join(", ") || "entity1, entity2";
+  placeholders.semantic_entities_json = semanticEntities.length > 0
+    ? semanticEntities.map((e) => `{"name": "${e.name}", "description": "${e.description}"}`).join(", ")
+    : `{"name": "entity1", "description": "Primary entity"}`;
+  placeholders.semantic_entities_yaml = semanticEntities.length > 0
+    ? semanticEntities.map((e) => `- name: ${e.name}\n          description: "${e.description}"`).join("\n        ")
+    : "- name: entity1\n          description: \"Primary entity\"";
+  placeholders.semantic_select_sql = semanticEntities.length > 0
+    ? semanticEntities.map((e) => e.sourceTables?.[0]?.name || "source").map((t) => `${t}.*`).join(", ")
+    : "*";
+  placeholders.semantic_from_sql = semanticEntities.length > 0 && semanticEntities[0].sourceTables?.[0]
+    ? semanticEntities[0].sourceTables[0].name
+    : "source_table";
+  placeholders.semantic_params_py = "dfs: dict";
+  placeholders.semantic_body_py = "result = list(dfs.values())[0] if dfs else pd.DataFrame()";
+  placeholders.semantic_measures_yaml = "[]";
+
+  // Domain Model placeholders
+  const domainEntities = config.domainModelEntities || [];
+  const domainEvents = config.domainModelEvents || [];
+  const domainRules = config.domainModelRules || [];
+  placeholders.domain_industry = config.domainModelIndustry || "general";
+  placeholders.domain_industry_sql = config.domainModelIndustry || "general";
+  placeholders.domain_industry_py = config.domainModelIndustry || "general";
+  placeholders.domain_entities_sql = domainEntities.map((e) => e.name).join(", ") || "entity1";
+  placeholders.domain_entities_py = domainEntities.map((e) => e.name).join(", ") || "entity1";
+  placeholders.domain_entities_json = domainEntities.length > 0
+    ? domainEntities.map((e) => `{"name": "${e.name}", "description": "${e.description}"}`).join(", ")
+    : `{"name": "entity1", "description": "Primary entity"}`;
+  placeholders.domain_entities_yaml = domainEntities.length > 0
+    ? domainEntities.map((e) => `- name: ${e.name}\n          description: "${e.description}"`).join("\n        ")
+    : "- name: entity1\n          description: \"Primary entity\"";
+  placeholders.domain_events_json = domainEvents.length > 0
+    ? domainEvents.map((e) => `{"name": "${e.name}", "classification": "${e.classification}"}`).join(", ")
+    : "[]";
+  placeholders.domain_events_yaml = domainEvents.length > 0
+    ? domainEvents.map((e) => `- name: ${e.name}\n          classification: ${e.classification}`).join("\n        ")
+    : "[]";
+  placeholders.domain_rules_json = domainRules.length > 0
+    ? domainRules.map((r) => `{"name": "${r.name}", "priority": ${r.priority}}`).join(", ")
+    : "[]";
+  placeholders.domain_rules_yaml = domainRules.length > 0
+    ? domainRules.map((r) => `- name: ${r.name}\n          priority: ${r.priority}`).join("\n        ")
+    : "[]";
+  placeholders.domain_select_sql = "*";
+  placeholders.domain_from_sql = domainEntities.length > 0 && domainEntities[0].sourceTables?.[0]
+    ? domainEntities[0].sourceTables[0].name
+    : "source_table";
+  placeholders.domain_params_py = "dfs: dict";
+  placeholders.domain_body_py = "result = list(dfs.values())[0] if dfs else pd.DataFrame()";
+
+  // Transform Pipeline placeholders
+  placeholders.pipeline_id = config.transformationPipelineId || "pipeline_001";
+  placeholders.pipeline_id_sql = config.transformationPipelineId || "pipeline_001";
+  placeholders.pipeline_id_py = config.transformationPipelineId || "pipeline_001";
+
+  // Custom placeholders
+  placeholders.custom_sql = config.code || "-- Custom SQL\nSELECT * FROM source_data;";
+  placeholders.custom_python = config.code || "import pandas as pd\n\ndef transform(df: pd.DataFrame) -> pd.DataFrame:\n    # Custom transformation\n    return df";
+  placeholders.custom_expression = config.code || "custom expression";
+
+  // Prepare category placeholders
+  placeholders.row_count = "100";
+  placeholders.limit_count = "1000";
+  placeholders.multi_edit_select_sql = allColNames;
+  placeholders.multi_rename_select_sql = columns.length > 0
+    ? columns.map((c) => `${c.name} AS ${c.name.toLowerCase()}`).join(",\n  ")
+    : "* -- rename columns here";
+  placeholders.order_by_columns_sql = keyCol;
+  placeholders.order_by_columns_py = `"${keyCol}"`;
+  placeholders.reformat_select_sql = allColNames;
+
+  // Regex / Text to Columns placeholders
+  placeholders.regex_column = (tc.column as string) || "text_column";
+  placeholders.regex_pattern = (tc.pattern as string) || "([A-Za-z]+)";
+  placeholders.split_column = (tc.column as string) || "full_name";
+  placeholders.split_delimiter = (tc.delimiter as string) || ",";
+
+  // Logic node placeholders
+  placeholders.iterator_pattern = (tc.pattern as string) || "*.csv";
+  placeholders.iterator_values = "'value1', 'value2', 'value3'";
+  placeholders.iterator_values_sql = "('value1'), ('value2'), ('value3')";
+  placeholders.iterator_values_py = "\"value1\", \"value2\", \"value3\"";
+  placeholders.iterator_start = String((tc.start as number) || 1);
+  placeholders.iterator_end = String((tc.end as number) || 10);
+  placeholders.iterator_step = String((tc.step as number) || 1);
+  placeholders.iterator_count = String(((tc.end as number) || 10) - ((tc.start as number) || 1));
+  placeholders.loop_count = String((tc.count as number) || 5);
+  placeholders.retry_max = String((tc.maxRetries as number) || 3);
+  placeholders.retry_delay = String((tc.delay as number) || 5);
+
+  // Pivot / Unpivot placeholders
+  placeholders.pivot_column = (tc.pivotColumn as string) || "category";
+  placeholders.pivot_value_column = (tc.valueColumn as string) || "amount";
+  placeholders.pivot_agg_function = (tc.aggFunction as string) || "SUM";
+  placeholders.pivot_values_sql = "'A', 'B', 'C'";
+  placeholders.unpivot_value_column = (tc.valueColumn as string) || "value";
+  placeholders.unpivot_name_column = (tc.nameColumn as string) || "metric";
+  placeholders.unpivot_columns_sql = "col_a, col_b, col_c";
+  placeholders.unpivot_columns_py = "\"col_a\", \"col_b\", \"col_c\"";
+
+  // Action node placeholders
+  placeholders.email_integration = "email_integration";
+  placeholders.email_to = "team@company.com";
+  placeholders.email_subject = "Pipeline Notification";
+  placeholders.email_body = "Pipeline completed successfully.";
+  placeholders.webhook_url = "https://hooks.example.com/pipeline";
+  placeholders.webhook_payload = "{}";
+  placeholders.webhook_payload_py = "{}";
+  placeholders.script_name = "transform_script";
+  placeholders.sns_topic = "arn:aws:sns:region:account:topic";
+  placeholders.sns_message = "Pipeline event";
+  placeholders.sqs_queue = "https://sqs.region.amazonaws.com/account/queue";
+  placeholders.sqs_message = "Pipeline event";
+  placeholders.azure_conn_str = "DefaultEndpointsProtocol=https;...";
+  placeholders.azure_queue = "pipeline-events";
+  placeholders.azure_message = "Pipeline event";
+  placeholders.pubsub_topic = "projects/project-id/topics/pipeline-events";
+  placeholders.pubsub_message = "Pipeline event";
+  placeholders.cw_namespace = "DataAgentX/Pipelines";
+  placeholders.cw_metric = "PipelineExecution";
+  placeholders.warehouse_name = "COMPUTE_WH";
+  placeholders.warehouse_size = "MEDIUM";
+  placeholders.scalar_name = "row_count";
+  placeholders.scalar_value = "0";
+  placeholders.scalar_value_py = "0";
+  placeholders.powerbi_dataset = "pipeline_output";
+  placeholders.tableau_project = "Analytics";
+
+  return placeholders;
+}
+
+// ── Template Interpolation ──────────────────────────────────────────────────
+
+/**
+ * Replaces all {{placeholder}} tokens in a template string with values from the map.
+ * Unresolved placeholders are left as empty strings.
+ */
+function interpolate(template: string, placeholders: Record<string, string>): string {
+  return template.replace(/\{\{(\w+)\}\}/g, (_, key) => {
+    return placeholders[key] ?? "";
+  });
+}
+
+// ── Public API ──────────────────────────────────────────────────────────────
+
+/**
+ * Generate all 5 language code outputs for a node using the template system.
+ * Falls back gracefully if a template key is not found.
+ */
+export function generateFromTemplates(node: CanvasNode): LanguageMap {
+  const templateKey = getTemplateKey(node);
+  const placeholders = buildPlaceholders(node);
+
+  const sqlTemplate = (sqlTemplates as Record<string, string>)[templateKey] || "";
+  const pythonTemplate = (pythonTemplates as Record<string, string>)[templateKey] || "";
+  const yamlTemplate = (yamlTemplates as Record<string, string>)[templateKey] || "";
+  const jsonTemplate = (jsonTemplates as Record<string, string>)[templateKey] || "";
+  const snowsqlTemplate = (snowsqlTemplates as Record<string, string>)[templateKey] || "";
+
+  return {
+    sql: sqlTemplate ? interpolate(sqlTemplate, placeholders) : `-- No template for: ${node.type}`,
+    python: pythonTemplate ? interpolate(pythonTemplate, placeholders) : `# No template for: ${node.type}`,
+    yaml: yamlTemplate ? interpolate(yamlTemplate, placeholders) : `# No template for: ${node.type}`,
+    json: jsonTemplate ? interpolate(jsonTemplate, placeholders) : `{"error": "No template for: ${node.type}"}`,
+    snowsql: snowsqlTemplate ? interpolate(snowsqlTemplate, placeholders) : `-- No template for: ${node.type}`,
+  };
+}
+
+/**
+ * Get the template key for a node (useful for debugging).
+ */
+export function getNodeTemplateKey(node: CanvasNode): string {
+  return getTemplateKey(node);
+}
