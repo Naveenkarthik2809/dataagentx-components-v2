@@ -51,7 +51,7 @@ const logicItems: CategoryItem[] = [
   { icon: "check_circle", label: "End Success", description: "Mark the pipeline as succeeded, even if parts failed" },
   { icon: "folder_open", label: "File Iterator", description: "Loop over matching files in a remote file system" },
   { icon: "repeat", label: "Fixed Iterator", description: "Loop over rows of fixed data values" },
-  { icon: "grid_view", label: "Grid Iterator", description: "Loop over values of a simple sequence" },
+  { icon: "grid_view", label: "State Table Iterator", description: "Loop over values of a state table sequence" },
   { icon: "share", label: "If", description: "Evaluate a true/false expression and direct flow accordingly" },
   { icon: "loop", label: "Loop Iterator", description: "Run a component multiple times, iterating a variable" },
   { icon: "play_circle", label: "Or", description: "Wait for any one input to complete before continuing" },
