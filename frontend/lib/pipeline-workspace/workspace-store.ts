@@ -29,8 +29,6 @@ import type {
 import { PANEL_CONSTRAINTS } from "./types";
 import { validateEnvironment } from "./environment-validator";
 import {
-  defaultNodes,
-  defaultConnections,
   mockColumnMappings,
   createMockExecution,
 } from "./mock-data";
@@ -451,8 +449,8 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   branch: "main",
   isDraft: true,
 
-  nodes: defaultNodes,
-  connections: defaultConnections,
+  nodes: [],
+  connections: [],
   selectedNodeIds: new Set(),
   canvasOffset: { x: 0, y: 0 },
   canvasZoom: 1,
