@@ -1657,7 +1657,7 @@ const runTransformationSchema: NodeConfigSchema = {
     },
     {
       name: "stateTables",
-      type: "column-definition-list",
+      type: "state-table",
       label: "State Tables",
       description: "Define state tables with columns and row data based on state variables",
       order: 3,

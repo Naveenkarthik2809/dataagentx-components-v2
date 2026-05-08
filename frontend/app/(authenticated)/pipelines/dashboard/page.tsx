@@ -160,8 +160,21 @@ export default function PipelinesDashboardPage() {
         <ViewSwitcher view={view} onChange={setView} />
       </div>
 
+      {/* Empty State */}
+      {filteredAndSorted.length === 0 && (
+        <div className="flex flex-col items-center justify-center py-24 text-center">
+          <Icon name="hub" size={48} className="text-on-surface-variant/40 mb-4" />
+          <h3 className="text-lg font-medium text-on-surface mb-2">No pipelines found</h3>
+          <p className="text-sm text-on-surface-variant max-w-md">
+            {urlState.search || urlState.status
+              ? "No pipelines match your current filters. Try adjusting your search or filter criteria."
+              : "Get started by creating your first pipeline."}
+          </p>
+        </div>
+      )}
+
       {/* Grid View */}
-      {view === "grid" && (
+      {filteredAndSorted.length > 0 && view === "grid" && (
         <>
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-8 mb-6">
             {paginated.map((pipeline) => (
@@ -184,7 +197,7 @@ export default function PipelinesDashboardPage() {
       )}
 
       {/* Table View */}
-      {view === "table" && (
+      {filteredAndSorted.length > 0 && view === "table" && (
         <DataTable<Pipeline>
           columns={tableColumns}
           data={paginated}

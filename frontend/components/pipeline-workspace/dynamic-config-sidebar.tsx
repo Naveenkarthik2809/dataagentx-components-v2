@@ -255,6 +255,218 @@ function ColumnDefinitionListField({
   );
 }
 
+function KeyValueListField({
+  field,
+  value,
+  onChange,
+}: {
+  field: ConfigField;
+  value: Array<{ key: string; value: string }>;
+  onChange: (val: Array<{ key: string; value: string }>) => void;
+}) {
+  const entries = Array.isArray(value) ? value : [];
+
+  const addEntry = () => {
+    onChange([...entries, { key: "", value: "" }]);
+  };
+
+  const updateEntry = (index: number, prop: "key" | "value", val: string) => {
+    const updated = entries.map((entry, i) =>
+      i === index ? { ...entry, [prop]: val } : entry,
+    );
+    onChange(updated);
+  };
+
+  const removeEntry = (index: number) => {
+    onChange(entries.filter((_, i) => i !== index));
+  };
+
+  return (
+    <div className="space-y-2">
+      {entries.map((entry, index) => (
+        <div key={index} className="flex items-start gap-1.5 rounded border border-gray-200 bg-gray-50 p-2">
+          <div className="flex-1 min-w-0 space-y-1.5">
+            <input
+              type="text"
+              value={entry.key}
+              onChange={(e) => updateEntry(index, "key", e.target.value)}
+              placeholder="Variable name"
+              className="w-full rounded border border-gray-300 bg-white px-2 py-1.5 text-xs text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            />
+            <input
+              type="text"
+              value={entry.value}
+              onChange={(e) => updateEntry(index, "value", e.target.value)}
+              placeholder="Value"
+              className="w-full rounded border border-gray-300 bg-white px-2 py-1.5 text-xs text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => removeEntry(index)}
+            className="shrink-0 mt-1 rounded p-1 text-gray-400 hover:bg-red-50 hover:text-red-500"
+            aria-label="Remove entry"
+          >
+            ✕
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        onClick={addEntry}
+        className="text-sm text-blue-600 hover:text-blue-700"
+      >
+        + Add variable
+      </button>
+    </div>
+  );
+}
+
+interface StateTableValue {
+  columns: string[];
+  rows: string[][];
+}
+
+function StateTableField({
+  field,
+  value,
+  onChange,
+}: {
+  field: ConfigField;
+  value: StateTableValue;
+  onChange: (val: StateTableValue) => void;
+}) {
+  const tableData: StateTableValue = value && typeof value === "object" && Array.isArray((value as StateTableValue).columns)
+    ? value as StateTableValue
+    : { columns: [], rows: [] };
+
+  const addColumn = () => {
+    const newColumns = [...tableData.columns, ""];
+    const newRows = tableData.rows.map((row) => [...row, ""]);
+    onChange({ columns: newColumns, rows: newRows });
+  };
+
+  const removeColumn = (colIndex: number) => {
+    const newColumns = tableData.columns.filter((_, i) => i !== colIndex);
+    const newRows = tableData.rows.map((row) => row.filter((_, i) => i !== colIndex));
+    onChange({ columns: newColumns, rows: newRows });
+  };
+
+  const updateColumnName = (colIndex: number, name: string) => {
+    const newColumns = tableData.columns.map((col, i) => (i === colIndex ? name : col));
+    onChange({ ...tableData, columns: newColumns });
+  };
+
+  const addRow = () => {
+    const emptyRow = tableData.columns.map(() => "");
+    onChange({ ...tableData, rows: [...tableData.rows, emptyRow] });
+  };
+
+  const removeRow = (rowIndex: number) => {
+    onChange({ ...tableData, rows: tableData.rows.filter((_, i) => i !== rowIndex) });
+  };
+
+  const updateCell = (rowIndex: number, colIndex: number, val: string) => {
+    const newRows = tableData.rows.map((row, ri) =>
+      ri === rowIndex ? row.map((cell, ci) => (ci === colIndex ? val : cell)) : row,
+    );
+    onChange({ ...tableData, rows: newRows });
+  };
+
+  return (
+    <div className="space-y-3">
+      {/* Grid columns and rows */}
+      {tableData.columns.length > 0 && (
+        <div className="space-y-2">
+          {/* Column definitions */}
+          <div className="space-y-1.5">
+            <span className="text-xs font-medium text-gray-500 uppercase tracking-wider">Columns</span>
+            {tableData.columns.map((col, colIndex) => (
+              <div key={colIndex} className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={col}
+                  onChange={(e) => updateColumnName(colIndex, e.target.value)}
+                  placeholder={`Column ${colIndex + 1}`}
+                  className="flex-1 min-w-0 rounded border border-gray-300 bg-white px-2 py-1.5 text-xs text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => removeColumn(colIndex)}
+                  className="shrink-0 rounded p-1 text-gray-400 hover:bg-red-50 hover:text-red-500"
+                  aria-label="Remove column"
+                >
+                  ✕
+                </button>
+              </div>
+            ))}
+          </div>
+
+          {/* Row data */}
+          {tableData.rows.length > 0 && (
+            <div className="space-y-1.5">
+              <span className="text-xs font-medium text-gray-500 uppercase tracking-wider">Rows</span>
+              {tableData.rows.map((row, rowIndex) => (
+                <div key={rowIndex} className="flex items-start gap-1.5 rounded border border-gray-200 bg-gray-50 p-2">
+                  <div className="flex-1 min-w-0 space-y-1">
+                    {row.map((cell, colIndex) => (
+                      <div key={colIndex} className="flex items-center gap-1.5">
+                        <span className="shrink-0 text-[10px] text-gray-400 w-14 truncate" title={tableData.columns[colIndex] || `Col ${colIndex + 1}`}>
+                          {tableData.columns[colIndex] || `Col ${colIndex + 1}`}
+                        </span>
+                        <input
+                          type="text"
+                          value={cell}
+                          onChange={(e) => updateCell(rowIndex, colIndex, e.target.value)}
+                          placeholder="—"
+                          className="flex-1 min-w-0 rounded border border-gray-200 bg-white px-2 py-1 text-xs text-gray-900 placeholder-gray-300 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removeRow(rowIndex)}
+                    className="shrink-0 mt-0.5 rounded p-0.5 text-gray-400 hover:bg-red-50 hover:text-red-500"
+                    aria-label="Remove row"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Empty state */}
+      {tableData.columns.length === 0 && (
+        <p className="text-xs text-gray-400 italic">No columns defined. Add a column to start building the grid.</p>
+      )}
+
+      {/* Action buttons */}
+      <div className="flex gap-3">
+        <button
+          type="button"
+          onClick={addColumn}
+          className="text-sm text-blue-600 hover:text-blue-700"
+        >
+          + Add column
+        </button>
+        {tableData.columns.length > 0 && (
+          <button
+            type="button"
+            onClick={addRow}
+            className="text-sm text-blue-600 hover:text-blue-700"
+          >
+            + Add row
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ── Connection Auth Section (for source-table / destination nodes) ───────────
 
 function ConnectionAuthSection({
@@ -448,7 +660,23 @@ export function DynamicConfigSidebar() {
         const actionSchema = getNodeConfigSchema((selectedNode.config as Record<string, unknown>).action as string);
         if (actionSchema) return actionSchema;
       }
-      return getNodeConfigSchema(selectedNode.type);
+      // Try direct type lookup first
+      const directSchema = getNodeConfigSchema(selectedNode.type);
+      if (directSchema) return directSchema;
+      // For generic types (e.g. "transform", "logic"), try label-derived kebab-case lookup
+      // e.g. "DataCleansing" → "data-cleansing", "MultiColumnEdit" → "multi-column-edit"
+      if (selectedNode.label) {
+        const kebabLabel = selectedNode.label
+          .replace(/([a-z])([A-Z])/g, "$1-$2")
+          .replace(/\s+/g, "-")
+          .toLowerCase();
+        // Some nodes use a prefixed schema key (e.g. Filter → "prepare-filter")
+        const prefixedSchema = getNodeConfigSchema(`prepare-${kebabLabel}`);
+        if (prefixedSchema) return prefixedSchema;
+        const labelSchema = getNodeConfigSchema(kebabLabel);
+        if (labelSchema) return labelSchema;
+      }
+      return undefined;
     },
     [selectedNode, getNodeConfigSchema],
   );
@@ -677,6 +905,22 @@ export function DynamicConfigSidebar() {
           <ColumnDefinitionListField
             field={field}
             value={value as Array<{ name: string; type: string }>}
+            onChange={(val) => handleFieldChange(field.name, val)}
+          />
+        );
+      case "key-value-list":
+        return (
+          <KeyValueListField
+            field={field}
+            value={value as Array<{ key: string; value: string }>}
+            onChange={(val) => handleFieldChange(field.name, val)}
+          />
+        );
+      case "state-table":
+        return (
+          <StateTableField
+            field={field}
+            value={value as StateTableValue}
             onChange={(val) => handleFieldChange(field.name, val)}
           />
         );
