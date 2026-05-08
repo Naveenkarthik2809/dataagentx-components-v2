@@ -58,12 +58,9 @@ export function PipelineSidebar() {
 
       {/* Branding block */}
       <div className={`border-b border-outline-variant/30 ${collapsed ? "px-2 py-4 flex flex-col items-center" : "px-6 py-6"}`}>
-        <div className={`bg-primary text-on-primary flex items-center justify-center font-headline font-bold ${collapsed ? "w-10 h-10 text-sm" : "w-12 h-12 text-xl mb-4"}`}>
-          PL
-        </div>
         {!collapsed && (
           <>
-            <h2 className="text-lg font-bold font-headline text-on-surface tracking-tight">
+            <h2 className="text-xl font-bold font-headline text-on-surface tracking-tight">
               Pipelines
             </h2>
             <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mt-1">
