@@ -228,6 +228,7 @@ export function ReactFlowCanvas() {
         multiSelectionKeyCode="Shift"
         deleteKeyCode="Delete"
         fitView
+        fitViewOptions={{ maxZoom: 0.8, padding: 0.3 }}
         proOptions={{ hideAttribution: true }}
       >
         {showMinimap && (

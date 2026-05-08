@@ -884,7 +884,7 @@ const dropTableSchema: NodeConfigSchema = {
 };
 
 const beginTransactionSchema: NodeConfigSchema = {
-  nodeType: "begin-transaction",
+  nodeType: "begin",
   label: "Begin Transaction",
   fields: [
     {

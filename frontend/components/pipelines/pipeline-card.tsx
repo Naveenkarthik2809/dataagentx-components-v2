@@ -10,17 +10,24 @@ interface PipelineCardProps {
 }
 
 const statusColorMap: Record<string, string> = {
-  active: "bg-tertiary text-on-primary",
+  active: "bg-green-100 text-green-800 border border-green-300",
   paused: "bg-surface-container-high text-on-surface",
   failed: "bg-error text-on-primary",
-  draft: "bg-surface-container-high text-on-surface",
+  draft: "bg-amber-100 text-amber-800 border border-amber-300",
 };
 
 const statusIconMap: Record<string, string> = {
-  active: "play_circle",
+  active: "check_circle",
   paused: "pause_circle",
   failed: "error",
   draft: "edit_note",
+};
+
+const statusLabelMap: Record<string, string> = {
+  active: "Published",
+  paused: "Paused",
+  failed: "Failed",
+  draft: "Draft",
 };
 
 export function PipelineCard({ pipeline, onOpen, onDelete }: PipelineCardProps) {
@@ -33,7 +40,10 @@ export function PipelineCard({ pipeline, onOpen, onDelete }: PipelineCardProps) 
         <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface tracking-tight truncate flex-1 min-w-0">
           {pipeline.name}
         </h3>
-        <button type="button" onClick={onOpen} className="text-on-surface-variant hover:text-primary p-0.5 shrink-0 transition-colors" aria-label="View">
+        <span className={`px-1.5 py-0.5 font-label text-[9px] font-bold uppercase tracking-wider shrink-0 ${statusColorMap[pipeline.status] ?? ""}`}>
+          {statusLabelMap[pipeline.status] ?? pipeline.status}
+        </span>
+        <button type="button" onClick={onOpen} className="text-on-surface-variant hover:text-primary p-0.5 shrink-0 transition-colors" aria-label="Open pipeline">
           <Icon name="open_in_new" size={14} />
         </button>
       </div>
@@ -41,17 +51,6 @@ export function PipelineCard({ pipeline, onOpen, onDelete }: PipelineCardProps) 
       <p className="font-body text-xs text-on-surface-variant mb-3 flex-1 line-clamp-2">
         {pipeline.description}
       </p>
-
-      <div className="flex items-center justify-between border-t border-outline-variant/15 pt-3 mt-auto">
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant truncate">
-          {pipeline.successRate}% success · {pipeline.avgDuration}
-        </span>
-        <span
-          className={`px-2 py-0.5 font-label text-[10px] font-bold uppercase tracking-wider shrink-0 ${statusColorMap[pipeline.status] ?? ""}`}
-        >
-          {pipeline.status}
-        </span>
-      </div>
     </article>
   );
 }

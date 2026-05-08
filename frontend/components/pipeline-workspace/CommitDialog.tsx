@@ -1,5 +1,12 @@
 "use client";
 
+/**
+ * @deprecated Use PublishSidebar instead. This modal-based commit dialog
+ * has been replaced by the sliding PublishSidebar panel that does not block
+ * interaction with the rest of the workspace.
+ * @see publish-sidebar.tsx
+ */
+
 import { useState } from "react";
 import { useFileSyncStore } from "@/stores/file-sync-store";
 import {

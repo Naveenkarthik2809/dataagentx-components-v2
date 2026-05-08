@@ -7,11 +7,13 @@ import { create } from "zustand";
 import type {
   VirtualFileNode,
   MockCommit,
+  SupportedLanguage,
+  LanguageMap,
 } from "@/lib/pipeline-workspace/file-sync-types";
 import { toFileNameUnique, fromFileName } from "@/lib/pipeline-workspace/file-name-utils";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
-import { parseCode } from "@/lib/pipeline-workspace/config-code-engine";
-import type { TemplateMode } from "@/lib/pipeline-workspace/types";
+import { parseCode, generateCode } from "@/lib/pipeline-workspace/config-code-engine";
+import type { TemplateMode, NodeType, NodeConfig } from "@/lib/pipeline-workspace/types";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -19,6 +21,86 @@ let idCounter = 0;
 
 function genFileId(): string {
   return `file-${++idCounter}`;
+}
+
+/**
+ * Returns a unique name within a list of existing sibling names.
+ * If `name` already exists, appends `_1`, `_2`, etc. until unique.
+ */
+function deduplicateName(name: string, existingNames: string[]): string {
+  if (!existingNames.includes(name)) {
+    return name;
+  }
+  let suffix = 1;
+  while (existingNames.includes(`${name}_${suffix}`)) {
+    suffix++;
+  }
+  return `${name}_${suffix}`;
+}
+
+/**
+ * Finds a node in the file tree by traversing path segments.
+ * Returns the node and its parent (if any).
+ */
+function findNodeByPath(
+  root: VirtualFileNode,
+  path: string
+): { node: VirtualFileNode | undefined; parent: VirtualFileNode | undefined; childIndex: number } {
+  const segments = path.split("/");
+
+  // If path is just the root name
+  if (segments.length === 1 && segments[0] === root.name) {
+    return { node: root, parent: undefined, childIndex: -1 };
+  }
+
+  let current: VirtualFileNode = root;
+  let parent: VirtualFileNode | undefined = undefined;
+  let childIndex = -1;
+
+  // Start from segment 1 since segment 0 is the root name
+  for (let i = 1; i < segments.length; i++) {
+    if (!current.children) {
+      return { node: undefined, parent: undefined, childIndex: -1 };
+    }
+    const idx = current.children.findIndex((child) => child.name === segments[i]);
+    if (idx === -1) {
+      return { node: undefined, parent: undefined, childIndex: -1 };
+    }
+    parent = current;
+    childIndex = idx;
+    current = current.children[idx];
+  }
+
+  return { node: current, parent, childIndex };
+}
+
+/**
+ * Maps a SupportedLanguage to its file extension.
+ */
+function languageToExtension(lang: SupportedLanguage): string {
+  switch (lang) {
+    case "sql": return ".sql";
+    case "python": return ".py";
+    case "yaml": return ".yaml";
+    case "json": return ".json";
+    case "snowsql": return ".snowsql";
+  }
+}
+
+/**
+ * Collects all nodeIds from a file tree node (recursively).
+ */
+function collectNodeIds(node: VirtualFileNode): string[] {
+  const ids: string[] = [];
+  if (node.type === "file" && node.nodeId) {
+    ids.push(node.nodeId);
+  }
+  if (node.children) {
+    for (const child of node.children) {
+      ids.push(...collectNodeIds(child));
+    }
+  }
+  return ids;
 }
 
 // ── Store Interface ─────────────────────────────────────────────────────────
@@ -37,13 +119,19 @@ interface FileSyncActions {
   renamePipelineFolder: (tabId: string, newName: string) => void;
   removePipelineFolder: (tabId: string) => void;
   // Node file actions
-  addNodeFile: (tabId: string, nodeId: string, label: string, templateMode: TemplateMode) => void;
+  addNodeFile: (tabId: string, nodeId: string, label: string, templateMode: TemplateMode, nodeType?: NodeType, config?: NodeConfig) => void;
   removeNodeFile: (tabId: string, nodeId: string) => void;
   renameNodeFile: (tabId: string, nodeId: string, newLabel: string, templateMode: TemplateMode) => void;
-  updateNodeFileContent: (tabId: string, nodeId: string, content: string) => void;
+  updateNodeFileContent: (tabId: string, nodeId: string, content: string, languages?: LanguageMap) => void;
   reorderNodeFiles: (tabId: string, nodeOrder: string[]) => void;
   // README
   updateReadme: (pipelineNames: string[]) => void;
+  // Context menu actions
+  createFolder: (parentPath: string, name: string) => void;
+  createFile: (parentPath: string, name: string) => void;
+  deleteFolder: (path: string) => void;
+  renameItem: (path: string, newName: string) => void;
+  changeFileFormat: (path: string, newFormat: SupportedLanguage) => void;
   // Git staging actions
   stageFile: (path: string) => void;
   stageAll: () => void;
@@ -52,7 +140,7 @@ interface FileSyncActions {
   commit: (message: string) => void;
   push: () => void;
   // Reverse sync (file → canvas)
-  onFileEdit: (filePath: string, content: string) => void;
+  onFileEdit: (filePath: string, content: string, language?: SupportedLanguage) => void;
   onFileDelete: (filePath: string) => void;
   onFileRename: (oldPath: string, newPath: string) => void;
   // Sync lock
@@ -173,7 +261,7 @@ export const useFileSyncStore = create<FileSyncStore>((set, get) => ({
     set({ fileTree: { ...fileTree, children: updatedChildren } });
   },
 
-  addNodeFile: (tabId: string, nodeId: string, label: string, templateMode: TemplateMode) => {
+  addNodeFile: (tabId: string, nodeId: string, label: string, templateMode: TemplateMode, nodeType?: NodeType, config?: NodeConfig) => {
     const { fileTree } = get();
     const updatedChildren = (fileTree.children || []).map((child) => {
       if (child.type === "folder" && child.tabId === tabId) {
@@ -241,15 +329,26 @@ export const useFileSyncStore = create<FileSyncStore>((set, get) => ({
     set({ fileTree: { ...fileTree, children: updatedChildren } });
   },
 
-  updateNodeFileContent: (tabId: string, nodeId: string, content: string) => {
+  updateNodeFileContent: (tabId: string, nodeId: string, content: string, languages?: LanguageMap) => {
     const { fileTree } = get();
+    // If languages map is provided, use the selected language variant as content
+    let resolvedContent = content;
+    if (languages) {
+      const { selectedCodeLanguage } = useWorkspaceStore.getState();
+      resolvedContent = languages[selectedCodeLanguage] ?? content;
+    }
     const updatedChildren = (fileTree.children || []).map((child) => {
       if (child.type === "folder" && child.tabId === tabId) {
         return {
           ...child,
           children: (child.children || []).map((f) => {
             if (f.nodeId === nodeId) {
-              return { ...f, content, fileStatus: "modified" as const };
+              return {
+                ...f,
+                content: resolvedContent,
+                languages: languages ?? f.languages,
+                fileStatus: "modified" as const,
+              };
             }
             return f;
           }),
@@ -315,6 +414,263 @@ export const useFileSyncStore = create<FileSyncStore>((set, get) => ({
     });
 
     set({ fileTree: { ...fileTree, children: updatedChildren } });
+  },
+
+  // ── Context Menu Actions ────────────────────────────────────────────────
+
+  createFolder: (parentPath: string, name: string) => {
+    const { fileTree } = get();
+    const { node: parentNode } = findNodeByPath(fileTree, parentPath);
+
+    if (!parentNode || parentNode.type !== "folder") return;
+
+    const existingNames = (parentNode.children || []).map((c) => c.name);
+    const uniqueName = deduplicateName(name, existingNames);
+
+    const newFolder: VirtualFileNode = {
+      id: genFileId(),
+      name: uniqueName,
+      type: "folder",
+      children: [],
+      fileStatus: "added",
+    };
+
+    // Rebuild tree with the new folder added to the parent
+    const segments = parentPath.split("/");
+
+    function addChildToNode(current: VirtualFileNode, depth: number): VirtualFileNode {
+      const currentSegment = segments[depth];
+      if (current.name !== currentSegment) return current;
+
+      if (depth === segments.length - 1) {
+        // This is the target parent
+        return {
+          ...current,
+          children: [...(current.children || []), newFolder],
+        };
+      }
+
+      if (!current.children) return current;
+      return {
+        ...current,
+        children: current.children.map((child) => addChildToNode(child, depth + 1)),
+      };
+    }
+
+    const updatedTree = addChildToNode(fileTree, 0);
+    set({ fileTree: updatedTree });
+  },
+
+  createFile: (parentPath: string, name: string) => {
+    const { fileTree } = get();
+    const { node: parentNode } = findNodeByPath(fileTree, parentPath);
+
+    if (!parentNode || parentNode.type !== "folder") return;
+
+    const existingNames = (parentNode.children || []).map((c) => c.name);
+    const uniqueName = deduplicateName(name, existingNames);
+
+    // Derive extension from the file name
+    const dotIndex = uniqueName.lastIndexOf(".");
+    const extension = dotIndex !== -1 ? uniqueName.slice(dotIndex) : "";
+
+    const newFile: VirtualFileNode = {
+      id: genFileId(),
+      name: uniqueName,
+      type: "file",
+      content: "",
+      fileStatus: "added",
+      extension,
+    };
+
+    const segments = parentPath.split("/");
+
+    function addChildToNode(current: VirtualFileNode, depth: number): VirtualFileNode {
+      const currentSegment = segments[depth];
+      if (current.name !== currentSegment) return current;
+
+      if (depth === segments.length - 1) {
+        return {
+          ...current,
+          children: [...(current.children || []), newFile],
+        };
+      }
+
+      if (!current.children) return current;
+      return {
+        ...current,
+        children: current.children.map((child) => addChildToNode(child, depth + 1)),
+      };
+    }
+
+    const updatedTree = addChildToNode(fileTree, 0);
+    set({ fileTree: updatedTree });
+  },
+
+  deleteFolder: (path: string) => {
+    const { fileTree, withSyncLock } = get();
+    const { node: targetNode, parent } = findNodeByPath(fileTree, path);
+
+    if (!targetNode || targetNode.type !== "folder" || !parent) return;
+
+    // Collect all nodeIds from files within the folder (recursively)
+    const nodeIds = collectNodeIds(targetNode);
+
+    // Remove linked nodes from workspace store via reverse sync
+    if (nodeIds.length > 0) {
+      withSyncLock(() => {
+        const workspaceStore = useWorkspaceStore.getState();
+        for (const nodeId of nodeIds) {
+          workspaceStore.removeNode(nodeId);
+        }
+      });
+    }
+
+    // Remove the folder from its parent's children
+    const segments = path.split("/");
+    const targetName = segments[segments.length - 1];
+
+    function removeFromParent(current: VirtualFileNode, depth: number): VirtualFileNode {
+      const currentSegment = segments[depth];
+      if (current.name !== currentSegment) return current;
+
+      if (depth === segments.length - 2) {
+        // This is the parent of the target folder
+        return {
+          ...current,
+          children: (current.children || []).filter((child) => child.name !== targetName),
+        };
+      }
+
+      if (!current.children) return current;
+      return {
+        ...current,
+        children: current.children.map((child) => removeFromParent(child, depth + 1)),
+      };
+    }
+
+    const updatedTree = removeFromParent(fileTree, 0);
+    set({ fileTree: updatedTree });
+  },
+
+  renameItem: (path: string, newName: string) => {
+    const { fileTree, withSyncLock } = get();
+    const { node: targetNode, parent } = findNodeByPath(fileTree, path);
+
+    if (!targetNode || !parent) return;
+
+    // Deduplicate name among siblings
+    const existingNames = (parent.children || [])
+      .filter((c) => c.name !== targetNode.name)
+      .map((c) => c.name);
+    const uniqueName = deduplicateName(newName, existingNames);
+
+    // If it's a node-linked file, update the node label via reverse sync
+    if (targetNode.type === "file" && targetNode.nodeId) {
+      const newLabel = fromFileName(uniqueName);
+      withSyncLock(() => {
+        useWorkspaceStore.getState().updateNodeLabel(targetNode.nodeId!, newLabel);
+      });
+    }
+
+    // Update the name in the tree
+    const segments = path.split("/");
+    const oldName = segments[segments.length - 1];
+
+    function renameInTree(current: VirtualFileNode, depth: number): VirtualFileNode {
+      const currentSegment = segments[depth];
+      if (current.name !== currentSegment) return current;
+
+      if (depth === segments.length - 2) {
+        // This is the parent of the target
+        return {
+          ...current,
+          children: (current.children || []).map((child) => {
+            if (child.name === oldName) {
+              const updatedExtension = child.type === "file"
+                ? (uniqueName.lastIndexOf(".") !== -1 ? uniqueName.slice(uniqueName.lastIndexOf(".")) : child.extension)
+                : child.extension;
+              return { ...child, name: uniqueName, extension: updatedExtension, fileStatus: "modified" as const };
+            }
+            return child;
+          }),
+        };
+      }
+
+      if (!current.children) return current;
+      return {
+        ...current,
+        children: current.children.map((child) => renameInTree(child, depth + 1)),
+      };
+    }
+
+    const updatedTree = renameInTree(fileTree, 0);
+    set({ fileTree: updatedTree });
+  },
+
+  changeFileFormat: (path: string, newFormat: SupportedLanguage) => {
+    const { fileTree } = get();
+    const { node: targetNode } = findNodeByPath(fileTree, path);
+
+    if (!targetNode || targetNode.type !== "file") return;
+
+    const newExtension = languageToExtension(newFormat);
+
+    // Derive new file name: replace old extension with new one
+    const oldName = targetNode.name;
+    const dotIndex = oldName.lastIndexOf(".");
+    const baseName = dotIndex !== -1 ? oldName.slice(0, dotIndex) : oldName;
+    const newFileName = `${baseName}${newExtension}`;
+
+    // Regenerate content if the file is linked to a node
+    let newContent = targetNode.content || "";
+    if (targetNode.nodeId) {
+      const workspaceState = useWorkspaceStore.getState();
+      const linkedNode = workspaceState.nodes.find((n) => n.id === targetNode.nodeId);
+      if (linkedNode) {
+        // Map SupportedLanguage to TemplateMode for code generation
+        const templateMode: TemplateMode = newFormat === "python" ? "python" : "sql";
+        const result = generateCode(linkedNode, templateMode);
+        newContent = result.code;
+      }
+    }
+
+    // Update the file in the tree
+    const segments = path.split("/");
+    const targetFileName = segments[segments.length - 1];
+
+    function updateInTree(current: VirtualFileNode, depth: number): VirtualFileNode {
+      const currentSegment = segments[depth];
+      if (current.name !== currentSegment) return current;
+
+      if (depth === segments.length - 2) {
+        // This is the parent of the target file
+        return {
+          ...current,
+          children: (current.children || []).map((child) => {
+            if (child.name === targetFileName) {
+              return {
+                ...child,
+                name: newFileName,
+                extension: newExtension,
+                content: newContent,
+                fileStatus: "modified" as const,
+              };
+            }
+            return child;
+          }),
+        };
+      }
+
+      if (!current.children) return current;
+      return {
+        ...current,
+        children: current.children.map((child) => updateInTree(child, depth + 1)),
+      };
+    }
+
+    const updatedTree = updateInTree(fileTree, 0);
+    set({ fileTree: updatedTree });
   },
 
   stageFile: (path: string) => {
@@ -390,7 +746,7 @@ export const useFileSyncStore = create<FileSyncStore>((set, get) => ({
     set({ commitHistory: updatedCommits });
   },
 
-  onFileEdit: (filePath: string, content: string) => {
+  onFileEdit: (filePath: string, content: string, language?: SupportedLanguage) => {
     const { fileTree, withSyncLock } = get();
 
     // Find the file node by traversing the tree matching path segments
@@ -411,25 +767,47 @@ export const useFileSyncStore = create<FileSyncStore>((set, get) => ({
     const nodeId = current.nodeId;
     const fileName = current.name;
 
-    // Determine template mode from file extension
-    const templateMode: TemplateMode = fileName.endsWith(".py") ? "python" : "sql";
+    // Determine template mode: use provided language, fall back to file extension
+    let templateMode: TemplateMode;
+    if (language === "python") {
+      templateMode = "python";
+    } else if (language === "sql" || language === "snowsql") {
+      templateMode = "sql";
+    } else if (language) {
+      // yaml/json — not parseable back to node config, skip parsing
+      templateMode = "sql"; // fallback, but we won't parse
+    } else {
+      templateMode = fileName.endsWith(".py") ? "python" : "sql";
+    }
 
-    // Parse the content to extract config
-    const { config: parsedConfig } = parseCode(content, templateMode);
+    // Only parse SQL and Python back to node config (YAML/JSON are not round-trippable)
+    const shouldParse = !language || language === "sql" || language === "python" || language === "snowsql";
 
-    // Update the corresponding node's config in workspace store
-    withSyncLock(() => {
-      useWorkspaceStore.getState().updateNodeConfig(nodeId, parsedConfig);
-    });
+    if (shouldParse) {
+      // Parse the content to extract config
+      const { config: parsedConfig, parseErrors } = parseCode(content, templateMode);
 
-    // Also update the file content in the file tree
+      // Only update node config if parsing succeeded
+      if (parseErrors.length === 0 && Object.keys(parsedConfig).length > 0) {
+        withSyncLock(() => {
+          useWorkspaceStore.getState().updateNodeConfig(nodeId, parsedConfig);
+        });
+      }
+    }
+
+    // Update the file content in the file tree (both content and languages map)
     const updatedChildren = (fileTree.children || []).map((child) => {
       if (child.type === "folder" && child.children) {
         return {
           ...child,
           children: child.children.map((f) => {
             if (f.nodeId === nodeId) {
-              return { ...f, content, fileStatus: "modified" as const };
+              const updatedFile: VirtualFileNode = { ...f, content, fileStatus: "modified" as const };
+              // Also update the specific language entry in the languages map
+              if (language && f.languages) {
+                updatedFile.languages = { ...f.languages, [language]: content };
+              }
+              return updatedFile;
             }
             return f;
           }),
@@ -455,26 +833,41 @@ export const useFileSyncStore = create<FileSyncStore>((set, get) => ({
       current = current.children.find((child) => child.name === segments[i]);
     }
 
-    if (!current || current.type !== "file" || !current.nodeId) return;
+    if (!current || current.type !== "file") return;
 
     const nodeId = current.nodeId;
 
-    // Remove the corresponding node from workspace store
-    withSyncLock(() => {
-      useWorkspaceStore.getState().removeNode(nodeId);
-    });
+    // Remove the corresponding node from workspace store via reverse sync
+    if (nodeId) {
+      withSyncLock(() => {
+        useWorkspaceStore.getState().removeNode(nodeId);
+      });
+    }
 
-    // Remove the file from the file tree
-    const updatedChildren = (fileTree.children || []).map((child) => {
-      if (child.type === "folder" && child.children) {
+    // Remove the file from the file tree at any depth using path-based traversal
+    const targetFileName = segments[segments.length - 1];
+
+    function removeFileFromTree(node: VirtualFileNode, depth: number): VirtualFileNode {
+      const currentSegment = segments[depth];
+      if (node.name !== currentSegment) return node;
+
+      if (depth === segments.length - 2) {
+        // This is the parent of the target file — remove the file from children
         return {
-          ...child,
-          children: child.children.filter((f) => f.nodeId !== nodeId),
+          ...node,
+          children: (node.children || []).filter((child) => child.name !== targetFileName),
         };
       }
-      return child;
-    });
-    set({ fileTree: { ...fileTree, children: updatedChildren } });
+
+      if (!node.children) return node;
+      return {
+        ...node,
+        children: node.children.map((child) => removeFileFromTree(child, depth + 1)),
+      };
+    }
+
+    const updatedTree = removeFileFromTree(fileTree, 0);
+    set({ fileTree: updatedTree });
   },
 
   onFileRename: (oldPath: string, newPath: string) => {
@@ -501,35 +894,56 @@ export const useFileSyncStore = create<FileSyncStore>((set, get) => ({
     const newFileName = newSegments[newSegments.length - 1];
     const newLabel = fromFileName(newFileName);
 
-    // Update the node label in workspace store
+    // Update the node label in workspace store via reverse sync
     withSyncLock(() => {
       useWorkspaceStore.getState().updateNodeLabel(nodeId, newLabel);
     });
 
-    // Update the file name in the file tree
-    const newExtension = newFileName.endsWith(".py") ? ".py" : ".sql";
-    const updatedChildren = (fileTree.children || []).map((child) => {
-      if (child.type === "folder" && child.children) {
+    // Update the file name in the file tree at any depth using path-based traversal
+    const oldFileName = segments[segments.length - 1];
+    const dotIndex = newFileName.lastIndexOf(".");
+    const newExtension = dotIndex !== -1 ? newFileName.slice(dotIndex) : ".sql";
+
+    function renameInTree(node: VirtualFileNode, depth: number): VirtualFileNode {
+      const currentSegment = segments[depth];
+      if (node.name !== currentSegment) return node;
+
+      if (depth === segments.length - 2) {
+        // This is the parent of the target file — rename the file in children
         return {
-          ...child,
-          children: child.children.map((f) => {
-            if (f.nodeId === nodeId) {
-              return { ...f, name: newFileName, extension: newExtension, fileStatus: "modified" as const };
+          ...node,
+          children: (node.children || []).map((child) => {
+            if (child.name === oldFileName && child.nodeId === nodeId) {
+              return { ...child, name: newFileName, extension: newExtension, fileStatus: "modified" as const };
             }
-            return f;
+            return child;
           }),
         };
       }
-      return child;
-    });
-    set({ fileTree: { ...fileTree, children: updatedChildren } });
+
+      if (!node.children) return node;
+      return {
+        ...node,
+        children: node.children.map((child) => renameInTree(child, depth + 1)),
+      };
+    }
+
+    const updatedTree = renameInTree(fileTree, 0);
+    set({ fileTree: updatedTree });
   },
 
   withSyncLock: (fn: () => void) => {
     set({ syncLock: true });
+    // Safety timeout: force-reset syncLock after 5 seconds if stuck
+    const timeoutId = setTimeout(() => {
+      if (get().syncLock) {
+        set({ syncLock: false });
+      }
+    }, 5000);
     try {
       fn();
     } finally {
+      clearTimeout(timeoutId);
       set({ syncLock: false });
     }
   },

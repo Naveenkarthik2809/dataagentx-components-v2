@@ -19,12 +19,12 @@ export function toFileName(label: string, templateMode: TemplateMode): string {
 
 /**
  * Reverses the file name derivation:
- * - Removes the `.sql` or `.py` extension
+ * - Removes supported extensions (.sql, .py, .yaml, .json, .snowsql)
  * - Replaces hyphens with spaces
  * - Title-cases each word
  */
 export function fromFileName(fileName: string): string {
-  const withoutExt = fileName.replace(/\.(sql|py)$/, "");
+  const withoutExt = fileName.replace(/\.(sql|py|yaml|json|snowsql)$/, "");
   return withoutExt
     .replace(/-/g, " ")
     .replace(/\b\w/g, (c) => c.toUpperCase());

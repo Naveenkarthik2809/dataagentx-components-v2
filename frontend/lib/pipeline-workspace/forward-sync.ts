@@ -10,6 +10,7 @@
 import { useWorkspaceStore } from "./workspace-store";
 import { useFileSyncStore } from "@/stores/file-sync-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
+import { generateAllLanguages } from "./config-code-engine";
 import type { CanvasNode, TemplateMode } from "./types";
 
 /**
@@ -109,6 +110,7 @@ export function initForwardSync(): () => void {
     for (const node of currentNodes) {
       const prevNode = prevMap.get(node.id);
       if (!prevNode) continue; // Already handled as added
+      if (node.type === "start") continue; // Start nodes produce no files
 
       if (prevNode.label !== node.label) {
         labelChanges.push({ nodeId: node.id, newLabel: node.label });
@@ -132,7 +134,11 @@ export function initForwardSync(): () => void {
 
         // Process added nodes
         for (const node of addedNodes) {
-          fileSyncState.addNodeFile(tabId, node.id, node.label, templateMode);
+          if (node.type === "start") continue;
+          const languages = generateAllLanguages(node);
+          const selectedCodeLanguage = useWorkspaceStore.getState().selectedCodeLanguage;
+          fileSyncState.addNodeFile(tabId, node.id, node.label, templateMode, node.type, node.config);
+          fileSyncState.updateNodeFileContent(tabId, node.id, languages[selectedCodeLanguage], languages);
         }
 
         // Process removed nodes
@@ -146,8 +152,12 @@ export function initForwardSync(): () => void {
         }
 
         // Process config changes
-        for (const { nodeId, content } of configChanges) {
-          fileSyncState.updateNodeFileContent(tabId, nodeId, content);
+        for (const { nodeId } of configChanges) {
+          const node = currentNodes.find((n) => n.id === nodeId);
+          if (!node) continue;
+          const languages = generateAllLanguages(node);
+          const selectedCodeLanguage = useWorkspaceStore.getState().selectedCodeLanguage;
+          fileSyncState.updateNodeFileContent(tabId, nodeId, languages[selectedCodeLanguage], languages);
         }
       });
     }
