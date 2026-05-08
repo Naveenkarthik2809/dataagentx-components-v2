@@ -1,5 +1,5 @@
 {
-  "source_table": "version: 2\n\nsources:\n  - name: {{schema}}\n    schema: {{schema}}\n    tables:\n      - name: {{table_name}}\n        description: \"Source table\"",
+  "source_table": "version: 2\n\nsources:\n  - name: {{connector}}\n    description: \"{{connector_label}} source\"\n    schema: {{schema}}\n    tables:\n      - name: {{table_name}}",
   "dedup": "version: 2\n\nmodels:\n  - name: {{label_snake}}\n    config:\n      materialized: table\n    description: \"Deduplication\"\n    meta:\n      transform_type: deduplication\n      key_columns:\n        {{key_columns_yaml}}\n      keep_rule: {{keep_rule}}",
   "typecast": "version: 2\n\nmodels:\n  - name: {{label_snake}}\n    config:\n      materialized: table\n    description: \"Type casting\"\n    meta:\n      transform_type: typecast\n      cast_rules:\n        {{typecast_rules_yaml}}",
   "null": "version: 2\n\nmodels:\n  - name: {{label_snake}}\n    config:\n      materialized: table\n    description: \"Null handling\"\n    meta:\n      rules:\n        {{null_rules_yaml}}",

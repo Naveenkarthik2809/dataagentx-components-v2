@@ -177,8 +177,10 @@ function getTemplateKey(node: CanvasNode): string {
     case "domain-model":
       return "domain_model";
     case "source":
-    case "source-table":
-      return "source_table";
+    case "source-table": {
+      const connector = (config.connector as string) || "generic";
+      return `source_${connector.toLowerCase().replace(/\s+/g, "_")}`;
+    }
     default:
       return "custom";
   }
@@ -207,10 +209,21 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
     schema: config.schema || "public",
     schema_sql: config.schema || "public",
     schema_py: config.schema || "public",
-    table_name: config.table || "unnamed_table",
-    table_name_sql: config.table || "unnamed_table",
-    table_name_py: config.table || "unnamed_table",
+    table_name: config.table || label.toLowerCase().replace(/\s+/g, "_"),
+    table_name_sql: config.table || label.toLowerCase().replace(/\s+/g, "_"),
+    table_name_py: config.table || label.toLowerCase().replace(/\s+/g, "_"),
+    connector: config.connector || "generic",
+    connector_label: label,
   };
+
+  // Source connector-specific placeholders
+  placeholders.bucket_name = (tc.bucket as string) || "my-bucket";
+  placeholders.file_path = (tc.path as string) || (tc.filePath as string) || "data/input.csv";
+  placeholders.container_name = (tc.container as string) || "my-container";
+  placeholders.sftp_host = (tc.host as string) || "sftp.example.com";
+  placeholders.kafka_topic = (tc.topic as string) || "pipeline-events";
+  placeholders.kinesis_stream = (tc.stream as string) || "my-stream";
+  placeholders.api_endpoint = (tc.endpoint as string) || (tc.url as string) || "https://api.example.com/data";
 
   // All columns
   const columns = config.columns || [];
@@ -634,11 +647,14 @@ export function generateFromTemplates(node: CanvasNode): LanguageMap {
   const templateKey = getTemplateKey(node);
   const placeholders = buildPlaceholders(node);
 
-  const sqlTemplate = (sqlTemplates as Record<string, string>)[templateKey] || "";
-  const pythonTemplate = (pythonTemplates as Record<string, string>)[templateKey] || "";
-  const yamlTemplate = (yamlTemplates as Record<string, string>)[templateKey] || "";
-  const jsonTemplate = (jsonTemplates as Record<string, string>)[templateKey] || "";
-  const snowsqlTemplate = (snowsqlTemplates as Record<string, string>)[templateKey] || "";
+  // Try exact template key first, then fall back to generic "source_table" for source nodes
+  const fallbackKey = (node.type === "source-table" || node.type === "source") ? "source_table" : "custom";
+
+  const sqlTemplate = (sqlTemplates as Record<string, string>)[templateKey] || (sqlTemplates as Record<string, string>)[fallbackKey] || "";
+  const pythonTemplate = (pythonTemplates as Record<string, string>)[templateKey] || (pythonTemplates as Record<string, string>)[fallbackKey] || "";
+  const yamlTemplate = (yamlTemplates as Record<string, string>)[templateKey] || (yamlTemplates as Record<string, string>)[fallbackKey] || "";
+  const jsonTemplate = (jsonTemplates as Record<string, string>)[templateKey] || (jsonTemplates as Record<string, string>)[fallbackKey] || "";
+  const snowsqlTemplate = (snowsqlTemplates as Record<string, string>)[templateKey] || (snowsqlTemplates as Record<string, string>)[fallbackKey] || "";
 
   return {
     sql: sqlTemplate ? interpolate(sqlTemplate, placeholders) : `-- No template for: ${node.type}`,

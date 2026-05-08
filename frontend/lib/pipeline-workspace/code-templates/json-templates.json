@@ -1,5 +1,5 @@
 {
-  "source_table": "{\n  \"source\": {\n    \"schema\": \"{{schema}}\",\n    \"table\": \"{{table_name}}\"\n  }\n}",
+  "source_table": "{\n  \"source\": {\n    \"connector\": \"{{connector}}\",\n    \"label\": \"{{connector_label}}\",\n    \"schema\": \"{{schema}}\",\n    \"table\": \"{{table_name}}\"\n  }\n}",
   "dedup": "{\n  \"transform\": {\n    \"type\": \"deduplication\",\n    \"config\": {\n      \"key_columns\": [{{key_columns_json}}],\n      \"keep_rule\": \"{{keep_rule}}\"\n    }\n  }\n}",
   "typecast": "{\n  \"transform\": {\n    \"type\": \"typecast\",\n    \"config\": {\n      \"cast_rules\": [{{typecast_rules_json}}]\n    }\n  }\n}",
   "null": "{\n  \"transform\": {\n    \"type\": \"null_handling\",\n    \"config\": {\n      \"rules\": [{{null_rules_json}}]\n    }\n  }\n}",
