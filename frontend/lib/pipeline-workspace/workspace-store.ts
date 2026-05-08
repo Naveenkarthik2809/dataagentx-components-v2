@@ -553,7 +553,19 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
 
   // ── Actions ─────────────────────────────────────────────────────────────
 
-  setPipelineName: (name) => set({ pipelineName: name, isDraft: true }),
+  setPipelineName: (name) => {
+    set({ pipelineName: name, isDraft: true });
+    // Sync name to the pipeline builder store's pipelines list
+    const builderState = usePipelineBuilderStore.getState();
+    const currentId = builderState.currentPipelineId;
+    if (currentId) {
+      usePipelineBuilderStore.setState({
+        pipelines: builderState.pipelines.map((p) =>
+          p.id === currentId ? { ...p, name } : p
+        ),
+      });
+    }
+  },
   setTemplateMode: (mode) => set({ templateMode: mode }),
   setEnvironment: (env) => set({ environment: env }),
   setBranch: (branch) => set({ branch }),
@@ -1040,7 +1052,21 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
 
   saveDraft: () => set({ isDraft: true }),
   publishDraft: () => set({ isDraft: false }),
-  setIsDraft: (isDraft) => set({ isDraft }),
+  setIsDraft: (isDraft) => {
+    set({ isDraft });
+    // When publishing (isDraft = false), update pipeline status to ACTIVE in builder store
+    if (!isDraft) {
+      const builderState = usePipelineBuilderStore.getState();
+      const currentId = builderState.currentPipelineId;
+      if (currentId) {
+        usePipelineBuilderStore.setState({
+          pipelines: builderState.pipelines.map((p) =>
+            p.id === currentId ? { ...p, status: "ACTIVE" as const } : p
+          ),
+        });
+      }
+    }
+  },
 
   // ── Runtime Environment ───────────────────────────────────────────────────
 

@@ -14,6 +14,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Icon } from "@/components/ui/icon";
 import { useUrlState } from "@/hooks/use-url-state";
 import { usePipelineListingStore } from "@/stores/pipeline-listing-store";
+import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import type { Pipeline } from "@/lib/mock/generators/pipelines";
 
 const statusMap: Record<string, StatusType> = {
@@ -49,8 +50,11 @@ export default function PipelinesDashboardPage() {
   const [view, setView] = useState<ViewMode>("grid");
   const [deleteTarget, setDeleteTarget] = useState<Pipeline | null>(null);
   const router = useRouter();
-  const allPipelines = usePipelineListingStore((s) => s.pipelines);
+  const listingPipelines = usePipelineListingStore((s) => s.pipelines);
+  const getAllPipelines = usePipelineListingStore((s) => s.getAllPipelines);
   const removePipeline = usePipelineListingStore((s) => s.removePipeline);
+  const builderPipelines = usePipelineBuilderStore((s) => s.pipelines);
+  const allPipelines = useMemo(() => getAllPipelines(), [listingPipelines, builderPipelines, getAllPipelines]);
 
   const filteredAndSorted = useMemo(() => {
     let result = [...allPipelines];
@@ -105,6 +109,8 @@ export default function PipelinesDashboardPage() {
   );
 
   const handleOpen = (pipeline: Pipeline) => {
+    // Open the pipeline in the builder
+    usePipelineBuilderStore.getState().openPipeline(pipeline.id);
     router.push("/pipelines/builder");
   };
 
@@ -211,7 +217,10 @@ export default function PipelinesDashboardPage() {
         cancelLabel="Cancel"
         variant="danger"
         onConfirm={() => {
-          if (deleteTarget) removePipeline(deleteTarget.id);
+          if (deleteTarget) {
+            removePipeline(deleteTarget.id);
+            usePipelineBuilderStore.getState().deletePipeline(deleteTarget.id);
+          }
           setDeleteTarget(null);
         }}
         onCancel={() => setDeleteTarget(null)}

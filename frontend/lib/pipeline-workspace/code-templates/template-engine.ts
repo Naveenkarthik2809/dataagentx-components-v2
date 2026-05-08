@@ -191,8 +191,13 @@ function getTemplateKey(node: CanvasNode): string {
  * All placeholders are resolved to strings.
  */
 function buildPlaceholders(node: CanvasNode): Record<string, string> {
-  const { config, label } = node;
-  const tc = config.transformConfig || {};
+  const { config, label, type } = node;
+  // For "transform" nodes, sub-config is nested under config.transformConfig.
+  // For all other node types (transform-pipeline, join, filter, aggregate, logic, rules, etc.),
+  // fields are stored flat on config directly.
+  const tc: Record<string, unknown> = type === "transform" && config.transformConfig
+    ? config.transformConfig
+    : (config as unknown as Record<string, unknown>);
   const labelSnake = label.toLowerCase().replace(/\s+/g, "_").replace(/[^a-z0-9_]/g, "");
 
   const placeholders: Record<string, string> = {
@@ -317,18 +322,26 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.join_condition_sql = `l.${leftKey} = r.${rightKey}`;
 
   // Aggregate placeholders
-  const groupBy = (tc.groupBy as string[]) || ["category"];
-  const aggregations = (tc.aggregations as Array<{ column: string; function: string }>) || [{ column: "amount", function: "SUM" }];
+  const groupBy = (tc.groupBy as string[]) || (typeof tc.groupBy === "string" && tc.groupBy ? [tc.groupBy as string] : []);
+  // Support both nested aggregations array and flat aggregateFunction/aggregateColumn fields
+  const aggFunc = (tc.aggregateFunction as string) || "";
+  const aggCol = (tc.aggregateColumn as string) || "";
+  const aggAlias = (tc.alias as string) || "";
+  const aggregations = (tc.aggregations as Array<{ column: string; function: string }>) ||
+    (aggFunc && aggCol ? [{ column: aggCol, function: aggFunc.toUpperCase() }] : [{ column: "amount", function: "SUM" }]);
   const aggSelectParts = [
     ...groupBy,
-    ...aggregations.map((a) => `${a.function}(${a.column}) AS ${a.function.toLowerCase()}_${a.column}`),
+    ...aggregations.map((a) => {
+      const alias = aggAlias || `${a.function.toLowerCase()}_${a.column}`;
+      return `${a.function}(${a.column}) AS ${alias}`;
+    }),
   ];
   placeholders.aggregate_select_sql = aggSelectParts.join(",\n  ");
   placeholders.aggregate_group_by_sql = groupBy.length > 0 ? `GROUP BY ${groupBy.join(", ")}` : "";
   placeholders.group_by_columns_py = groupBy.map((c) => `"${c}"`).join(", ");
   placeholders.group_by_json = groupBy.map((c) => `"${c}"`).join(", ");
   placeholders.group_by_yaml = groupBy.map((c) => `- ${c}`).join("\n        ");
-  placeholders.aggregate_metrics_py = aggregations.map((a) => `("${a.function.toLowerCase()}", "${a.column}", "${a.function.toLowerCase()}_${a.column}")`).join(", ");
+  placeholders.aggregate_metrics_py = aggregations.map((a) => `("${a.function.toLowerCase()}", "${a.column}", "${aggAlias || `${a.function.toLowerCase()}_${a.column}`}")`).join(", ");
   placeholders.aggregate_metrics_json = aggregations.map((a) => `{"function": "${a.function}", "column": "${a.column}"}`).join(", ");
   placeholders.aggregate_metrics_yaml = aggregations.map((a) => `- function: ${a.function}\n          column: ${a.column}`).join("\n        ");
 
@@ -392,7 +405,7 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.merge_insert_yaml = `- ${mergeKey}`;
 
   // Logic placeholders
-  const logicCondition = (tc.condition as string) || "1=1";
+  const logicCondition = (tc.expression as string) || (tc.condition as string) || "1=1";
   placeholders.logic_condition = logicCondition;
   placeholders.logic_condition_sql = logicCondition;
   placeholders.logic_condition_py = logicCondition;
@@ -400,14 +413,17 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.false_branch = "stop";
 
   // Rules placeholders
-  placeholders.rules_case_sql = "CASE WHEN amount > 1000 THEN 'high' ELSE 'low' END AS risk_level";
-  placeholders.rules_body_py = `df["risk_level"] = df["amount"].apply(lambda x: "high" if x > 1000 else "low")`;
-  placeholders.rules_json = `{"name": "risk_classification", "condition": "amount > 1000", "action": "set_high"}`;
-  placeholders.rules_yaml = `- name: risk_classification\n          condition: \"amount > 1000\"\n          action: set_high`;
+  const ruleSet = (tc.ruleSet as string) || "custom";
+  const failAction = (tc.failAction as string) || "flag";
+  const customExpr = (tc.customExpression as string) || "amount > 1000";
+  placeholders.rules_case_sql = `CASE WHEN ${customExpr} THEN '${failAction}' ELSE 'pass' END AS rule_result`;
+  placeholders.rules_body_py = `df["rule_result"] = df.apply(lambda row: "${failAction}" if ${customExpr.replace(/(\w+)/g, 'row["$1"]').replace(/row\["(\d+)"\]/g, '$1')} else "pass", axis=1)`;
+  placeholders.rules_json = `{"name": "${ruleSet}", "condition": "${customExpr}", "fail_action": "${failAction}"}`;
+  placeholders.rules_yaml = `- name: ${ruleSet}\n          condition: "${customExpr}"\n          fail_action: ${failAction}`;
 
   // Import placeholders
-  const importSource = (config as Record<string, unknown>).sourcePath as string || "s3://bucket/data/";
-  const fileFormat = (config as Record<string, unknown>).fileFormat as string || "csv";
+  const importSource = (tc.path as string) || (tc.sourcePath as string) || "s3://bucket/data/";
+  const fileFormat = (tc.source as string) || (tc.fileFormat as string) || "csv";
   placeholders.import_source = importSource;
   placeholders.import_source_sql = importSource;
   placeholders.import_source_py = importSource;
