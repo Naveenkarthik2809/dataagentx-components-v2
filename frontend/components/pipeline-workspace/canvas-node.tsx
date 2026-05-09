@@ -5,16 +5,15 @@ import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import type { CanvasNode as CanvasNodeType, TransformSubtype, NodeMode } from "@/lib/pipeline-workspace/types";
 
-const nodeTypeStyles: Record<string, { border: string; icon: string }> = {
-  "source": { border: "border-l-4 border-primary", icon: "database" },
-  "source-table": { border: "border-l-4 border-primary", icon: "table_chart" },
-  "transform": { border: "border-l-4 border-tertiary", icon: "transform" },
-  "model": { border: "border-l-4 border-secondary", icon: "table_chart" },
-  "virtual-object": { border: "border-l-4 border-on-surface-variant", icon: "layers" },
-  "test": { border: "border-l-4 border-error", icon: "bug_report" },
-  "snapshot": { border: "border-l-4 border-outline", icon: "photo_camera" },
-  "exposure": { border: "border-l-4 border-tertiary-container", icon: "visibility" },
-};
+// ── Shape + color config per node type ──────────────────────────────────────
+
+interface ShapeConfig {
+  icon: string;
+  gradient: string;
+  clipPath?: string;
+  borderRadius?: string;
+  typeLabel: string;
+}
 
 const transformIcons: Partial<Record<TransformSubtype, string>> = {
   "deduplication": "filter_list",
@@ -28,6 +27,35 @@ const transformIcons: Partial<Record<TransformSubtype, string>> = {
   "aggregate": "functions",
   "custom-expression": "code",
 };
+
+function getShapeConfig(node: CanvasNodeType): ShapeConfig {
+  switch (node.type) {
+    case "source":
+      return { icon: "database", gradient: "linear-gradient(135deg, #42a5f5, #1e88e5)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Source" };
+    case "source-table":
+      return { icon: "table_chart", gradient: "linear-gradient(135deg, #42a5f5, #1e88e5)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Source Table" };
+    case "transform":
+      return { icon: node.config.transformType ? (transformIcons[node.config.transformType] ?? "transform") : "transform", gradient: "linear-gradient(135deg, #26c6da, #00897b)", borderRadius: "14px", typeLabel: node.config.transformType?.replace(/-/g, " ") ?? "Transform" };
+    case "model":
+      return { icon: "table_chart", gradient: "linear-gradient(135deg, #7c4dff, #536dfe)", borderRadius: "50%", typeLabel: "Target" };
+    case "virtual-object":
+      return { icon: "layers", gradient: "linear-gradient(135deg, #ffb74d, #f57c00)", clipPath: "polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)", typeLabel: "Virtual Object" };
+    case "test":
+      return { icon: "bug_report", gradient: "linear-gradient(135deg, #ef5350, #c62828)", clipPath: "polygon(30% 0%, 70% 0%, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0% 70%, 0% 30%)", typeLabel: "Test" };
+    case "snapshot":
+      return { icon: "photo_camera", gradient: "linear-gradient(135deg, #90a4ae, #546e7a)", borderRadius: "24px", typeLabel: "Snapshot" };
+    case "exposure":
+      return { icon: "visibility", gradient: "linear-gradient(135deg, #f48fb1, #e91e63)", clipPath: "polygon(0 0, 75% 0, 100% 50%, 75% 100%, 0 100%, 25% 50%)", typeLabel: "Exposure" };
+    case "semantic-model":
+      return { icon: "hub", gradient: "linear-gradient(135deg, #b388ff, #7c4dff)", clipPath: "polygon(10% 0%, 90% 0%, 100% 50%, 90% 100%, 10% 100%, 0% 50%)", typeLabel: "Semantic Model" };
+    case "domain-model":
+      return { icon: "account_tree", gradient: "linear-gradient(135deg, #4db6ac, #00695c)", clipPath: "polygon(50% 0%, 100% 38%, 82% 100%, 18% 100%, 0% 38%)", typeLabel: "Domain Model" };
+    default:
+      return { icon: "transform", gradient: "linear-gradient(135deg, #26c6da, #00897b)", borderRadius: "14px", typeLabel: "Node" };
+  }
+}
+
+// ── Component ───────────────────────────────────────────────────────────────
 
 interface CanvasNodeProps {
   node: CanvasNodeType;
@@ -44,10 +72,7 @@ export function CanvasNodeComponent({ node, zoom }: CanvasNodeProps) {
 
   const dragRef = useRef<{ startX: number; startY: number; nodeX: number; nodeY: number } | null>(null);
 
-  const style = nodeTypeStyles[node.type] ?? nodeTypeStyles["transform"];
-  const icon = node.type === "transform" && node.config.transformType
-    ? transformIcons[node.config.transformType] ?? "transform"
-    : style.icon;
+  const shape = getShapeConfig(node);
 
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
@@ -107,15 +132,9 @@ export function CanvasNodeComponent({ node, zoom }: CanvasNodeProps) {
     endConnecting();
   }, [connectingFrom, node.id, addConnection, endConnecting]);
 
-  const subtypeLabel = node.type === "transform" && node.config.transformType
-    ? node.config.transformType.replace(/-/g, " ")
-    : node.type === "virtual-object" ? "virtual object"
-    : node.type === "model" ? "target table"
-    : node.type.replace(/-/g, " ");
-
-  // Connector visibility based on nodeMode (fallback to type-based defaults)
+  // Connector visibility based on nodeMode
   const nodeMode: NodeMode = node.config.nodeMode
-    ?? (node.type === "source" || node.type === "source-table" ? "output-only"
+    ?? (node.type === "start" ? "output-only"
       : node.type === "model" ? "input-only"
       : "input-output");
   const showLeftConnector = nodeMode === "input-only" || nodeMode === "input-output";
@@ -126,52 +145,80 @@ export function CanvasNodeComponent({ node, zoom }: CanvasNodeProps) {
       className={`absolute group select-none ${node.selected ? "z-20" : "z-10"}`}
       style={{ left: node.position.x, top: node.position.y, width: node.width }}
     >
-      {/* Left connector */}
-      {showLeftConnector && (
-        <div
-          className="absolute -left-2 top-1/2 -translate-y-1/2 w-4 h-4 bg-surface-container-highest border-2 border-outline-variant hover:border-primary hover:bg-primary-container cursor-crosshair transition-colors z-30"
-          style={{ borderRadius: "50%" }}
-          onMouseDown={(e) => handleConnectorMouseDown(e, "left")}
-          onMouseUp={handleConnectorMouseUp}
-          role="button"
-          aria-label={`Connect to ${node.label} input`}
-          tabIndex={-1}
-        />
-      )}
-
       {/* Node body */}
       <button
         type="button"
         onMouseDown={handleMouseDown}
         onClick={handleClick}
         onDoubleClick={handleDoubleClick}
-        className={`w-full bg-surface-container-lowest shadow-brutalist p-3 cursor-move transition-all hover:-translate-y-0.5 hover:translate-x-0.5 ${style.border} ${
-          node.selected ? "ring-2 ring-primary ring-offset-1 ring-offset-surface" : ""
-        }`}
+        className="w-full flex flex-col items-center cursor-move"
       >
-        <div className="flex items-center gap-2">
-          <Icon name={icon} size={16} className="text-on-surface-variant shrink-0" />
-          <span className="font-headline text-[length:var(--text-title-sm)] text-on-surface truncate text-left">
-            {node.label}
-          </span>
+        {/* Label */}
+        <span className="font-headline text-[length:var(--text-label-sm)] text-on-surface truncate max-w-full text-center mb-1">
+          {node.label}
+        </span>
+
+        {/* Card with shape */}
+        <div
+          className={`relative flex items-center justify-center transition-all ${
+            node.selected ? "ring-2 ring-primary ring-offset-1 ring-offset-surface" : ""
+          }`}
+          style={{
+            width: 96,
+            height: 96,
+            borderRadius: 12,
+            border: node.selected ? "2px solid var(--color-primary)" : "2px solid var(--color-outline-variant)",
+            background: "var(--color-surface-container-lowest)",
+          }}
+        >
+          {/* Left connector */}
+          {showLeftConnector && (
+            <div
+              className="absolute -left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 bg-surface-container-highest border-2 border-outline-variant hover:border-primary hover:bg-primary-container cursor-crosshair transition-colors z-30"
+              style={{ borderRadius: "50%" }}
+              onMouseDown={(e) => handleConnectorMouseDown(e, "left")}
+              onMouseUp={handleConnectorMouseUp}
+              role="button"
+              aria-label={`Connect to ${node.label} input`}
+              tabIndex={-1}
+            />
+          )}
+
+          {/* Colored shape with icon */}
+          <div
+            style={{
+              width: 60,
+              height: 60,
+              background: shape.gradient,
+              clipPath: shape.clipPath,
+              borderRadius: shape.borderRadius,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Icon name={shape.icon} size={26} className="text-white" />
+          </div>
+
+          {/* Right connector */}
+          {showRightConnector && (
+            <div
+              className="absolute -right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 bg-surface-container-highest border-2 border-outline-variant hover:border-primary hover:bg-primary-container cursor-crosshair transition-colors z-30"
+              style={{ borderRadius: "50%" }}
+              onMouseDown={(e) => handleConnectorMouseDown(e, "right")}
+              onMouseUp={handleConnectorMouseUp}
+              role="button"
+              aria-label={`Connect from ${node.label} output`}
+              tabIndex={-1}
+            />
+          )}
         </div>
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block text-left">
-          {subtypeLabel}
+
+        {/* Type label */}
+        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mt-1">
+          {shape.typeLabel}
         </span>
       </button>
-
-      {/* Right connector */}
-      {showRightConnector && (
-        <div
-          className="absolute -right-2 top-1/2 -translate-y-1/2 w-4 h-4 bg-surface-container-highest border-2 border-outline-variant hover:border-primary hover:bg-primary-container cursor-crosshair transition-colors z-30"
-          style={{ borderRadius: "50%" }}
-          onMouseDown={(e) => handleConnectorMouseDown(e, "right")}
-          onMouseUp={handleConnectorMouseUp}
-          role="button"
-          aria-label={`Connect from ${node.label} output`}
-          tabIndex={-1}
-        />
-      )}
 
       {/* Delete button on hover */}
       <button

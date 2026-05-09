@@ -4,7 +4,6 @@ import { useCallback } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
 import { toast } from "sonner";
 
 const workspaceSchema = z.object({
@@ -62,12 +61,6 @@ export default function WorkspaceSetupPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <BreadcrumbNav />
-
-      <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface mb-8">
-        Workspace Setup
-      </h1>
-
       <form onSubmit={handleSubmit(onSubmit)} className="max-w-xl flex flex-col gap-6">
         {/* Name */}
         <FieldGroup label="Workspace Name" error={errors.name?.message} fieldId="workspace-name">

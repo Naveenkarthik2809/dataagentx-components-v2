@@ -124,9 +124,9 @@ export const defaultNodes: CanvasNode[] = [
     id: "node-src-users",
     type: "source-table",
     label: "users",
-    position: { x: 80, y: 120 },
+    position: { x: 60, y: 60 },
     width: 180,
-    height: 56,
+    height: 48,
     selected: false,
     config: {
       database: "production_db",
@@ -139,9 +139,9 @@ export const defaultNodes: CanvasNode[] = [
     id: "node-src-orders",
     type: "source-table",
     label: "orders",
-    position: { x: 80, y: 260 },
+    position: { x: 60, y: 160 },
     width: 180,
-    height: 56,
+    height: 48,
     selected: false,
     config: {
       database: "production_db",
@@ -154,9 +154,9 @@ export const defaultNodes: CanvasNode[] = [
     id: "node-dedup",
     type: "transform",
     label: "Deduplicate Users",
-    position: { x: 360, y: 120 },
-    width: 200,
-    height: 56,
+    position: { x: 320, y: 60 },
+    width: 180,
+    height: 48,
     selected: false,
     config: {
       transformType: "deduplication",
@@ -167,9 +167,9 @@ export const defaultNodes: CanvasNode[] = [
     id: "node-null",
     type: "transform",
     label: "Handle Nulls",
-    position: { x: 360, y: 260 },
-    width: 200,
-    height: 56,
+    position: { x: 320, y: 160 },
+    width: 180,
+    height: 48,
     selected: false,
     config: {
       transformType: "null-handling",
@@ -180,9 +180,9 @@ export const defaultNodes: CanvasNode[] = [
     id: "node-join",
     type: "transform",
     label: "Join Users & Orders",
-    position: { x: 660, y: 180 },
-    width: 210,
-    height: 56,
+    position: { x: 580, y: 110 },
+    width: 180,
+    height: 48,
     selected: false,
     config: {
       transformType: "join",
@@ -193,9 +193,9 @@ export const defaultNodes: CanvasNode[] = [
     id: "node-pii",
     type: "transform",
     label: "Mask PII",
-    position: { x: 960, y: 180 },
+    position: { x: 840, y: 110 },
     width: 180,
-    height: 56,
+    height: 48,
     selected: false,
     config: {
       transformType: "pii-masking",
@@ -206,9 +206,9 @@ export const defaultNodes: CanvasNode[] = [
     id: "node-dest",
     type: "model",
     label: "dim_customers",
-    position: { x: 1240, y: 180 },
-    width: 190,
-    height: 56,
+    position: { x: 1100, y: 110 },
+    width: 180,
+    height: 48,
     selected: false,
     config: {
       materialization: "table",
@@ -344,3 +344,5 @@ joined_data AS (
 )
 
 SELECT * FROM joined_data;`;
+
+

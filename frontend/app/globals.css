@@ -1,6 +1,15 @@
 @import "tailwindcss";
 @config "../tailwind.config.ts";
 
+/* ── Scrollbar-none utility ── */
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
 /* ============================================================
    DataAgentX — Stitch Brutalist Design System Tokens
    Alabaster (light) :root + Obsidian (dark) .dark overrides
@@ -12,7 +21,7 @@
   --sidenav-collapsed-width: 4rem;
   --topbar-height: 4rem;
   --copilot-width: 20rem;
-  --content-padding: 3rem;
+  --content-padding: 15px;
 
   /* ---- Alabaster color tokens ---- */
   --color-surface: #F8F9FA;
@@ -40,14 +49,17 @@
   --color-on-error-container: #93000A;
   --color-secondary: #4D5A9B;
   --color-secondary-container: #ABB7FF;
+  --color-on-secondary-container: #1B2678;
   --color-tertiary: #8B2D00;
   --color-tertiary-container: #B33D00;
+  --color-on-tertiary-container: #FFDBC9;
   --color-inverse-surface: #2E3132;
   --color-inverse-on-surface: #F0F1F2;
   --color-inverse-primary: #B9C3FF;
 
   /* ---- Shadow tokens — Alabaster ---- */
   --shadow-brutalist: 8px 8px 0px 0px rgba(196, 197, 216, 0.4);
+  --shadow-brutalist-soft: 4px 4px 0px 0px rgba(196, 197, 216, 0.25);
   --shadow-brutalist-left: -8px 0px 0px 0px rgba(196, 197, 216, 0.2);
   --shadow-ambient: none;
   --shadow-error: 8px 8px 0px 0px #FFDAD6;
@@ -96,6 +108,7 @@
 
   /* ---- Shadow tokens — Obsidian ---- */
   --shadow-brutalist: 0px 0px 40px 0px rgba(228, 225, 230, 0.04);
+  --shadow-brutalist-soft: 0px 0px 20px 0px rgba(228, 225, 230, 0.02);
   --shadow-brutalist-left: -4px 0px 20px 0px rgba(228, 225, 230, 0.04);
   --shadow-ambient: 0px 0px 40px 0px rgba(228, 225, 230, 0.04);
   --shadow-error: 0px 0px 20px 0px rgba(186, 26, 26, 0.3);
@@ -111,10 +124,18 @@
 .canvas-dot-grid {
   background-image: radial-gradient(
     circle,
-    var(--color-outline-variant) 1px,
-    transparent 1px
+    var(--color-outline) 2px,
+    transparent 2px
   );
   background-size: 24px 24px;
+}
+
+.dark .canvas-dot-grid {
+  background-image: radial-gradient(
+    circle,
+    var(--color-outline) 2px,
+    transparent 2px
+  );
 }
 
 /* ============================================================
@@ -137,6 +158,11 @@ body {
   font-family: var(--font-body);
   background-color: var(--color-surface);
   color: var(--color-on-surface);
+}
+
+/* ---- Page heading weight — matches Stitch design spec ---- */
+h1 {
+  font-weight: 900;
 }
 
 ::selection {

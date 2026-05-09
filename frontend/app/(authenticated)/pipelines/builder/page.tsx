@@ -1,59 +1,279 @@
 "use client";
 
+import { useState, useEffect } from "react";
+import { ReactFlowProvider } from "@xyflow/react";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
+import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
+import { useAgentChatStore } from "@/stores/agent-chat-store";
+import { useSidebarCollapseStore } from "@/stores/sidebar-collapse-store";
 import { WorkspaceTopBar } from "@/components/pipeline-workspace/workspace-topbar";
-import { PipelineCanvas } from "@/components/pipeline-workspace/pipeline-canvas";
+import { PipelineTabBar } from "@/components/pipeline-workspace/pipeline-tab-bar";
+import { AddNodeSidebar } from "@/components/pipeline-workspace/add-node-sidebar";
+import { ReactFlowCanvas } from "@/components/pipeline-workspace/react-flow-canvas";
+import { ContextMenu } from "@/components/pipeline-workspace/context-menu";
 import { InspectorPanel } from "@/components/pipeline-workspace/inspector-panel";
 import { FileTreeView } from "@/components/pipeline-workspace/file-tree-view";
 import { PipelineRunner } from "@/components/pipeline-workspace/pipeline-runner";
-import { SourceSelectorModal } from "@/components/pipeline-workspace/source-selector-modal";
-import { TransformSelectorModal } from "@/components/pipeline-workspace/transform-selector-modal";
-import { TargetSelectorModal } from "@/components/pipeline-workspace/target-selector-modal";
 import { DestinationSelector } from "@/components/pipeline-workspace/destination-selector";
 import { ColumnMapper } from "@/components/pipeline-workspace/column-mapper";
 import { OnboardingOverlay } from "@/components/pipeline-workspace/onboarding-overlay";
+import { NodeSidebar } from "@/components/pipeline-workspace/node-sidebar";
+import { PipelineOnboarding } from "@/components/pipelines/pipeline-onboarding";
+import { AgentChatSidebar } from "@/components/pipeline-workspace/agent-chat-sidebar";
+import { ResizablePanel } from "@/components/pipeline-workspace/resizable-panel";
+import { DynamicConfigSidebar } from "@/components/pipeline-workspace/dynamic-config-sidebar";
+import { NodeRunDrawer } from "@/components/pipeline-workspace/node-run-drawer";
+import { PublishSidebar } from "@/components/pipeline-workspace/publish-sidebar";
+import { PANEL_CONSTRAINTS } from "@/lib/pipeline-workspace/types";
+import { Icon } from "@/components/ui/icon";
+import { useFileSyncStore } from "@/stores/file-sync-store";
+import { initForwardSync } from "@/lib/pipeline-workspace/forward-sync";
+
+/**
+ * Pipeline Builder Page — Shows onboarding template picker first,
+ * then transitions to the full workspace builder.
+ */
+export default function PipelineBuilderPage() {
+  const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
+  const [showOnboarding, setShowOnboarding] = useState(!currentPipelineId);
+  const setCollapsed = useSidebarCollapseStore((s) => s.setCollapsed);
+
+  // Auto-collapse the pipeline sidebar when entering the builder (needs max canvas space)
+  useEffect(() => {
+    setCollapsed("pipelines", true);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleTemplateSelect = (templateId: string, runtime: string) => {
+    const name =
+      templateId === "elt-standard"
+        ? "New ELT Pipeline"
+        : "New Streaming Pipeline";
+    usePipelineBuilderStore.getState().createPipeline({
+      project: "Healthcare Analytics",
+      name,
+      type: templateId === "elt-standard" ? "ELT" : "Streaming",
+      version: "1.0",
+      environment: "DEV",
+      runtime: runtime === "databricks" ? "databricks" : runtime === "snowflake" ? "snowflake" : "dataagentx",
+    });
+    setShowOnboarding(false);
+  };
+
+  const handleBlank = (runtime: string) => {
+    usePipelineBuilderStore.getState().createPipeline({
+      project: "Healthcare Analytics",
+      name: "Untitled Pipeline",
+      type: "ELT",
+      version: "1.0",
+      environment: "DEV",
+      runtime: runtime === "databricks" ? "databricks" : runtime === "snowflake" ? "snowflake" : "dataagentx",
+    });
+    setShowOnboarding(false);
+  };
+
+  if (showOnboarding && !currentPipelineId) {
+    return <PipelineOnboarding onSelect={handleTemplateSelect} onBlank={handleBlank} />;
+  }
+
+  return <PipelineWorkspacePage />;
+}
 
 /**
  * Pipeline Workspace — Full-page visual ETL builder.
  *
- * Layout:
- *   WorkspaceTopBar (pipeline name, view toggle, env/branch, run/publish)
- *   └─ Node-type bar (Source, Transform, Model, Test, Snapshot, + Browse)
- *   Main area (Canvas or File Tree + Inspector)
- *   PipelineRunner (bottom split-pane: Task Status sidebar + Live Logs / Payload)
+ * Layout: TopBar → TabBar → [Chat | Canvas + AddNodeSidebar | ConfigSidebar | NodeSidebar | Inspector] → Runner
+ * Config Sidebar shows when a node is selected. Add Node Sidebar overlays from the left.
  */
-export default function PipelineWorkspacePage() {
-  const { viewMode, inspectorOpen } = useWorkspaceStore();
+function PipelineWorkspacePage() {
+  const { viewMode, inspectorOpen, sidebarOpen, contextMenu, configSidebarOpen, panelSizes, setPanelSize, publishSidebarOpen, setPublishSidebarOpen } = useWorkspaceStore();
+  const agentChatOpen = useAgentChatStore((s) => s.isOpen);
+  const [saveIndicator, setSaveIndicator] = useState(false);
+
+  // Initialize file sync store and forward sync at page level (not just in FileTreeView)
+  useEffect(() => {
+    const { fileTree, initializeProject } = useFileSyncStore.getState();
+    const pipelineName = useWorkspaceStore.getState().pipelineName;
+    if (fileTree.name === "") {
+      initializeProject(pipelineName || "My Pipeline Project");
+      const { tabs } = usePipelineBuilderStore.getState();
+      const fsState = useFileSyncStore.getState();
+      const wsState = useWorkspaceStore.getState();
+      for (const tab of tabs) {
+        fsState.addPipelineFolder(tab.id, tab.label);
+      }
+      const activeTab = tabs.find((t) => t.isActive);
+      if (activeTab) {
+        for (const node of wsState.nodes) {
+          if (node.type === "start") continue;
+          useFileSyncStore.getState().addNodeFile(activeTab.id, node.id, node.label, wsState.templateMode || "sql");
+        }
+      }
+      useFileSyncStore.getState().updateReadme(tabs.map((t) => t.label));
+    }
+  }, []);
+
+  // Initialize forward sync (canvas → file tree) at page level
+  useEffect(() => {
+    const unsubscribe = initForwardSync();
+    return unsubscribe;
+  }, []);
+
+  // Auto-save workspace state to pipeline builder store (debounced 300ms)
+  useEffect(() => {
+    let timeoutId: NodeJS.Timeout | null = null;
+
+    const unsubscribe = useWorkspaceStore.subscribe((state) => {
+      if (timeoutId) clearTimeout(timeoutId);
+      timeoutId = setTimeout(() => {
+        const currentPipelineId = usePipelineBuilderStore.getState().currentPipelineId;
+        if (!currentPipelineId) return;
+
+        usePipelineBuilderStore.setState((s) => ({
+          pipelineCanvasMap: {
+            ...s.pipelineCanvasMap,
+            [currentPipelineId]: { nodes: state.nodes, connections: state.connections },
+          },
+          pipelines: s.pipelines.map((p) =>
+            p.id === currentPipelineId
+              ? { ...p, nodeCount: state.nodes.length, connectionCount: state.connections.length, lastUpdated: "Just now" }
+              : p,
+          ),
+        }));
+
+        // Show "Saved" indicator briefly
+        setSaveIndicator(true);
+        setTimeout(() => setSaveIndicator(false), 2000);
+      }, 300);
+    });
+
+    return () => {
+      unsubscribe();
+      if (timeoutId) clearTimeout(timeoutId);
+    };
+  }, []);
 
   return (
-    <div
-      className="flex flex-col overflow-hidden"
-      style={{
-        marginLeft: "calc(-1 * var(--content-padding))",
-        marginRight: "calc(-1 * var(--content-padding))",
-        marginBottom: "calc(-1 * var(--content-padding))",
-        height: "calc(100vh - var(--topbar-height))",
-      }}
-    >
-      {/* Workspace TopBar + Node-type bar */}
-      <WorkspaceTopBar />
+    <ReactFlowProvider>
+      <div
+        className="flex flex-col overflow-hidden"
+        style={{
+          marginLeft: "calc(-1 * var(--content-padding))",
+          marginRight: "calc(-1 * var(--content-padding))",
+          marginBottom: "calc(-1 * var(--content-padding))",
+          height: "calc(100vh - var(--topbar-height))",
+        }}
+      >
+        <WorkspaceTopBar />
+        {saveIndicator && (
+          <div className="absolute top-2 right-4 z-50 px-2 py-1 text-xs text-on-surface-variant bg-surface-container rounded shadow-sm animate-in fade-in duration-200">
+            ✓ Saved
+          </div>
+        )}
+        <PipelineTabBar />
+        <div className="flex flex-1 overflow-hidden relative">
+          {/* D.Ai Sidebar — left side */}
+          {agentChatOpen && (
+            <ResizablePanel
+              direction="horizontal"
+              minSize={PANEL_CONSTRAINTS.aiChat.min}
+              maxSize={PANEL_CONSTRAINTS.aiChat.max}
+              currentSize={panelSizes.aiChatWidth}
+              topOffset={0}
+              onResize={(size) => setPanelSize('aiChatWidth', size)}
+              handlePosition="end"
+              className="shrink-0 border-r border-outline-variant"
+            >
+              <AgentChatSidebar />
+            </ResizablePanel>
+          )}
 
-      {/* Main content area */}
-      <div className="flex-1 flex overflow-hidden min-h-0">
-        {viewMode === "canvas" ? <PipelineCanvas /> : <FileTreeView />}
-        {inspectorOpen && <InspectorPanel />}
+          {/* Canvas area — fills remaining center space */}
+          <div className="flex-1 flex flex-col overflow-hidden min-w-[400px] relative">
+            {viewMode === "canvas" ? (
+              <ReactFlowCanvas />
+            ) : (
+              <FileTreeView />
+            )}
+
+            {/* Floating canvas action buttons — only in canvas mode */}
+            {viewMode === "canvas" && (
+            <div className="absolute top-3 left-3 z-30 flex items-center gap-1.5">
+              {/* Floating Agent button — only when chat is closed */}
+              {!agentChatOpen && (
+                <button
+                  type="button"
+                  onClick={() => useAgentChatStore.getState().toggleChat()}
+                  className="w-10 h-10 flex items-center justify-center bg-primary text-on-primary shadow-brutalist hover:opacity-90 transition-opacity"
+                  title="Agent"
+                  aria-label="Open D.Ai"
+                >
+                  <Icon name="smart_toy" size={20} />
+                </button>
+              )}
+
+              {/* Add Node button — same size as agent button */}
+              <button
+                type="button"
+                onClick={() => useWorkspaceStore.getState().toggleAddNodeSidebar()}
+                className="w-10 h-10 flex items-center justify-center border border-outline-variant bg-surface-container-lowest/90 shadow-brutalist hover:bg-surface-container-high transition-colors"
+                aria-label="Add node"
+                title="Add node"
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <line x1="12" y1="5" x2="12" y2="19" />
+                  <line x1="5" y1="12" x2="19" y2="12" />
+                </svg>
+              </button>
+            </div>
+            )}
+
+            {/* Add Node Sidebar — absolutely positioned, overlays the canvas from left */}
+            <AddNodeSidebar />
+          </div>
+
+          {/* Right Panel — mutually exclusive: Config Sidebar OR NodeSidebar OR Inspector */}
+          {configSidebarOpen && !sidebarOpen && !inspectorOpen && (
+            <ResizablePanel
+              direction="horizontal"
+              minSize={PANEL_CONSTRAINTS.configSidebar.min}
+              maxSize={PANEL_CONSTRAINTS.configSidebar.max}
+              currentSize={panelSizes.configSidebarWidth}
+              topOffset={0}
+              onResize={(size) => setPanelSize('configSidebarWidth', size)}
+              handlePosition="start"
+              className="shrink-0 border-l border-outline-variant bg-surface-container-lowest"
+            >
+              <DynamicConfigSidebar />
+            </ResizablePanel>
+          )}
+          {sidebarOpen && !configSidebarOpen && <NodeSidebar />}
+          {inspectorOpen && !sidebarOpen && !configSidebarOpen && <InspectorPanel />}
+        </div>
+        <PipelineRunner />
+        <NodeRunDrawer />
+        <DestinationSelector />
+        <ColumnMapper />
+        <OnboardingOverlay />
+
+        {/* Context menu — rendered when right-click triggers it */}
+        {contextMenu && <ContextMenu />}
+
+        {/* Publish Sidebar — sliding right panel driven by publishSidebarOpen state */}
+        <PublishSidebar
+          isOpen={publishSidebarOpen}
+          onClose={() => setPublishSidebarOpen(false)}
+        />
       </div>
-
-      {/* Pipeline Runner (bottom split-pane) */}
-      <PipelineRunner />
-
-      {/* Modals */}
-      <SourceSelectorModal />
-      <TransformSelectorModal />
-      <TargetSelectorModal />
-      <DestinationSelector />
-      <ColumnMapper />
-      <OnboardingOverlay />
-    </div>
+    </ReactFlowProvider>
   );
 }

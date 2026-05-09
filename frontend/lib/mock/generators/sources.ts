@@ -12,7 +12,7 @@ export interface Source {
   owner: string;
 }
 
-const connectors = ["PostgreSQL", "MySQL", "Snowflake", "BigQuery", "S3", "Kafka", "MongoDB", "Redshift", "Salesforce", "HubSpot"];
+const connectors = ["PostgreSQL", "MySQL", "Snowflake", "Google BigQuery", "Amazon S3", "Apache Kafka", "MongoDB", "Amazon Redshift", "Salesforce", "HubSpot"];
 const statuses: Source["status"][] = ["healthy", "healthy", "healthy", "syncing", "failed", "paused"];
 const owners = ["alice@dataagentx.io", "bob@dataagentx.io", "carol@dataagentx.io", "dave@dataagentx.io"];
 

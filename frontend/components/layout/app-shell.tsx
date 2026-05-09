@@ -1,11 +1,17 @@
 "use client";
 
-import { createContext, useContext, useCallback, useEffect, useState } from "react";
+import { createContext, useContext, useCallback, useEffect, useMemo, useState } from "react";
 import { SideNav } from "@/components/layout/side-nav";
 import { TopBar } from "@/components/layout/top-bar";
 import { AICopilotDrawer } from "@/components/layout/ai-copilot-drawer";
+import { ProjectNavigatorDrawer } from "@/components/project-navigator/project-navigator-drawer";
+import { useProjectNavigatorStore } from "@/stores/project-navigator-store";
+import { useCreateProjectStore } from "@/stores/create-project-store";
+import { CreateProjectSidebar } from "@/components/projects/create-project-sidebar";
 import { SkipNav } from "@/components/ui/skip-nav";
 import { getStorageItem, setStorageItem } from "@/lib/storage";
+import { useSidebarCollapseStore } from "@/stores/sidebar-collapse-store";
+import { usePathname } from "next/navigation";
 import { z } from "zod";
 
 const COPILOT_STORAGE_KEY = "dataagentx-copilot-collapsed";
@@ -26,11 +32,15 @@ export const useCopilotState = () => useContext(CopilotContext);
 type SideNavContextType = {
   collapsed: boolean;
   toggle: () => void;
+  hidden: boolean;
+  setHidden: (hidden: boolean) => void;
 };
 
 const SideNavContext = createContext<SideNavContextType>({
   collapsed: false,
   toggle: () => {},
+  hidden: false,
+  setHidden: () => {},
 });
 
 export const useSideNavState = () => useContext(SideNavContext);
@@ -49,6 +59,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 
   const [sideNavCollapsed, setSideNavCollapsed] = useState(false);
+  const [sideNavHidden, setSideNavHidden] = useState(false);
 
   // Sync with localStorage / mobile after first mount to avoid hydration mismatch
   useEffect(() => {
@@ -59,8 +70,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const navigatorIsOpen = useProjectNavigatorStore((s) => s.isOpen);
+  const createProjectIsOpen = useCreateProjectStore((s) => s.isOpen);
+
+  // Mutual exclusivity: when Project Navigator opens, collapse the Copilot and close Create Project sidebar
+  useEffect(() => {
+    if (navigatorIsOpen) {
+      setCopilotCollapsed(true);
+      useCreateProjectStore.getState().close();
+    }
+  }, [navigatorIsOpen]);
+
+  // Mutual exclusivity: when Create Project sidebar opens, collapse the Copilot and close Navigator
+  useEffect(() => {
+    if (createProjectIsOpen) {
+      setCopilotCollapsed(true);
+      useProjectNavigatorStore.getState().close();
+    }
+  }, [createProjectIsOpen]);
+
   const toggleCopilot = useCallback(() => {
-    setCopilotCollapsed((prev) => !prev);
+    setCopilotCollapsed((prev) => {
+      const willOpen = prev; // prev is collapsed, so if true we're opening
+      if (willOpen) {
+        useProjectNavigatorStore.getState().close();
+        useCreateProjectStore.getState().close();
+      }
+      return !prev;
+    });
   }, []);
 
   const toggleSideNav = useCallback(() => {
@@ -71,21 +108,39 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const rightOffset = copilotCollapsed ? "3rem" : "var(--copilot-width)";
-  const leftOffset = sideNavCollapsed
-    ? "var(--sidenav-collapsed-width)"
-    : "var(--sidenav-width)";
+  const rightOffset = copilotCollapsed && !navigatorIsOpen && !createProjectIsOpen ? "3rem" : "var(--copilot-width)";
+  const pathname = usePathname();
+  const activeSidebarSection = pathname.startsWith("/pipelines")
+    ? "pipelines"
+    : pathname.startsWith("/models/domain-models")
+      ? "domain-models"
+      : pathname.startsWith("/models/semantic")
+        ? "semantic"
+        : null;
+  const sidebarCollapsed = useSidebarCollapseStore((s) =>
+    activeSidebarSection ? s.isCollapsed(activeSidebarSection) : false,
+  );
+  const leftOffset = sideNavHidden
+    ? (sidebarCollapsed ? "56px" : "var(--sidenav-width)")
+    : sideNavCollapsed
+      ? "var(--sidenav-collapsed-width)"
+      : "var(--sidenav-width)";
+
+  const sideNavContextValue = useMemo(
+    () => ({ collapsed: sideNavCollapsed, toggle: toggleSideNav, hidden: sideNavHidden, setHidden: setSideNavHidden }),
+    [sideNavCollapsed, toggleSideNav, sideNavHidden],
+  );
 
   return (
     <SideNavContext.Provider
-      value={{ collapsed: sideNavCollapsed, toggle: toggleSideNav }}
+      value={sideNavContextValue}
     >
       <CopilotContext.Provider
         value={{ collapsed: copilotCollapsed, toggle: toggleCopilot }}
       >
         <div className="h-screen overflow-hidden bg-surface">
           <SkipNav />
-          <SideNav />
+          {!sideNavHidden && <SideNav />}
           <TopBar />
           <main
             id="main-content"
@@ -95,6 +150,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {children}
           </main>
           <AICopilotDrawer />
+          <ProjectNavigatorDrawer />
+          <CreateProjectSidebar />
         </div>
       </CopilotContext.Provider>
     </SideNavContext.Provider>

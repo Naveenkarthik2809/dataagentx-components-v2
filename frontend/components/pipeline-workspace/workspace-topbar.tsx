@@ -2,39 +2,27 @@
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
+import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
-import type { ViewMode, EnvironmentType, NodeType } from "@/lib/pipeline-workspace/types";
-
-const envOptions: { value: EnvironmentType; label: string; icon: string }[] = [
-  { value: "development", label: "Dev", icon: "code" },
-  { value: "staging", label: "Staging", icon: "science" },
-  { value: "production", label: "Prod", icon: "rocket_launch" },
-];
-
-/** Node-type toolbar items — clicking opens the respective modal / adds a node */
-const nodeTypeItems: { type: NodeType; icon: string; label: string; defaultLabel: string }[] = [
-  { type: "source-table", icon: "database", label: "Source", defaultLabel: "New Source" },
-  { type: "transform", icon: "transform", label: "Transform", defaultLabel: "New Transform" },
-  { type: "exposure", icon: "cloud_upload", label: "Target", defaultLabel: "New Target" },
-  { type: "model", icon: "view_in_ar", label: "Model", defaultLabel: "New Model" },
-  { type: "test", icon: "bug_report", label: "Test", defaultLabel: "New Test" },
-  { type: "snapshot", icon: "photo_camera", label: "Snapshot", defaultLabel: "New Snapshot" },
-];
+import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
+import { RUNTIME_CONFIGS } from "@/lib/pipeline-workspace/types";
 
 export function WorkspaceTopBar() {
-  const {
-    pipelineName, setPipelineName, isDraft,
-    viewMode, setViewMode,
-    environment,
-    branch,
-    selectedNodeIds,
-    startExecution,
-    setSourceModalOpen,
-    setTransformModalOpen,
-    setTargetModalOpen,
-    addNode, nodes,
-  } = useWorkspaceStore();
+  const router = useRouter();
+
+  // Individual selectors for minimal re-renders
+  const pipelineName = useWorkspaceStore((s) => s.pipelineName);
+  const setPipelineName = useWorkspaceStore((s) => s.setPipelineName);
+  const isDraft = useWorkspaceStore((s) => s.isDraft);
+  const branch = useWorkspaceStore((s) => s.branch);
+  const selectedNodeIds = useWorkspaceStore((s) => s.selectedNodeIds);
+  const startExecution = useWorkspaceStore((s) => s.startExecution);
+  const setSidebarTab = useWorkspaceStore((s) => s.setSidebarTab);
+  const sidebarOpen = useWorkspaceStore((s) => s.sidebarOpen);
+  const sidebarTab = useWorkspaceStore((s) => s.sidebarTab);
+  const runtimeEnvironment = useWorkspaceStore((s) => s.runtimeEnvironment);
+  const setPublishSidebarOpen = useWorkspaceStore((s) => s.setPublishSidebarOpen);
 
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(pipelineName);
@@ -58,57 +46,35 @@ export function WorkspaceTopBar() {
   );
 
   const handleNameSubmit = () => {
-    if (editValue.trim()) setPipelineName(editValue.trim());
+    if (editValue.trim()) {
+      setPipelineName(editValue.trim());
+    }
     setEditing(false);
   };
-
-  /** When a node-type button is clicked, open the appropriate modal or show coming soon */
-  const handleNodeTypeClick = useCallback((type: NodeType, defaultLabel: string) => {
-    if (type === "source-table") {
-      setSourceModalOpen(true);
-      return;
-    }
-    if (type === "transform") {
-      setTransformModalOpen(true);
-      return;
-    }
-    if (type === "exposure") {
-      setTargetModalOpen(true);
-      return;
-    }
-    // model, test, snapshot — coming soon
-    showComingSoon(defaultLabel.replace("New ", ""));
-  }, [setSourceModalOpen, setTransformModalOpen, setTargetModalOpen, showComingSoon]);
 
   const selectedCount = selectedNodeIds.size;
 
   return (
     <div className="shrink-0">
       {/* ── Row 1: Main topbar ──────────────────────────────────────────── */}
-      <div className="h-12 flex items-center justify-between px-4 border-b border-outline-variant bg-surface-container-lowest">
+      <div className="h-11 md:h-12 lg:h-14 flex items-center justify-between px-2 md:px-4 lg:px-6 border-b border-outline-variant bg-surface-container-lowest">
         {/* Left section */}
-        <div className="flex items-center gap-4">
-          {/* View toggle */}
-          <div className="flex border border-outline-variant">
-            {(["canvas", "file-tree"] as ViewMode[]).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => setViewMode(mode)}
-                className={`flex items-center gap-1 px-2.5 py-1 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
-                  viewMode === mode
-                    ? "bg-primary text-on-primary"
-                    : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high"
-                }`}
-              >
-                <Icon name={mode === "canvas" ? "account_tree" : "folder_open"} size={14} />
-                {mode === "canvas" ? "Graph" : "Files"}
-              </button>
-            ))}
-          </div>
+        <div className="flex items-center gap-2 md:gap-3 lg:gap-4 min-w-0">
+          {/* Back to Pipelines */}
+          <button
+            type="button"
+            onClick={() => {
+              router.push("/pipelines/dashboard");
+              usePipelineBuilderStore.getState().closePipeline();
+            }}
+            className="p-1 md:p-1.5 text-on-surface-variant hover:text-primary transition-colors shrink-0"
+            aria-label="Back to Pipelines"
+          >
+            <Icon name="arrow_back" size={18} />
+          </button>
 
           {/* Pipeline name */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             {editing ? (
               <input
                 ref={inputRef}
@@ -116,44 +82,65 @@ export function WorkspaceTopBar() {
                 onChange={(e) => setEditValue(e.target.value)}
                 onBlur={handleNameSubmit}
                 onKeyDown={(e) => { if (e.key === "Enter") handleNameSubmit(); if (e.key === "Escape") setEditing(false); }}
-                className="bg-transparent border-b-2 border-primary px-1 py-0.5 font-headline text-[length:var(--text-title-md)] text-on-surface outline-none w-64"
+                className="bg-transparent border-b-2 border-primary px-1 py-0.5 font-headline text-sm md:text-[length:var(--text-title-md)] text-on-surface outline-none w-40 md:w-64"
               />
             ) : (
               <button
                 type="button"
                 onClick={() => { setEditValue(pipelineName); setEditing(true); }}
-                className="font-headline text-[length:var(--text-title-md)] text-on-surface hover:text-primary transition-colors"
+                className="group flex items-center gap-1.5 font-headline text-sm md:text-[length:var(--text-title-md)] text-on-surface hover:text-primary transition-colors truncate max-w-[120px] md:max-w-none border-b border-dashed border-transparent hover:border-on-surface-variant"
+                title="Click to rename"
               >
                 {pipelineName}
+                <Icon name="edit" size={14} className="opacity-0 group-hover:opacity-60 transition-opacity shrink-0" />
               </button>
             )}
             {isDraft && (
-              <span className="px-1.5 py-0.5 bg-tertiary-container text-on-surface font-label text-[length:var(--text-label-sm)] uppercase tracking-widest">
+              <span className="px-1.5 py-0.5 bg-secondary-container text-on-secondary-container font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest shrink-0">
                 Draft
+              </span>
+            )}
+            {!isDraft && (
+              <span className="px-1.5 py-0.5 bg-tertiary-container text-on-tertiary-container font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest shrink-0">
+                Active
               </span>
             )}
           </div>
         </div>
 
         {/* Right section */}
-        <div className="flex items-center gap-3">
-          {/* Environment selector — disabled */}
+        <div className="flex items-center gap-1.5 md:gap-2 lg:gap-3 shrink-0">
+          {/* Schemas button */}
+          <button
+            type="button"
+            onClick={() => setSidebarTab("schemas")}
+            className={`flex items-center gap-1 md:gap-1.5 px-1.5 py-0.5 md:px-2.5 md:py-1 lg:px-3 lg:py-1.5 border font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+              sidebarOpen && sidebarTab === "schemas"
+                ? "border-primary bg-primary/10 text-primary"
+                : "border-outline-variant text-on-surface-variant hover:text-on-surface hover:border-primary"
+            }`}
+          >
+            <Icon name="storage" size={14} />
+            <span className="hidden md:inline">Schemas</span>
+          </button>
+
+          {/* Runtime Environment — locked after initial selection */}
           <div className="relative">
-            <button
-              type="button"
-              className="flex items-center gap-1.5 px-2.5 py-1 border border-outline-variant font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant/50 cursor-not-allowed"
+            <div
+              className="flex items-center gap-1 md:gap-1.5 px-1.5 py-0.5 md:px-2.5 md:py-1 lg:px-3 lg:py-1.5 border border-outline-variant font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant/60 cursor-not-allowed"
+              title="Runtime is locked — set during pipeline creation"
             >
-              <Icon name={envOptions.find((e) => e.value === environment)?.icon ?? "code"} size={14} />
-              {envOptions.find((e) => e.value === environment)?.label}
-              <Icon name="expand_more" size={14} />
-            </button>
+              <Icon name={RUNTIME_CONFIGS[runtimeEnvironment].icon} size={14} />
+              <span className="hidden md:inline">{RUNTIME_CONFIGS[runtimeEnvironment].label}</span>
+              <Icon name="lock" size={12} className="ml-0.5 opacity-50" />
+            </div>
           </div>
 
           {/* Branch selector — disabled */}
-          <div className="relative">
+          <div className="relative hidden md:block">
             <button
               type="button"
-              className="flex items-center gap-1.5 px-2.5 py-1 border border-outline-variant font-label text-[length:var(--text-label-sm)] tracking-widest text-on-surface-variant/50 cursor-not-allowed"
+              className="flex items-center gap-1.5 px-2.5 py-1 lg:px-3 lg:py-1.5 border border-outline-variant font-label text-[length:var(--text-label-sm)] tracking-widest text-on-surface-variant/50 cursor-not-allowed"
             >
               <Icon name="fork_right" size={14} />
               {branch}
@@ -165,17 +152,17 @@ export function WorkspaceTopBar() {
           <button
             type="button"
             onClick={() => startExecution("dry-run")}
-            className="flex items-center gap-1.5 px-3 py-1.5 border border-outline-variant font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-on-surface hover:border-primary transition-colors"
+            className="flex items-center gap-1 md:gap-1.5 px-2 py-1 md:px-3 md:py-1.5 lg:px-4 lg:py-2 border border-outline-variant font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-on-surface hover:border-primary transition-colors"
           >
             <Icon name="science" size={14} />
-            Dry Run
+            <span className="hidden sm:inline">Dry Run</span>
           </button>
 
           {/* Run */}
           <button
             type="button"
             onClick={() => startExecution("run")}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
+            className="flex items-center gap-1 md:gap-1.5 px-2 py-1 md:px-3 md:py-1.5 lg:px-4 lg:py-2 bg-primary text-on-primary font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
           >
             <Icon name="play_arrow" size={14} />
             Run{selectedCount > 0 ? ` (${selectedCount})` : ""}
@@ -184,47 +171,13 @@ export function WorkspaceTopBar() {
           {/* Publish */}
           <button
             type="button"
-            onClick={() => showComingSoon("Publish")}
-            className="flex items-center gap-1.5 px-3 py-1.5 border border-primary text-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-primary hover:text-on-primary transition-colors"
+            onClick={() => setPublishSidebarOpen(true)}
+            className="flex items-center gap-1 md:gap-1.5 px-2 py-1 md:px-3 md:py-1.5 lg:px-4 lg:py-2 border border-primary text-primary font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-primary hover:text-on-primary transition-colors"
           >
             <Icon name="cloud_upload" size={14} />
-            Publish
+            <span className="hidden sm:inline">Publish</span>
           </button>
         </div>
-      </div>
-
-      {/* ── Row 2: Node-type toolbar ───────────────────────────────────── */}
-      <div className="h-10 flex items-center gap-2 px-4 border-b border-outline-variant bg-surface-container-low">
-        {nodeTypeItems.map((item) => (
-          <button
-            key={item.type}
-            type="button"
-            onClick={() => handleNodeTypeClick(item.type, item.defaultLabel)}
-            className="flex items-center gap-1.5 px-3 py-1 border border-outline-variant bg-surface-container-lowest font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-primary hover:border-primary transition-colors"
-          >
-            <Icon name={item.icon} size={14} />
-            {item.label}
-          </button>
-        ))}
-
-        {/* Browse button */}
-        <button
-          type="button"
-          onClick={() => showComingSoon("Browse")}
-          className="flex items-center gap-1.5 px-3 py-1 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest hover:opacity-90 transition-opacity"
-        >
-          <Icon name="add" size={14} />
-          Browse
-        </button>
-
-        {/* Settings gear (right-aligned) */}
-        <button
-          type="button"
-          className="ml-auto p-1 text-on-surface-variant hover:text-on-surface transition-colors"
-          aria-label="Workspace settings"
-        >
-          <Icon name="settings" size={18} />
-        </button>
       </div>
 
       {/* Toast — portal to body so it's above everything */}

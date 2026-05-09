@@ -1,40 +1,37 @@
 "use client";
 
-import { useState } from "react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useTheme } from "next-themes";
-import { Icon } from "@/components/ui/icon";
-import { useAuth } from "@/components/providers/auth-provider";
+import Link from "next/link";
 import { useSideNavState } from "@/components/layout/app-shell";
 import { navigationItems } from "@/lib/navigation";
+import { SearchBar } from "@/components/layout/search-bar";
+import { WorkspaceSwitcher } from "@/components/layout/workspace-switcher";
+import { useSidebarCollapseStore } from "@/stores/sidebar-collapse-store";
 
 export function TopBar() {
   const pathname = usePathname();
-  const { user, logout } = useAuth();
-  const { theme, setTheme } = useTheme();
-  const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const { collapsed: sideNavCollapsed } = useSideNavState();
-
-  // Find active section label
-  const activeSection = navigationItems.find((item) =>
-    pathname.startsWith(`/${item.section}`),
+  const { collapsed: sideNavCollapsed, hidden: sideNavHidden } = useSideNavState();
+  const activeSidebarSection = pathname.startsWith("/pipelines")
+    ? "pipelines"
+    : pathname.startsWith("/models/domain-models")
+      ? "domain-models"
+      : pathname.startsWith("/models/semantic")
+        ? "semantic"
+        : null;
+  const sidebarCollapsed = useSidebarCollapseStore((s) =>
+    activeSidebarSection ? s.isCollapsed(activeSidebarSection) : false,
   );
 
-  const toggleTheme = () => setTheme(theme === "dark" ? "light" : "dark");
+  // Find active section and page from navigation config
+  const segments = pathname.split("/").filter(Boolean);
+  const activeSection = navigationItems.find((item) => item.section === segments[0]);
+  const activePage = activeSection?.children?.find((child) => child.href === pathname);
 
-  const initials = user?.name
-    ? user.name
-        .split(" ")
-        .map((w) => w[0])
-        .join("")
-        .toUpperCase()
-        .slice(0, 2)
-    : "??";
-
-  const leftOffset = sideNavCollapsed
-    ? "var(--sidenav-collapsed-width)"
-    : "var(--sidenav-width)";
+  const leftOffset = sideNavHidden
+    ? (sidebarCollapsed ? "56px" : "var(--sidenav-width)")
+    : sideNavCollapsed
+      ? "var(--sidenav-collapsed-width)"
+      : "var(--sidenav-width)";
 
   return (
     <header
@@ -46,105 +43,42 @@ export function TopBar() {
         WebkitBackdropFilter: `blur(var(--glass-blur))`,
       }}
     >
-      {/* Left: workspace name */}
-      <div className="flex items-center gap-6 overflow-hidden">
-        <span className="font-headline font-bold text-on-surface whitespace-nowrap">
-          {activeSection?.label ?? "DataAgentX"}
-        </span>
+      {/* Left: breadcrumb + page title */}
+      <div className="flex items-center gap-4 overflow-hidden shrink-0">
+        <div className="flex flex-col justify-center">
+          {/* Breadcrumb trail */}
+          {activeSection && (
+            <nav aria-label="Breadcrumb">
+              <ol className="flex items-center gap-1 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant leading-tight">
+                <li>
+                  <Link href={activeSection.href} className="hover:text-primary transition-colors">
+                    {activeSection.label}
+                  </Link>
+                </li>
+                {activePage && (
+                  <>
+                    <li aria-hidden="true" className="select-none">/</li>
+                    <li className="text-on-surface">{activePage.label}</li>
+                  </>
+                )}
+              </ol>
+            </nav>
+          )}
+          {/* Page title */}
+          <span className="font-headline font-bold text-on-surface whitespace-nowrap text-[length:var(--text-title-lg)] leading-tight">
+            {activePage?.label ?? activeSection?.label ?? "DataAgentX"}
+          </span>
+        </div>
       </div>
 
-      {/* Right: search + actions */}
-      <div className="flex items-center gap-3 shrink-0">
-        {/* Search */}
-        <div className="relative hidden lg:block">
-          <Icon
-            name="search"
-            size={18}
-            className="absolute left-2 top-1/2 -translate-y-1/2 text-on-surface-variant"
-          />
-          <input
-            type="text"
-            placeholder="Search…"
-            className="pl-8 pr-3 py-1.5 w-48 bg-transparent border-b-2 border-outline text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none transition-colors"
-          />
-        </div>
+      {/* Center: search bar */}
+      <div className="flex-1 flex justify-center px-4">
+        <SearchBar />
+      </div>
 
-        {/* Theme toggle */}
-        <button
-          onClick={toggleTheme}
-          className="p-1.5 hover:bg-surface-dim transition-colors"
-          aria-label="Toggle theme"
-        >
-          <Icon name={theme === "dark" ? "light_mode" : "dark_mode"} size={20} />
-        </button>
-
-        {/* Notifications */}
-        <button className="p-1.5 hover:bg-surface-dim transition-colors" aria-label="Notifications">
-          <Icon name="notifications" size={20} />
-        </button>
-
-        {/* Help */}
-        <button className="p-1.5 hover:bg-surface-dim transition-colors" aria-label="Help">
-          <Icon name="help" size={20} />
-        </button>
-
-        {/* User avatar dropdown */}
-        <div className="relative">
-          <button
-            onClick={() => setUserMenuOpen((prev) => !prev)}
-            className="w-8 h-8 bg-primary text-on-primary flex items-center justify-center font-label text-[length:var(--text-label-sm)] font-bold hover:opacity-90 transition-opacity"
-            aria-label="User menu"
-            aria-expanded={userMenuOpen}
-          >
-            {initials}
-          </button>
-
-          {userMenuOpen && (
-            <>
-              {/* Backdrop to close menu */}
-              <div
-                className="fixed inset-0 z-40"
-                onClick={() => setUserMenuOpen(false)}
-              />
-              <div className="absolute right-0 top-full mt-1 z-50 w-48 bg-surface-container border border-outline-variant shadow-brutalist py-1">
-                <div className="px-3 py-2 border-b border-outline-variant">
-                  <div className="text-sm font-medium text-on-surface truncate">
-                    {user?.name ?? "User"}
-                  </div>
-                  <div className="text-xs text-on-surface-variant truncate">
-                    {user?.email ?? ""}
-                  </div>
-                </div>
-                <Link
-                  href="/admin/users"
-                  className="flex items-center gap-2 px-3 py-2 text-sm text-on-surface hover:bg-surface-dim transition-colors"
-                  onClick={() => setUserMenuOpen(false)}
-                >
-                  <Icon name="person" size={18} />
-                  Profile
-                </Link>
-                <Link
-                  href="/admin/security"
-                  className="flex items-center gap-2 px-3 py-2 text-sm text-on-surface hover:bg-surface-dim transition-colors"
-                  onClick={() => setUserMenuOpen(false)}
-                >
-                  <Icon name="settings" size={18} />
-                  Settings
-                </Link>
-                <button
-                  onClick={() => {
-                    setUserMenuOpen(false);
-                    logout();
-                  }}
-                  className="flex items-center gap-2 w-full px-3 py-2 text-sm text-error hover:bg-surface-dim transition-colors"
-                >
-                  <Icon name="logout" size={18} />
-                  Logout
-                </button>
-              </div>
-            </>
-          )}
-        </div>
+      {/* Right: workspace switcher */}
+      <div className="shrink-0">
+        <WorkspaceSwitcher />
       </div>
     </header>
   );

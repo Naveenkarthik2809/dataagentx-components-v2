@@ -28,35 +28,48 @@ export const navigationItems: NavItem[] = [
     children: [
       { label: "Welcome", href: "/overview/welcome", resource: "overview.welcome" },
       { label: "Dashboard", href: "/overview/dashboard", resource: "overview.dashboard" },
-      { label: "Workspace Setup", href: "/overview/workspace-setup", resource: "overview.workspace-setup" },
+    ],
+  },
+  {
+    label: "Workspaces",
+    icon: "folder_special",
+    href: "/projects",
+    section: "projects",
+    resource: "projects.*",
+    children: [
+      { label: "All Workspaces", href: "/projects", resource: "projects.list" },
     ],
   },
   {
     label: "Data",
     icon: "database",
-    href: "/data/sources",
+    href: "/data/connections",
     section: "data",
     resource: "data.*",
     children: [
-      { label: "Sources", href: "/data/sources", resource: "data.sources" },
-      { label: "Destinations", href: "/data/destinations", resource: "data.destinations" },
+      { label: "Connections", href: "/data/connections", resource: "data.sources" },
       { label: "Marketplace", href: "/data/marketplace", resource: "data.marketplace" },
-      { label: "Preview", href: "/data/preview", resource: "data.preview" },
     ],
   },
   {
-    label: "Models",
-    icon: "account_tree",
-    href: "/models/objects",
+    label: "Semantic Models",
+    icon: "schema",
+    href: "/models/semantic",
     section: "models",
     resource: "models.*",
     children: [
-      { label: "Objects", href: "/models/objects", resource: "models.objects" },
-      { label: "Relationships", href: "/models/relationships", resource: "models.relationships" },
-      { label: "Schema", href: "/models/schema", resource: "models.schema" },
-      { label: "Contracts", href: "/models/contracts", resource: "models.contracts" },
-      { label: "Semantic", href: "/models/semantic", resource: "models.semantic" },
-      { label: "Lineage", href: "/models/lineage", resource: "models.lineage" },
+      { label: "Dashboard", href: "/models/semantic", resource: "models.semantic" },
+      { label: "Builder", href: "/models/semantic/builder", resource: "models.semantic" },
+    ],
+  },
+  {
+    label: "Domain Models",
+    icon: "category",
+    href: "/models/domain-models",
+    section: "models",
+    resource: "models.*",
+    children: [
+      { label: "All Models", href: "/models/domain-models", resource: "models.domain-models" },
     ],
   },
   {
@@ -67,7 +80,6 @@ export const navigationItems: NavItem[] = [
     resource: "pipelines.*",
     children: [
       { label: "Dashboard", href: "/pipelines/dashboard", resource: "pipelines.dashboard" },
-      { label: "Builder", href: "/pipelines/builder", resource: "pipelines.builder" },
       { label: "Scheduling", href: "/pipelines/scheduling", resource: "pipelines.scheduling" },
     ],
   },
@@ -79,23 +91,10 @@ export const navigationItems: NavItem[] = [
     resource: "agents.*",
     children: [
       { label: "Library", href: "/agents/library", resource: "agents.library" },
-      { label: "Builder", href: "/agents/builder", resource: "agents.builder" },
       { label: "Prompts", href: "/agents/prompts", resource: "agents.prompts" },
-      { label: "Prompt Designer", href: "/agents/prompt-designer", resource: "agents.prompt-designer" },
       { label: "RAG", href: "/agents/rag", resource: "agents.rag" },
       { label: "Tools", href: "/agents/tools", resource: "agents.tools" },
       { label: "Monitoring", href: "/agents/monitoring", resource: "agents.monitoring" },
-    ],
-  },
-  {
-    label: "AI Models",
-    icon: "psychology",
-    href: "/ai-models/registry",
-    section: "ai-models",
-    resource: "ai-models.*",
-    children: [
-      { label: "Registry", href: "/ai-models/registry", resource: "ai-models.registry" },
-      { label: "Evaluation", href: "/ai-models/evaluation", resource: "ai-models.evaluation" },
     ],
   },
   {
@@ -112,22 +111,6 @@ export const navigationItems: NavItem[] = [
       { label: "Insights", href: "/reports/insights", resource: "reports.insights" },
     ],
   },
-  {
-    label: "Rules",
-    icon: "rule",
-    href: "/rules/library",
-    section: "rules",
-    resource: "rules.*",
-    children: [
-      { label: "Library", href: "/rules/library", resource: "rules.library" },
-      { label: "Builder", href: "/rules/builder", resource: "rules.builder" },
-      { label: "Attachments", href: "/rules/attachments", resource: "rules.attachments" },
-      { label: "Monitoring", href: "/rules/monitoring", resource: "rules.monitoring" },
-      { label: "Policies", href: "/rules/policies", resource: "rules.policies" },
-      { label: "Governance", href: "/rules/governance", resource: "rules.governance" },
-      { label: "Simulation", href: "/rules/simulation", resource: "rules.simulation" },
-    ],
-  },
   // ── System section ──
   {
     label: "Operations",
@@ -141,6 +124,17 @@ export const navigationItems: NavItem[] = [
       { label: "Alerts", href: "/operations/alerts", resource: "operations.alerts" },
       { label: "Performance", href: "/operations/performance", resource: "operations.performance" },
       { label: "Usage", href: "/operations/usage", resource: "operations.usage" },
+    ],
+  },
+  {
+    label: "AI Models",
+    icon: "model_training",
+    href: "/ai-models/registry",
+    section: "ai-models",
+    resource: "ai-models.*",
+    children: [
+      { label: "Registry", href: "/ai-models/registry", resource: "ai-models.registry" },
+      { label: "Evaluation", href: "/ai-models/evaluation", resource: "ai-models.evaluation" },
     ],
   },
   {

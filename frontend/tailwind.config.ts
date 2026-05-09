@@ -42,9 +42,11 @@ const config: Config = {
         // Secondary
         secondary: "var(--color-secondary)",
         "secondary-container": "var(--color-secondary-container)",
+        "on-secondary-container": "var(--color-on-secondary-container)",
         // Tertiary
         tertiary: "var(--color-tertiary)",
         "tertiary-container": "var(--color-tertiary-container)",
+        "on-tertiary-container": "var(--color-on-tertiary-container)",
         // Inverse
         "inverse-surface": "var(--color-inverse-surface)",
         "inverse-on-surface": "var(--color-inverse-on-surface)",
@@ -66,6 +68,7 @@ const config: Config = {
       },
       boxShadow: {
         brutalist: "var(--shadow-brutalist)",
+        "brutalist-soft": "var(--shadow-brutalist-soft)",
         "brutalist-left": "var(--shadow-brutalist-left)",
         ambient: "var(--shadow-ambient)",
         "brutalist-error": "var(--shadow-error)",
@@ -75,6 +78,10 @@ const config: Config = {
         "sidenav-collapsed": "var(--sidenav-collapsed-width)",
         topbar: "var(--topbar-height)",
         copilot: "var(--copilot-width)",
+      },
+      screens: {
+        "3xl": "1792px",
+        "4xl": "2048px",
       },
     },
   },

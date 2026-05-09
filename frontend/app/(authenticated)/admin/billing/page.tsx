@@ -1,115 +1,76 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { z } from "zod";
 import { type ColumnDef } from "@tanstack/react-table";
-import { BreadcrumbNav } from "@/components/layout/breadcrumb-nav";
+import { BillingCard } from "@/components/admin/billing-card";
+import { ViewSwitcher, type ViewMode } from "@/components/pipelines/view-switcher";
 import { MetricCard } from "@/components/ui/metric-card";
+import { Pagination } from "@/components/ui/pagination";
+import { SearchFilterBar, SelectFilter } from "@/components/ui/search-filter";
 import { DataTable } from "@/components/ui/data-table";
 import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
 import { Icon } from "@/components/ui/icon";
 import { useUrlState } from "@/hooks/use-url-state";
 import { billingRecords, type BillingRecord } from "@/lib/mock/generators";
 
-const statusMap: Record<string, StatusType> = {
-  paid: "healthy",
-  pending: "pending",
-  overdue: "failed",
-};
+const statusMap: Record<string, StatusType> = { paid: "healthy", pending: "pending", overdue: "failed" };
 
-const totalSpend = billingRecords.reduce((s, b) => s + b.amount, 0);
-const currentPlan = "Pro";
-
-const urlSchema = z.object({
-  page: z.coerce.number().int().positive().default(1),
-  pageSize: z.coerce.number().int().positive().default(12),
-});
+const urlSchema = z.object({ page: z.coerce.number().int().positive().default(1), pageSize: z.coerce.number().int().positive().default(12), search: z.string().default(""), status: z.string().default(""), sort: z.string().default("newest") });
+const statusOptions = [{ label: "Paid", value: "paid" }, { label: "Pending", value: "pending" }, { label: "Overdue", value: "overdue" }];
+const sortOptions = [{ label: "Newest", value: "newest" }, { label: "Amount", value: "amount" }, { label: "Period", value: "period" }];
 
 export default function BillingPage() {
   const [urlState, setUrlState] = useUrlState(urlSchema);
+  const [view, setView] = useState<ViewMode>("grid");
+  const [data, setData] = useState([...billingRecords]);
 
-  const paginatedData = useMemo(() => {
-    const start = (urlState.page - 1) * urlState.pageSize;
-    return billingRecords.slice(start, start + urlState.pageSize);
-  }, [urlState.page, urlState.pageSize]);
+  const totalSpend = data.reduce((s, b) => s + b.amount, 0);
 
-  const columns: ColumnDef<BillingRecord, unknown>[] = useMemo(
-    () => [
-      { accessorKey: "period", header: "Period" },
-      {
-        accessorKey: "amount",
-        header: "Amount",
-        cell: ({ getValue, row }) => `${row.original.currency} $${(getValue() as number).toLocaleString()}`,
-      },
-      {
-        accessorKey: "status",
-        header: "Status",
-        cell: ({ getValue }) => {
-          const s = getValue() as string;
-          return <StatusBadge status={statusMap[s] ?? "pending"} label={s} />;
-        },
-      },
-      {
-        accessorKey: "invoiceUrl",
-        header: "Invoice",
-        cell: ({ getValue }) => (
-          <a href={getValue() as string} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline font-label text-[length:var(--text-label-sm)] uppercase tracking-widest">
-            View
-          </a>
-        ),
-      },
-    ],
-    [],
-  );
+  const filtered = useMemo(() => {
+    let r = [...data];
+    if (urlState.search) { const q = urlState.search.toLowerCase(); r = r.filter((b) => b.period.includes(q)); }
+    if (urlState.status) r = r.filter((b) => b.status === urlState.status);
+    r.sort((a, b) => { switch (urlState.sort) { case "amount": return b.amount - a.amount; case "period": return a.period.localeCompare(b.period); default: return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(); } });
+    return r;
+  }, [data, urlState.search, urlState.status, urlState.sort]);
 
+  const paginated = useMemo(() => { const s = (urlState.page - 1) * urlState.pageSize; return filtered.slice(s, s + urlState.pageSize); }, [filtered, urlState.page, urlState.pageSize]);
+
+  const handleSearchChange = useCallback((search: string) => setUrlState({ search, page: 1 }), [setUrlState]);
+  const handleStatusChange = useCallback((status: string) => setUrlState({ status, page: 1 }), [setUrlState]);
+  const handleSortChange = useCallback((sort: string) => setUrlState({ sort, page: 1 }), [setUrlState]);
   const handlePageChange = useCallback((page: number) => setUrlState({ page }), [setUrlState]);
-  const handlePageSizeChange = useCallback(
-    (pageSize: number) => setUrlState({ pageSize, page: 1 }),
-    [setUrlState],
-  );
+  const handlePageSizeChange = useCallback((pageSize: number) => setUrlState({ pageSize, page: 1 }), [setUrlState]);
+
+  const tableColumns: ColumnDef<BillingRecord, unknown>[] = useMemo(() => [
+    { accessorKey: "period", header: "Period" },
+    { accessorKey: "amount", header: "Amount", cell: ({ getValue, row }) => `${row.original.currency} ${(getValue() as number).toLocaleString()}` },
+    { accessorKey: "status", header: "Status", cell: ({ getValue }) => { const s = getValue() as string; return <StatusBadge status={statusMap[s] ?? "pending"} label={s} />; } },
+    { accessorKey: "invoiceUrl", header: "Invoice", cell: ({ getValue }) => <a href={getValue() as string} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline font-label text-[length:var(--text-label-sm)] uppercase tracking-widest">View</a> },
+  ], []);
 
   return (
     <div className="p-[var(--content-padding)]">
-      <BreadcrumbNav />
-      <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface mb-8">
-        Billing &amp; Usage
-      </h1>
-
-      {/* Plan & summary */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        <MetricCard label="Current Plan" value={currentPlan} />
+        <MetricCard label="Current Plan" value="Pro" />
         <MetricCard label="Total Spend (YTD)" value={`$${totalSpend.toLocaleString()}`} trend="up" trendValue="+18%" />
-        <MetricCard label="Invoices" value={billingRecords.length} trend="neutral" />
-        <MetricCard label="Overdue" value={billingRecords.filter((b) => b.status === "overdue").length} trend="down" trendValue="-1" />
+        <MetricCard label="Invoices" value={data.length} trend="neutral" />
+        <MetricCard label="Overdue" value={data.filter((b) => b.status === "overdue").length} trend="down" trendValue="-1" />
       </div>
 
-      {/* Payment method */}
-      <div className="bg-surface-container-lowest shadow-brutalist p-5 mb-6 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <Icon name="credit_card" size={24} className="text-primary" />
-          <div>
-            <span className="font-headline text-[length:var(--text-title-sm)] text-on-surface">Visa ending in 4242</span>
-            <span className="block font-label text-[length:var(--text-label-sm)] text-on-surface-variant">Expires 12/2026</span>
-          </div>
-        </div>
-        <button type="button" className="text-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest hover:underline">
-          Update
-        </button>
+      <div className="flex items-end gap-4 mb-8 flex-wrap">
+        <div className="flex-1 min-w-0"><SearchFilterBar searchValue={urlState.search} onSearchChange={handleSearchChange} searchPlaceholder="Search invoices…"><SelectFilter label="Status" value={urlState.status} options={statusOptions} onChange={handleStatusChange} /><SelectFilter label="Sort" value={urlState.sort} options={sortOptions} onChange={handleSortChange} /></SearchFilterBar></div>
+        <ViewSwitcher view={view} onChange={setView} />
       </div>
 
-      {/* Invoice history */}
-      <DataTable<BillingRecord>
-        title="Invoice History"
-        columns={columns}
-        data={paginatedData}
-        totalCount={billingRecords.length}
-        page={urlState.page}
-        pageSize={urlState.pageSize}
-        onPageChange={handlePageChange}
-        onPageSizeChange={handlePageSizeChange}
-        emptyMessage="No invoices"
-        emptyIcon="receipt"
-      />
+      {view === "grid" ? (
+        <><div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-8 mb-6">
+          {paginated.map((b) => (<BillingCard key={b.id} record={b} onOpen={() => {}} onDelete={() => setData((p) => p.filter((x) => x.id !== b.id))} />))}
+        </div><Pagination page={urlState.page} pageSize={urlState.pageSize} totalCount={filtered.length} onPageChange={handlePageChange} onPageSizeChange={handlePageSizeChange} /></>
+      ) : (
+        <DataTable<BillingRecord> columns={tableColumns} data={paginated} totalCount={filtered.length} page={urlState.page} pageSize={urlState.pageSize} onPageChange={handlePageChange} onPageSizeChange={handlePageSizeChange} emptyMessage="No invoices" emptyIcon="receipt" renderRowActions={(row) => (<button type="button" onClick={(e) => { e.stopPropagation(); setData((p) => p.filter((x) => x.id !== row.id)); }} className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/10 transition-colors" aria-label="Delete"><Icon name="delete" size={16} /></button>)} />
+      )}
     </div>
   );
 }

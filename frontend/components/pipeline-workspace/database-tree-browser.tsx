@@ -42,7 +42,7 @@ export function DatabaseTreeBrowser({
     accentColor === "secondary" ? "text-secondary" : "text-primary";
 
   return (
-    <div className="flex-1 overflow-y-auto p-2">
+    <div className="flex-1 overflow-y-auto overflow-x-hidden p-2">
       {mockDatabases.map((db) => (
         <div key={db.name}>
           {/* Database level */}
@@ -69,7 +69,7 @@ export function DatabaseTreeBrowser({
 
           {expandedDb === db.name &&
             db.schemas.map((schema) => (
-              <div key={schema.name} className="ml-4">
+              <div key={schema.name} className="pl-4">
                 {/* Schema level */}
                 <button
                   type="button"
@@ -115,7 +115,7 @@ export function DatabaseTreeBrowser({
                             table,
                           })
                         }
-                        className={`flex items-center gap-2 w-full ml-4 px-2 py-1.5 transition-colors ${
+                        className={`flex items-center gap-2 w-full pl-4 px-2 py-1.5 transition-colors ${
                           isSelected
                             ? selectedContainerClass
                             : "hover:bg-surface-container-high"
@@ -130,8 +130,8 @@ export function DatabaseTreeBrowser({
                               : "text-on-surface-variant"
                           }
                         />
-                        <span className="text-sm">{table.name}</span>
-                        <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant ml-auto">
+                        <span className="text-sm truncate">{table.name}</span>
+                        <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant ml-auto shrink-0 whitespace-nowrap">
                           {table.rowCount.toLocaleString()} rows ·{" "}
                           {table.columns.length} cols
                         </span>

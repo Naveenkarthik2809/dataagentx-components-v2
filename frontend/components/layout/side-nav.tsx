@@ -19,7 +19,12 @@ export function SideNav() {
 
   const { collapsed, toggle } = useSideNavState();
 
-  const isActive = (item: NavItem) => pathname.startsWith(`/${item.section}`);
+  const isActive = (item: NavItem) => {
+    // For items whose children span multiple route prefixes (e.g. Agents includes /ai-models/*)
+    if (item.children?.some((c) => pathname.startsWith(c.href))) return true;
+    // Default: match on the item's own href prefix
+    return pathname.startsWith(item.href);
+  };
 
   // Filter sections by RBAC
   const visibleItems = navigationItems.filter((item) =>
@@ -70,7 +75,7 @@ export function SideNav() {
         <ul className="space-y-0.5">
           {mainItems.map((item) => (
             <NavItemRow
-              key={item.section}
+              key={item.href}
               item={item}
               active={isActive(item)}
               collapsed={collapsed}
@@ -92,7 +97,7 @@ export function SideNav() {
             <ul className="space-y-0.5">
               {systemItems.map((item) => (
                 <NavItemRow
-                  key={item.section}
+                  key={item.href}
                   item={item}
                   active={isActive(item)}
                   collapsed={collapsed}
@@ -115,7 +120,11 @@ export function SideNav() {
       </button>
 
       {/* User profile card */}
-      <div className="border-t border-outline-variant px-3 py-3 flex items-center gap-3">
+      <Link
+        href="/profile"
+        className="border-t border-outline-variant px-3 py-3 flex items-center gap-3 hover:bg-surface-dim transition-colors"
+        title={collapsed ? user?.name ?? "Profile" : undefined}
+      >
         <div className="w-8 h-8 bg-primary text-on-primary flex items-center justify-center font-label text-[length:var(--text-label-sm)] font-bold shrink-0">
           {initials}
         </div>
@@ -129,12 +138,21 @@ export function SideNav() {
             </div>
           </div>
         )}
-      </div>
+      </Link>
     </aside>
   );
 }
 
 // ── Nav item row ──
+
+/**
+ * Maps creation/detail routes to their parent nav child href
+ * so the correct sidebar item highlights.
+ */
+const routeParentMap: Record<string, string> = {
+  "/agents/builder": "/agents/library",
+  "/agents/prompt-designer": "/agents/prompts",
+};
 
 function NavItemRow({
   item,
@@ -149,6 +167,8 @@ function NavItemRow({
   pathname: string;
   permissions: string[];
 }) {
+  const resolvedPathname = routeParentMap[pathname] ?? pathname;
+
   return (
     <li>
       <Link
@@ -172,7 +192,7 @@ function NavItemRow({
           {item.children
             .filter((child) => checkPermission(permissions, child.resource, "view"))
             .map((child) => {
-              const childActive = pathname === child.href;
+              const childActive = resolvedPathname === child.href || resolvedPathname.startsWith(child.href + "/");
               return (
                 <li key={child.href}>
                   <Link
