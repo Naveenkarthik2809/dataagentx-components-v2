@@ -58,9 +58,10 @@
   --color-inverse-primary: #B9C3FF;
 
   /* ---- Shadow tokens — Alabaster ---- */
-  --shadow-brutalist: 8px 8px 0px 0px rgba(196, 197, 216, 0.4);
+  --shadow-brutalist: 0 2px 8px rgba(0, 0, 0, 0.1);
   --shadow-brutalist-soft: 4px 4px 0px 0px rgba(196, 197, 216, 0.25);
   --shadow-brutalist-left: -8px 0px 0px 0px rgba(196, 197, 216, 0.2);
+  --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.1);
   --shadow-ambient: none;
   --shadow-error: 8px 8px 0px 0px #FFDAD6;
 
@@ -107,9 +108,10 @@
   --color-outline-variant: #444655;
 
   /* ---- Shadow tokens — Obsidian ---- */
-  --shadow-brutalist: 0px 0px 40px 0px rgba(228, 225, 230, 0.04);
+  --shadow-brutalist: 0 2px 8px rgba(228, 225, 230, 0.08);
   --shadow-brutalist-soft: 0px 0px 20px 0px rgba(228, 225, 230, 0.02);
   --shadow-brutalist-left: -4px 0px 20px 0px rgba(228, 225, 230, 0.04);
+  --shadow-card: 0 2px 8px rgba(228, 225, 230, 0.08);
   --shadow-ambient: 0px 0px 40px 0px rgba(228, 225, 230, 0.04);
   --shadow-error: 0px 0px 20px 0px rgba(186, 26, 26, 0.3);
 
