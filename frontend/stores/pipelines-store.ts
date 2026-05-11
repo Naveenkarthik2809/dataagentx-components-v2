@@ -1,9 +1,26 @@
+/**
+ * Pipelines Store — Single source of truth for pipeline CRUD.
+ *
+ * All pipeline data flows through this store:
+ *   UI components → this store → apiClient → backend
+ *
+ * Other stores (pipeline-listing-store, pipeline-builder-store) delegate
+ * persistence operations here.
+ */
+
 import { create } from "zustand";
 import { apiClient } from "@/lib/api/client";
-import type { Pipeline } from "@/lib/mock/generators";
+import type { Pipeline } from "@/lib/mock/generators/pipelines";
 import type { BaseStoreState, BaseStoreActions } from "./types";
 
-type PipelinesStore = BaseStoreState<Pipeline> & BaseStoreActions<Pipeline>;
+export interface PipelinesStoreExtras {
+  /** Fetch a single pipeline by ID */
+  fetchById: (id: string) => Promise<Pipeline | null>;
+}
+
+type PipelinesStore = BaseStoreState<Pipeline> &
+  BaseStoreActions<Pipeline> &
+  PipelinesStoreExtras;
 
 const initialState: BaseStoreState<Pipeline> = {
   data: [],
@@ -13,25 +30,64 @@ const initialState: BaseStoreState<Pipeline> = {
   meta: null,
 };
 
+/**
+ * Maps a backend PipelineResponse to the frontend Pipeline interface.
+ * The backend returns snake_case fields with UUIDs; the frontend uses
+ * camelCase with simpler string fields.
+ */
+function mapBackendToFrontend(raw: Record<string, unknown>): Pipeline {
+  return {
+    id: String(raw.id ?? ""),
+    name: String(raw.name ?? ""),
+    description: String(raw.description ?? ""),
+    status: (raw.status as Pipeline["status"]) ?? "draft",
+    schedule: String(raw.schedule ?? "Manual"),
+    lastRunAt: String(raw.updated_at ?? raw.created_at ?? new Date().toISOString()),
+    createdAt: String(raw.created_at ?? new Date().toISOString()),
+    owner: String(raw.owner_id ?? ""),
+    successRate: Number(raw.success_rate ?? 0),
+    avgDuration: raw.avg_duration_ms ? `${raw.avg_duration_ms}ms` : "0s",
+  };
+}
+
 export const usePipelinesStore = create<PipelinesStore>((set, get) => ({
   ...initialState,
 
   fetch: async (params) => {
     set({ loading: true, error: null });
     try {
-      const res = await apiClient.get<Pipeline[]>("/pipelines", params);
-      set({ data: res.data, meta: res.meta ?? null, loading: false });
+      const res = await apiClient.get<unknown[]>("/pipelines", params);
+      const pipelines = (res.data ?? []).map((item) =>
+        mapBackendToFrontend(item as Record<string, unknown>),
+      );
+      set({ data: pipelines, meta: res.meta ?? null, loading: false });
     } catch (e) {
       set({ error: (e as Error).message, loading: false });
+    }
+  },
+
+  fetchById: async (id) => {
+    try {
+      const res = await apiClient.get<unknown>(`/pipelines/${id}`);
+      if (res.success && res.data) {
+        return mapBackendToFrontend(res.data as Record<string, unknown>);
+      }
+      return null;
+    } catch {
+      return null;
     }
   },
 
   create: async (item) => {
     set({ loading: true, error: null });
     try {
-      const res = await apiClient.post<Pipeline>("/pipelines", item);
-      if (res.success) set((s) => ({ data: [...s.data, res.data], loading: false }));
-      else set({ error: res.message, loading: false });
+      const res = await apiClient.post<unknown>("/pipelines", item);
+      if (res.success && res.data) {
+        const pipeline = mapBackendToFrontend(res.data as Record<string, unknown>);
+        set((s) => ({ data: [...s.data, pipeline], loading: false }));
+      } else {
+        set({ error: res.message, loading: false });
+      }
     } catch (e) {
       set({ error: (e as Error).message, loading: false });
     }
@@ -40,13 +96,16 @@ export const usePipelinesStore = create<PipelinesStore>((set, get) => ({
   update: async (id, item) => {
     set({ loading: true, error: null });
     try {
-      const res = await apiClient.put<Pipeline>(`/pipelines/${id}`, item);
-      if (res.success)
+      const res = await apiClient.put<unknown>(`/pipelines/${id}`, item);
+      if (res.success && res.data) {
+        const pipeline = mapBackendToFrontend(res.data as Record<string, unknown>);
         set((s) => ({
-          data: s.data.map((d) => (d.id === id ? { ...d, ...res.data } : d)),
+          data: s.data.map((d) => (d.id === id ? pipeline : d)),
           loading: false,
         }));
-      else set({ error: res.message, loading: false });
+      } else {
+        set({ error: res.message, loading: false });
+      }
     } catch (e) {
       set({ error: (e as Error).message, loading: false });
     }
@@ -54,11 +113,15 @@ export const usePipelinesStore = create<PipelinesStore>((set, get) => ({
 
   remove: async (id) => {
     const { data, selectedItem } = get();
-    await apiClient.delete(`/pipelines/${id}`);
-    set({
-      data: data.filter((d) => d.id !== id),
-      selectedItem: selectedItem?.id === id ? null : selectedItem,
-    });
+    try {
+      await apiClient.delete(`/pipelines/${id}`);
+      set({
+        data: data.filter((d) => d.id !== id),
+        selectedItem: selectedItem?.id === id ? null : selectedItem,
+      });
+    } catch (e) {
+      set({ error: (e as Error).message });
+    }
   },
 
   setSelected: (item) => set({ selectedItem: item }),

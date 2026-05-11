@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import type { Pipeline, PipelineRun } from "@/lib/mock/generators/pipelines";
+import { usePipelinesStore } from "@/stores/pipelines-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import type { PipelineListItem } from "@/lib/pipeline-workspace/types";
 
@@ -32,21 +33,50 @@ function builderPipelineToListing(item: PipelineListItem): Pipeline {
 interface PipelineListingState {
   pipelines: Pipeline[];
   runs: PipelineRun[];
-  removePipeline: (id: string) => void;
+  loading: boolean;
+  error: string | null;
+  /** Fetch pipelines from the backend via the pipelines store */
+  fetchPipelines: (params?: Record<string, unknown>) => Promise<void>;
+  removePipeline: (id: string) => Promise<void>;
   removeRun: (id: string) => void;
+  /** Returns backend pipelines merged with any unsaved builder pipelines */
   getAllPipelines: () => Pipeline[];
 }
 
 export const usePipelineListingStore = create<PipelineListingState>((set, get) => ({
   pipelines: [],
   runs: [],
-  removePipeline: (id) =>
-    set((s) => ({
-      pipelines: s.pipelines.filter((p) => p.id !== id),
-      runs: s.runs.filter((r) => r.pipelineId !== id),
-    })),
+  loading: false,
+  error: null,
+
+  fetchPipelines: async (params) => {
+    set({ loading: true, error: null });
+    try {
+      // Delegate to the pipelines store which handles the API call
+      await usePipelinesStore.getState().fetch(params);
+      const backendPipelines = usePipelinesStore.getState().data;
+      set({ pipelines: backendPipelines, loading: false });
+    } catch (e) {
+      set({ error: (e as Error).message, loading: false });
+    }
+  },
+
+  removePipeline: async (id) => {
+    try {
+      // Delegate delete to the pipelines store (hits the backend)
+      await usePipelinesStore.getState().remove(id);
+      set((s) => ({
+        pipelines: s.pipelines.filter((p) => p.id !== id),
+        runs: s.runs.filter((r) => r.pipelineId !== id),
+      }));
+    } catch (e) {
+      set({ error: (e as Error).message });
+    }
+  },
+
   removeRun: (id) =>
     set((s) => ({ runs: s.runs.filter((r) => r.id !== id) })),
+
   getAllPipelines: () => {
     const { pipelines: listingPipelines } = get();
     const builderPipelines = usePipelineBuilderStore.getState().pipelines;

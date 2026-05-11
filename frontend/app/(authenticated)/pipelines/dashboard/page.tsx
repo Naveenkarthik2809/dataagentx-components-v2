@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { type ColumnDef } from "@tanstack/react-table";
@@ -51,10 +51,17 @@ export default function PipelinesDashboardPage() {
   const [deleteTarget, setDeleteTarget] = useState<Pipeline | null>(null);
   const router = useRouter();
   const listingPipelines = usePipelineListingStore((s) => s.pipelines);
+  const fetchPipelines = usePipelineListingStore((s) => s.fetchPipelines);
   const getAllPipelines = usePipelineListingStore((s) => s.getAllPipelines);
   const removePipeline = usePipelineListingStore((s) => s.removePipeline);
+  const loading = usePipelineListingStore((s) => s.loading);
   const builderPipelines = usePipelineBuilderStore((s) => s.pipelines);
   const allPipelines = useMemo(() => getAllPipelines(), [listingPipelines, builderPipelines, getAllPipelines]);
+
+  // Fetch pipelines from backend on mount
+  useEffect(() => {
+    fetchPipelines();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const filteredAndSorted = useMemo(() => {
     let result = [...allPipelines];
