@@ -14,6 +14,7 @@ import type {
 } from "@/lib/pipeline-workspace/types";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { useFileSyncStore } from "@/stores/file-sync-store";
+import { usePipelinesStore } from "@/stores/pipelines-store";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -134,6 +135,18 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         runtimeEnvironment: mapPipelineRuntimeToEnvironment(data.runtime),
       });
 
+      // Persist to backend via the pipelines store (fire-and-forget)
+      usePipelinesStore.getState().create({
+        name: data.name,
+        description: `Pipeline for ${data.name.toLowerCase().replace(/_/g, " ")}`,
+        status: "draft",
+        environment: data.environment ?? "DEV",
+        schedule: null,
+      } as Record<string, unknown>).catch(() => {
+        // Backend persistence failed — pipeline remains in local state
+        // User can retry via publish/save later
+      });
+
       return id;
     },
 
@@ -146,6 +159,10 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
           pipelineCanvasMap: restCanvasMap,
         };
       });
+
+      // Backend deletion is handled by usePipelineListingStore.removePipeline()
+      // which delegates to usePipelinesStore.remove(). This method only cleans
+      // up local builder state (canvas map, tabs, etc.).
     },
 
     openPipeline: (id) => {
