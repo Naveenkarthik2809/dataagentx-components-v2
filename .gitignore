@@ -1,5 +1,10 @@
 frontend/designs/
 
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
 # Environment files (only example.env is tracked)
 env/*.env
 !env/example.env

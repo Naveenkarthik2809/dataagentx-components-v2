@@ -48,6 +48,8 @@ services:
     ports:
       - "8000:8000"
     env_file: ./env/local.env
+    volumes:
+      - ./backend/app:/app/app
     depends_on:
       keycloak:
         condition: service_healthy

@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.responses import Response, StreamingResponse
+from starlette.responses import Response
 
 
 class EnvelopeMiddleware(BaseHTTPMiddleware):
@@ -65,10 +65,9 @@ class EnvelopeMiddleware(BaseHTTPMiddleware):
         except (json.JSONDecodeError, UnicodeDecodeError):
             modified_body = body_bytes
 
-        # Build new response with modified body
+        # Build new response — do NOT pass old headers to avoid stale content-length
         return Response(
             content=modified_body,
             status_code=response.status_code,
-            headers=dict(response.headers),
             media_type="application/json",
         )
