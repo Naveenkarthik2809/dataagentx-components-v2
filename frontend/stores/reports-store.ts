@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { mockClient } from "@/lib/api/mock-client";
+import { apiClient } from "@/lib/api/client";
 import type { Report } from "@/lib/mock/generators";
 import type { BaseStoreState, BaseStoreActions } from "./types";
 
@@ -19,7 +19,7 @@ export const useReportsStore = create<ReportsStore>((set, get) => ({
   fetch: async (params) => {
     set({ loading: true, error: null });
     try {
-      const res = await mockClient.get<Report[]>("/reports", params);
+      const res = await apiClient.get<Report[]>("/reports", params);
       set({ data: res.data, meta: res.meta ?? null, loading: false });
     } catch (e) {
       set({ error: (e as Error).message, loading: false });
@@ -29,7 +29,7 @@ export const useReportsStore = create<ReportsStore>((set, get) => ({
   create: async (item) => {
     set({ loading: true, error: null });
     try {
-      const res = await mockClient.post<Report>("/reports", item);
+      const res = await apiClient.post<Report>("/reports", item);
       if (res.success) set((s) => ({ data: [...s.data, res.data], loading: false }));
       else set({ error: res.message, loading: false });
     } catch (e) {
@@ -40,7 +40,7 @@ export const useReportsStore = create<ReportsStore>((set, get) => ({
   update: async (id, item) => {
     set({ loading: true, error: null });
     try {
-      const res = await mockClient.put<Report>(`/reports/${id}`, item);
+      const res = await apiClient.put<Report>(`/reports/${id}`, item);
       if (res.success)
         set((s) => ({
           data: s.data.map((d) => (d.id === id ? { ...d, ...res.data } : d)),
@@ -54,7 +54,7 @@ export const useReportsStore = create<ReportsStore>((set, get) => ({
 
   remove: async (id) => {
     const { data, selectedItem } = get();
-    await mockClient.delete(`/reports/${id}`);
+    await apiClient.delete(`/reports/${id}`);
     set({
       data: data.filter((d) => d.id !== id),
       selectedItem: selectedItem?.id === id ? null : selectedItem,

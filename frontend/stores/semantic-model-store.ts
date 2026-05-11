@@ -6,10 +6,6 @@
 
 import { create } from "zustand";
 import type { DataModel } from "@/lib/semantic-architect/types";
-import {
-  featuredModel,
-  models as seedModels,
-} from "@/lib/semantic-architect/mock-data";
 
 // Re-export all types from the dedicated types file
 export type {
@@ -43,7 +39,7 @@ import type {
   SemanticModelStore,
 } from "@/stores/semantic-model-store.types";
 
-const allSeedModels: DataModel[] = [featuredModel, ...seedModels];
+const allSeedModels: DataModel[] = [];
 
 const wizardDefaults = {
   wizardConnectionId: null as string | null,
@@ -125,7 +121,7 @@ export const useSemanticModelStore = create<SemanticModelStore>((set, get) => ({
   })),
 
   setSelected: (item) => set({ selectedItem: item }),
-  reset: () => set({ ...initialState, data: [...allSeedModels] }),
+  reset: () => set({ ...initialState }),
 
   // Tables
   addTablesToModel: (modelId, tables) => set((s) => {

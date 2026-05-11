@@ -1,6 +1,5 @@
 import { create } from "zustand";
 import {
-  domainModels as seedModels,
   type DomainModel,
   type DomainEvent,
   type DomainRule,
@@ -70,7 +69,7 @@ type DomainModelerStore =
 // ── Initial State ───────────────────────────────────────────────────────────
 
 const initialState: BaseStoreState<DomainModel> & DomainModelerUIState = {
-  data: [...seedModels],
+  data: [],
   loading: false,
   error: null,
   selectedItem: null,
@@ -154,7 +153,7 @@ export const useDomainModelerStore = create<DomainModelerStore>((set, get) => ({
     }
   },
 
-  reset: () => set({ ...initialState, data: [...seedModels] }),
+  reset: () => set({ ...initialState }),
 
   // ── UI Actions ──────────────────────────────────────────────────────────
 

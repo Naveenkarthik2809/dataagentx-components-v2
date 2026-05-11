@@ -4,13 +4,8 @@
  */
 
 import { create } from "zustand";
-import { mockClient } from "@/lib/api/mock-client";
-import {
-  projects as seedProjects,
-  type Project,
-  type ProjectDetailTab,
-  type ResourceDrawerItem,
-} from "@/lib/mock/generators";
+import { apiClient } from "@/lib/api/client";
+import type { Project, ProjectDetailTab, ResourceDrawerItem } from "@/lib/mock/generators";
 import type { BaseStoreState, BaseStoreActions } from "./types";
 
 // ── Interfaces ──────────────────────────────────────────────────────────────
@@ -44,7 +39,7 @@ export interface ProjectsActions extends BaseStoreActions<Project> {
 // ── Initial State ───────────────────────────────────────────────────────────
 
 const initialState: ProjectsState = {
-  data: [...seedProjects],
+  data: [],
   loading: false,
   error: null,
   selectedItem: null,
@@ -73,7 +68,7 @@ export const useProjectsStore = create<ProjectsState & ProjectsActions>(
     fetch: async (params) => {
       set({ loading: true, error: null });
       try {
-        const res = await mockClient.get<Project[]>("/projects", params);
+        const res = await apiClient.get<Project[]>("/projects", params);
         set({ data: res.data, meta: res.meta ?? null, loading: false });
       } catch (e) {
         set({ error: (e as Error).message, loading: false });
@@ -83,7 +78,7 @@ export const useProjectsStore = create<ProjectsState & ProjectsActions>(
     create: async (item) => {
       set({ loading: true, error: null });
       try {
-        const res = await mockClient.post<Project>("/projects", item);
+        const res = await apiClient.post<Project>("/projects", item);
         if (res.success)
           set((s) => ({ data: [...s.data, res.data], loading: false }));
         else set({ error: res.message, loading: false });
@@ -95,7 +90,7 @@ export const useProjectsStore = create<ProjectsState & ProjectsActions>(
     update: async (id, item) => {
       set({ loading: true, error: null });
       try {
-        const res = await mockClient.put<Project>(`/projects/${id}`, item);
+        const res = await apiClient.put<Project>(`/projects/${id}`, item);
         if (res.success)
           set((s) => ({
             data: s.data.map((d) => (d.id === id ? { ...d, ...res.data } : d)),
@@ -109,7 +104,7 @@ export const useProjectsStore = create<ProjectsState & ProjectsActions>(
 
     remove: async (id) => {
       const { data, selectedItem } = get();
-      await mockClient.delete(`/projects/${id}`);
+      await apiClient.delete(`/projects/${id}`);
       set({
         data: data.filter((d) => d.id !== id),
         selectedItem: selectedItem?.id === id ? null : selectedItem,
@@ -118,7 +113,7 @@ export const useProjectsStore = create<ProjectsState & ProjectsActions>(
 
     setSelected: (item) => set({ selectedItem: item }),
 
-    reset: () => set({ ...initialState, data: [...seedProjects] }),
+    reset: () => set({ ...initialState }),
 
     // ── ProjectsActions ──────────────────────────────────────────────────
 
@@ -145,7 +140,7 @@ export const useProjectsStore = create<ProjectsState & ProjectsActions>(
     archiveProject: async (id) => {
       set({ loading: true, error: null });
       try {
-        await mockClient.put<Project>(`/projects/${id}`, { status: "Archived" });
+        await apiClient.put<Project>(`/projects/${id}`, { status: "Archived" });
         set((s) => ({
           data: s.data.map((d) =>
             d.id === id ? { ...d, status: "Archived" as const } : d

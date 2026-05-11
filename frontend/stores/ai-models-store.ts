@@ -4,8 +4,8 @@
  */
 
 import { create } from "zustand";
-import { mockClient } from "@/lib/api/mock-client";
-import { aiModels as seedAiModels, type AiModel } from "@/lib/mock/generators";
+import { apiClient } from "@/lib/api/client";
+import type { AiModel } from "@/lib/mock/generators";
 import type { BaseStoreState, BaseStoreActions } from "./types";
 
 // ── Interfaces ──────────────────────────────────────────────────────────────
@@ -33,7 +33,7 @@ export interface AiModelsActions extends BaseStoreActions<AiModel> {
 // ── Initial State ───────────────────────────────────────────────────────────
 
 const initialState: AiModelsState = {
-  data: [...seedAiModels],
+  data: [],
   loading: false,
   error: null,
   selectedItem: null,
@@ -60,7 +60,7 @@ export const useAiModelsStore = create<AiModelsState & AiModelsActions>(
     fetch: async (params) => {
       set({ loading: true, error: null });
       try {
-        const res = await mockClient.get<AiModel[]>("/ai-models", params);
+        const res = await apiClient.get<AiModel[]>("/ai-models", params);
         set({ data: res.data, meta: res.meta ?? null, loading: false });
       } catch (e) {
         set({ error: (e as Error).message, loading: false });
@@ -70,7 +70,7 @@ export const useAiModelsStore = create<AiModelsState & AiModelsActions>(
     create: async (item) => {
       set({ loading: true, error: null });
       try {
-        const res = await mockClient.post<AiModel>("/ai-models", item);
+        const res = await apiClient.post<AiModel>("/ai-models", item);
         if (res.success)
           set((s) => ({ data: [...s.data, res.data], loading: false }));
         else set({ error: res.message, loading: false });
@@ -82,7 +82,7 @@ export const useAiModelsStore = create<AiModelsState & AiModelsActions>(
     update: async (id, item) => {
       set({ loading: true, error: null });
       try {
-        const res = await mockClient.put<AiModel>(`/ai-models/${id}`, item);
+        const res = await apiClient.put<AiModel>(`/ai-models/${id}`, item);
         if (res.success)
           set((s) => ({
             data: s.data.map((d) => (d.id === id ? { ...d, ...res.data } : d)),
@@ -96,7 +96,7 @@ export const useAiModelsStore = create<AiModelsState & AiModelsActions>(
 
     remove: async (id) => {
       const { data, selectedItem } = get();
-      await mockClient.delete(`/ai-models/${id}`);
+      await apiClient.delete(`/ai-models/${id}`);
       set({
         data: data.filter((d) => d.id !== id),
         selectedItem: selectedItem?.id === id ? null : selectedItem,
@@ -105,7 +105,7 @@ export const useAiModelsStore = create<AiModelsState & AiModelsActions>(
 
     setSelected: (item) => set({ selectedItem: item }),
 
-    reset: () => set({ ...initialState, data: [...seedAiModels] }),
+    reset: () => set({ ...initialState }),
 
     // ── AiModelsActions ─────────────────────────────────────────────────
 

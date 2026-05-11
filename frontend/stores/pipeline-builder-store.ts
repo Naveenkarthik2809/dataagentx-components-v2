@@ -12,7 +12,6 @@ import type {
   CanvasConnection,
   RuntimeEnvironment,
 } from "@/lib/pipeline-workspace/types";
-import { mockPipelineList } from "@/lib/pipeline-workspace/mock/pipeline-builder-mock";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { useFileSyncStore } from "@/stores/file-sync-store";
 
@@ -87,7 +86,7 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
 
     loadPipelines: () => {
       set({ loading: true });
-      set({ pipelines: mockPipelineList, loading: false });
+      set({ pipelines: [], loading: false });
     },
 
     createPipeline: (data) => {

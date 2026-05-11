@@ -4,7 +4,7 @@
  */
 
 import { create } from "zustand";
-import { aiModels, type AiModel } from "@/lib/mock/generators";
+import type { AiModel } from "@/lib/mock/generators";
 
 // ── Interfaces ──────────────────────────────────────────────────────────────
 
@@ -35,10 +35,10 @@ export interface AgentChatActions {
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
 /** Get all LLM-type models from the AI models registry */
-export const llmModels: AiModel[] = aiModels.filter((m) => m.type === "llm");
+export const llmModels: AiModel[] = [];
 
 /** Default to the first available LLM model */
-const defaultModelId = llmModels.length > 0 ? llmModels[0].id : null;
+const defaultModelId = null;
 
 function generateId(): string {
   return `msg-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;

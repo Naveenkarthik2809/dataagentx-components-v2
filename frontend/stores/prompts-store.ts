@@ -4,8 +4,8 @@
  */
 
 import { create } from "zustand";
-import { mockClient } from "@/lib/api/mock-client";
-import { prompts as seedPrompts, type Prompt } from "@/lib/mock/generators";
+import { apiClient } from "@/lib/api/client";
+import type { Prompt } from "@/lib/mock/generators";
 import type { BaseStoreState, BaseStoreActions } from "./types";
 
 // ── Interfaces ──────────────────────────────────────────────────────────────
@@ -31,7 +31,7 @@ export interface PromptsActions extends BaseStoreActions<Prompt> {
 // ── Initial State ───────────────────────────────────────────────────────────
 
 const initialState: PromptsState = {
-  data: [...seedPrompts],
+  data: [],
   loading: false,
   error: null,
   selectedItem: null,
@@ -56,7 +56,7 @@ export const usePromptsStore = create<PromptsState & PromptsActions>(
     fetch: async (params) => {
       set({ loading: true, error: null });
       try {
-        const res = await mockClient.get<Prompt[]>("/prompts", params);
+        const res = await apiClient.get<Prompt[]>("/prompts", params);
         set({ data: res.data, meta: res.meta ?? null, loading: false });
       } catch (e) {
         set({ error: (e as Error).message, loading: false });
@@ -66,7 +66,7 @@ export const usePromptsStore = create<PromptsState & PromptsActions>(
     create: async (item) => {
       set({ loading: true, error: null });
       try {
-        const res = await mockClient.post<Prompt>("/prompts", item);
+        const res = await apiClient.post<Prompt>("/prompts", item);
         if (res.success)
           set((s) => ({ data: [res.data, ...s.data], loading: false }));
         else set({ error: res.message, loading: false });
@@ -78,7 +78,7 @@ export const usePromptsStore = create<PromptsState & PromptsActions>(
     update: async (id, item) => {
       set({ loading: true, error: null });
       try {
-        const res = await mockClient.put<Prompt>(`/prompts/${id}`, item);
+        const res = await apiClient.put<Prompt>(`/prompts/${id}`, item);
         if (res.success)
           set((s) => ({
             data: s.data.map((d) => (d.id === id ? { ...d, ...res.data } : d)),
@@ -92,7 +92,7 @@ export const usePromptsStore = create<PromptsState & PromptsActions>(
 
     remove: async (id) => {
       const { data, selectedItem } = get();
-      await mockClient.delete(`/prompts/${id}`);
+      await apiClient.delete(`/prompts/${id}`);
       set({
         data: data.filter((d) => d.id !== id),
         selectedItem: selectedItem?.id === id ? null : selectedItem,
@@ -101,7 +101,7 @@ export const usePromptsStore = create<PromptsState & PromptsActions>(
 
     setSelected: (item) => set({ selectedItem: item }),
 
-    reset: () => set({ ...initialState, data: [...seedPrompts] }),
+    reset: () => set({ ...initialState }),
 
     // ── PromptsActions ───────────────────────────────────────────────────
 

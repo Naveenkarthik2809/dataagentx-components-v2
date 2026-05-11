@@ -12,7 +12,6 @@
 import { create } from "zustand";
 import { mockId } from "@/lib/mock/generators/helpers";
 import {
-  sourceSchemas as mockSourceSchemas,
   connectorAuthConfigs,
   type SourceSchema,
   type ConnectionRecord,
@@ -141,7 +140,7 @@ export const useConnectionWizardStore = create<
       selectedConnector: connector,
       selectedAuthMethod: snapshot?.authMethod ?? null,
       authConfig: snapshot?.authConfig ?? {},
-      sourceSchemas: mockSourceSchemas,
+      sourceSchemas: [],
       selectedTables: snapshot?.selectedTableIds ?? [],
       connectionName: connection.name ?? "",
     });
@@ -193,7 +192,7 @@ export const useConnectionWizardStore = create<
   // ── Step 3: Schema Discovery ────────────────────────────────────────────
 
   loadSourceSchemas: () => {
-    set({ sourceSchemas: mockSourceSchemas });
+    set({ sourceSchemas: [] });
   },
 
   toggleTableSelection: (tableId: string) => {

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { mockClient } from "@/lib/api/mock-client";
+import { apiClient } from "@/lib/api/client";
 import type { User } from "@/lib/mock/generators";
 import type { BaseStoreState, BaseStoreActions } from "./types";
 
@@ -19,7 +19,7 @@ export const useAdminStore = create<AdminStore>((set, get) => ({
   fetch: async (params) => {
     set({ loading: true, error: null });
     try {
-      const res = await mockClient.get<User[]>("/admin/users", params);
+      const res = await apiClient.get<User[]>("/admin/users", params);
       set({ data: res.data, meta: res.meta ?? null, loading: false });
     } catch (e) {
       set({ error: (e as Error).message, loading: false });
@@ -29,7 +29,7 @@ export const useAdminStore = create<AdminStore>((set, get) => ({
   create: async (item) => {
     set({ loading: true, error: null });
     try {
-      const res = await mockClient.post<User>("/admin/users", item);
+      const res = await apiClient.post<User>("/admin/users", item);
       if (res.success) set((s) => ({ data: [...s.data, res.data], loading: false }));
       else set({ error: res.message, loading: false });
     } catch (e) {
@@ -40,7 +40,7 @@ export const useAdminStore = create<AdminStore>((set, get) => ({
   update: async (id, item) => {
     set({ loading: true, error: null });
     try {
-      const res = await mockClient.put<User>(`/admin/users/${id}`, item);
+      const res = await apiClient.put<User>(`/admin/users/${id}`, item);
       if (res.success)
         set((s) => ({
           data: s.data.map((d) => (d.id === id ? { ...d, ...res.data } : d)),
@@ -54,7 +54,7 @@ export const useAdminStore = create<AdminStore>((set, get) => ({
 
   remove: async (id) => {
     const { data, selectedItem } = get();
-    await mockClient.delete(`/admin/users/${id}`);
+    await apiClient.delete(`/admin/users/${id}`);
     set({
       data: data.filter((d) => d.id !== id),
       selectedItem: selectedItem?.id === id ? null : selectedItem,

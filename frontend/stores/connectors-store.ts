@@ -4,8 +4,8 @@
  */
 
 import { create } from "zustand";
-import { mockClient } from "@/lib/api/mock-client";
-import { connectors as seedConnectors, type Connector } from "@/lib/mock/generators";
+import { apiClient } from "@/lib/api/client";
+import type { Connector } from "@/lib/mock/generators";
 import type { BaseStoreState, BaseStoreActions } from "./types";
 
 // ── Interfaces ──────────────────────────────────────────────────────────────
@@ -34,7 +34,7 @@ export interface ConnectorsActions extends BaseStoreActions<Connector> {
 // ── Initial State ───────────────────────────────────────────────────────────
 
 const initialState: ConnectorsState = {
-  data: [...seedConnectors],
+  data: [],
   loading: false,
   error: null,
   selectedItem: null,
@@ -61,7 +61,7 @@ export const useConnectorsStore = create<ConnectorsState & ConnectorsActions>(
     fetch: async (params) => {
       set({ loading: true, error: null });
       try {
-        const res = await mockClient.get<Connector[]>("/connectors", params);
+        const res = await apiClient.get<Connector[]>("/connectors", params);
         set({ data: res.data, meta: res.meta ?? null, loading: false });
       } catch (e) {
         set({ error: (e as Error).message, loading: false });
@@ -71,7 +71,7 @@ export const useConnectorsStore = create<ConnectorsState & ConnectorsActions>(
     create: async (item) => {
       set({ loading: true, error: null });
       try {
-        const res = await mockClient.post<Connector>("/connectors", item);
+        const res = await apiClient.post<Connector>("/connectors", item);
         if (res.success)
           set((s) => ({ data: [...s.data, res.data], loading: false }));
         else set({ error: res.message, loading: false });
@@ -83,7 +83,7 @@ export const useConnectorsStore = create<ConnectorsState & ConnectorsActions>(
     update: async (id, item) => {
       set({ loading: true, error: null });
       try {
-        const res = await mockClient.put<Connector>(`/connectors/${id}`, item);
+        const res = await apiClient.put<Connector>(`/connectors/${id}`, item);
         if (res.success)
           set((s) => ({
             data: s.data.map((d) => (d.id === id ? { ...d, ...res.data } : d)),
@@ -97,7 +97,7 @@ export const useConnectorsStore = create<ConnectorsState & ConnectorsActions>(
 
     remove: async (id) => {
       const { data, selectedItem } = get();
-      await mockClient.delete(`/connectors/${id}`);
+      await apiClient.delete(`/connectors/${id}`);
       set({
         data: data.filter((d) => d.id !== id),
         selectedItem: selectedItem?.id === id ? null : selectedItem,
@@ -106,7 +106,7 @@ export const useConnectorsStore = create<ConnectorsState & ConnectorsActions>(
 
     setSelected: (item) => set({ selectedItem: item }),
 
-    reset: () => set({ ...initialState, data: [...seedConnectors] }),
+    reset: () => set({ ...initialState }),
 
     // ── ConnectorsActions ────────────────────────────────────────────────
 

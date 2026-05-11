@@ -4,8 +4,8 @@
  */
 
 import { create } from "zustand";
-import { mockClient } from "@/lib/api/mock-client";
-import { agents as seedAgents, type Agent } from "@/lib/mock/generators";
+import { apiClient } from "@/lib/api/client";
+import type { Agent } from "@/lib/mock/generators";
 import type { BaseStoreState, BaseStoreActions } from "./types";
 
 // ── Interfaces ──────────────────────────────────────────────────────────────
@@ -32,7 +32,7 @@ export interface AgentsActions extends BaseStoreActions<Agent> {
 // ── Initial State ───────────────────────────────────────────────────────────
 
 const initialState: AgentsState = {
-  data: [...seedAgents],
+  data: [],
   loading: false,
   error: null,
   selectedItem: null,
@@ -58,7 +58,7 @@ export const useAgentsStore = create<AgentsState & AgentsActions>(
     fetch: async (params) => {
       set({ loading: true, error: null });
       try {
-        const res = await mockClient.get<Agent[]>("/agents", params);
+        const res = await apiClient.get<Agent[]>("/agents", params);
         set({ data: res.data, meta: res.meta ?? null, loading: false });
       } catch (e) {
         set({ error: (e as Error).message, loading: false });
@@ -68,7 +68,7 @@ export const useAgentsStore = create<AgentsState & AgentsActions>(
     create: async (item) => {
       set({ loading: true, error: null });
       try {
-        const res = await mockClient.post<Agent>("/agents", item);
+        const res = await apiClient.post<Agent>("/agents", item);
         if (res.success)
           set((s) => ({ data: [...s.data, res.data], loading: false }));
         else set({ error: res.message, loading: false });
@@ -80,7 +80,7 @@ export const useAgentsStore = create<AgentsState & AgentsActions>(
     update: async (id, item) => {
       set({ loading: true, error: null });
       try {
-        const res = await mockClient.put<Agent>(`/agents/${id}`, item);
+        const res = await apiClient.put<Agent>(`/agents/${id}`, item);
         if (res.success)
           set((s) => ({
             data: s.data.map((d) => (d.id === id ? { ...d, ...res.data } : d)),
@@ -94,7 +94,7 @@ export const useAgentsStore = create<AgentsState & AgentsActions>(
 
     remove: async (id) => {
       const { data, selectedItem } = get();
-      await mockClient.delete(`/agents/${id}`);
+      await apiClient.delete(`/agents/${id}`);
       set({
         data: data.filter((d) => d.id !== id),
         selectedItem: selectedItem?.id === id ? null : selectedItem,
@@ -103,7 +103,7 @@ export const useAgentsStore = create<AgentsState & AgentsActions>(
 
     setSelected: (item) => set({ selectedItem: item }),
 
-    reset: () => set({ ...initialState, data: [...seedAgents] }),
+    reset: () => set({ ...initialState }),
 
     // ── AgentsActions ────────────────────────────────────────────────────
 

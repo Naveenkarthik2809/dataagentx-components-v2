@@ -4,8 +4,8 @@
  */
 
 import { create } from "zustand";
-import { mockClient } from "@/lib/api/mock-client";
-import { sources as seedSources, type Source } from "@/lib/mock/generators";
+import { apiClient } from "@/lib/api/client";
+import type { Source } from "@/lib/mock/generators";
 import type { BaseStoreState, BaseStoreActions } from "./types";
 
 // ── Interfaces ──────────────────────────────────────────────────────────────
@@ -33,7 +33,7 @@ export interface DataSourcesActions extends BaseStoreActions<Source> {
 // ── Initial State ───────────────────────────────────────────────────────────
 
 const initialState: DataSourcesState = {
-  data: [...seedSources],
+  data: [],
   loading: false,
   error: null,
   selectedItem: null,
@@ -60,7 +60,7 @@ export const useDataSourcesStore = create<DataSourcesState & DataSourcesActions>
     fetch: async (params) => {
       set({ loading: true, error: null });
       try {
-        const res = await mockClient.get<Source[]>("/data/sources", params);
+        const res = await apiClient.get<Source[]>("/data/sources", params);
         set({ data: res.data, meta: res.meta ?? null, loading: false });
       } catch (e) {
         set({ error: (e as Error).message, loading: false });
@@ -70,7 +70,7 @@ export const useDataSourcesStore = create<DataSourcesState & DataSourcesActions>
     create: async (item) => {
       set({ loading: true, error: null });
       try {
-        const res = await mockClient.post<Source>("/data/sources", item);
+        const res = await apiClient.post<Source>("/data/sources", item);
         if (res.success)
           set((s) => ({ data: [...s.data, res.data], loading: false }));
         else set({ error: res.message, loading: false });
@@ -82,7 +82,7 @@ export const useDataSourcesStore = create<DataSourcesState & DataSourcesActions>
     update: async (id, item) => {
       set({ loading: true, error: null });
       try {
-        const res = await mockClient.put<Source>(`/data/sources/${id}`, item);
+        const res = await apiClient.put<Source>(`/data/sources/${id}`, item);
         if (res.success)
           set((s) => ({
             data: s.data.map((d) => (d.id === id ? { ...d, ...res.data } : d)),
@@ -96,7 +96,7 @@ export const useDataSourcesStore = create<DataSourcesState & DataSourcesActions>
 
     remove: async (id) => {
       const { data, selectedItem } = get();
-      await mockClient.delete(`/data/sources/${id}`);
+      await apiClient.delete(`/data/sources/${id}`);
       set({
         data: data.filter((d) => d.id !== id),
         selectedItem: selectedItem?.id === id ? null : selectedItem,
@@ -105,7 +105,7 @@ export const useDataSourcesStore = create<DataSourcesState & DataSourcesActions>
 
     setSelected: (item) => set({ selectedItem: item }),
 
-    reset: () => set({ ...initialState, data: [...seedSources] }),
+    reset: () => set({ ...initialState }),
 
     // ── DataSourcesActions ───────────────────────────────────────────────
 

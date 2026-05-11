@@ -1,96 +1,126 @@
-from fastapi import FastAPI, Request
+"""
+DataAgentX FastAPI Application — Entry Point.
+
+Architecture:
+- Routers are registered dynamically via ROUTER_REGISTRY (plug in / plug out)
+- Middleware is applied in order (CORS → Envelope)
+- Exception handlers provide consistent envelope error responses
+- Models are imported to ensure Base.metadata knows all tables
+"""
+
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 
 from app.config.settings import settings
+from app.core.exceptions import register_exception_handlers
+from app.core.middleware import EnvelopeMiddleware
 
-# ── Import ALL models so Base.metadata knows every table before create_all ──
-from app.models import (  # noqa: F401
-    api_key,
-    connector,
-    data_source,
-    flow,
-    job,
-    node_definition,
-    persona,
-    sources_subscription,
-    subscription,
-    user_profile,
-    workspace,
-    workspace_connector_detail,
-)
+# ── Import ALL models so Base.metadata knows every table ──
+# These will be populated as we build out domain models
+from app.models import base  # noqa: F401
 
+# ── Router Registry (plug in / plug out) ──
+# Add new routers here — they'll be auto-registered on startup.
+# Each entry: {"router": <APIRouter>, "prefix": str, "tags": list[str]}
 from app.routers import (
     agents,
-    api_keys,
-    connectors,
+    agent_webhook_deliveries,
+    ai_models,
+    audit_logs,
+    billing,
+    connections,
+    contracts,
+    data_endpoints,
+    domain_models,
     health,
-    infrastructure,
-    personas,
-    pipeline,
-    subscriptions,
-    system,
-    workflows,
+    notifications,
+    operations,
+    pipelines,
+    policies,
+    projects,
+    reports,
+    roles,
+    schema_lineage,
+    semantic_models,
+    transfer_runs,
+    users,
     workspaces,
 )
 
-app = FastAPI(
-    title="DataAgentX API",
-    version="1.0.0",
-    docs_url="/api/docs",
-    redoc_url="/api/redoc",
-    openapi_url="/api/schema",
-)
+ROUTER_REGISTRY = [
+    # Health (no auth, no prefix versioning)
+    {"router": health.router, "prefix": "", "tags": ["Health"]},
+    # ── Workspace Domain ──
+    {"router": workspaces.router, "prefix": "/api/v1/workspaces", "tags": ["Workspaces"]},
+    {"router": users.router, "prefix": "/api/v1/users", "tags": ["Users"]},
+    {"router": roles.router, "prefix": "/api/v1/roles", "tags": ["Roles"]},
+    # ── Data Domain ──
+    {"router": projects.router, "prefix": "/api/v1/projects", "tags": ["Projects"]},
+    {"router": connections.router, "prefix": "/api/v1/connections", "tags": ["Connections"]},
+    {"router": data_endpoints.router, "prefix": "/api/v1/data-endpoints", "tags": ["Data Endpoints"]},
+    {"router": transfer_runs.router, "prefix": "/api/v1/runs", "tags": ["Transfer Runs"]},
+    # ── Pipeline & Agent Domain ──
+    {"router": pipelines.router, "prefix": "/api/v1/pipelines", "tags": ["Pipelines"]},
+    {"router": agents.router, "prefix": "/api/v1/agents", "tags": ["Agents"]},
+    {"router": agent_webhook_deliveries.router, "prefix": "/api/v1/agent-webhook-deliveries", "tags": ["Agent Webhook Deliveries"]},
+    # ── Remaining Domains ──
+    {"router": ai_models.router, "prefix": "/api/v1/ai-models", "tags": ["AI Models"]},
+    {"router": semantic_models.router, "prefix": "/api/v1/semantic-models", "tags": ["Semantic Models"]},
+    {"router": domain_models.router, "prefix": "/api/v1/domain-models", "tags": ["Domain Models"]},
+    {"router": policies.router, "prefix": "/api/v1/policies", "tags": ["Policies"]},
+    {"router": operations.router, "prefix": "/api/v1/operations", "tags": ["Operations"]},
+    {"router": notifications.router, "prefix": "/api/v1/notifications", "tags": ["Notifications"]},
+    {"router": reports.router, "prefix": "/api/v1/reports", "tags": ["Reports"]},
+    {"router": contracts.router, "prefix": "/api/v1/contracts", "tags": ["Contracts"]},
+    {"router": audit_logs.router, "prefix": "/api/v1/audit-logs", "tags": ["Audit Logs"]},
+    {"router": billing.router, "prefix": "/api/v1/billing", "tags": ["Billing"]},
+    {"router": schema_lineage.router, "prefix": "/api/v1/schema-lineage", "tags": ["Schema Lineage"]},
+]
 
-# CORS
-if settings.cors_allow_all_origins:
+
+def create_app() -> FastAPI:
+    """Application factory — creates and configures the FastAPI app."""
+    app = FastAPI(
+        title="DataAgentX API",
+        version="1.0.0",
+        docs_url="/api/docs",
+        redoc_url="/api/redoc",
+        openapi_url="/api/schema",
+    )
+
+    # ── CORS Middleware ──
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=["*"] if settings.cors_allow_all_origins else settings.cors_allowed_origins,
         allow_credentials=settings.cors_allow_credentials,
         allow_methods=settings.cors_allow_methods,
         allow_headers=settings.cors_allow_headers,
     )
-else:
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=settings.cors_allowed_origins,
-        allow_credentials=settings.cors_allow_credentials,
-        allow_methods=settings.cors_allow_methods,
-        allow_headers=settings.cors_allow_headers,
-    )
+
+    # ── Envelope Middleware (adds requestId + timestamp) ──
+    app.add_middleware(EnvelopeMiddleware)
+
+    # ── Exception Handlers ──
+    register_exception_handlers(app)
+
+    # ── Dynamic Router Registration ──
+    for entry in ROUTER_REGISTRY:
+        app.include_router(
+            entry["router"],
+            prefix=entry.get("prefix", ""),
+            tags=entry.get("tags", []),
+        )
+
+    # ── Startup Event: Create tables ──
+    @app.on_event("startup")
+    def on_startup():
+        """Create all tables that don't yet exist (dev convenience)."""
+        from app.core.database import engine
+        from app.models.base import Base
+        Base.metadata.create_all(bind=engine)
+
+    return app
 
 
-@app.on_event("startup")
-def create_tables():
-    """Create all tables that don't yet exist in the database."""
-    from app.core.database import engine
-    from app.models.base import Base
-    Base.metadata.create_all(bind=engine)
-
-
-@app.exception_handler(Exception)
-async def global_exception_handler(request: Request, exc: Exception):
-    return JSONResponse(
-        status_code=500,
-        content={
-            "success": False,
-            "data": None,
-            "message": f"Internal server error: {exc}",
-            "metadata": None,
-        },
-    )
-
-
-# Register all routers
-app.include_router(health.router)
-app.include_router(system.router)
-app.include_router(agents.router)
-app.include_router(connectors.router)
-app.include_router(workspaces.router)
-app.include_router(pipeline.router)
-app.include_router(subscriptions.router)
-app.include_router(personas.router)
-app.include_router(api_keys.router)
-app.include_router(workflows.router)
-app.include_router(infrastructure.router)
+# Create the app instance
+app = create_app()
