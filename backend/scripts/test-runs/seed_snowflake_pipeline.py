@@ -87,7 +87,7 @@ SELECT
     ARRAY_CONSTRUCT('credit_card','debit_card','paypal','wire_transfer','crypto')[UNIFORM(0,4,RANDOM())::INT]::STRING AS payment_method,
     CASE UNIFORM(0, 3, RANDOM())::INT WHEN 0 THEN NULL ELSE UNIFORM(1, 5, RANDOM())::INT END AS rating,
     CURRENT_TIMESTAMP() AS _loaded_at
-FROM TABLE(GENERATOR(ROWCOUNT => 1000000))
+FROM TABLE(GENERATOR(ROWCOUNT => 5000000))
 """.strip()
 
 # ─── Stage 2: Load into structured raw table (as-is copy with metadata) ──────

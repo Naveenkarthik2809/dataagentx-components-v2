@@ -103,7 +103,7 @@ def main():
 
     print(f"  Setting up context: {database}.{schema} on {warehouse}...")
     try:
-        provider._session.sql(f"CREATE WAREHOUSE IF NOT EXISTS {warehouse} WAREHOUSE_SIZE='XSMALL' AUTO_SUSPEND=60 AUTO_RESUME=TRUE").collect()
+        provider._session.sql(f"CREATE WAREHOUSE IF NOT EXISTS {warehouse} WAREHOUSE_SIZE='SMALL' AUTO_SUSPEND=60 AUTO_RESUME=TRUE").collect()
         provider._session.sql(f"USE WAREHOUSE {warehouse}").collect()
         provider._session.sql(f"CREATE DATABASE IF NOT EXISTS {database}").collect()
         provider._session.sql(f"USE DATABASE {database}").collect()
