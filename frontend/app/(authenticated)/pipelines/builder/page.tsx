@@ -258,7 +258,7 @@ function PipelineWorkspacePage() {
             <AddNodeSidebar />
 
             {/* Floating chat input — centered at bottom of canvas, shown when chat sidebar is closed */}
-            {viewMode === "canvas" && !agentChatOpen && (
+            {viewMode === "canvas" && (
               <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 w-full max-w-2xl px-4">
                 <FloatingCanvasChatInput />
               </div>
@@ -345,8 +345,10 @@ function FloatingCanvasChatInput() {
     }
 
     // Simulate AI response with typing delay (same as old sidebar)
+    useAgentChatStore.getState().setIsTyping(true);
     const delay = AGENT_CHAT_MIN_DELAY + Math.random() * (AGENT_CHAT_MAX_DELAY - AGENT_CHAT_MIN_DELAY);
     setTimeout(() => {
+      useAgentChatStore.getState().setIsTyping(false);
       const response = getAgentChatMockResponse(trimmed, planMode);
       useAgentChatStore.setState((state) => ({
         messages: [...state.messages, {

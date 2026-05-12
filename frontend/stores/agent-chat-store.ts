@@ -20,6 +20,7 @@ export interface AgentChatState {
   messages: ChatMessage[];
   activeModelId: string | null;
   inputValue: string;
+  isTyping: boolean;
 }
 
 export interface AgentChatActions {
@@ -29,6 +30,7 @@ export interface AgentChatActions {
   sendMessage: (content: string) => void;
   setActiveModel: (modelId: string) => void;
   setInputValue: (value: string) => void;
+  setIsTyping: (typing: boolean) => void;
   clearMessages: () => void;
 }
 
@@ -52,6 +54,7 @@ export const useAgentChatStore = create<AgentChatState & AgentChatActions>((set)
   messages: [],
   activeModelId: defaultModelId,
   inputValue: "",
+  isTyping: false,
 
   // Actions
   openChat: () => set({ isOpen: true }),
@@ -77,5 +80,6 @@ export const useAgentChatStore = create<AgentChatState & AgentChatActions>((set)
 
   setActiveModel: (modelId: string) => set({ activeModelId: modelId }),
   setInputValue: (value: string) => set({ inputValue: value }),
+  setIsTyping: (typing: boolean) => set({ isTyping: typing }),
   clearMessages: () => set({ messages: [] }),
 }));

@@ -10,13 +10,13 @@ export function AgentChatSidebar() {
   const {
     isOpen,
     messages,
+    isTyping,
     closeChat,
     sendMessage,
   } = useAgentChatStore();
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const [planMode, setPlanMode] = useState(false);
-  const [isTyping, setIsTyping] = useState(false);
 
   // Auto-scroll to bottom when new messages arrive
   useEffect(() => {
@@ -29,10 +29,10 @@ export function AgentChatSidebar() {
     sendMessage(question);
 
     // Simulate AI response
-    setIsTyping(true);
+    useAgentChatStore.getState().setIsTyping(true);
     const delay = AGENT_CHAT_MIN_DELAY + Math.random() * (AGENT_CHAT_MAX_DELAY - AGENT_CHAT_MIN_DELAY);
     setTimeout(() => {
-      setIsTyping(false);
+      useAgentChatStore.getState().setIsTyping(false);
       const response = getAgentChatMockResponse(question, planMode);
       useAgentChatStore.setState((state) => ({
         messages: [...state.messages, {
