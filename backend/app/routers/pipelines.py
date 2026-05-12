@@ -1,13 +1,13 @@
 """
-Pipelines router — CRUD + publish + execute + cancel + retry actions + component management + execution history + data preview + metrics.
+Pipelines router — CRUD + publish + execute + cancel + retry actions + component management + execution history + data preview + metrics + live logs.
 """
 
 import logging
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, AsyncGenerator
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -23,6 +23,7 @@ from app.schemas.execution import (
     DataPreviewResponse,
     ExecutionMetricsResponse,
     ExecutionOptions,
+    LogEntry,
     NodeMetrics,
 )
 from app.schemas.pipeline_components import (
@@ -40,6 +41,11 @@ from app.services.pipelines.execution_orchestrator import (
 )
 from app.services.runtimes.factory import get_runtime_provider
 from app.services.runtimes.session_pool import SessionPoolManager
+
+try:
+    from sse_starlette.sse import EventSourceResponse
+except ImportError:  # pragma: no cover
+    EventSourceResponse = None  # type: ignore[assignment, misc]
 
 router = APIRouter()
 service = GenericCRUDService(Pipeline)
@@ -638,6 +644,185 @@ def _build_metrics_response(
         cached=cached,
         stale_warning=stale_warning,
     )
+
+
+# --- Live Logs Streaming Endpoints ---
+
+
+async def _log_event_generator(
+    request: Request,
+    transfer_run: TransferRun,
+    runtime: SystemRuntime,
+    db: Session,
+) -> AsyncGenerator[dict, None]:
+    """Async generator that streams log events from the runtime provider.
+
+    Yields SSE-formatted events for each log entry. Persists log entries to
+    the TransferRun.tasks array. Emits a final 'complete' or 'error' event.
+    Handles client disconnect gracefully by continuing to persist logs.
+    """
+    import json as _json
+
+    query_ids: dict = (transfer_run.metrics or {}).get("query_ids", {})
+    provider = get_runtime_provider(runtime.runtime_type, runtime.config)
+
+    has_error = False
+    error_message = ""
+
+    try:
+        async for log_entry in provider.stream_execution_logs(query_ids):
+            entry_dict = {
+                "query_id": log_entry.get("query_id"),
+                "node_id": log_entry.get("node_id", "unknown"),
+                "timestamp": log_entry.get("timestamp", datetime.now(timezone.utc).isoformat()),
+                "state": log_entry.get("state", "UNKNOWN"),
+                "message": log_entry.get("message"),
+            }
+
+            # Persist to database
+            tasks = list(transfer_run.tasks or [])
+            tasks.append(entry_dict)
+            transfer_run.tasks = tasks
+            try:
+                db.commit()
+                db.refresh(transfer_run)
+            except Exception:
+                db.rollback()
+
+            # Check if client is still connected before yielding
+            if await request.is_disconnected():
+                continue
+
+            yield {
+                "event": "log",
+                "data": _json.dumps(entry_dict),
+            }
+
+    except Exception as e:
+        has_error = True
+        error_message = str(e)
+        logger.error(f"Error streaming execution logs for run {transfer_run.id}: {e}")
+
+        error_entry = {
+            "node_id": "system",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "state": "ERROR",
+            "message": error_message,
+        }
+        tasks = list(transfer_run.tasks or [])
+        tasks.append(error_entry)
+        transfer_run.tasks = tasks
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+
+    # Emit final event
+    import json as _json2
+
+    if not await request.is_disconnected():
+        if has_error:
+            yield {
+                "event": "error",
+                "data": _json2.dumps({"message": error_message}),
+            }
+        else:
+            yield {
+                "event": "complete",
+                "data": _json2.dumps({"message": "All queries completed"}),
+            }
+
+
+@router.get("/{id}/runs/{run_id}/logs/stream")
+async def stream_pipeline_run_logs(
+    id: str,
+    run_id: str,
+    request: Request,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Stream live execution logs via Server-Sent Events (SSE).
+
+    Invokes the runtime provider's stream_execution_logs method and forwards
+    log entries as SSE events. Each log entry is also persisted to the
+    TransferRun.tasks array. Emits a final 'complete' or 'error' event.
+    """
+    if EventSourceResponse is None:
+        raise HTTPException(
+            status_code=501,
+            detail="SSE streaming not available. Install sse-starlette package.",
+        )
+
+    transfer_run = (
+        db.query(TransferRun)
+        .filter(
+            TransferRun.id == UUID(run_id),
+            TransferRun.workspace_id == ctx.workspace_id,
+            TransferRun.runner_type == "pipeline",
+            TransferRun.runner_id == UUID(id),
+            TransferRun.deleted_at.is_(None),
+        )
+        .first()
+    )
+
+    if transfer_run is None:
+        raise HTTPException(status_code=404, detail="Transfer run not found")
+
+    query_ids = (transfer_run.metrics or {}).get("query_ids", {})
+    if not query_ids:
+        raise HTTPException(
+            status_code=404,
+            detail="No query IDs found for this run. The pipeline may not have been executed yet.",
+        )
+
+    runtime = _resolve_runtime_for_run(db, transfer_run, ctx.workspace_id)
+
+    return EventSourceResponse(
+        _log_event_generator(request, transfer_run, runtime, db)
+    )
+
+
+@router.get("/{id}/runs/{run_id}/logs", response_model=list[LogEntry])
+async def get_pipeline_run_logs(
+    id: str,
+    run_id: str,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Return persisted log entries from the TransferRun tasks array.
+
+    Returns the full execution log that was persisted during streaming
+    or execution.
+    """
+    transfer_run = (
+        db.query(TransferRun)
+        .filter(
+            TransferRun.id == UUID(run_id),
+            TransferRun.workspace_id == ctx.workspace_id,
+            TransferRun.runner_type == "pipeline",
+            TransferRun.runner_id == UUID(id),
+            TransferRun.deleted_at.is_(None),
+        )
+        .first()
+    )
+
+    if transfer_run is None:
+        raise HTTPException(status_code=404, detail="Transfer run not found")
+
+    tasks = transfer_run.tasks or []
+    log_entries = []
+    for task in tasks:
+        log_entries.append(
+            LogEntry(
+                query_id=task.get("query_id"),
+                node_id=task.get("node_id", "unknown"),
+                timestamp=task.get("timestamp", datetime.now(timezone.utc).isoformat()),
+                state=task.get("state", "UNKNOWN"),
+                message=task.get("message"),
+            )
+        )
+
+    return log_entries
 
 
 # --- Pipeline Component Endpoints ---
