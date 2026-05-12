@@ -67,6 +67,10 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
         elif auth_method == "oauth":
             connection_params["token"] = config.get("token")
             connection_params["authenticator"] = "oauth"
+        elif auth_method == "pat":
+            # Programmatic Access Token — uses OAuth authenticator with PAT as token
+            connection_params["token"] = config.get("pat_token")
+            connection_params["authenticator"] = "oauth"
         else:
             # Default: password-based auth
             connection_params["password"] = config.get("password")
