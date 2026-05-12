@@ -1,229 +1,141 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
-import { z } from "zod";
-import { type ColumnDef } from "@tanstack/react-table";
-import { AgentRunCard } from "@/components/agents/agent-run-card";
-import { ViewSwitcher, type ViewMode } from "@/components/pipelines/view-switcher";
-import { MetricCard } from "@/components/ui/metric-card";
-import { Pagination } from "@/components/ui/pagination";
-import { SearchFilterBar, SelectFilter } from "@/components/ui/search-filter";
-import { DataTable } from "@/components/ui/data-table";
-import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/ui/icon";
-import { useUrlState } from "@/hooks/use-url-state";
-import { agents } from "@/lib/mock/generators";
+import { MetricCard } from "@/components/ui/metric-card";
+import { useAgentsStore } from "@/stores/agents-store";
 import { useAgentRunsStore } from "@/stores/agent-runs-store";
-import type { AgentRun } from "@/lib/mock/generators/agents";
 
-const totalRuns = agents.reduce((sum, a) => sum + a.totalRuns, 0);
-const avgSuccessRate = Math.round(agents.reduce((sum, a) => sum + a.successRate, 0) / agents.length);
-const avgLatency = 245;
-const totalTokens = 1_847_320;
+type StatusFilter = "all" | "success" | "failed" | "running";
 
-const runStatusMap: Record<string, StatusType> = {
-  success: "healthy",
-  failed: "failed",
-  running: "running",
-};
+export default function AgentsMonitoringPage() {
+  const agents = useAgentsStore((s) => s.data);
+  const fetchAgents = useAgentsStore((s) => s.fetch);
+  const runs = useAgentRunsStore((s) => s.data);
+  const fetchRuns = useAgentRunsStore((s) => s.fetch);
 
-const urlSchema = z.object({
-  page: z.coerce.number().int().positive().default(1),
-  pageSize: z.coerce.number().int().positive().default(12),
-  search: z.string().default(""),
-  status: z.string().default(""),
-  sort: z.string().default("newest"),
-});
+  useEffect(() => {
+    fetchAgents();
+    fetchRuns();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-const statusOptions = [
-  { label: "Success", value: "success" },
-  { label: "Failed", value: "failed" },
-  { label: "Running", value: "running" },
-];
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [selectedAgent, setSelectedAgent] = useState("");
 
-const sortOptions = [
-  { label: "Newest", value: "newest" },
-  { label: "Agent Name", value: "name" },
-  { label: "Duration", value: "duration" },
-];
+  const agentNames = useMemo(() => [...new Set(runs.map((r) => r.agentName))], [runs]);
 
-export default function AgentMonitoringPage() {
-  const [urlState, setUrlState] = useUrlState(urlSchema);
-  const router = useRouter();
-  const [view, setView] = useState<ViewMode>("grid");
-  const [deleteTarget, setDeleteTarget] = useState<AgentRun | null>(null);
-  const runsData = useAgentRunsStore((s) => s.data);
-  const removeRun = useAgentRunsStore((s) => s.remove);
-
-  const filteredAndSorted = useMemo(() => {
-    let result = [...runsData];
-    if (urlState.search) {
-      const q = urlState.search.toLowerCase();
-      result = result.filter((r) => r.agentName.toLowerCase().includes(q));
-    }
-    if (urlState.status) {
-      result = result.filter((r) => r.status === urlState.status);
-    }
-    result.sort((a, b) => {
-      switch (urlState.sort) {
-        case "name":
-          return a.agentName.localeCompare(b.agentName);
-        case "duration":
-          return parseFloat(a.duration) - parseFloat(b.duration);
-        default:
-          return new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
-      }
-    });
+  const filteredRuns = useMemo(() => {
+    let result = [...runs];
+    if (statusFilter !== "all") result = result.filter((r) => r.status === statusFilter);
+    if (selectedAgent) result = result.filter((r) => r.agentName === selectedAgent);
     return result;
-  }, [runsData, urlState.search, urlState.status, urlState.sort]);
+  }, [runs, statusFilter, selectedAgent]);
 
-  const paginated = useMemo(() => {
-    const start = (urlState.page - 1) * urlState.pageSize;
-    return filteredAndSorted.slice(start, start + urlState.pageSize);
-  }, [filteredAndSorted, urlState.page, urlState.pageSize]);
+  const successRate = useMemo(() => {
+    if (runs.length === 0) return 0;
+    return Math.round((runs.filter((r) => r.status === "success").length / runs.length) * 100);
+  }, [runs]);
 
-  const handleSearchChange = useCallback(
-    (search: string) => setUrlState({ search, page: 1 }),
-    [setUrlState],
-  );
-  const handleStatusChange = useCallback(
-    (status: string) => setUrlState({ status, page: 1 }),
-    [setUrlState],
-  );
-  const handleSortChange = useCallback(
-    (sort: string) => setUrlState({ sort, page: 1 }),
-    [setUrlState],
-  );
-  const handlePageChange = useCallback(
-    (page: number) => setUrlState({ page }),
-    [setUrlState],
-  );
-  const handlePageSizeChange = useCallback(
-    (pageSize: number) => setUrlState({ pageSize, page: 1 }),
-    [setUrlState],
-  );
+  const totalTokens = useMemo(() => runs.reduce((sum, r) => sum + r.tokensUsed, 0), [runs]);
+  const activeAgents = useMemo(() => agents.filter((a) => a.status === "active").length, [agents]);
+  const runningCount = useMemo(() => runs.filter((r) => r.status === "running").length, [runs]);
 
-  const tableColumns: ColumnDef<AgentRun, unknown>[] = useMemo(
-    () => [
-      { accessorKey: "agentName", header: "Agent" },
-      {
-        accessorKey: "status",
-        header: "Status",
-        cell: ({ getValue }) => {
-          const s = getValue() as string;
-          return <StatusBadge status={runStatusMap[s] ?? "pending"} label={s} />;
-        },
-      },
-      { accessorKey: "duration", header: "Duration" },
-      {
-        accessorKey: "tokensUsed",
-        header: "Tokens",
-        cell: ({ getValue }) => (getValue() as number).toLocaleString(),
-      },
-      {
-        accessorKey: "timestamp",
-        header: "Time",
-        cell: ({ getValue }) => new Date(getValue() as string).toLocaleString(),
-      },
-    ],
-    [],
-  );
+  const statusIcon = (status: string) => {
+    switch (status) {
+      case "success": return "check_circle";
+      case "failed": return "cancel";
+      case "running": return "pending";
+      default: return "help";
+    }
+  };
+
+  const statusColor = (status: string) => {
+    switch (status) {
+      case "success": return "text-tertiary";
+      case "failed": return "text-error";
+      case "running": return "text-primary";
+      default: return "text-on-surface-variant";
+    }
+  };
 
   return (
     <div className="p-[var(--content-padding)]">
+      {/* Summary metrics */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        <MetricCard label="Total Runs" value={totalRuns.toLocaleString()} trend="up" trendValue="+8%" sparklineData={[3000, 3500, 4000, 4500, 5000, totalRuns]} />
-        <MetricCard label="Success Rate" value={`${avgSuccessRate}%`} trend="up" trendValue="+1.2%" sparklineData={[90, 91, 92, 93, avgSuccessRate]} />
-        <MetricCard label="Avg Latency" value={`${avgLatency}ms`} trend="down" trendValue="-15ms" sparklineData={[300, 280, 270, 260, avgLatency]} />
-        <MetricCard label="Token Usage" value={totalTokens.toLocaleString()} trend="up" trendValue="+12%" sparklineData={[1200000, 1400000, 1600000, totalTokens]} />
+        <MetricCard label="Active Agents" value={activeAgents} trend="up" trendValue={`${activeAgents}`} />
+        <MetricCard label="Success Rate" value={`${successRate}%`} trend="up" trendValue="+3%" />
+        <MetricCard label="Total Tokens" value={totalTokens.toLocaleString()} trend="up" trendValue="+22%" />
+        <MetricCard label="Running Now" value={runningCount} trend="neutral" />
       </div>
 
-      <div className="flex items-end gap-4 mb-8 flex-wrap">
-        <div className="flex-1 min-w-0">
-          <SearchFilterBar
-            searchValue={urlState.search}
-            onSearchChange={handleSearchChange}
-            searchPlaceholder="Search agent runs…"
-          >
-            <SelectFilter label="Status" value={urlState.status} options={statusOptions} onChange={handleStatusChange} />
-            <SelectFilter label="Sort" value={urlState.sort} options={sortOptions} onChange={handleSortChange} />
-          </SearchFilterBar>
-        </div>
-        <ViewSwitcher view={view} onChange={setView} />
-      </div>
-
-      {view === "grid" && (
-        <>
-          {filteredAndSorted.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-3 py-16 text-on-surface-variant">
-              <Icon name="monitoring" size={48} className="opacity-40" />
-              <span className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest">
-                No runs match the current criteria
-              </span>
-            </div>
-          ) : (
-            <>
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-4 mb-6">
-                {paginated.map((run) => (
-                  <AgentRunCard
-                    key={run.id}
-                    run={run}
-                    onOpen={() => router.push(`/agents/monitoring/${run.id}`)}
-                    onDelete={() => setDeleteTarget(run)}
-                  />
-                ))}
-              </div>
-              <Pagination
-                page={urlState.page}
-                pageSize={urlState.pageSize}
-                totalCount={filteredAndSorted.length}
-                onPageChange={handlePageChange}
-                onPageSizeChange={handlePageSizeChange}
-              />
-            </>
-          )}
-        </>
-      )}
-
-      {view === "table" && (
-        <DataTable<AgentRun>
-          columns={tableColumns}
-          data={paginated}
-          totalCount={filteredAndSorted.length}
-          page={urlState.page}
-          pageSize={urlState.pageSize}
-          onPageChange={handlePageChange}
-          onPageSizeChange={handlePageSizeChange}
-          emptyMessage="No runs found"
-          emptyIcon="monitoring"
-          renderRowActions={(row) => (
+      {/* Filters */}
+      <div className="flex flex-wrap items-center gap-4 mb-8">
+        <div className="flex gap-2">
+          {(["all", "success", "failed", "running"] as StatusFilter[]).map((status) => (
             <button
+              key={status}
               type="button"
-              onClick={(e) => { e.stopPropagation(); setDeleteTarget(row); }}
-              className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/10 transition-colors"
-              aria-label={`Delete ${row.agentName} run`}
+              onClick={() => setStatusFilter(status)}
+              className={`px-4 py-2 border-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+                statusFilter === status
+                  ? "border-primary bg-surface-container-low text-primary"
+                  : "border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:border-outline"
+              }`}
             >
-              <Icon name="delete" size={16} />
+              {status}
             </button>
-          )}
-        />
-      )}
+          ))}
+        </div>
 
-      <ConfirmDialog
-        open={deleteTarget !== null}
-        title="Delete Run"
-        description={`Are you sure you want to delete this run for "${deleteTarget?.agentName ?? ""}"?`}
-        confirmLabel="Delete"
-        cancelLabel="Cancel"
-        variant="danger"
-        onConfirm={() => {
-          if (deleteTarget) removeRun(deleteTarget.id);
-          setDeleteTarget(null);
-        }}
-        onCancel={() => setDeleteTarget(null)}
-      />
+        <select
+          value={selectedAgent}
+          onChange={(e) => setSelectedAgent(e.target.value)}
+          className="bg-surface-container-low border-b-2 border-outline px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none"
+        >
+          <option value="">All Agents</option>
+          {agentNames.map((name) => (
+            <option key={name} value={name}>{name}</option>
+          ))}
+        </select>
+      </div>
+
+      {/* Runs table */}
+      <div className="bg-surface-container-lowest shadow-brutalist p-5">
+        <h2 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface mb-4">
+          Agent Runs ({filteredRuns.length})
+        </h2>
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse">
+            <thead>
+              <tr className="border-b border-outline-variant">
+                <th className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Status</th>
+                <th className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Agent</th>
+                <th className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Duration</th>
+                <th className="px-3 py-2 text-right font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Tokens</th>
+                <th className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Timestamp</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredRuns.slice(0, 20).map((run) => (
+                <tr key={run.id} className="border-b border-outline-variant/50 hover:bg-surface-container-low">
+                  <td className="px-3 py-2">
+                    <span className={`inline-flex items-center gap-1 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest ${statusColor(run.status)}`}>
+                      <Icon name={statusIcon(run.status)} size={14} />
+                      {run.status}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface font-medium">{run.agentName}</td>
+                  <td className="px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface-variant">{run.duration}</td>
+                  <td className="px-3 py-2 text-right font-body text-[length:var(--text-body-md)] text-on-surface">{run.tokensUsed.toLocaleString()}</td>
+                  <td className="px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface-variant">
+                    {new Date(run.timestamp).toLocaleDateString()}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   );
 }

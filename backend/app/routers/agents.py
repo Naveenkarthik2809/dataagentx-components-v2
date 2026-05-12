@@ -1,5 +1,7 @@
 """
 Agents router — CRUD + run + RAG reindex actions.
+
+🔒 PROTECTED: All endpoints require Keycloak JWT authentication
 """
 
 from uuid import UUID
@@ -7,15 +9,16 @@ from uuid import UUID
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.core.pagination import PaginationParams, get_pagination
 from app.core.workspace import WorkspaceContext, get_workspace_context
 from app.models.agents import Agent
 from app.schemas.agents import AgentCreate, AgentResponse, AgentUpdate
 from app.services.agents import build_agent_service
-from app.services.crud.base import GenericCRUDService
+from app.services.base import GenericCRUDService
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(get_current_user)])
 service = GenericCRUDService(Agent)
 agent_service = build_agent_service()
 

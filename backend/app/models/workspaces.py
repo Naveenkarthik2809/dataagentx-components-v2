@@ -1,10 +1,9 @@
 """
-Workspace domain models — Tables 01-04.
+Workspace domain models.
 
-- Workspace: Multi-tenant isolation boundary (does NOT have workspace_id FK — it IS the workspace)
-- User: Platform user scoped to a workspace
-- Role: Permission role with JSONB permissions array
-- UserRole: Join table linking users to roles within a workspace
+- User: Platform user (standalone, no workspace FK)
+- Workspace: Multi-tenant isolation boundary, owned by a user
+- WorkspaceMember: Join table linking users to workspaces with a role
 """
 
 import uuid as uuid_mod
@@ -13,28 +12,55 @@ from typing import Optional
 
 from sqlalchemy import (
     Boolean,
-    CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
     Integer,
-    String,
     Text,
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column
 
-from app.models.base import Base, BaseModel, SoftDeleteMixin
+from app.models.base import Base
 
 
-# ─── TABLE 01: workspaces ────────────────────────────────────────────────────
-# Special case: Workspace does NOT inherit BaseModel because it IS the workspace.
-# It has its own id, created_at, updated_at, deleted_at but no workspace_id FK.
+# ─── TABLE: users ─────────────────────────────────────────────────────────────
 
-class Workspace(Base, SoftDeleteMixin):
-    """Multi-tenant workspace isolation boundary."""
+class User(Base):
+    """Platform user."""
+
+    __tablename__ = "users"
+
+    id: Mapped[uuid_mod.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        server_default=text("gen_uuid_v7()"),
+        default=uuid_mod.uuid4,
+    )
+    email: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    external_id: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # Keycloak sub
+    avatar_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="active")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()"), default=lambda: datetime.now(timezone.utc)
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()"), default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+    __table_args__ = (
+        Index("idx_users_external_id", "external_id", unique=True, postgresql_where=text("external_id IS NOT NULL")),
+    )
+
+
+# ─── TABLE: workspaces ───────────────────────────────────────────────────────
+
+class Workspace(Base):
+    """Multi-tenant workspace."""
 
     __tablename__ = "workspaces"
 
@@ -46,17 +72,13 @@ class Workspace(Base, SoftDeleteMixin):
     )
     name: Mapped[str] = mapped_column(Text, nullable=False)
     slug: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
-    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    plan: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[str] = mapped_column(Text, nullable=False)
     owner_id: Mapped[uuid_mod.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("users.id", ondelete="SET NULL", use_alter=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
     )
-    member_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     settings: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
-
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=text("now()"), default=lambda: datetime.now(timezone.utc)
     )
@@ -64,82 +86,44 @@ class Workspace(Base, SoftDeleteMixin):
         DateTime(timezone=True), server_default=text("now()"), default=lambda: datetime.now(timezone.utc),
         onupdate=lambda: datetime.now(timezone.utc),
     )
-    created_by: Mapped[Optional[uuid_mod.UUID]] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL", use_alter=True), nullable=True
-    )
-    updated_by: Mapped[Optional[uuid_mod.UUID]] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL", use_alter=True), nullable=True
-    )
     deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
 
     __table_args__ = (
-        CheckConstraint("plan IN ('free', 'pro', 'enterprise')", name="ck_workspaces_plan"),
-        CheckConstraint("status IN ('active', 'suspended')", name="ck_workspaces_status"),
-        Index("idx_workspaces_owner", "owner_id", postgresql_where=text("deleted_at IS NULL")),
-        Index("idx_workspaces_slug", "slug", postgresql_where=text("deleted_at IS NULL")),
+        Index("idx_workspaces_owner", "owner_id"),
+        Index("idx_workspaces_slug", "slug", unique=True, postgresql_where=text("deleted_at IS NULL")),
     )
 
 
-# ─── TABLE 02: users ─────────────────────────────────────────────────────────
+# ─── TABLE: workspace_members ────────────────────────────────────────────────
 
-class User(Base, BaseModel):
-    """Platform user scoped to a workspace."""
+class WorkspaceMember(Base):
+    """Join table linking users to workspaces with a role."""
 
-    __tablename__ = "users"
+    __tablename__ = "workspace_members"
 
-    email: Mapped[str] = mapped_column(Text, nullable=False)
-    name: Mapped[str] = mapped_column(Text, nullable=False)
-    avatar_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    status: Mapped[str] = mapped_column(Text, nullable=False)
-    external_id: Mapped[str] = mapped_column(Text, nullable=False)  # Keycloak subject
-    last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    mfa_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    preferences: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
-
-    __table_args__ = (
-        CheckConstraint("status IN ('active', 'inactive', 'suspended')", name="ck_users_status"),
-        UniqueConstraint("workspace_id", "email", name="uq_users_email_workspace"),
-        Index("idx_users_email_workspace", "workspace_id", "email", unique=True, postgresql_where=text("deleted_at IS NULL")),
-        Index("idx_users_external_id", "external_id", postgresql_where=text("deleted_at IS NULL")),
+    id: Mapped[uuid_mod.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        server_default=text("gen_uuid_v7()"),
+        default=uuid_mod.uuid4,
     )
-
-
-# ─── TABLE 03: roles ─────────────────────────────────────────────────────────
-
-class Role(Base, BaseModel):
-    """Permission role with JSONB permissions array."""
-
-    __tablename__ = "roles"
-
-    name: Mapped[str] = mapped_column(Text, nullable=False)
-    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    is_system: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    permissions: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
-
-    __table_args__ = (
-        Index("idx_roles_workspace", "workspace_id", postgresql_where=text("deleted_at IS NULL")),
+    workspace_id: Mapped[uuid_mod.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False,
     )
-
-
-# ─── TABLE 04: user_roles ────────────────────────────────────────────────────
-
-class UserRole(Base, BaseModel):
-    """Join table linking users to roles within a workspace (HOT PATH)."""
-
-    __tablename__ = "user_roles"
-
     user_id: Mapped[uuid_mod.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
     )
-    role_id: Mapped[uuid_mod.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("roles.id", ondelete="CASCADE"), nullable=False
-    )
-    assigned_at: Mapped[datetime] = mapped_column(
+    role: Mapped[str] = mapped_column(Text, nullable=False, default="admin")  # admin, editor, viewer
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=text("now()"), default=lambda: datetime.now(timezone.utc)
     )
 
     __table_args__ = (
-        UniqueConstraint("user_id", "role_id", "workspace_id", name="uq_user_roles"),
-        Index("idx_user_roles_lookup", "user_id", "workspace_id", postgresql_where=text("deleted_at IS NULL")),
-        Index("idx_user_roles_role", "role_id", postgresql_where=text("deleted_at IS NULL")),
+        UniqueConstraint("workspace_id", "user_id", name="uq_workspace_member"),
+        Index("idx_workspace_members_user", "user_id"),
+        Index("idx_workspace_members_workspace", "workspace_id"),
     )

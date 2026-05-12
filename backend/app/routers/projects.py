@@ -1,5 +1,7 @@
 """
 Projects router — CRUD for projects within a workspace.
+
+🔒 PROTECTED: All endpoints require Keycloak JWT authentication
 """
 
 from uuid import UUID
@@ -7,6 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.core.pagination import PaginationParams, get_pagination
 from app.core.workspace import WorkspaceContext, get_workspace_context
@@ -14,7 +17,7 @@ from app.models.data import Project
 from app.schemas.data import ProjectCreate, ProjectResponse, ProjectUpdate
 from app.services.base import GenericCRUDService
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(get_current_user)])
 service = GenericCRUDService(Project)
 
 

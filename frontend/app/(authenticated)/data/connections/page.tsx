@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
 import { Pagination } from "@/components/ui/pagination";
@@ -20,6 +20,12 @@ export default function ConnectionsPage() {
   const pageSize = useDataSourcesStore((s) => s.pageSize);
   const setPage = useDataSourcesStore((s) => s.setPage);
   const setPageSize = useDataSourcesStore((s) => s.setPageSize);
+  const fetchSources = useDataSourcesStore((s) => s.fetch);
+
+  // Fetch data sources from backend on mount
+  useEffect(() => {
+    fetchSources();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const isOpen = useConnectionWizardStore((s) => s.isOpen);
   const openWizard = useConnectionWizardStore((s) => s.openWizard);

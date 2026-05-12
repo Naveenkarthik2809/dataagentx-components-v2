@@ -1,5 +1,7 @@
 """
 Reports router — CRUD + run report action.
+
+🔒 PROTECTED: All endpoints require Keycloak JWT authentication
 """
 
 from uuid import UUID
@@ -7,12 +9,13 @@ from uuid import UUID
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.core.pagination import PaginationParams, get_pagination
 from app.core.workspace import WorkspaceContext, get_workspace_context
 from app.models.reports import Report
 from app.schemas.reports import ReportCreate, ReportResponse, ReportUpdate
-from app.services.crud.base import GenericCRUDService
+from app.services.base import GenericCRUDService
 from app.services.reports import build_report_service
 
 router = APIRouter()

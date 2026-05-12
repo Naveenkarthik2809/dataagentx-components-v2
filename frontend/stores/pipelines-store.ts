@@ -57,7 +57,7 @@ export const usePipelinesStore = create<PipelinesStore>((set, get) => ({
     set({ loading: true, error: null });
     try {
       const res = await apiClient.get<unknown[]>("/pipelines", params);
-      const pipelines = (res.data ?? []).map((item) =>
+      const pipelines = (Array.isArray(res.data) ? res.data : []).map((item) =>
         mapBackendToFrontend(item as Record<string, unknown>),
       );
       set({ data: pipelines, meta: res.meta ?? null, loading: false });

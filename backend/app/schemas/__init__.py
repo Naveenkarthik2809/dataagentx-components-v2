@@ -89,13 +89,8 @@ from app.schemas.base import (
 
 # ─── Workspace domain schemas ────────────────────────────────────────────────
 from app.schemas.workspaces import (
-    RoleCreate,
-    RoleResponse,
-    RoleUpdate,
     UserCreate,
     UserResponse,
-    UserRoleCreate,
-    UserRoleResponse,
     UserUpdate,
     WorkspaceCreate,
     WorkspaceResponse,

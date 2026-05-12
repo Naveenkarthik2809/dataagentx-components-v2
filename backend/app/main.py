@@ -46,7 +46,6 @@ from app.routers import (
     policies,
     projects,
     reports,
-    roles,
     schema_lineage,
     semantic_models,
     system_runtimes,
@@ -61,7 +60,6 @@ ROUTER_REGISTRY = [
     # ── Workspace Domain ──
     {"router": workspaces.router, "prefix": "/api/v1/workspaces", "tags": ["Workspaces"]},
     {"router": users.router, "prefix": "/api/v1/users", "tags": ["Users"]},
-    {"router": roles.router, "prefix": "/api/v1/roles", "tags": ["Roles"]},
     # ── Data Domain ──
     {"router": projects.router, "prefix": "/api/v1/projects", "tags": ["Projects"]},
     {"router": connections.router, "prefix": "/api/v1/connections", "tags": ["Connections"]},
@@ -97,7 +95,10 @@ def create_app() -> FastAPI:
         openapi_url="/api/schema",
     )
 
-    # ── CORS Middleware ──
+    # ── Envelope Middleware (adds requestId + timestamp) ──
+    app.add_middleware(EnvelopeMiddleware)
+
+    # ── CORS Middleware (must be added AFTER envelope so it runs FIRST) ──
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"] if settings.cors_allow_all_origins else settings.cors_allowed_origins,
@@ -105,9 +106,6 @@ def create_app() -> FastAPI:
         allow_methods=settings.cors_allow_methods,
         allow_headers=settings.cors_allow_headers,
     )
-
-    # ── Envelope Middleware (adds requestId + timestamp) ──
-    app.add_middleware(EnvelopeMiddleware)
 
     # ── Exception Handlers ──
     register_exception_handlers(app)

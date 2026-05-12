@@ -31,11 +31,11 @@ export function SearchBar({ className = "" }: SearchBarProps) {
   const resultsRef = useRef<HTMLDivElement>(null);
 
   // Pull data from stores
-  const workspaces = useWorkspaceSetupStore((s) => s.workspaces);
-  const agents = useAgentsStore((s) => s.data);
-  const aiModels = useAiModelsStore((s) => s.data);
-  const pipelines = usePipelinesStore((s) => s.data);
-  const domainModels = useDomainModelerStore((s) => s.data);
+  const workspaces = useWorkspaceSetupStore((s) => s.workspaces ?? []);
+  const agents = useAgentsStore((s) => (Array.isArray(s.data) ? s.data : []));
+  const aiModels = useAiModelsStore((s) => (Array.isArray(s.data) ? s.data : []));
+  const pipelines = usePipelinesStore((s) => (Array.isArray(s.data) ? s.data : []));
+  const domainModels = useDomainModelerStore((s) => (Array.isArray(s.data) ? s.data : []));
 
   // Build searchable index
   const allResults = useMemo<SearchResult[]>(() => {

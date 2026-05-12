@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 import { type ColumnDef } from "@tanstack/react-table";
 import { UserCard } from "@/components/admin/user-card";
@@ -11,7 +11,8 @@ import { DataTable } from "@/components/ui/data-table";
 import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
 import { Icon } from "@/components/ui/icon";
 import { useUrlState } from "@/hooks/use-url-state";
-import { users, type User } from "@/lib/mock/generators";
+import { useAdminStore } from "@/stores/admin-store";
+import type { User } from "@/lib/mock/generators";
 
 const statusMap: Record<string, StatusType> = { active: "healthy", inactive: "stopped", suspended: "failed" };
 const roleColors: Record<string, string> = { admin: "bg-error-container text-on-error-container", editor: "bg-primary text-on-primary", viewer: "bg-surface-container-high text-on-surface-variant" };
@@ -23,7 +24,14 @@ const sortOptions = [{ label: "Name", value: "name" }, { label: "Role", value: "
 export default function UsersPage() {
   const [urlState, setUrlState] = useUrlState(urlSchema);
   const [view, setView] = useState<ViewMode>("grid");
-  const [data, setData] = useState([...users]);
+  const data = useAdminStore((s) => s.data);
+  const fetchUsers = useAdminStore((s) => s.fetch);
+  const removeUser = useAdminStore((s) => s.remove);
+
+  // Fetch users from backend on mount
+  useEffect(() => {
+    fetchUsers();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const filtered = useMemo(() => {
     let r = [...data];
@@ -57,11 +65,23 @@ export default function UsersPage() {
       </div>
 
       {view === "grid" ? (
-        <><div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-8 mb-6">
-          {paginated.map((u) => (<UserCard key={u.id} user={u} onOpen={() => {}} onDelete={() => setData((p) => p.filter((x) => x.id !== u.id))} />))}
-        </div><Pagination page={urlState.page} pageSize={urlState.pageSize} totalCount={filtered.length} onPageChange={handlePageChange} onPageSizeChange={handlePageSizeChange} /></>
+        filtered.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-24 text-center">
+            <Icon name="group" size={48} className="text-on-surface-variant/40 mb-4" />
+            <h3 className="text-lg font-medium text-on-surface mb-2">No users found</h3>
+            <p className="text-sm text-on-surface-variant max-w-md">
+              {urlState.search || urlState.role
+                ? "No users match your current filters. Try adjusting your search or filter criteria."
+                : "No users have been added yet."}
+            </p>
+          </div>
+        ) : (
+          <><div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-8 mb-6">
+            {paginated.map((u) => (<UserCard key={u.id} user={u} onOpen={() => {}} onDelete={() => removeUser(u.id)} />))}
+          </div><Pagination page={urlState.page} pageSize={urlState.pageSize} totalCount={filtered.length} onPageChange={handlePageChange} onPageSizeChange={handlePageSizeChange} /></>
+        )
       ) : (
-        <DataTable<User> columns={tableColumns} data={paginated} totalCount={filtered.length} page={urlState.page} pageSize={urlState.pageSize} onPageChange={handlePageChange} onPageSizeChange={handlePageSizeChange} emptyMessage="No users found" emptyIcon="group" renderRowActions={(row) => (<button type="button" onClick={(e) => { e.stopPropagation(); setData((p) => p.filter((x) => x.id !== row.id)); }} className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/10 transition-colors" aria-label="Delete"><Icon name="delete" size={16} /></button>)} />
+        <DataTable<User> columns={tableColumns} data={paginated} totalCount={filtered.length} page={urlState.page} pageSize={urlState.pageSize} onPageChange={handlePageChange} onPageSizeChange={handlePageSizeChange} emptyMessage="No users found" emptyIcon="group" renderRowActions={(row) => (<button type="button" onClick={(e) => { e.stopPropagation(); removeUser(row.id); }} className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/10 transition-colors" aria-label="Delete"><Icon name="delete" size={16} /></button>)} />
       )}
     </div>
   );

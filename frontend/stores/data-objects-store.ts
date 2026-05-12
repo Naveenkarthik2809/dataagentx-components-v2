@@ -61,7 +61,7 @@ export const useDataObjectsStore = create<DataObjectsState & DataObjectsActions>
       set({ loading: true, error: null });
       try {
         const res = await apiClient.get<DataObject[]>("/data-objects", params);
-        set({ data: res.data, meta: res.meta ?? null, loading: false });
+        set({ data: res.data ?? [], meta: res.meta ?? null, loading: false });
       } catch (e) {
         set({ error: (e as Error).message, loading: false });
       }

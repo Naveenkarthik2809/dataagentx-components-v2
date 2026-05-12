@@ -20,7 +20,7 @@ export const useAgentRunsStore = create<AgentRunsStore>((set, get) => ({
     set({ loading: true, error: null });
     try {
       const res = await apiClient.get<AgentRun[]>("/agent-runs", params);
-      set({ data: res.data, meta: res.meta ?? null, loading: false });
+      set({ data: res.data ?? [], meta: res.meta ?? null, loading: false });
     } catch (e) {
       set({ error: (e as Error).message, loading: false });
     }

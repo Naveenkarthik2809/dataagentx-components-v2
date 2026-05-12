@@ -10,7 +10,7 @@ from logging.config import fileConfig
 from pathlib import Path
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import engine_from_config, pool, text
 
 # Add backend root to sys.path so app imports work
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -55,6 +55,8 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
+        # Ensure we use the public schema
+        connection.execute(text("SET search_path TO public"))
         context.configure(
             connection=connection,
             target_metadata=target_metadata,

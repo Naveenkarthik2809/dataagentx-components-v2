@@ -8,7 +8,7 @@ New domain models are added by importing them in this file.
 from app.models.base import Base, BaseModel, AppendOnlyBase, SoftDeleteMixin
 
 # Domain models — import to register with Base.metadata
-from app.models.workspaces import Workspace, User, Role, UserRole  # noqa: F401
+from app.models.workspaces import Workspace, User, WorkspaceMember  # noqa: F401
 from app.models.data import Project, Connection, DataEndpoint, TransferRun  # noqa: F401
 from app.models.pipelines import Pipeline  # noqa: F401
 from app.models.pipeline_components import PipelineComponent  # noqa: F401

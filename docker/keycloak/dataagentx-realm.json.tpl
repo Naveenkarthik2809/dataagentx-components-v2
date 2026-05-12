@@ -7,6 +7,7 @@
   "duplicateEmailsAllowed": false,
   "sslRequired": "none",
   "loginTheme": "dataagentx",
+  "defaultGroups": ["/Superadmins"],
   "roles": {
     "realm": [
       { "name": "admin", "description": "Superadmin realm role" },

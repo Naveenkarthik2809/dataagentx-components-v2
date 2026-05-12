@@ -1,5 +1,7 @@
 """
 Connections router — CRUD + test connection + discover schema.
+
+🔒 PROTECTED: All endpoints require Keycloak JWT authentication
 """
 
 from uuid import UUID
@@ -7,12 +9,13 @@ from uuid import UUID
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.core.pagination import PaginationParams, get_pagination
 from app.core.workspace import WorkspaceContext, get_workspace_context
 from app.models.data import Connection
 from app.schemas.data import ConnectionCreate, ConnectionResponse, ConnectionUpdate
-from app.services.crud.base import GenericCRUDService
+from app.services.base import GenericCRUDService
 from app.services.connectors import test_connection as svc_test_connection
 from app.services.connectors import discover_schema as svc_discover_schema
 

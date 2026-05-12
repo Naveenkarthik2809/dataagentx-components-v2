@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { type ColumnDef } from "@tanstack/react-table";
 import { AgentCard } from "@/components/agents/agent-card";
@@ -33,6 +33,12 @@ export default function AgentLibraryPage() {
   const setPage = useAgentsStore((s) => s.setPage);
   const setPageSize = useAgentsStore((s) => s.setPageSize);
   const removeAgent = useAgentsStore((s) => s.remove);
+  const fetchAgents = useAgentsStore((s) => s.fetch);
+
+  // Fetch agents from backend on mount
+  useEffect(() => {
+    fetchAgents();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const filteredSorted = useMemo(() => {
     let result = [...data];

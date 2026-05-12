@@ -10,6 +10,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
+from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.core.pagination import PaginationParams, get_pagination, paginate_query
 from app.core.workspace import WorkspaceContext, get_workspace_context
@@ -31,7 +32,7 @@ from app.schemas.pipeline_components import (
     PipelineComponentUpdate,
 )
 from app.schemas.pipelines import PipelineCreate, PipelineResponse, PipelineUpdate
-from app.services.crud.base import GenericCRUDService
+from app.services.base import GenericCRUDService
 from app.services.pipelines import build_pipeline_service
 from app.services.pipelines.code_merger import CodeMergerService
 from app.services.pipelines.concurrency import ConcurrencyController
@@ -47,7 +48,7 @@ try:
 except ImportError:  # pragma: no cover
     EventSourceResponse = None  # type: ignore[assignment, misc]
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(get_current_user)])
 service = GenericCRUDService(Pipeline)
 pipeline_service = build_pipeline_service()
 

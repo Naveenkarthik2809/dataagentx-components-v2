@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 import { type ColumnDef } from "@tanstack/react-table";
 import { RagCard } from "@/components/agents/rag-card";
@@ -11,7 +11,8 @@ import { DataTable } from "@/components/ui/data-table";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Icon } from "@/components/ui/icon";
 import { useUrlState } from "@/hooks/use-url-state";
-import { ragContexts, type RagContext } from "@/lib/mock/generators/agents";
+import { useAgentsStore } from "@/stores/agents-store";
+import type { RagContext } from "@/lib/mock/generators/agents";
 
 const urlSchema = z.object({
   page: z.coerce.number().int().positive().default(1),
@@ -29,8 +30,26 @@ const sortOptions = [
 export default function RagPage() {
   const [urlState, setUrlState] = useUrlState(urlSchema);
   const [view, setView] = useState<ViewMode>("grid");
-  const [contexts, setContexts] = useState<RagContext[]>([...ragContexts]);
+  const agentsData = useAgentsStore((s) => s.data);
+  const fetchAgents = useAgentsStore((s) => s.fetch);
   const [deleteTarget, setDeleteTarget] = useState<RagContext | null>(null);
+
+  // Fetch agents (which contain RAG contexts) from backend on mount
+  useEffect(() => {
+    fetchAgents();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Derive RAG contexts from agents data
+  const contexts: RagContext[] = useMemo(() =>
+    agentsData.flatMap((agent) =>
+      (agent.ragContexts ?? []).map((ctx) => ({
+        ...ctx,
+        id: ctx.id ?? `rag-${agent.id}`,
+        agentName: agent.name,
+      }))
+    ),
+    [agentsData],
+  );
 
   const filteredAndSorted = useMemo(() => {
     let result = [...contexts];
@@ -74,7 +93,8 @@ export default function RagPage() {
   );
 
   const handleDelete = (ctx: RagContext) => {
-    setContexts((prev) => prev.filter((c) => c.id !== ctx.id));
+    // RAG context deletion would go through the agents store
+    // For now, just close the dialog (backend doesn't have a dedicated RAG endpoint yet)
     setDeleteTarget(null);
   };
 

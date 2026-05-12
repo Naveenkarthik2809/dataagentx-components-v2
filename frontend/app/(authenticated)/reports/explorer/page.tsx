@@ -1,14 +1,14 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 import { type ColumnDef } from "@tanstack/react-table";
 import { DataTable } from "@/components/ui/data-table";
 import { useUrlState } from "@/hooks/use-url-state";
-import { reports, chartData } from "@/lib/mock/generators";
+import { useReportsStore } from "@/stores/reports-store";
+import type { Report } from "@/lib/mock/generators";
 
-const datasets = [...new Set(reports.map((r) => r.dataset))];
-const allColumns = ["label", "value", "category"];
+const allColumns = ["name", "dataset", "type", "createdAt"];
 
 const urlSchema = z.object({
   page: z.coerce.number().int().positive().default(1),
@@ -17,12 +17,28 @@ const urlSchema = z.object({
 
 export default function ReportExplorerPage() {
   const [urlState, setUrlState] = useUrlState(urlSchema);
-  const [selectedDataset, setSelectedDataset] = useState(datasets[0]);
+  const data = useReportsStore((s) => s.data);
+  const fetchReports = useReportsStore((s) => s.fetch);
   const [visibleCols, setVisibleCols] = useState<string[]>(allColumns);
+  const [selectedDataset, setSelectedDataset] = useState<string>("");
+
+  // Fetch reports from backend on mount
+  useEffect(() => {
+    fetchReports();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const datasets = useMemo(() => [...new Set(data.map((r) => r.dataset ?? "Unknown"))], [data]);
+
+  // Set initial dataset selection once data loads
+  useEffect(() => {
+    if (datasets.length > 0 && !selectedDataset) {
+      setSelectedDataset(datasets[0]);
+    }
+  }, [datasets, selectedDataset]);
 
   const filteredData = useMemo(
-    () => chartData.filter((d) => d.category.toLowerCase().includes(selectedDataset.toLowerCase().slice(0, 3))),
-    [selectedDataset],
+    () => selectedDataset ? data.filter((d) => (d.dataset ?? "Unknown") === selectedDataset) : data,
+    [data, selectedDataset],
   );
 
   const paginatedData = useMemo(() => {
@@ -30,7 +46,7 @@ export default function ReportExplorerPage() {
     return filteredData.slice(start, start + urlState.pageSize);
   }, [filteredData, urlState.page, urlState.pageSize]);
 
-  const columns: ColumnDef<typeof chartData[number], unknown>[] = useMemo(
+  const columns: ColumnDef<Report, unknown>[] = useMemo(
     () =>
       allColumns
         .filter((c) => visibleCols.includes(c))
@@ -39,7 +55,8 @@ export default function ReportExplorerPage() {
           header: key.charAt(0).toUpperCase() + key.slice(1),
           cell: ({ getValue }) => {
             const v = getValue();
-            return typeof v === "number" ? (v as number).toLocaleString() : (v as string);
+            if (key === "createdAt" && typeof v === "string") return new Date(v).toLocaleDateString();
+            return typeof v === "number" ? (v as number).toLocaleString() : String(v ?? "");
           },
         })),
     [visibleCols],
