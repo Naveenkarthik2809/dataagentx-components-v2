@@ -68,9 +68,9 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
             connection_params["token"] = config.get("token")
             connection_params["authenticator"] = "oauth"
         elif auth_method == "pat":
-            # Programmatic Access Token — uses OAuth authenticator with PAT as token
+            # Programmatic Access Token
             connection_params["token"] = config.get("pat_token")
-            connection_params["authenticator"] = "oauth"
+            connection_params["authenticator"] = "programmatic_access_token"
         else:
             # Default: password-based auth
             connection_params["password"] = config.get("password")
@@ -243,16 +243,10 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
                 ROWS_PRODUCED,
                 BYTES_SCANNED,
                 TOTAL_ELAPSED_TIME,
-                CREDITS_USED_CLOUD_SERVICES,
-                PARTITIONS_SCANNED,
-                PARTITIONS_TOTAL,
-                BYTES_SPILLED_TO_LOCAL_STORAGE,
-                BYTES_SPILLED_TO_REMOTE_STORAGE,
                 EXECUTION_STATUS,
                 START_TIME,
                 END_TIME,
-                WAREHOUSE_NAME,
-                QUERY_TEXT
+                WAREHOUSE_NAME
             FROM TABLE(INFORMATION_SCHEMA.QUERY_HISTORY())
             WHERE QUERY_ID = '{query_id}'
             LIMIT 1
@@ -272,11 +266,11 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
                 "rows_produced": row["ROWS_PRODUCED"],
                 "bytes_scanned": row["BYTES_SCANNED"],
                 "execution_time_ms": row["TOTAL_ELAPSED_TIME"],
-                "credits_used": row["CREDITS_USED_CLOUD_SERVICES"],
-                "partitions_scanned": row["PARTITIONS_SCANNED"],
-                "partitions_total": row["PARTITIONS_TOTAL"],
-                "bytes_spilled_to_local": row["BYTES_SPILLED_TO_LOCAL_STORAGE"],
-                "bytes_spilled_to_remote": row["BYTES_SPILLED_TO_REMOTE_STORAGE"],
+                "credits_used": None,
+                "partitions_scanned": None,
+                "partitions_total": None,
+                "bytes_spilled_to_local": None,
+                "bytes_spilled_to_remote": None,
                 "status": row["EXECUTION_STATUS"],
                 "start_time": str(row["START_TIME"]) if row["START_TIME"] else None,
                 "end_time": str(row["END_TIME"]) if row["END_TIME"] else None,
