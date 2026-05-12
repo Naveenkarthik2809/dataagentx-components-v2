@@ -27,8 +27,8 @@ This plan implements the Pipeline Execution Engine feature in logical order: dat
     - Register import so `Base.metadata` discovers it
     - _Requirements: 4.1, 4.2, 4.3, 4.4_
 
-- [ ] 2. Credential encryption service
-  - [ ] 2.1 Implement `CredentialEncryptor`
+- [x] 2. Credential encryption service
+  - [x] 2.1 Implement `CredentialEncryptor`
     - Create `backend/app/services/runtimes/credential_encryptor.py`
     - Implement `__init__(self, encryption_key: str)` using `cryptography.fernet.Fernet`
     - Define `SENSITIVE_FIELDS = {"password", "private_key", "token", "secret", "passphrase"}`
@@ -37,15 +37,15 @@ This plan implements the Pipeline Execution Engine feature in logical order: dat
     - Implement `mask_config(config: dict) -> dict` — replace sensitive values with `****` (≤4 chars) or `****` + last 4 chars (>4 chars)
     - _Requirements: 14.1, 14.4_
 
-- [ ] 3. Error classification service
-  - [ ] 3.1 Implement `ErrorClassifier`
+- [x] 3. Error classification service
+  - [x] 3.1 Implement `ErrorClassifier`
     - Create `backend/app/services/runtimes/error_classifier.py`
     - Define `TRANSIENT_CODES`, `PERMANENT_CODES`, `TIMEOUT_CODES` sets per design
     - Implement `classify(error: Exception) -> str` — extract error code, map to category, default to `transient`
     - _Requirements: 17.1, 17.8, 17.10_
 
-- [ ] 4. Code merger service
-  - [ ] 4.1 Implement `CodeMergerService`
+- [x] 4. Code merger service
+  - [x] 4.1 Implement `CodeMergerService`
     - Create `backend/app/services/pipelines/code_merger.py`
     - Implement `__init__(self, delimiter: str = "\n;\n")`
     - Implement `merge(db: Session, pipeline_id: UUID, workspace_id: UUID) -> str`
@@ -60,8 +60,8 @@ This plan implements the Pipeline Execution Engine feature in logical order: dat
       - Raise `ValidationError` on cycle detection with involved node IDs
     - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.5, 5.6_
 
-- [ ] 5. Session pool manager
-  - [ ] 5.1 Implement `SessionPoolManager`
+- [x] 5. Session pool manager
+  - [x] 5.1 Implement `SessionPoolManager`
     - Create `backend/app/services/runtimes/session_pool.py`
     - Implement workspace-scoped in-memory pool: `_pools: dict[UUID, dict[UUID, Any]]`
     - Implement `get_session(workspace_id, runtime_id, provider, config) -> Any` — return existing or create new
@@ -70,8 +70,8 @@ This plan implements the Pipeline Execution Engine feature in logical order: dat
     - Implement `health_check(workspace_id, runtime_id) -> bool` — validate liveness, recreate if dead
     - _Requirements: 13.4, 13.5, 13.6, 13.7, 13.8_
 
-- [ ] 6. Concurrency controller
-  - [ ] 6.1 Implement `ConcurrencyController`
+- [x] 6. Concurrency controller
+  - [x] 6.1 Implement `ConcurrencyController`
     - Create `backend/app/services/pipelines/concurrency.py`
     - Implement `__init__(max_concurrent_per_workspace: int = 5, stale_threshold_ms: int = 3_600_000)`
     - Implement `check_can_execute(db, pipeline_id, workspace_id, force=False) -> None`
@@ -81,15 +81,15 @@ This plan implements the Pipeline Execution Engine feature in logical order: dat
       - Detect zombie runs (running + started_at older than stale threshold): update to failed, allow execution
     - _Requirements: 16.1, 16.2, 16.3, 16.4, 16.5, 16.6, 16.7, 16.8_
 
-- [ ] 7. Runtime provider abstraction layer
-  - [ ] 7.1 Create `RuntimeProviderBase` abstract class
+- [x] 7. Runtime provider abstraction layer
+  - [x] 7.1 Create `RuntimeProviderBase` abstract class
     - Create `backend/app/services/runtimes/__init__.py` package
     - Create `backend/app/services/runtimes/base.py`
     - Define `RuntimeProviderBase(ABC)` with all 15 abstract methods per design
     - Methods: `validate_query`, `execute_query`, `get_status`, `preview_results`, `get_execution_metrics`, `get_query_status`, `cancel_query`, `validate_connection`, `discover_schema`, `execute_ddl`, `stream_execution_logs`, `retry_query`, `create_session`, `close_session`, `classify_error`
     - _Requirements: 3.1_
 
-  - [ ] 7.2 Create runtime factory and registry
+  - [x] 7.2 Create runtime factory and registry
     - Create `backend/app/services/runtimes/factory.py`
     - Define `RUNTIME_PROVIDER_REGISTRY: Dict[str, Type[RuntimeProviderBase]]`
     - Implement `register_runtime_provider(runtime_type: str)` decorator
@@ -97,7 +97,7 @@ This plan implements the Pipeline Execution Engine feature in logical order: dat
     - Raise `ValueError` with supported types message for unknown runtime_type
     - _Requirements: 3.5, 3.6_
 
-  - [ ] 7.3 Implement `SnowflakeRuntimeProvider`
+  - [x] 7.3 Implement `SnowflakeRuntimeProvider`
     - Create `backend/app/services/runtimes/providers/__init__.py`
     - Create `backend/app/services/runtimes/providers/snowflake.py`
     - Decorate with `@register_runtime_provider("snowflake")`
@@ -117,20 +117,20 @@ This plan implements the Pipeline Execution Engine feature in logical order: dat
     - Implement `classify_error` — map Snowflake error codes to categories
     - _Requirements: 3.2, 3.7, 3.8, 3.9, 3.10, 3.11, 3.12, 3.13, 3.14, 3.15, 3.16, 3.17, 3.18, 10.11, 11.8, 12.9, 13.10, 13.11_
 
-  - [ ] 7.4 Create placeholder `DatabricksRuntimeProvider`
+  - [x] 7.4 Create placeholder `DatabricksRuntimeProvider`
     - Create `backend/app/services/runtimes/providers/databricks.py`
     - Decorate with `@register_runtime_provider("databricks")`
     - All methods raise `NotImplementedError("Databricks provider not yet implemented")`
     - _Requirements: 3.3_
 
-  - [ ] 7.5 Create placeholder `DataAgentXRuntimeProvider`
+  - [x] 7.5 Create placeholder `DataAgentXRuntimeProvider`
     - Create `backend/app/services/runtimes/providers/dataagentx.py`
     - Decorate with `@register_runtime_provider("dataagentx")`
     - All methods raise `NotImplementedError("DataAgentX provider not yet implemented")`
     - _Requirements: 3.4_
 
-- [ ] 8. Execution orchestrator
-  - [ ] 8.1 Implement `ExecutionOrchestrator`
+- [x] 8. Execution orchestrator
+  - [x] 8.1 Implement `ExecutionOrchestrator`
     - Create `backend/app/services/pipelines/execution_orchestrator.py`
     - Implement `__init__` accepting `CodeMergerService`, `SessionPoolManager`, `ConcurrencyController`
     - Implement `execute(db, pipeline_id, workspace_id, actor_id, options) -> TransferRun`
@@ -152,22 +152,22 @@ This plan implements the Pipeline Execution Engine feature in logical order: dat
       - Call `runtime_provider.retry_query` for failed nodes
     - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 6.7, 6.8, 6.9, 10.2, 10.3, 10.5, 10.6, 10.7, 10.8, 10.9, 10.10, 17.3, 17.4, 17.5, 17.6, 17.7_
 
-- [ ] 9. Pydantic schemas for API layer
-  - [ ] 9.1 Create pipeline component schemas
+- [x] 9. Pydantic schemas for API layer
+  - [x] 9.1 Create pipeline component schemas
     - Create or extend `backend/app/schemas/pipeline_components.py`
     - Define `PipelineComponentCreate(SchemaBase)` — pipeline_id, node_id, code, language, config, node_timeout_ms
     - Define `PipelineComponentUpdate(SchemaBase)` — all fields optional for PATCH
     - Define `PipelineComponentResponse(SchemaBase)` — full representation with id, workspace_id, timestamps
     - _Requirements: 2.1, 2.2, 2.3_
 
-  - [ ] 9.2 Create system runtime schemas
+  - [x] 9.2 Create system runtime schemas
     - Create `backend/app/schemas/system_runtimes.py`
     - Define `SystemRuntimeCreate(SchemaBase)` — name, runtime_type, config, status
     - Define `SystemRuntimeUpdate(SchemaBase)` — all fields optional
     - Define `SystemRuntimeResponse(SchemaBase)` — full representation with masked config
     - _Requirements: 4.5, 4.6, 4.7, 4.8_
 
-  - [ ] 9.3 Create execution-related schemas
+  - [x] 9.3 Create execution-related schemas
     - Create `backend/app/schemas/execution.py`
     - Define `ExecutionOptions(SchemaBase)` — dry_run, retry_count, pipeline_timeout_ms, force
     - Define `ExecutionMetricsResponse(SchemaBase)` — per-node breakdown, aggregate metrics
@@ -178,7 +178,7 @@ This plan implements the Pipeline Execution Engine feature in logical order: dat
     - _Requirements: 1.1, 7.4, 8.2, 8.3, 9.3, 11.2, 12.2_
 
 - [ ] 10. API layer — Pipeline execution endpoints
-  - [ ] 10.1 Extend pipeline router with execution endpoints
+  - [x] 10.1 Extend pipeline router with execution endpoints
     - Modify `backend/app/routers/pipelines.py`
     - Replace existing `execute_pipeline` endpoint to accept `ExecutionOptions` body (dry_run, retry_count, pipeline_timeout_ms, force)
     - Wire to `ExecutionOrchestrator.execute`
@@ -186,21 +186,21 @@ This plan implements the Pipeline Execution Engine feature in logical order: dat
     - Add `POST /{id}/runs/{run_id}/retry` → `ExecutionOrchestrator.retry`
     - _Requirements: 1.1, 1.2, 10.2, 10.3, 10.5_
 
-  - [ ] 10.2 Add pipeline component endpoints
+  - [x] 10.2 Add pipeline component endpoints
     - Add `GET /{id}/components` — list all components for pipeline
     - Add `GET /{id}/components/{node_id}` — get single component
     - Add `PATCH /{id}/components/{node_id}` — upsert component (create if not exists, update if exists)
     - Use `GenericCRUDService` or custom logic for upsert behavior
     - _Requirements: 2.2, 2.3, 2.5, 2.6_
 
-  - [ ] 10.3 Add execution history endpoint
+  - [x] 10.3 Add execution history endpoint
     - Add `GET /{id}/runs` — list TransferRun records for pipeline
     - Support filters: status, date range, triggered_by, mode
     - Support pagination using existing `PaginationParams`
     - Order by `started_at` descending by default, support `sort` param
     - _Requirements: 15.1, 15.2, 15.3, 15.4, 15.6, 15.7_
 
-  - [ ] 10.4 Add data preview endpoints
+  - [x] 10.4 Add data preview endpoints
     - Add `GET /{id}/runs/{run_id}/preview` — final pipeline output preview (last node in topological order)
     - Add `GET /{id}/runs/{run_id}/nodes/{node_id}/preview` — per-node preview
     - Accept optional `limit` query param (default 100)
@@ -208,13 +208,13 @@ This plan implements the Pipeline Execution Engine feature in logical order: dat
     - Return 404 if node has no stored query_id
     - _Requirements: 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8_
 
-  - [ ] 10.5 Add execution metrics endpoint
+  - [-] 10.5 Add execution metrics endpoint
     - Add `GET /{id}/runs/{run_id}/metrics` — return cached metrics or refresh from runtime
     - Support `refresh=true` query param to fetch fresh metrics
     - Return cached metrics with warning if runtime unavailable during refresh
     - _Requirements: 8.2, 8.3, 8.4, 8.5, 8.6, 8.7, 8.8_
 
-  - [ ] 10.6 Add live logs streaming endpoint
+  - [~] 10.6 Add live logs streaming endpoint
     - Add `GET /{id}/runs/{run_id}/logs/stream` — SSE endpoint using `sse-starlette` EventSourceResponse
     - Invoke `runtime_provider.stream_execution_logs` and forward events
     - Emit final `complete` or `error` event and close stream
@@ -224,7 +224,7 @@ This plan implements the Pipeline Execution Engine feature in logical order: dat
     - _Requirements: 9.2, 9.3, 9.4, 9.5, 9.6, 9.7, 9.8_
 
 - [ ] 11. API layer — System runtimes router
-  - [ ] 11.1 Create system runtimes router
+  - [~] 11.1 Create system runtimes router
     - Create `backend/app/routers/system_runtimes.py`
     - Add `GET /` — list all non-deleted system runtimes for workspace (mask sensitive config fields)
     - Add `POST /` — create system runtime (encrypt sensitive config fields before storage)
@@ -237,7 +237,7 @@ This plan implements the Pipeline Execution Engine feature in logical order: dat
     - _Requirements: 4.5, 4.6, 4.7, 4.8, 11.2, 11.3, 11.4, 11.5, 11.6, 11.7, 12.2, 12.3, 12.4, 12.5, 12.6, 12.7, 12.8, 12.10, 12.11, 12.12, 14.4, 14.5, 14.6_
 
 - [ ] 12. Integration wiring and startup validation
-  - [ ] 12.1 Wire dependencies and register router
+  - [~] 12.1 Wire dependencies and register router
     - Ensure `system_runtimes` router is registered in `ROUTER_REGISTRY` in `main.py`
     - Ensure all model imports are registered for `Base.metadata.create_all`
     - Create dependency injection setup for `ExecutionOrchestrator`, `CodeMergerService`, `SessionPoolManager`, `ConcurrencyController`, `CredentialEncryptor`
@@ -245,7 +245,7 @@ This plan implements the Pipeline Execution Engine feature in logical order: dat
     - Import runtime providers package to trigger `@register_runtime_provider` decorators
     - _Requirements: 14.9, 3.5_
 
-  - [ ] 12.2 Add `sse-starlette` dependency
+  - [~] 12.2 Add `sse-starlette` dependency
     - Add `sse-starlette` to project dependencies (requirements.txt or pyproject.toml)
     - Add `snowflake-snowpark-python` to project dependencies
     - _Requirements: 9.2, 14.1, 3.2_

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ReactFlowProvider } from "@xyflow/react";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
@@ -30,15 +31,33 @@ import { useFileSyncStore } from "@/stores/file-sync-store";
 import { initForwardSync } from "@/lib/pipeline-workspace/forward-sync";
 
 /**
- * Pipeline Builder Page — Shows onboarding template picker first,
- * then transitions to the full workspace builder.
+ * Pipeline Builder Page — Uses query params to distinguish modes:
+ *   ?mode=onboarding  → template picker / creation flow
+ *   ?mode=canvas      → full-screen workspace builder (hides app header, copilot, pipeline sidebar)
+ *
+ * Defaults to onboarding when no pipeline is active, canvas otherwise.
  */
 export default function PipelineBuilderPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
-  const [showOnboarding, setShowOnboarding] = useState(!currentPipelineId);
   const setCollapsed = useSidebarCollapseStore((s) => s.setCollapsed);
 
-  // Auto-collapse the pipeline sidebar when entering the builder (needs max canvas space)
+  const mode = searchParams.get("mode");
+
+  // Determine effective mode: explicit query param takes priority, otherwise infer from state
+  const effectiveMode = mode === "canvas" || mode === "onboarding"
+    ? mode
+    : currentPipelineId ? "canvas" : "onboarding";
+
+  // Redirect to correct query param if not set or mismatched
+  useEffect(() => {
+    if (mode !== effectiveMode) {
+      router.replace(`/pipelines/builder?mode=${effectiveMode}`, { scroll: false });
+    }
+  }, [mode, effectiveMode, router]);
+
+  // Auto-collapse the pipeline sidebar when entering the builder
   useEffect(() => {
     setCollapsed("pipelines", true);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -56,7 +75,8 @@ export default function PipelineBuilderPage() {
       environment: "DEV",
       runtime: runtime === "databricks" ? "databricks" : runtime === "snowflake" ? "snowflake" : "dataagentx",
     });
-    setShowOnboarding(false);
+    // Transition to canvas mode via query param
+    router.replace("/pipelines/builder?mode=canvas", { scroll: false });
   };
 
   const handleBlank = (runtime: string) => {
@@ -68,10 +88,11 @@ export default function PipelineBuilderPage() {
       environment: "DEV",
       runtime: runtime === "databricks" ? "databricks" : runtime === "snowflake" ? "snowflake" : "dataagentx",
     });
-    setShowOnboarding(false);
+    // Transition to canvas mode via query param
+    router.replace("/pipelines/builder?mode=canvas", { scroll: false });
   };
 
-  if (showOnboarding && !currentPipelineId) {
+  if (effectiveMode === "onboarding") {
     return <PipelineOnboarding onSelect={handleTemplateSelect} onBlank={handleBlank} />;
   }
 
@@ -155,13 +176,7 @@ function PipelineWorkspacePage() {
   return (
     <ReactFlowProvider>
       <div
-        className="flex flex-col overflow-hidden"
-        style={{
-          marginLeft: "calc(-1 * var(--content-padding))",
-          marginRight: "calc(-1 * var(--content-padding))",
-          marginBottom: "calc(-1 * var(--content-padding))",
-          height: "calc(100vh - var(--topbar-height))",
-        }}
+        className="relative flex flex-col overflow-hidden h-screen"
       >
         <WorkspaceTopBar />
         {saveIndicator && (

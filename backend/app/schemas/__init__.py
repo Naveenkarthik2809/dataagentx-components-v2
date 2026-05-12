@@ -125,6 +125,34 @@ from app.schemas.pipelines import (
     PipelineUpdate,
 )
 
+# ─── Pipeline Component domain schemas ───────────────────────────────────────
+from app.schemas.pipeline_components import (
+    PipelineComponentCreate,
+    PipelineComponentResponse,
+    PipelineComponentUpdate,
+)
+
+# ─── System Runtime domain schemas ───────────────────────────────────────────
+from app.schemas.system_runtimes import (
+    SystemRuntimeCreate,
+    SystemRuntimeResponse,
+    SystemRuntimeUpdate,
+)
+
+# ─── Execution domain schemas ────────────────────────────────────────────────
+from app.schemas.execution import (
+    AggregateMetrics,
+    DataPreviewResponse,
+    DDLRequest,
+    DDLResponse,
+    ExecutionMetricsResponse,
+    ExecutionOptions,
+    LogEntry,
+    NodeMetrics,
+    SchemaDiscoveryRequest,
+    SchemaDiscoveryResponse,
+)
+
 # ─── Agent domain schemas ────────────────────────────────────────────────────
 from app.schemas.agents import (
     AgentCreate,

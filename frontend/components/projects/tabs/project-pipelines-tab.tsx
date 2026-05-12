@@ -18,7 +18,7 @@ export function ProjectPipelinesTab() {
 
   const handleOpenInBuilder = (pipelineId: string) => {
     openPipeline(pipelineId);
-    router.push("/pipelines/builder");
+    router.push("/pipelines/builder?mode=canvas");
   };
 
   return (
