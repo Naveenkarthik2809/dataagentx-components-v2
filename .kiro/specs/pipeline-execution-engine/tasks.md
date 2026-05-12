@@ -177,7 +177,7 @@ This plan implements the Pipeline Execution Engine feature in logical order: dat
     - Define `DDLRequest/Response` schemas
     - _Requirements: 1.1, 7.4, 8.2, 8.3, 9.3, 11.2, 12.2_
 
-- [ ] 10. API layer — Pipeline execution endpoints
+- [x] 10. API layer — Pipeline execution endpoints
   - [x] 10.1 Extend pipeline router with execution endpoints
     - Modify `backend/app/routers/pipelines.py`
     - Replace existing `execute_pipeline` endpoint to accept `ExecutionOptions` body (dry_run, retry_count, pipeline_timeout_ms, force)
@@ -208,13 +208,13 @@ This plan implements the Pipeline Execution Engine feature in logical order: dat
     - Return 404 if node has no stored query_id
     - _Requirements: 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8_
 
-  - [-] 10.5 Add execution metrics endpoint
+  - [x] 10.5 Add execution metrics endpoint
     - Add `GET /{id}/runs/{run_id}/metrics` — return cached metrics or refresh from runtime
     - Support `refresh=true` query param to fetch fresh metrics
     - Return cached metrics with warning if runtime unavailable during refresh
     - _Requirements: 8.2, 8.3, 8.4, 8.5, 8.6, 8.7, 8.8_
 
-  - [~] 10.6 Add live logs streaming endpoint
+  - [x] 10.6 Add live logs streaming endpoint
     - Add `GET /{id}/runs/{run_id}/logs/stream` — SSE endpoint using `sse-starlette` EventSourceResponse
     - Invoke `runtime_provider.stream_execution_logs` and forward events
     - Emit final `complete` or `error` event and close stream
@@ -223,8 +223,8 @@ This plan implements the Pipeline Execution Engine feature in logical order: dat
     - Add `GET /{id}/runs/{run_id}/logs` — return persisted logs from TransferRun tasks
     - _Requirements: 9.2, 9.3, 9.4, 9.5, 9.6, 9.7, 9.8_
 
-- [ ] 11. API layer — System runtimes router
-  - [~] 11.1 Create system runtimes router
+- [x] 11. API layer — System runtimes router
+  - [x] 11.1 Create system runtimes router
     - Create `backend/app/routers/system_runtimes.py`
     - Add `GET /` — list all non-deleted system runtimes for workspace (mask sensitive config fields)
     - Add `POST /` — create system runtime (encrypt sensitive config fields before storage)
@@ -236,8 +236,8 @@ This plan implements the Pipeline Execution Engine feature in logical order: dat
     - Register router in `backend/app/main.py` ROUTER_REGISTRY with prefix `/api/v1/system-runtimes`
     - _Requirements: 4.5, 4.6, 4.7, 4.8, 11.2, 11.3, 11.4, 11.5, 11.6, 11.7, 12.2, 12.3, 12.4, 12.5, 12.6, 12.7, 12.8, 12.10, 12.11, 12.12, 14.4, 14.5, 14.6_
 
-- [ ] 12. Integration wiring and startup validation
-  - [~] 12.1 Wire dependencies and register router
+- [x] 12. Integration wiring and startup validation
+  - [x] 12.1 Wire dependencies and register router
     - Ensure `system_runtimes` router is registered in `ROUTER_REGISTRY` in `main.py`
     - Ensure all model imports are registered for `Base.metadata.create_all`
     - Create dependency injection setup for `ExecutionOrchestrator`, `CodeMergerService`, `SessionPoolManager`, `ConcurrencyController`, `CredentialEncryptor`
@@ -245,7 +245,7 @@ This plan implements the Pipeline Execution Engine feature in logical order: dat
     - Import runtime providers package to trigger `@register_runtime_provider` decorators
     - _Requirements: 14.9, 3.5_
 
-  - [~] 12.2 Add `sse-starlette` dependency
+  - [x] 12.2 Add `sse-starlette` dependency
     - Add `sse-starlette` to project dependencies (requirements.txt or pyproject.toml)
     - Add `snowflake-snowpark-python` to project dependencies
     - _Requirements: 9.2, 14.1, 3.2_

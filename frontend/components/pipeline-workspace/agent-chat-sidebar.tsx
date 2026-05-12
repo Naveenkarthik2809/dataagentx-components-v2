@@ -1,8 +1,8 @@
 "use client";
 
-import { useRef, useEffect, useState, useCallback } from "react";
+import { useRef, useEffect, useState } from "react";
 import { Icon } from "@/components/ui/icon";
-import { useAgentChatStore, llmModels } from "@/stores/agent-chat-store";
+import { useAgentChatStore } from "@/stores/agent-chat-store";
 import { getAgentChatMockResponse, agentChatSuggestedQuestions } from "@/lib/pipeline-workspace/mock/mock-agent-chat";
 import { AGENT_CHAT_MIN_DELAY, AGENT_CHAT_MAX_DELAY } from "@/lib/pipeline-workspace/constants";
 
@@ -10,16 +10,11 @@ export function AgentChatSidebar() {
   const {
     isOpen,
     messages,
-    activeModelId,
-    inputValue,
     closeChat,
     sendMessage,
-    setActiveModel,
-    setInputValue,
   } = useAgentChatStore();
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [planMode, setPlanMode] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
 
@@ -28,49 +23,7 @@ export function AgentChatSidebar() {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isTyping]);
 
-  // Focus input when panel opens
-  useEffect(() => {
-    if (isOpen && textareaRef.current) {
-      textareaRef.current.focus();
-    }
-  }, [isOpen]);
-
-  // Auto-resize textarea
-  const handleInputChange = useCallback((e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    setInputValue(e.target.value);
-    const textarea = e.target;
-    textarea.style.height = "auto";
-    textarea.style.height = `${Math.min(textarea.scrollHeight, 150)}px`;
-  }, [setInputValue]);
-
   if (!isOpen) return null;
-
-  const handleSubmit = () => {
-    const trimmed = inputValue.trim();
-    if (!trimmed) return;
-    sendMessage(trimmed);
-
-    // Reset textarea height
-    if (textareaRef.current) {
-      textareaRef.current.style.height = "auto";
-    }
-
-    // Simulate AI response with typing animation
-    setIsTyping(true);
-    const delay = AGENT_CHAT_MIN_DELAY + Math.random() * (AGENT_CHAT_MAX_DELAY - AGENT_CHAT_MIN_DELAY);
-    setTimeout(() => {
-      setIsTyping(false);
-      const response = getAgentChatMockResponse(trimmed, planMode);
-      useAgentChatStore.setState((state) => ({
-        messages: [...state.messages, {
-          id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
-          role: "assistant" as const,
-          content: response,
-          timestamp: new Date().toISOString(),
-        }],
-      }));
-    }, delay);
-  };
 
   const handleSuggestedClick = (question: string) => {
     sendMessage(question);
@@ -90,13 +43,6 @@ export function AgentChatSidebar() {
         }],
       }));
     }, delay);
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      handleSubmit();
-    }
   };
 
   return (
@@ -177,72 +123,6 @@ export function AgentChatSidebar() {
           </div>
         )}
         <div ref={messagesEndRef} />
-      </div>
-
-      {/* Input Area */}
-      <div className="shrink-0 border-t border-outline-variant px-3 py-3">
-        {/* Input row — text area with send button */}
-        <div className="flex items-end gap-2 bg-surface-container-low border border-outline-variant p-2 rounded-sm">
-          <textarea
-            ref={textareaRef}
-            value={inputValue}
-            onChange={handleInputChange}
-            onKeyDown={handleKeyDown}
-            placeholder={planMode ? "Describe what you want to plan..." : "Ask a question or describe a task..."}
-            rows={1}
-            className="flex-1 bg-transparent text-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none resize-none min-h-[32px] max-h-[150px]"
-            style={{ height: "auto" }}
-          />
-          <button
-            type="button"
-            onClick={handleSubmit}
-            disabled={!inputValue.trim() || isTyping}
-            className="shrink-0 w-8 h-8 flex items-center justify-center bg-primary text-on-primary hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
-            aria-label="Send message"
-          >
-            <Icon name="arrow_upward" size={16} />
-          </button>
-        </div>
-        {/* Bottom row — plan mode toggle + model selector */}
-        <div className="flex items-center justify-between mt-2">
-          {/* Plan mode toggle — toggle on left side */}
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setPlanMode(!planMode)}
-              className={`relative inline-flex items-center w-10 h-[22px] rounded-full transition-colors duration-200 ${
-                planMode ? "bg-primary" : "bg-outline-variant"
-              }`}
-              role="switch"
-              aria-checked={planMode}
-              aria-label="Toggle plan mode"
-            >
-              <span
-                className={`inline-block w-4 h-4 rounded-full bg-white shadow transition-transform duration-200 ${
-                  planMode ? "translate-x-[22px]" : "translate-x-[3px]"
-                }`}
-              />
-            </button>
-            <span className={`text-xs font-label uppercase tracking-widest ${planMode ? "text-primary" : "text-on-surface-variant"}`}>Plan</span>
-          </div>
-
-          {/* Model selector */}
-          <select
-            value={activeModelId ?? ""}
-            onChange={(e) => setActiveModel(e.target.value)}
-            className="bg-transparent border-none text-xs text-on-surface-variant focus:outline-none cursor-pointer"
-            aria-label="Select AI model"
-          >
-            {llmModels.length === 0 && (
-              <option value="" disabled>No models available</option>
-            )}
-            {llmModels.map((model) => (
-              <option key={model.id} value={model.id}>
-                {model.name}
-              </option>
-            ))}
-          </select>
-        </div>
       </div>
     </div>
   );

@@ -1,7 +1,8 @@
 """
-Pipelines router — CRUD + publish + execute + cancel + retry actions + component management + execution history + data preview.
+Pipelines router — CRUD + publish + execute + cancel + retry actions + component management + execution history + data preview + metrics.
 """
 
+import logging
 from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
@@ -17,7 +18,13 @@ from app.models.pipeline_components import PipelineComponent
 from app.models.pipelines import Pipeline
 from app.models.system_runtimes import SystemRuntime
 from app.schemas.data import TransferRunResponse
-from app.schemas.execution import DataPreviewResponse, ExecutionOptions
+from app.schemas.execution import (
+    AggregateMetrics,
+    DataPreviewResponse,
+    ExecutionMetricsResponse,
+    ExecutionOptions,
+    NodeMetrics,
+)
 from app.schemas.pipeline_components import (
     PipelineComponentResponse,
     PipelineComponentUpdate,
@@ -441,6 +448,195 @@ async def get_node_preview(
             for v in row
         ),
         node_id=node_id,
+    )
+
+
+
+
+# --- Execution Metrics Endpoint ---
+
+logger = logging.getLogger(__name__)
+
+
+@router.get("/{id}/runs/{run_id}/metrics", response_model=ExecutionMetricsResponse)
+async def get_execution_metrics(
+    id: str,
+    run_id: str,
+    refresh: bool = Query(False, description="If true, fetch fresh metrics from the runtime provider"),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Get execution metrics for a pipeline run.
+
+    Returns cached metrics from the TransferRun record by default.
+    If refresh=true, queries the runtime provider for fresh metrics using stored Query_IDs
+    and updates the TransferRun record. If the runtime is unavailable during refresh,
+    returns cached metrics with a stale_warning message.
+    """
+    pipeline_id = UUID(id)
+
+    # Look up the TransferRun
+    transfer_run = (
+        db.query(TransferRun)
+        .filter(
+            TransferRun.id == UUID(run_id),
+            TransferRun.workspace_id == ctx.workspace_id,
+            TransferRun.runner_type == "pipeline",
+            TransferRun.runner_id == pipeline_id,
+            TransferRun.deleted_at.is_(None),
+        )
+        .first()
+    )
+
+    if transfer_run is None:
+        raise HTTPException(status_code=404, detail="Transfer run not found")
+
+    metrics_data = transfer_run.metrics or {}
+    query_ids: dict = metrics_data.get("query_ids", {})
+    stale_warning: str | None = None
+
+    if refresh and query_ids:
+        # Attempt to fetch fresh metrics from the runtime provider
+        try:
+            runtime = _resolve_runtime_for_run(db, transfer_run, ctx.workspace_id)
+            provider = get_runtime_provider(runtime.runtime_type, runtime.config)
+
+            # Fetch metrics for each node's query_id
+            node_metrics_list: list[dict] = []
+            for node_id, query_id in query_ids.items():
+                try:
+                    node_metric = provider.get_execution_metrics(query_id)
+                    node_metric["node_id"] = node_id
+                    node_metric["query_id"] = query_id
+                    node_metrics_list.append(node_metric)
+                except Exception as node_err:
+                    logger.warning(
+                        f"Failed to fetch metrics for node '{node_id}' (query_id={query_id}): {node_err}"
+                    )
+                    # Include partial data for this node
+                    node_metrics_list.append({"node_id": node_id, "query_id": query_id})
+
+            # Build execution_metrics structure
+            execution_metrics = {
+                "nodes": node_metrics_list,
+                "aggregate": _compute_aggregate_metrics(node_metrics_list),
+            }
+
+            # Update the TransferRun record with fresh metrics
+            updated_metrics = {**metrics_data, "execution_metrics": execution_metrics}
+            transfer_run.metrics = updated_metrics
+            db.commit()
+            db.refresh(transfer_run)
+
+            # Return fresh metrics
+            return _build_metrics_response(
+                run_id=transfer_run.id,
+                pipeline_id=pipeline_id,
+                execution_metrics=execution_metrics,
+                cached=False,
+                stale_warning=None,
+            )
+
+        except HTTPException:
+            # Fall through to return cached metrics with warning
+            stale_warning = "Runtime unavailable. Returning cached metrics which may be stale."
+        except Exception as e:
+            logger.warning(f"Failed to refresh metrics from runtime: {e}")
+            stale_warning = "Runtime unavailable. Returning cached metrics which may be stale."
+
+    # Return cached metrics (default path or fallback after failed refresh)
+    execution_metrics = metrics_data.get("execution_metrics", {})
+    return _build_metrics_response(
+        run_id=transfer_run.id,
+        pipeline_id=pipeline_id,
+        execution_metrics=execution_metrics,
+        cached=True,
+        stale_warning=stale_warning,
+    )
+
+
+def _compute_aggregate_metrics(node_metrics_list: list[dict]) -> dict:
+    """Compute aggregate metrics from a list of per-node metrics."""
+    total_rows = 0
+    total_bytes = 0
+    total_duration = 0
+    total_credits = 0.0
+    nodes_succeeded = 0
+    nodes_failed = 0
+
+    for nm in node_metrics_list:
+        if nm.get("rows_produced") is not None:
+            total_rows += nm["rows_produced"]
+        if nm.get("bytes_scanned") is not None:
+            total_bytes += nm["bytes_scanned"]
+        if nm.get("duration_ms") is not None:
+            total_duration += nm["duration_ms"]
+        if nm.get("credits_consumed") is not None:
+            total_credits += nm["credits_consumed"]
+        state = nm.get("state")
+        if state == "SUCCESS":
+            nodes_succeeded += 1
+        elif state == "FAILED":
+            nodes_failed += 1
+
+    return {
+        "total_rows_produced": total_rows or None,
+        "total_bytes_scanned": total_bytes or None,
+        "total_duration_ms": total_duration or None,
+        "total_credits_consumed": total_credits or None,
+        "node_count": len(node_metrics_list),
+        "nodes_succeeded": nodes_succeeded,
+        "nodes_failed": nodes_failed,
+    }
+
+
+def _build_metrics_response(
+    run_id: UUID,
+    pipeline_id: UUID,
+    execution_metrics: dict,
+    cached: bool,
+    stale_warning: str | None,
+) -> ExecutionMetricsResponse:
+    """Build an ExecutionMetricsResponse from raw metrics data."""
+    nodes_data = execution_metrics.get("nodes", [])
+    aggregate_data = execution_metrics.get("aggregate")
+
+    node_metrics = [
+        NodeMetrics(
+            node_id=n.get("node_id", "unknown"),
+            query_id=n.get("query_id"),
+            rows_produced=n.get("rows_produced"),
+            bytes_scanned=n.get("bytes_scanned"),
+            duration_ms=n.get("duration_ms"),
+            credits_consumed=n.get("credits_consumed"),
+            partitions_scanned=n.get("partitions_scanned"),
+            partitions_total=n.get("partitions_total"),
+            spill_to_local_storage_bytes=n.get("spill_to_local_storage_bytes"),
+            spill_to_remote_storage_bytes=n.get("spill_to_remote_storage_bytes"),
+            state=n.get("state"),
+        )
+        for n in nodes_data
+    ]
+
+    aggregate = None
+    if aggregate_data:
+        aggregate = AggregateMetrics(
+            total_rows_produced=aggregate_data.get("total_rows_produced"),
+            total_bytes_scanned=aggregate_data.get("total_bytes_scanned"),
+            total_duration_ms=aggregate_data.get("total_duration_ms"),
+            total_credits_consumed=aggregate_data.get("total_credits_consumed"),
+            node_count=aggregate_data.get("node_count"),
+            nodes_succeeded=aggregate_data.get("nodes_succeeded"),
+            nodes_failed=aggregate_data.get("nodes_failed"),
+        )
+
+    return ExecutionMetricsResponse(
+        run_id=run_id,
+        pipeline_id=pipeline_id,
+        nodes=node_metrics,
+        aggregate=aggregate,
+        cached=cached,
+        stale_warning=stale_warning,
     )
 
 
