@@ -1,13 +1,12 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { z } from "zod";
 import { type ColumnDef } from "@tanstack/react-table";
 import { DataTable } from "@/components/ui/data-table";
 import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
 import { useUrlState } from "@/hooks/use-url-state";
-import { agents } from "@/lib/mock/generators";
-import { mockId, daysAgo } from "@/lib/mock/generators/helpers";
+import { useAgentRunsStore } from "@/stores/agent-runs-store";
 
 interface AgentRunLog {
   id: string;
@@ -18,16 +17,6 @@ interface AgentRunLog {
   startedAt: string;
   completedAt: string | null;
 }
-
-const agentRuns: AgentRunLog[] = Array.from({ length: 24 }, (_, i) => ({
-  id: mockId("orun"),
-  agentName: agents[i % agents.length].name,
-  status: (["success", "success", "success", "failed", "running", "queued"] as AgentRunLog["status"][])[i % 6],
-  duration: `${(0.5 + i * 0.4).toFixed(1)}s`,
-  tokensUsed: 200 + i * 312,
-  startedAt: daysAgo(i % 7),
-  completedAt: i % 6 < 3 ? daysAgo(Math.max(0, (i % 7) - 1)) : null,
-}));
 
 const statusMap: Record<string, StatusType> = {
   success: "healthy",
@@ -43,11 +32,27 @@ const urlSchema = z.object({
 
 export default function AgentRunsPage() {
   const [urlState, setUrlState] = useUrlState(urlSchema);
+  const agentRunsData = useAgentRunsStore((s) => s.data);
+  const fetchAgentRuns = useAgentRunsStore((s) => s.fetch);
+
+  useEffect(() => {
+    fetchAgentRuns();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const agentRuns: AgentRunLog[] = useMemo(() => agentRunsData.map((r) => ({
+    id: r.id,
+    agentName: r.agentName,
+    status: r.status as AgentRunLog["status"],
+    duration: r.duration,
+    tokensUsed: r.tokensUsed,
+    startedAt: r.timestamp,
+    completedAt: r.status === "success" ? r.timestamp : null,
+  })), [agentRunsData]);
 
   const paginatedData = useMemo(() => {
     const start = (urlState.page - 1) * urlState.pageSize;
     return agentRuns.slice(start, start + urlState.pageSize);
-  }, [urlState.page, urlState.pageSize]);
+  }, [agentRuns, urlState.page, urlState.pageSize]);
 
   const columns: ColumnDef<AgentRunLog, unknown>[] = useMemo(
     () => [

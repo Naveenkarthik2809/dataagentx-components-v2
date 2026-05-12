@@ -12,7 +12,7 @@ from app.core.pagination import PaginationParams, get_pagination
 from app.core.workspace import WorkspaceContext, get_workspace_context
 from app.models.reports import Contract
 from app.schemas.reports import ContractCreate, ContractResponse, ContractUpdate
-from app.services.crud.base import GenericCRUDService
+from app.services.base import GenericCRUDService
 from app.services.contracts import build_contract_service
 
 router = APIRouter()

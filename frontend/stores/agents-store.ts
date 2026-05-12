@@ -59,7 +59,7 @@ export const useAgentsStore = create<AgentsState & AgentsActions>(
       set({ loading: true, error: null });
       try {
         const res = await apiClient.get<Agent[]>("/agents", params);
-        set({ data: res.data, meta: res.meta ?? null, loading: false });
+        set({ data: Array.isArray(res.data) ? res.data : [], meta: res.meta ?? null, loading: false });
       } catch (e) {
         set({ error: (e as Error).message, loading: false });
       }

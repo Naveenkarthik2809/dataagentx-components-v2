@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 import { type ColumnDef } from "@tanstack/react-table";
 import { ScheduleCard, type ScheduleEntry } from "@/components/pipelines/schedule-card";
@@ -12,18 +12,9 @@ import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Icon } from "@/components/ui/icon";
 import { useUrlState } from "@/hooks/use-url-state";
-import { pipelines } from "@/lib/mock/generators";
-import { mockId, daysAgo } from "@/lib/mock/generators/helpers";
+import { usePipelinesStore } from "@/stores/pipelines-store";
 
-const initialSchedules: ScheduleEntry[] = pipelines.map((p, i) => ({
-  id: mockId("sched"),
-  pipelineName: p.name,
-  cron: p.schedule,
-  nextRun: new Date(Date.now() + (i + 1) * 3600000).toISOString(),
-  lastRun: daysAgo(i % 3),
-  status: (["active", "active", "active", "paused", "disabled"] as ScheduleEntry["status"][])[i % 5],
-  runCount: 10 + i * 7,
-}));
+const initialSchedules: ScheduleEntry[] = [];
 
 const statusMap: Record<string, StatusType> = {
   active: "healthy",
@@ -54,8 +45,28 @@ const sortOptions = [
 export default function SchedulingPage() {
   const [urlState, setUrlState] = useUrlState(urlSchema);
   const [view, setView] = useState<ViewMode>("grid");
-  const [schedules, setSchedules] = useState(initialSchedules);
   const [deleteTarget, setDeleteTarget] = useState<ScheduleEntry | null>(null);
+  const pipelinesData = usePipelinesStore((s) => s.data);
+  const fetchPipelines = usePipelinesStore((s) => s.fetch);
+
+  // Fetch pipelines from backend on mount
+  useEffect(() => {
+    fetchPipelines();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Derive schedules from pipeline data
+  const schedules: ScheduleEntry[] = useMemo(() =>
+    pipelinesData.map((p, i) => ({
+      id: p.id,
+      pipelineName: p.name,
+      cron: p.schedule,
+      nextRun: new Date(Date.now() + (i + 1) * 3600000).toISOString(),
+      lastRun: p.lastRunAt,
+      status: (p.status === "active" ? "active" : p.status === "paused" ? "paused" : "disabled") as ScheduleEntry["status"],
+      runCount: Math.round(p.successRate),
+    })),
+    [pipelinesData],
+  );
 
   const filteredAndSorted = useMemo(() => {
     let result = [...schedules];
@@ -106,7 +117,8 @@ export default function SchedulingPage() {
   );
 
   const handleDelete = (entry: ScheduleEntry) => {
-    setSchedules((prev) => prev.filter((s) => s.id !== entry.id));
+    // Delete the pipeline from the backend via the store
+    usePipelinesStore.getState().remove(entry.id);
     setDeleteTarget(null);
   };
 

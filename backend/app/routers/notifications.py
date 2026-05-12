@@ -16,7 +16,7 @@ from app.schemas.operations import (
     NotificationResponse,
     NotificationUpdate,
 )
-from app.services.crud.base import GenericCRUDService
+from app.services.base import GenericCRUDService
 from app.services.notifications import build_notification_service
 
 router = APIRouter()

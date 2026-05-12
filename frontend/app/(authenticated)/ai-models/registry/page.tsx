@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { type ColumnDef } from "@tanstack/react-table";
 import { AiModelCard } from "@/components/ai-models/ai-model-card";
@@ -33,6 +33,12 @@ export default function ModelRegistryPage() {
   const setPage = useAiModelsStore((s) => s.setPage);
   const setPageSize = useAiModelsStore((s) => s.setPageSize);
   const removeModel = useAiModelsStore((s) => s.remove);
+  const fetchModels = useAiModelsStore((s) => s.fetch);
+
+  // Fetch AI models from backend on mount
+  useEffect(() => {
+    fetchModels();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const filteredSorted = useMemo(() => {
     let result = [...data];

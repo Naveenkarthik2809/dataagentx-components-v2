@@ -9,8 +9,6 @@ import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
 import { DataTable } from "@/components/ui/data-table";
 import { useDataSourcesStore } from "@/stores/data-sources-store";
 import { useUrlState } from "@/hooks/use-url-state";
-import { sources } from "@/lib/mock/generators";
-import { mockId, daysAgo } from "@/lib/mock/generators/helpers";
 
 interface SyncRecord {
   id: string;
@@ -21,8 +19,8 @@ interface SyncRecord {
 }
 
 const syncHistory: SyncRecord[] = Array.from({ length: 30 }, (_, i) => ({
-  id: mockId("sync"),
-  startedAt: daysAgo(i),
+  id: `sync-${i}`,
+  startedAt: new Date(Date.now() - i * 86400000).toISOString(),
   duration: `${1 + (i % 5)}m ${(i * 11) % 60}s`,
   recordsSynced: 5000 + i * 1234,
   status: (["success", "success", "success", "failed", "running"] as SyncRecord["status"][])[i % 5],
@@ -47,14 +45,21 @@ export default function SourceDetailPage() {
   const params = useParams();
   const sourceId = params.id as string;
   const [urlState, setUrlState] = useUrlState(urlSchema);
-  const { setSelected, selectedItem } = useDataSourcesStore();
+  const { setSelected, selectedItem, data: sources, fetch: fetchSources } = useDataSourcesStore();
+
+  // Fetch sources from backend if not already loaded
+  useEffect(() => {
+    if (sources.length === 0) {
+      fetchSources();
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    const source = sources.find((s) => s.id === sourceId) ?? sources[0];
+    const source = sources.find((s) => s.id === sourceId) ?? sources[0] ?? null;
     setSelected(source);
-  }, [sourceId, setSelected]);
+  }, [sourceId, sources, setSelected]);
 
-  const source = selectedItem ?? sources[0];
+  const source = selectedItem;
 
   const syncColumns: ColumnDef<SyncRecord, unknown>[] = useMemo(
     () => [

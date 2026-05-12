@@ -12,7 +12,7 @@ from app.core.pagination import PaginationParams, get_pagination
 from app.core.workspace import WorkspaceContext, get_workspace_context
 from app.models.reports import Report
 from app.schemas.reports import ReportCreate, ReportResponse, ReportUpdate
-from app.services.crud.base import GenericCRUDService
+from app.services.base import GenericCRUDService
 from app.services.reports import build_report_service
 
 router = APIRouter()

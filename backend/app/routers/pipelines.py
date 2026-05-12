@@ -12,7 +12,7 @@ from app.core.pagination import PaginationParams, get_pagination
 from app.core.workspace import WorkspaceContext, get_workspace_context
 from app.models.pipelines import Pipeline
 from app.schemas.pipelines import PipelineCreate, PipelineResponse, PipelineUpdate
-from app.services.crud.base import GenericCRUDService
+from app.services.base import GenericCRUDService
 from app.services.pipelines import build_pipeline_service
 
 router = APIRouter()

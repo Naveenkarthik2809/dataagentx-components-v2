@@ -1,5 +1,7 @@
 """
-Workspace domain schemas — Create/Update/Response for Workspace, User, Role, UserRole.
+Workspace domain schemas — Create/Update/Response for Workspace and User.
+
+Note: Roles and user-role assignments are managed by Keycloak (external IdP).
 """
 
 import uuid
@@ -9,7 +11,6 @@ from typing import Optional
 from pydantic import ConfigDict
 
 from app.schemas.base import (
-    Permission,
     SchemaBase,
     WorkspaceSettings,
 )
@@ -103,68 +104,6 @@ class UserResponse(SchemaBase):
     last_login_at: Optional[datetime] = None
     mfa_enabled: bool
     preferences: dict
-    created_at: datetime
-    updated_at: datetime
-    created_by: Optional[uuid.UUID] = None
-    updated_by: Optional[uuid.UUID] = None
-    deleted_at: Optional[datetime] = None
-
-
-# ─── Role Schemas ─────────────────────────────────────────────────────────────
-
-
-class RoleCreate(SchemaBase):
-    """Schema for creating a role."""
-
-    name: str
-    description: Optional[str] = None
-    is_system: bool = False
-    permissions: list[Permission] = []
-
-
-class RoleUpdate(SchemaBase):
-    """Schema for updating a role (all fields optional)."""
-
-    name: Optional[str] = None
-    description: Optional[str] = None
-    is_system: Optional[bool] = None
-    permissions: Optional[list[Permission]] = None
-
-
-class RoleResponse(SchemaBase):
-    """Full role representation returned from API."""
-
-    id: uuid.UUID
-    workspace_id: uuid.UUID
-    name: str
-    description: Optional[str] = None
-    is_system: bool
-    permissions: list[Permission]
-    created_at: datetime
-    updated_at: datetime
-    created_by: Optional[uuid.UUID] = None
-    updated_by: Optional[uuid.UUID] = None
-    deleted_at: Optional[datetime] = None
-
-
-# ─── UserRole Schemas ─────────────────────────────────────────────────────────
-
-
-class UserRoleCreate(SchemaBase):
-    """Schema for assigning a role to a user."""
-
-    user_id: uuid.UUID
-    role_id: uuid.UUID
-
-
-class UserRoleResponse(SchemaBase):
-    """Full user-role assignment representation returned from API."""
-
-    id: uuid.UUID
-    workspace_id: uuid.UUID
-    user_id: uuid.UUID
-    role_id: uuid.UUID
-    assigned_at: datetime
     created_at: datetime
     updated_at: datetime
     created_by: Optional[uuid.UUID] = None

@@ -57,7 +57,7 @@ export const usePromptsStore = create<PromptsState & PromptsActions>(
       set({ loading: true, error: null });
       try {
         const res = await apiClient.get<Prompt[]>("/prompts", params);
-        set({ data: res.data, meta: res.meta ?? null, loading: false });
+        set({ data: res.data ?? [], meta: res.meta ?? null, loading: false });
       } catch (e) {
         set({ error: (e as Error).message, loading: false });
       }

@@ -12,7 +12,7 @@ from app.core.pagination import PaginationParams, get_pagination
 from app.core.workspace import WorkspaceContext, get_workspace_context
 from app.models.data import Connection
 from app.schemas.data import ConnectionCreate, ConnectionResponse, ConnectionUpdate
-from app.services.crud.base import GenericCRUDService
+from app.services.base import GenericCRUDService
 from app.services.connectors import test_connection as svc_test_connection
 from app.services.connectors import discover_schema as svc_discover_schema
 

@@ -68,7 +68,7 @@ export const useDestinationsStore = create<
         "/destinations",
         params
       );
-      set({ data: res.data, meta: res.meta ?? null, loading: false });
+      set({ data: res.data ?? [], meta: res.meta ?? null, loading: false });
     } catch (e) {
       set({ error: (e as Error).message, loading: false });
     }

@@ -39,7 +39,6 @@ from app.routers import (
     policies,
     projects,
     reports,
-    roles,
     schema_lineage,
     semantic_models,
     transfer_runs,
@@ -53,7 +52,6 @@ ROUTER_REGISTRY = [
     # ── Workspace Domain ──
     {"router": workspaces.router, "prefix": "/api/v1/workspaces", "tags": ["Workspaces"]},
     {"router": users.router, "prefix": "/api/v1/users", "tags": ["Users"]},
-    {"router": roles.router, "prefix": "/api/v1/roles", "tags": ["Roles"]},
     # ── Data Domain ──
     {"router": projects.router, "prefix": "/api/v1/projects", "tags": ["Projects"]},
     {"router": connections.router, "prefix": "/api/v1/connections", "tags": ["Connections"]},

@@ -13,7 +13,7 @@ from app.core.workspace import WorkspaceContext, get_workspace_context
 from app.models.agents import Agent
 from app.schemas.agents import AgentCreate, AgentResponse, AgentUpdate
 from app.services.agents import build_agent_service
-from app.services.crud.base import GenericCRUDService
+from app.services.base import GenericCRUDService
 
 router = APIRouter()
 service = GenericCRUDService(Agent)

@@ -650,7 +650,7 @@ class ProjectResource(BaseModel):
 
 
 class Permission(BaseModel):
-    """Single permission entry in roles.permissions[]."""
+    """Single permission entry (resource + action + effect)."""
 
     resource: str
     action: str

@@ -1,5 +1,5 @@
 """
-Workspace router — CRUD for workspaces + members sub-resource.
+Workspace router — CRUD for workspaces.
 """
 
 from uuid import UUID
@@ -10,9 +10,8 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.pagination import PaginationParams, get_pagination
 from app.core.workspace import WorkspaceContext, get_workspace_context
-from app.models.workspaces import UserRole, Workspace
+from app.models.workspaces import Workspace
 from app.schemas.workspaces import (
-    UserRoleResponse,
     WorkspaceCreate,
     WorkspaceResponse,
     WorkspaceUpdate,
@@ -71,16 +70,3 @@ async def delete_workspace(
     db: Session = Depends(get_db),
 ):
     service.delete(db, UUID(id), ctx.workspace_id, ctx.user.user_id)
-
-
-@router.get("/{id}/members", response_model=list[UserRoleResponse])
-async def list_workspace_members(
-    id: str,
-    ctx: WorkspaceContext = Depends(get_workspace_context),
-    pagination: PaginationParams = Depends(get_pagination),
-    db: Session = Depends(get_db),
-):
-    """List all user-role assignments (members) for a workspace."""
-    member_service = GenericCRUDService(UserRole)
-    items, meta = member_service.list(db, UUID(id), pagination)
-    return items

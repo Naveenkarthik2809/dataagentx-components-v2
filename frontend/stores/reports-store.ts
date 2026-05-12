@@ -20,7 +20,7 @@ export const useReportsStore = create<ReportsStore>((set, get) => ({
     set({ loading: true, error: null });
     try {
       const res = await apiClient.get<Report[]>("/reports", params);
-      set({ data: res.data, meta: res.meta ?? null, loading: false });
+      set({ data: res.data ?? [], meta: res.meta ?? null, loading: false });
     } catch (e) {
       set({ error: (e as Error).message, loading: false });
     }
