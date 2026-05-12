@@ -26,5 +26,11 @@ pandas>=2.2
 duckdb>=1.0
 polars>=1.0
 
+# SSE streaming
+sse-starlette>=1.6
+
+# Snowflake runtime
+snowflake-snowpark-python>=1.14
+
 # Dev / testing
 hypothesis>=6.100

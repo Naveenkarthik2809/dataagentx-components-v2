@@ -3,7 +3,6 @@
 import { useCallback, useMemo, DragEvent, MouseEvent } from "react";
 import {
   ReactFlow,
-  MiniMap,
   Controls,
   Background,
   BackgroundVariant,
@@ -70,7 +69,6 @@ export function ReactFlowCanvas() {
   // Store state
   const nodes = useWorkspaceStore((s) => s.nodes);
   const connections = useWorkspaceStore((s) => s.connections);
-  const showMinimap = useWorkspaceStore((s) => s.showMinimap);
 
   // Store actions
   const addNode = useWorkspaceStore((s) => s.addNode);
@@ -231,28 +229,16 @@ export function ReactFlowCanvas() {
         fitViewOptions={{ maxZoom: 0.8, padding: 0.3 }}
         proOptions={{ hideAttribution: true }}
       >
-        {showMinimap && (
-          <MiniMap
-            nodeStrokeColor="var(--color-outline-variant)"
-            nodeColor={(node) =>
-              node.selected
-                ? "var(--color-primary)"
-                : "var(--color-surface-container-high)"
-            }
-            maskColor="rgba(0, 0, 0, 0.08)"
-            className="!bg-surface-container-lowest/90 !border !border-outline-variant !shadow-brutalist"
-          />
-        )}
         <Controls
           className="!bg-surface-container-lowest/90 !border !border-outline-variant !shadow-brutalist"
           showInteractive={false}
         />
         <Background
           variant={BackgroundVariant.Dots}
-          gap={24}
-          size={1.5}
-          color="#d1d5db"
-          style={{ backgroundColor: "#f8fafc" }}
+          gap={20}
+          size={3}
+          color="#D3D3D3"
+          style={{ backgroundColor: "#f1f3f4" }}
         />
       </ReactFlow>
     </div>

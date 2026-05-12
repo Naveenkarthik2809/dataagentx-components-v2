@@ -1,0 +1,168 @@
+"""
+CodeMergerService — assembles pipeline component codes in topological order.
+
+Fetches the active draft's nodes and connections from the pipeline record,
+performs a topological sort using Kahn's algorithm, retrieves component code
+records for each node, and concatenates them with a configurable delimiter.
+"""
+
+from __future__ import annotations
+
+from collections import deque
+from uuid import UUID
+
+from fastapi import HTTPException
+from sqlalchemy.orm import Session
+
+from app.models.pipeline_components import PipelineComponent
+from app.models.pipelines import Pipeline
+
+
+class CodeMergerService:
+    """Assembles pipeline component codes in topological order."""
+
+    def __init__(self, delimiter: str = "\n;\n"):
+        self.delimiter = delimiter
+
+    def merge(
+        self, db: Session, pipeline_id: UUID, workspace_id: UUID
+    ) -> str:
+        """
+        Merge all component codes for a pipeline in topological order.
+
+        1. Fetch pipeline draft (nodes + connections)
+        2. Build adjacency graph from connections
+        3. Topological sort (detect cycles)
+        4. Fetch component codes for each node
+        5. Concatenate in order with delimiter
+
+        Raises:
+            HTTPException(404): If pipeline not found.
+            HTTPException(422): If cycle detected or node missing code.
+        """
+        # 1. Fetch pipeline record
+        pipeline = (
+            db.query(Pipeline)
+            .filter(
+                Pipeline.id == pipeline_id,
+                Pipeline.workspace_id == workspace_id,
+                Pipeline.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if pipeline is None:
+            raise HTTPException(status_code=404, detail="Pipeline not found")
+
+        # Extract active draft (last draft in the list)
+        drafts = pipeline.drafts or []
+        if not drafts:
+            raise HTTPException(
+                status_code=422,
+                detail="Pipeline has no drafts",
+            )
+
+        active_draft = drafts[-1]
+        nodes = active_draft.get("nodes", [])
+        connections = active_draft.get("connections", [])
+
+        if not nodes:
+            raise HTTPException(
+                status_code=422,
+                detail="Pipeline draft has no nodes",
+            )
+
+        # Extract node IDs from the draft nodes
+        node_ids = [node["id"] for node in nodes]
+
+        # 2. Build adjacency graph from connections (source → target)
+        edges: list[tuple[str, str]] = []
+        for conn in connections:
+            source_node = conn.get("source") or conn.get("source_node")
+            target_node = conn.get("target") or conn.get("target_node")
+            if source_node and target_node:
+                edges.append((source_node, target_node))
+
+        # 3. Topological sort
+        sorted_node_ids = self._topological_sort(node_ids, edges)
+
+        # 4. Fetch PipelineComponent records for each node
+        components = (
+            db.query(PipelineComponent)
+            .filter(
+                PipelineComponent.pipeline_id == pipeline_id,
+                PipelineComponent.workspace_id == workspace_id,
+                PipelineComponent.deleted_at.is_(None),
+                PipelineComponent.node_id.in_(sorted_node_ids),
+            )
+            .all()
+        )
+
+        # Build a lookup map: node_id → component
+        component_map: dict[str, PipelineComponent] = {
+            comp.node_id: comp for comp in components
+        }
+
+        # 5. Validate all nodes have code and concatenate
+        code_segments: list[str] = []
+        for node_id in sorted_node_ids:
+            component = component_map.get(node_id)
+            if component is None or component.code is None:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Node '{node_id}' is missing a component code record",
+                )
+            code_segments.append(component.code)
+
+        return self.delimiter.join(code_segments)
+
+    def _topological_sort(
+        self, nodes: list[str], edges: list[tuple[str, str]]
+    ) -> list[str]:
+        """
+        Perform topological sort using Kahn's algorithm.
+
+        Args:
+            nodes: List of node IDs.
+            edges: List of (source, target) tuples representing directed edges.
+
+        Returns:
+            List of node IDs in topological order.
+
+        Raises:
+            HTTPException(422): If a cycle is detected, with involved node IDs.
+        """
+        # Build in-degree map and adjacency list
+        in_degree: dict[str, int] = {node: 0 for node in nodes}
+        adjacency: dict[str, list[str]] = {node: [] for node in nodes}
+
+        for source, target in edges:
+            if source in adjacency and target in in_degree:
+                adjacency[source].append(target)
+                in_degree[target] += 1
+
+        # Initialize queue with nodes that have zero in-degree
+        queue: deque[str] = deque()
+        for node in nodes:
+            if in_degree[node] == 0:
+                queue.append(node)
+
+        sorted_nodes: list[str] = []
+
+        while queue:
+            node = queue.popleft()
+            sorted_nodes.append(node)
+
+            for neighbor in adjacency[node]:
+                in_degree[neighbor] -= 1
+                if in_degree[neighbor] == 0:
+                    queue.append(neighbor)
+
+        # If not all nodes are sorted, there's a cycle
+        if len(sorted_nodes) != len(nodes):
+            cycle_nodes = [n for n in nodes if n not in set(sorted_nodes)]
+            raise HTTPException(
+                status_code=422,
+                detail=f"Cycle detected in pipeline graph involving nodes: {cycle_nodes}",
+            )
+
+        return sorted_nodes

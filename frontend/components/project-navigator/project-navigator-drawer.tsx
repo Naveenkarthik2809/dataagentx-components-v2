@@ -225,7 +225,7 @@ export function ProjectNavigatorDrawer() {
           if (nodeId) {
             useWorkspaceStore.getState().selectNode(nodeId);
           }
-          router.push("/pipelines/builder");
+          router.push("/pipelines/builder?mode=canvas");
           break;
         }
         case "agent":
