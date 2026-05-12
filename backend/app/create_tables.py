@@ -1,7 +1,7 @@
 """
 One-shot script to create all database tables from SQLAlchemy models.
 Run inside the backend container:
-    python create_tables.py
+    python -m app.create_tables
 """
 from sqlalchemy import text
 from app.core.database import engine
@@ -10,7 +10,7 @@ from app.models import Base
 
 def main():
     with engine.connect() as conn:
-        # Create the UUID v7 function first (required by table defaults)
+        # Create UUID v7 function
         conn.execute(text("""
             CREATE OR REPLACE FUNCTION gen_uuid_v7() RETURNS uuid AS $$
             DECLARE
@@ -31,11 +31,14 @@ def main():
         conn.commit()
         print("✓ gen_uuid_v7() function created")
 
-    # Create all tables
-    Base.metadata.create_all(bind=engine)
-    print("✓ All tables created successfully!")
+    # Drop all existing tables and recreate
+    Base.metadata.drop_all(bind=engine)
+    print("✓ Dropped existing tables")
 
-    # List created tables
+    Base.metadata.create_all(bind=engine)
+    print("✓ All tables created!")
+
+    # List tables
     with engine.connect() as conn:
         result = conn.execute(text(
             "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename"
