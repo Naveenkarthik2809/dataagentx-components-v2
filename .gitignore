@@ -4,6 +4,7 @@ frontend/designs/
 __pycache__/
 *.pyc
 *.pyo
+.claude/
 
 # Environment files (only example.env is tracked)
 env/*.env

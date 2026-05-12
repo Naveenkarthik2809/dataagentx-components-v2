@@ -65,9 +65,21 @@ export default function WorkspacesPage() {
       </div>
 
       {view === "grid" ? (
-        <><div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-8 mb-6">
-          {paginated.map((w) => (<WorkspaceCard key={w.id} workspace={w} onOpen={() => {}} onDelete={() => removeWorkspace(w.id)} />))}
-        </div><Pagination page={urlState.page} pageSize={urlState.pageSize} totalCount={filtered.length} onPageChange={handlePageChange} onPageSizeChange={handlePageSizeChange} /></>
+        filtered.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-24 text-center">
+            <Icon name="workspaces" size={48} className="text-on-surface-variant/40 mb-4" />
+            <h3 className="text-lg font-medium text-on-surface mb-2">No workspaces found</h3>
+            <p className="text-sm text-on-surface-variant max-w-md">
+              {urlState.search || urlState.plan
+                ? "No workspaces match your current filters. Try adjusting your search or filter criteria."
+                : "No workspaces have been created yet."}
+            </p>
+          </div>
+        ) : (
+          <><div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-8 mb-6">
+            {paginated.map((w) => (<WorkspaceCard key={w.id} workspace={w} onOpen={() => {}} onDelete={() => removeWorkspace(w.id)} />))}
+          </div><Pagination page={urlState.page} pageSize={urlState.pageSize} totalCount={filtered.length} onPageChange={handlePageChange} onPageSizeChange={handlePageSizeChange} /></>
+        )
       ) : (
         <DataTable<Workspace> columns={tableColumns} data={paginated} totalCount={filtered.length} page={urlState.page} pageSize={urlState.pageSize} onPageChange={handlePageChange} onPageSizeChange={handlePageSizeChange} emptyMessage="No workspaces found" emptyIcon="workspaces" renderRowActions={(row) => (<button type="button" onClick={(e) => { e.stopPropagation(); removeWorkspace(row.id); }} className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/10 transition-colors" aria-label="Delete"><Icon name="delete" size={16} /></button>)} />
       )}

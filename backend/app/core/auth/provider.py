@@ -17,6 +17,8 @@ class UserContext:
     workspace_id: str  # from JWT or X-Workspace-Id header
     roles: list[str] = field(default_factory=list)
     permissions: list[str] = field(default_factory=list)
+    name: str = ""  # from JWT name claim
+    email: str = ""  # from JWT email claim
     db_user_id: Optional[uuid_mod.UUID] = None  # resolved from users table
 
 

@@ -26,6 +26,7 @@ class Settings:
     keycloak_realm: str = os.environ.get("KEYCLOAK_REALM", "dataagentx")
     keycloak_client_id: str = os.environ.get("KEYCLOAK_CLIENT_ID", "dataagentx-backend")
     keycloak_client_secret: str = os.environ.get("KEYCLOAK_CLIENT_SECRET", "")
+    keycloak_frontend_client_id: str = os.environ.get("KEYCLOAK_FRONTEND_CLIENT_ID", "dataagentx-frontend")
 
     # CORS
     cors_allow_all_origins: bool = (

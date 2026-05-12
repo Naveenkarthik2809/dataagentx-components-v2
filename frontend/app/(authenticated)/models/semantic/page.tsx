@@ -4,6 +4,7 @@ import { useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { SemanticModelListingCard } from "@/components/semantic-architect/semantic-model-listing-card";
+import { Icon } from "@/components/ui/icon";
 import { Pagination } from "@/components/ui/pagination";
 import { SearchFilterBar, SelectFilter } from "@/components/ui/search-filter";
 import { useUrlState } from "@/hooks/use-url-state";
@@ -114,16 +115,31 @@ export default function SemanticModelsListingPage() {
         />
       </SearchFilterBar>
 
+      {/* Empty State */}
+      {filteredAndSorted.length === 0 && (
+        <div className="flex flex-col items-center justify-center py-24 text-center">
+          <Icon name="schema" size={48} className="text-on-surface-variant/40 mb-4" />
+          <h3 className="text-lg font-medium text-on-surface mb-2">No semantic models found</h3>
+          <p className="text-sm text-on-surface-variant max-w-md">
+            {urlState.search || urlState.status
+              ? "No models match your current filters. Try adjusting your search or filter criteria."
+              : "Get started by creating your first semantic model."}
+          </p>
+        </div>
+      )}
+
       {/* Card Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-4 mb-4">
-        {paginatedModels.map((model) => (
-          <SemanticModelListingCard
-            key={model.id}
-            model={model}
-            onOpen={() => router.push(`/models/semantic/${model.id}`)}
-          />
-        ))}
-      </div>
+      {filteredAndSorted.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-4 mb-4">
+          {paginatedModels.map((model) => (
+            <SemanticModelListingCard
+              key={model.id}
+              model={model}
+              onOpen={() => router.push(`/models/semantic/${model.id}`)}
+            />
+          ))}
+        </div>
+      )}
 
       {/* Pagination */}
       <Pagination

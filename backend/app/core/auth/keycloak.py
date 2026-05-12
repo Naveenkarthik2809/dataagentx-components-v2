@@ -4,17 +4,24 @@ from datetime import datetime, timedelta
 import jwt
 import requests
 
+from app.config.settings import settings
 from app.core.auth.provider import UserContext
 
 
 class KeycloakAuthProvider:
     """Validates JWT tokens via Keycloak's JWKS endpoint with key caching."""
 
-    def __init__(self, server_url: str, realm: str, client_id: str, client_secret: str = ""):
+    def __init__(self, server_url: str, realm: str, client_id: str, client_secret: str = "", frontend_client_id: str = ""):
         self._server_url = server_url
         self._realm = realm
         self._client_id = client_id
         self._client_secret = client_secret
+        self._frontend_client_id = frontend_client_id
+        self._accepted_audiences = [client_id]
+        if frontend_client_id:
+            self._accepted_audiences.append(frontend_client_id)
+        # Also accept "account" which Keycloak includes by default
+        self._accepted_audiences.append("account")
         self._jwks_cache: dict = {}
         self._jwks_cache_expiry: datetime | None = None
         self._jwks_lock = threading.Lock()
@@ -43,19 +50,40 @@ class KeycloakAuthProvider:
             token,
             signing_key,
             algorithms=["RS256"],
-            audience=self._client_id,
-            issuer=f"{self._server_url}/realms/{self._realm}",
+            audience=self._accepted_audiences,
+            options={"verify_iss": False},
         )
+
+        expected_issuer = f"{self._server_url}/realms/{self._realm}"
+        accepted_issuers = {expected_issuer}
+
+        if settings.debug:
+            accepted_issuers.update(
+                {
+                    f"http://localhost:8080/realms/{self._realm}",
+                    f"http://127.0.0.1:8080/realms/{self._realm}",
+                }
+            )
+
+        token_issuer = payload.get("iss")
+        if token_issuer not in accepted_issuers:
+            raise jwt.InvalidIssuerError(f"Invalid issuer: {token_issuer}")
 
         realm_access = payload.get("realm_access", {})
         resource_access = payload.get("resource_access", {})
+        # Accept permissions from both backend and frontend client roles
         client_roles = resource_access.get(self._client_id, {}).get("roles", [])
+        if self._frontend_client_id:
+            frontend_roles = resource_access.get(self._frontend_client_id, {}).get("roles", [])
+            client_roles = list(set(client_roles + frontend_roles))
 
         return UserContext(
             user_id=payload["sub"],
             workspace_id=payload.get("workspace_id", ""),
             roles=realm_access.get("roles", []),
             permissions=client_roles,
+            name=payload.get("name", ""),
+            email=payload.get("email", ""),
         )
 
     def refresh_token(self, refresh_token: str) -> str:

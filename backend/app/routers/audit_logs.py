@@ -2,6 +2,8 @@
 Audit Logs router — list + retrieve ONLY (no create/update/delete from API).
 
 Audit logs are append-only and created internally by the system.
+
+🔒 PROTECTED: All endpoints require Keycloak JWT authentication
 """
 
 from uuid import UUID
@@ -9,6 +11,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.core.pagination import PaginationParams, get_pagination
 from app.core.workspace import WorkspaceContext, get_workspace_context
@@ -16,7 +19,7 @@ from app.models.admin import AuditLog
 from app.schemas.admin import AuditLogResponse
 from app.services.base import GenericCRUDService
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(get_current_user)])
 service = GenericCRUDService(AuditLog)
 
 

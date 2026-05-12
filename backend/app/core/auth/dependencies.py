@@ -45,6 +45,7 @@ def _get_auth_provider() -> AuthProvider:
         realm=settings.keycloak_realm,
         client_id=settings.keycloak_client_id,
         client_secret=settings.keycloak_client_secret,
+        frontend_client_id=settings.keycloak_frontend_client_id,
     )
 
 
@@ -63,6 +64,7 @@ def get_current_user(
     Raises 401 if token is missing, invalid, or expired.
     Exempt paths (health, docs) return None.
     """
+    import sys
     path = request.url.path
     if any(path.startswith(ep) for ep in EXEMPT_PATHS):
         return None  # type: ignore[return-value]
@@ -72,8 +74,9 @@ def get_current_user(
 
     token = credentials.credentials
     try:
-        return auth_provider.validate_token(token)
-    except (req_lib.ConnectionError, req_lib.Timeout):
+        result = auth_provider.validate_token(token)
+        return result
+    except (req_lib.ConnectionError, req_lib.Timeout) as exc:
         raise HTTPException(status_code=503, detail="Authentication service unavailable")
     except (jwt.ExpiredSignatureError, jwt.InvalidTokenError) as exc:
         raise HTTPException(status_code=401, detail=f"Invalid token: {exc}")

@@ -17,6 +17,7 @@
  */
 
 import type { ApiClient, ApiEnvelope, PaginationMeta } from "./types";
+import { useWorkspaceSetupStore } from "@/stores/workspace-store";
 
 class RealApiClient implements ApiClient {
   private baseUrl: string;
@@ -64,8 +65,12 @@ class RealApiClient implements ApiClient {
   ): Promise<ApiEnvelope<T>> {
     const headers: Record<string, string> = {
       Authorization: `Bearer ${this.getToken()}`,
-      "X-Workspace-Id": this.getWorkspaceId(),
     };
+
+    const workspaceId = this.getWorkspaceId();
+    if (workspaceId) {
+      headers["X-Workspace-Id"] = workspaceId;
+    }
 
     if (body !== undefined) {
       headers["Content-Type"] = "application/json";
@@ -139,29 +144,41 @@ class RealApiClient implements ApiClient {
   }
 
   private getToken(): string {
-    // Read token from localStorage or cookie
-    // This will be populated by the auth provider
+    // Read token from cookie (set by auth-provider and callback page)
     if (typeof window !== "undefined") {
-      return localStorage.getItem("access_token") || "";
+      const match = document.cookie
+        .split("; ")
+        .find((c) => c.startsWith("access_token="));
+      return match ? decodeURIComponent(match.split("=")[1]) : "";
     }
     return "";
   }
 
   private getWorkspaceId(): string {
-    // Read workspace ID from localStorage or context
-    // This will be populated by the workspace provider
+    // Read workspace ID from the Zustand workspace store (works outside React)
     if (typeof window !== "undefined") {
-      return localStorage.getItem("workspace_id") || "";
+      const state = useWorkspaceSetupStore.getState();
+      const activeId = state.activeWorkspaceId;
+      if (activeId) return activeId;
+      // Fall back to first workspace if none explicitly selected
+      if (state.workspaces.length > 0) return state.workspaces[0].id;
+      // Last resort: try JWT workspace_id claim
+      const token = this.getToken();
+      if (token) {
+        try {
+          const payload = JSON.parse(atob(token.split(".")[1]));
+          if (payload.workspace_id) return payload.workspace_id;
+        } catch {
+          // Ignore decode errors
+        }
+      }
     }
     return "";
   }
 
   private async handleUnauthorized(): Promise<void> {
-    // Attempt token refresh or redirect to login
-    // For now, clear the token and let the auth provider handle redirect
+    // Dispatch event so the auth provider can attempt a token refresh or redirect
     if (typeof window !== "undefined") {
-      localStorage.removeItem("access_token");
-      // The auth provider will detect the missing token and redirect
       window.dispatchEvent(new CustomEvent("auth:unauthorized"));
     }
   }

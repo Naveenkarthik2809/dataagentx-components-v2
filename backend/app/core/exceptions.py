@@ -74,12 +74,14 @@ def register_exception_handlers(app: FastAPI) -> None:
         request: Request, exc: Exception
     ) -> JSONResponse:
         """Catch-all for unhandled exceptions → 500 envelope."""
+        import traceback
+        traceback.print_exc()
         return JSONResponse(
             status_code=500,
             content={
                 "success": False,
                 "data": None,
-                "message": "Internal server error",
+                "message": f"Internal server error: {type(exc).__name__}: {exc}",
                 "meta": None,
             },
         )

@@ -13,6 +13,7 @@ import { decodeJwt } from "jose";
 import type { Action, AuthState, UserContext } from "@/lib/auth/types";
 import { keycloakConfig } from "@/lib/auth/keycloak-config";
 import { checkPermission } from "@/lib/rbac/check-permission";
+import { useWorkspaceSetupStore } from "@/stores/workspace-store";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -244,6 +245,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     };
   }, [loadSession]);
+
+  // ---- workspace provisioning ----
+  // After user is authenticated, fetch workspaces from backend.
+  // If none exist, provision a default one named "<name>'s Workspace".
+  useEffect(() => {
+    if (!user || isLoading) return;
+
+    const { fetchWorkspaces, provisionWorkspace, initialized } =
+      useWorkspaceSetupStore.getState();
+
+    // Only run once per session
+    if (initialized) return;
+
+    void (async () => {
+      await fetchWorkspaces();
+      const state = useWorkspaceSetupStore.getState();
+      if (state.workspaces.length === 0) {
+        await provisionWorkspace(user.name || user.email || "User");
+      }
+    })();
+  }, [user, isLoading]);
 
   // ---- public API ----
 

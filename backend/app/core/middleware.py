@@ -40,7 +40,25 @@ class EnvelopeMiddleware(BaseHTTPMiddleware):
         request.state.request_id = request_id
         request.state.timestamp = timestamp
 
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            # If the route/dependency raises, return a proper 500 with details
+            import traceback
+            traceback.print_exc()
+            error_body = json.dumps({
+                "success": False,
+                "data": None,
+                "message": f"Internal server error: {type(exc).__name__}: {exc}",
+                "meta": None,
+                "requestId": request_id,
+                "timestamp": timestamp,
+            }).encode("utf-8")
+            return Response(
+                content=error_body,
+                status_code=500,
+                media_type="application/json",
+            )
 
         # Only modify JSON responses
         content_type = response.headers.get("content-type", "")

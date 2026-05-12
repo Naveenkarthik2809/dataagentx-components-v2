@@ -72,27 +72,28 @@ services:
       - WATCHPACK_POLLING=true
       - CHOKIDAR_USEPOLLING=true
     volumes:
-      - ./frontend:/appf
+      - ./frontend:/app
       - /app/node_modules
+      - /app/.next
     depends_on:
       fastapi:
         condition: service_healthy
     networks:
       - dataagentx-network
 
-  redis:
-    image: redis:7-alpine
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    networks:
-      - dataagentx-network
+  # redis:
+  #   image: redis:7-alpine
+  #   ports:
+  #     - "6379:6379"
+  #   volumes:
+  #     - redis_data:/data
+  #   healthcheck:
+  #     test: ["CMD", "redis-cli", "ping"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 5
+  #   networks:
+  #     - dataagentx-network
 
   # zookeeper:
   #   image: confluentinc/cp-zookeeper:latest
@@ -171,37 +172,37 @@ services:
   #   networks:
   #     - dataagentx-network
 
-  temporal:
-    image: temporalio/auto-setup:1.24
-    ports:
-      - "7233:7233"
-    environment:
-      DB: postgresql
-      DB_PORT: "5432"
-      POSTGRES_USER: dataagentx
-      POSTGRES_PWD: dataagentx
-      POSTGRES_SEEDS: postgres
-    depends_on:
-      postgres:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "tctl cluster health"]
-      interval: 15s
-      timeout: 5s
-      retries: 10
-    networks:
-      - dataagentx-network
+  # temporal:
+  #   image: temporalio/auto-setup:1.24
+  #   ports:
+  #     - "7233:7233"
+  #   environment:
+  #     DB: postgresql
+  #     DB_PORT: "5432"
+  #     POSTGRES_USER: dataagentx
+  #     POSTGRES_PWD: dataagentx
+  #     POSTGRES_SEEDS: postgres
+  #   depends_on:
+  #     postgres:
+  #       condition: service_healthy
+  #   healthcheck:
+  #     test: ["CMD-SHELL", "tctl cluster health"]
+  #     interval: 15s
+  #     timeout: 5s
+  #     retries: 10
+  #   networks:
+  #     - dataagentx-network
 
-  temporal-ui:
-    image: temporalio/ui:latest
-    ports:
-      - "8088:8088"
-    environment:
-      TEMPORAL_ADDRESS: temporal:7233
-    depends_on:
-      - temporal
-    networks:
-      - dataagentx-network
+  # temporal-ui:
+  #   image: temporalio/ui:latest
+  #   ports:
+  #     - "8088:8088"
+  #   environment:
+  #     TEMPORAL_ADDRESS: temporal:7233
+  #   depends_on:
+  #     - temporal
+  #   networks:
+  #     - dataagentx-network
 
   # prometheus:
   #   image: prom/prometheus:v2
