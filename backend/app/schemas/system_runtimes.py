@@ -1,5 +1,7 @@
 """
 System runtime domain schemas — Create/Update/Response for SystemRuntime.
+
+System runtimes are system-scoped (no workspace_id).
 """
 
 import uuid
@@ -34,13 +36,9 @@ class SystemRuntimeResponse(SchemaBase):
     """Full system runtime representation returned from API (config is masked)."""
 
     id: uuid.UUID
-    workspace_id: uuid.UUID
     name: str
     runtime_type: str
     config: dict[str, Any]
     status: str
     created_at: datetime
     updated_at: datetime
-    created_by: Optional[uuid.UUID] = None
-    updated_by: Optional[uuid.UUID] = None
-    deleted_at: Optional[datetime] = None

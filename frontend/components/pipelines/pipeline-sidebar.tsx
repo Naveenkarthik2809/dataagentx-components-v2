@@ -72,7 +72,7 @@ export function PipelineSidebar() {
               className="mt-6 w-full bg-primary text-on-primary font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest py-3 hover:opacity-90 transition-opacity flex items-center justify-center gap-2"
             >
               <Icon name="add" size={18} />
-              New Pipeline
+              New Project
             </button>
           </>
         )}
@@ -81,7 +81,7 @@ export function PipelineSidebar() {
             type="button"
             onClick={handleNewPipeline}
             className="mt-3 w-10 h-10 bg-primary text-on-primary flex items-center justify-center hover:opacity-90 transition-opacity"
-            title="New Pipeline"
+            title="New Project"
           >
             <Icon name="add" size={18} />
           </button>

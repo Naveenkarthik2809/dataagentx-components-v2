@@ -1,73 +1,70 @@
 "use client";
 
 import { create } from "zustand";
-import type { Pipeline, PipelineRun } from "@/lib/mock/generators/pipelines";
-import { usePipelinesStore } from "@/stores/pipelines-store";
-import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
-import type { PipelineListItem } from "@/lib/pipeline-workspace/types";
+import type { PipelineRun } from "@/lib/mock/generators/pipelines";
+import { usePipelineProjectsStore, type PipelineProject } from "@/stores/pipeline-projects-store";
 
 /**
- * Converts a PipelineListItem (from builder store) to the Pipeline format
- * used by the listing/dashboard.
+ * Query parameters for fetching pipeline projects from the backend.
+ * Supports server-side search, filtering, sorting, and pagination.
  */
-function builderPipelineToListing(item: PipelineListItem): Pipeline {
-  const statusMap: Record<string, Pipeline["status"]> = {
-    DRAFT: "draft",
-    ACTIVE: "active",
-    DEPRECATED: "paused",
-  };
-  return {
-    id: item.id,
-    name: item.name,
-    description: `Pipeline for ${item.name.toLowerCase().replace(/_/g, " ")}`,
-    status: statusMap[item.status] || "draft",
-    schedule: "Manual",
-    lastRunAt: new Date().toISOString(),
-    createdAt: new Date().toISOString(),
-    owner: "Current User",
-    successRate: 0,
-    avgDuration: "0s",
-  };
+export interface PipelineListingParams {
+  search?: string;
+  status?: string;
+  sort?: string;
+  order?: "asc" | "desc";
+  page?: number;
+  pageSize?: number;
 }
 
 interface PipelineListingState {
-  pipelines: Pipeline[];
+  projects: PipelineProject[];
   runs: PipelineRun[];
   loading: boolean;
   error: string | null;
-  /** Fetch pipelines from the backend via the pipelines store */
-  fetchPipelines: (params?: Record<string, unknown>) => Promise<void>;
-  removePipeline: (id: string) => Promise<void>;
+  /**
+   * Fetch pipeline projects from the backend API exclusively.
+   * All search, sort, and filter operations are performed server-side
+   * via query parameters passed to GET /pipeline-projects.
+   */
+  fetchProjects: (params?: PipelineListingParams) => Promise<void>;
+  removeProject: (id: string) => Promise<void>;
   removeRun: (id: string) => void;
-  /** Returns backend pipelines merged with any unsaved builder pipelines */
-  getAllPipelines: () => Pipeline[];
 }
 
-export const usePipelineListingStore = create<PipelineListingState>((set, get) => ({
-  pipelines: [],
+export const usePipelineListingStore = create<PipelineListingState>((set) => ({
+  projects: [],
   runs: [],
   loading: false,
   error: null,
 
-  fetchPipelines: async (params) => {
+  fetchProjects: async (params) => {
     set({ loading: true, error: null });
     try {
-      // Delegate to the pipelines store which handles the API call
-      await usePipelinesStore.getState().fetch(params);
-      const backendPipelines = usePipelinesStore.getState().data;
-      set({ pipelines: backendPipelines, loading: false });
+      // Build query params for server-side search/sort/filter
+      const queryParams: Record<string, unknown> = {};
+      if (params?.search) queryParams.search = params.search;
+      if (params?.status) queryParams.status = params.status;
+      if (params?.sort) queryParams.sort = params.sort;
+      if (params?.order) queryParams.order = params.order;
+      if (params?.page) queryParams.page = params.page;
+      if (params?.pageSize) queryParams.page_size = params.pageSize;
+
+      // Delegate to the pipeline-projects store which handles the API call
+      await usePipelineProjectsStore.getState().fetchProjects(queryParams);
+      const backendProjects = usePipelineProjectsStore.getState().data;
+      set({ projects: backendProjects, loading: false });
     } catch (e) {
       set({ error: (e as Error).message, loading: false });
     }
   },
 
-  removePipeline: async (id) => {
+  removeProject: async (id) => {
     try {
-      // Delegate delete to the pipelines store (hits the backend)
-      await usePipelinesStore.getState().remove(id);
+      // Delegate delete to the pipeline-projects store (hits the backend)
+      await usePipelineProjectsStore.getState().deleteProject(id);
       set((s) => ({
-        pipelines: s.pipelines.filter((p) => p.id !== id),
-        runs: s.runs.filter((r) => r.pipelineId !== id),
+        projects: s.projects.filter((p) => p.id !== id),
       }));
     } catch (e) {
       set({ error: (e as Error).message });
@@ -76,15 +73,4 @@ export const usePipelineListingStore = create<PipelineListingState>((set, get) =
 
   removeRun: (id) =>
     set((s) => ({ runs: s.runs.filter((r) => r.id !== id) })),
-
-  getAllPipelines: () => {
-    const { pipelines: listingPipelines } = get();
-    const builderPipelines = usePipelineBuilderStore.getState().pipelines;
-    // Convert builder pipelines and merge, avoiding duplicates by ID
-    const listingIds = new Set(listingPipelines.map((p) => p.id));
-    const converted = builderPipelines
-      .filter((bp) => !listingIds.has(bp.id))
-      .map(builderPipelineToListing);
-    return [...listingPipelines, ...converted];
-  },
 }));

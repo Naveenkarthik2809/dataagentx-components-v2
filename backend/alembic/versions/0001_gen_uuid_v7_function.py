@@ -19,6 +19,11 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    # Ensure pgcrypto extension is available (provides gen_random_bytes)
+    # Note: CREATE EXTENSION must run outside of a transaction in some PG versions,
+    # but with IF NOT EXISTS it's safe in transactional DDL mode.
+    op.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto SCHEMA public;")
+
     op.execute("""
         CREATE OR REPLACE FUNCTION gen_uuid_v7() RETURNS uuid AS $$
         DECLARE

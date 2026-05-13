@@ -4,6 +4,8 @@ import { memo, useState } from "react";
 import { Handle, Position } from "@xyflow/react";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
+import { usePipelineExecutionStore } from "@/stores/pipeline-execution-store";
+import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import type { PipelineNodeProps } from "./types";
 import type { NodeMode } from "@/lib/pipeline-workspace/types";
 
@@ -62,12 +64,22 @@ function PipelineRectNodeComponent({
 
   const handleRun = (e: React.MouseEvent) => {
     e.stopPropagation();
-    useWorkspaceStore.getState().startNodeExecution(canvasNode.id);
+    const pipelineId = usePipelineBuilderStore.getState().currentPipelineId;
+    if (pipelineId) {
+      // Open the node run drawer in workspace store
+      useWorkspaceStore.getState().openNodeRunDrawer(canvasNode.id);
+      // Execute single node via pipeline-execution-store
+      usePipelineExecutionStore.getState().executeNode(pipelineId, canvasNode.id);
+    }
   };
 
   const handleRunAll = (e: React.MouseEvent) => {
     e.stopPropagation();
-    useWorkspaceStore.getState().startExecution("run");
+    const pipelineId = usePipelineBuilderStore.getState().currentPipelineId;
+    if (pipelineId) {
+      useWorkspaceStore.getState().openRunner("run");
+      usePipelineExecutionStore.getState().executePipeline(pipelineId, { dry_run: false });
+    }
   };
 
   const handleDelete = (e: React.MouseEvent) => {

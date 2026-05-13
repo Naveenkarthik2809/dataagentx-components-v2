@@ -5,6 +5,7 @@ Tests cover:
 - GET /{id}/components — list all components for a pipeline
 - GET /{id}/components/{node_id} — get single component
 - PATCH /{id}/components/{node_id} — upsert component (create or update)
+- POST /{id}/components/batch — batch sync (replace-all upsert)
 """
 
 import uuid
@@ -15,7 +16,8 @@ import pytest
 from fastapi import HTTPException
 
 from app.models.pipeline_components import PipelineComponent
-from app.schemas.pipeline_components import PipelineComponentUpdate
+from app.models.pipelines import Pipeline
+from app.schemas.pipeline_components import PipelineComponentBatchItem, PipelineComponentUpdate
 
 
 @pytest.fixture
@@ -295,3 +297,169 @@ class TestUpsertPipelineComponent:
         assert created_component.pipeline_id == pipeline_id
         assert created_component.node_id == "empty_node"
         assert created_component.workspace_id == workspace_id
+
+
+class TestBatchSyncPipelineComponents:
+    """Tests for POST /{id}/components/batch."""
+
+    @pytest.mark.asyncio
+    async def test_batch_sync_replaces_all_components(
+        self, mock_ctx, pipeline_id, workspace_id, actor_id
+    ):
+        """Should delete existing components and insert the new set."""
+        from app.routers.pipelines import batch_sync_pipeline_components
+
+        mock_db = MagicMock()
+
+        # Mock pipeline lookup (pipeline exists)
+        mock_pipeline = MagicMock(spec=Pipeline)
+        mock_pipeline.id = pipeline_id
+        mock_pipeline.workspace_id = workspace_id
+
+        mock_pipeline_query = MagicMock()
+        mock_pipeline_filter = MagicMock()
+        mock_pipeline_filter.first.return_value = mock_pipeline
+        mock_pipeline_query.filter.return_value = mock_pipeline_filter
+
+        # Mock delete query for existing components
+        mock_delete_query = MagicMock()
+        mock_delete_filter = MagicMock()
+        mock_delete_filter.delete.return_value = 2  # 2 existing components deleted
+        mock_delete_query.filter.return_value = mock_delete_filter
+
+        # Set up db.query to return different mocks based on model
+        def query_side_effect(model):
+            if model == Pipeline:
+                return mock_pipeline_query
+            elif model == PipelineComponent:
+                return mock_delete_query
+            return MagicMock()
+
+        mock_db.query.side_effect = query_side_effect
+
+        body = [
+            PipelineComponentBatchItem(
+                node_id="node_1",
+                code="SELECT * FROM table_a",
+                language="sql",
+                config={"timeout": 30},
+                node_timeout_ms=30000,
+            ),
+            PipelineComponentBatchItem(
+                node_id="node_2",
+                code="import pandas as pd",
+                language="python",
+                config={},
+            ),
+        ]
+
+        result = await batch_sync_pipeline_components(
+            id=str(pipeline_id),
+            body=body,
+            ctx=mock_ctx,
+            db=mock_db,
+        )
+
+        # Should delete existing components
+        mock_delete_filter.delete.assert_called_once_with(synchronize_session="fetch")
+
+        # Should add 2 new components
+        assert mock_db.add.call_count == 2
+        mock_db.commit.assert_called_once()
+
+        # Verify the created components
+        first_component = mock_db.add.call_args_list[0][0][0]
+        assert first_component.pipeline_id == pipeline_id
+        assert first_component.node_id == "node_1"
+        assert first_component.code == "SELECT * FROM table_a"
+        assert first_component.language == "sql"
+        assert first_component.config == {"timeout": 30}
+        assert first_component.node_timeout_ms == 30000
+        assert first_component.workspace_id == workspace_id
+        assert first_component.created_by == actor_id
+
+        second_component = mock_db.add.call_args_list[1][0][0]
+        assert second_component.node_id == "node_2"
+        assert second_component.code == "import pandas as pd"
+        assert second_component.language == "python"
+
+    @pytest.mark.asyncio
+    async def test_batch_sync_raises_404_when_pipeline_not_found(
+        self, mock_ctx, pipeline_id
+    ):
+        """Should raise 404 when pipeline does not exist or doesn't belong to workspace."""
+        from app.routers.pipelines import batch_sync_pipeline_components
+
+        mock_db = MagicMock()
+
+        # Mock pipeline lookup (pipeline not found)
+        mock_pipeline_query = MagicMock()
+        mock_pipeline_filter = MagicMock()
+        mock_pipeline_filter.first.return_value = None
+        mock_pipeline_query.filter.return_value = mock_pipeline_filter
+        mock_db.query.return_value = mock_pipeline_query
+
+        body = [
+            PipelineComponentBatchItem(node_id="node_1", code="SELECT 1"),
+        ]
+
+        with pytest.raises(HTTPException) as exc_info:
+            await batch_sync_pipeline_components(
+                id=str(pipeline_id),
+                body=body,
+                ctx=mock_ctx,
+                db=mock_db,
+            )
+
+        assert exc_info.value.status_code == 404
+        assert "Pipeline not found" in exc_info.value.detail
+
+    @pytest.mark.asyncio
+    async def test_batch_sync_with_empty_body_clears_all_components(
+        self, mock_ctx, pipeline_id, workspace_id
+    ):
+        """Should delete all existing components when body is an empty array."""
+        from app.routers.pipelines import batch_sync_pipeline_components
+
+        mock_db = MagicMock()
+
+        # Mock pipeline lookup (pipeline exists)
+        mock_pipeline = MagicMock(spec=Pipeline)
+        mock_pipeline.id = pipeline_id
+        mock_pipeline.workspace_id = workspace_id
+
+        mock_pipeline_query = MagicMock()
+        mock_pipeline_filter = MagicMock()
+        mock_pipeline_filter.first.return_value = mock_pipeline
+        mock_pipeline_query.filter.return_value = mock_pipeline_filter
+
+        # Mock delete query
+        mock_delete_query = MagicMock()
+        mock_delete_filter = MagicMock()
+        mock_delete_filter.delete.return_value = 3
+        mock_delete_query.filter.return_value = mock_delete_filter
+
+        def query_side_effect(model):
+            if model == Pipeline:
+                return mock_pipeline_query
+            elif model == PipelineComponent:
+                return mock_delete_query
+            return MagicMock()
+
+        mock_db.query.side_effect = query_side_effect
+
+        body: list[PipelineComponentBatchItem] = []
+
+        result = await batch_sync_pipeline_components(
+            id=str(pipeline_id),
+            body=body,
+            ctx=mock_ctx,
+            db=mock_db,
+        )
+
+        # Should delete existing components
+        mock_delete_filter.delete.assert_called_once_with(synchronize_session="fetch")
+        # Should not add any new components
+        mock_db.add.assert_not_called()
+        mock_db.commit.assert_called_once()
+        assert result == []

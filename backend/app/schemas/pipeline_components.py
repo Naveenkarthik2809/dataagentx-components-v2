@@ -32,6 +32,16 @@ class PipelineComponentUpdate(SchemaBase):
     node_timeout_ms: Optional[int] = None
 
 
+class PipelineComponentBatchItem(SchemaBase):
+    """Schema for a single item in a batch component sync request."""
+
+    node_id: str
+    code: Optional[str] = None
+    language: str = "sql"
+    config: dict[str, Any] = {}
+    node_timeout_ms: Optional[int] = None
+
+
 class PipelineComponentResponse(SchemaBase):
     """Full pipeline component representation returned from API."""
 

@@ -3,7 +3,8 @@
 import React, { useEffect, useRef, useState, useMemo, useCallback } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
-import type { NodeCardMeta, NodeCategory } from "@/lib/pipeline-workspace/types";
+import { usePipelineNodeTypesStore, type NodeTypeDefinition } from "@/stores/pipeline-node-types-store";
+import type { NodeCategory, NodeCardMeta } from "@/lib/pipeline-workspace/types";
 
 const MIN_WIDTH = 320;
 const MAX_WIDTH = 560;
@@ -39,22 +40,96 @@ const categoryIcons: Record<string, string> = {
   "custom": "code",
 };
 
+/** Category display labels */
+const categoryLabels: Record<string, string> = {
+  "source-target": "Source & Target",
+  "transform": "Transform",
+  "prepare": "Prepare",
+  "join-parse": "Join & Parse",
+  "logic": "Logic",
+  "rules": "Rules",
+  "ddl-transaction": "DDL & Transaction",
+  "action": "Action",
+  "report": "Report",
+  "semantic-models": "Semantic Models",
+  "domain-models": "Domain Models",
+  "custom": "Custom",
+};
+
+/**
+ * Converts flat NodeTypeDefinition[] from the store into grouped NodeCategory[]
+ * for rendering in the sidebar.
+ */
+function groupNodeTypesByCategory(nodeTypes: NodeTypeDefinition[]): NodeCategory[] {
+  const categoryMap = new Map<string, NodeCardMeta[]>();
+
+  for (const nt of nodeTypes) {
+    if (!nt.isActive) continue;
+
+    const card: NodeCardMeta = {
+      nodeType: nt.baseType,
+      label: nt.label,
+      description: nt.description ?? "",
+      icon: nt.icon ?? "code",
+      defaultConfig: nt.defaultConfig,
+    };
+
+    const existing = categoryMap.get(nt.category);
+    if (existing) {
+      existing.push(card);
+    } else {
+      categoryMap.set(nt.category, [card]);
+    }
+  }
+
+  // Sort cards within each category by sortOrder (preserved via original array order)
+  const categories: NodeCategory[] = [];
+  for (const [categoryId, cards] of categoryMap) {
+    categories.push({
+      id: categoryId,
+      label: categoryLabels[categoryId] ?? categoryId,
+      cards,
+    });
+  }
+
+  return categories;
+}
+
 /**
  * AddNodeSidebar — Slide-out panel on the left side of the canvas.
  * Triggered by `addNodeSidebarOpen` from the workspace store.
  * Displays searchable, collapsible categories of node cards in a 2-column grid.
+ *
+ * Node type data is fetched from the backend via pipeline-node-types-store
+ * and cached after first load.
  */
 export function AddNodeSidebar() {
   const addNodeSidebarOpen = useWorkspaceStore((s) => s.addNodeSidebarOpen);
   const addNodeSearchQuery = useWorkspaceStore((s) => s.addNodeSearchQuery);
-  const nodeCategories = useWorkspaceStore((s) => s.nodeCategories);
   const toggleAddNodeSidebar = useWorkspaceStore((s) => s.toggleAddNodeSidebar);
   const setAddNodeSearchQuery = useWorkspaceStore((s) => s.setAddNodeSearchQuery);
   const addNode = useWorkspaceStore((s) => s.addNode);
 
+  // Pipeline node types from backend store
+  const nodeTypes = usePipelineNodeTypesStore((s) => s.nodeTypes);
+  const nodeTypesLoading = usePipelineNodeTypesStore((s) => s.loading);
+  const nodeTypesError = usePipelineNodeTypesStore((s) => s.error);
+  const fetchNodeTypes = usePipelineNodeTypesStore((s) => s.fetchNodeTypes);
+  const getConfigSchema = usePipelineNodeTypesStore((s) => s.getConfigSchema);
+
   const sidebarRef = useRef<HTMLDivElement>(null);
   const [expandedCategories, setExpandedCategories] = useState<Set<string>>(new Set());
   const [sidebarWidth, setSidebarWidth] = useState(420);
+
+  // Fetch node types from backend when sidebar opens
+  useEffect(() => {
+    if (addNodeSidebarOpen) {
+      fetchNodeTypes();
+    }
+  }, [addNodeSidebarOpen, fetchNodeTypes]);
+
+  // Group fetched node types into categories
+  const nodeCategories = useMemo(() => groupNodeTypesByCategory(nodeTypes), [nodeTypes]);
 
   // Resize logic
   const handleResizeStart = useCallback((e: React.MouseEvent) => {
@@ -63,7 +138,6 @@ export function AddNodeSidebar() {
     const startWidth = sidebarWidth;
 
     const handleMouseMove = (moveEvent: MouseEvent) => {
-      // Dragging right edge: moving right increases width
       const delta = moveEvent.clientX - startX;
       const newWidth = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, startWidth + delta));
       setSidebarWidth(newWidth);
@@ -95,7 +169,7 @@ export function AddNodeSidebar() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [addNodeSidebarOpen, toggleAddNodeSidebar]);
 
-  // Filter categories and cards based on search query
+  // Client-side filter on fetched node types based on search query
   const { filteredCategories, matchingCategoryIds } = useMemo(() => {
     const query = addNodeSearchQuery.toLowerCase().trim();
 
@@ -144,7 +218,10 @@ export function AddNodeSidebar() {
   }
 
   function handleCardClick(card: NodeCardMeta) {
+    // Add the node to the canvas
     addNode(card.nodeType as Parameters<typeof addNode>[0], { x: 300, y: 200 }, card.label, card.defaultConfig);
+    // Pre-fetch config schema for the selected node type (for config sidebar)
+    getConfigSchema(card.nodeType);
     toggleAddNodeSidebar();
   }
 
@@ -221,15 +298,38 @@ export function AddNodeSidebar() {
         </div>
       </div>
 
-      {/* Categories */}
+      {/* Content Area */}
       <div className="flex-1 overflow-y-auto px-2 py-2">
-        {filteredCategories.length === 0 && (
+        {/* Loading state */}
+        {nodeTypesLoading && (
+          <div className="px-4 py-8 text-center text-sm text-gray-500 dark:text-gray-400">
+            <div className="animate-spin inline-block w-5 h-5 border-2 border-gray-300 border-t-blue-500 rounded-full mb-2" />
+            <p>Loading node types...</p>
+          </div>
+        )}
+
+        {/* Error state */}
+        {!nodeTypesLoading && nodeTypesError && (
+          <div className="px-4 py-8 text-center text-sm text-red-500 dark:text-red-400">
+            <p>Failed to load node types</p>
+            <button
+              onClick={() => fetchNodeTypes()}
+              className="mt-2 text-xs text-blue-500 hover:text-blue-600 underline"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {/* Empty state (no results from search) */}
+        {!nodeTypesLoading && !nodeTypesError && filteredCategories.length === 0 && (
           <div className="px-4 py-8 text-center text-sm text-gray-500 dark:text-gray-400">
             No nodes match your search
           </div>
         )}
 
-        {filteredCategories.map((category) => (
+        {/* Categories */}
+        {!nodeTypesLoading && !nodeTypesError && filteredCategories.map((category) => (
           <div key={category.id} className="mb-1">
             {/* Category Header */}
             <button

@@ -47,14 +47,16 @@ export default function PipelineBuilderPage() {
 
   const mode = searchParams.get("mode");
 
-  // Determine effective mode: explicit query param takes priority, otherwise infer from state
+  // Determine effective mode: explicit query param takes priority
+  // If mode=canvas is set explicitly (e.g., from dashboard navigation), trust it
+  // Only infer from state when no explicit mode is provided
   const effectiveMode = mode === "canvas" || mode === "onboarding"
     ? mode
     : currentPipelineId ? "canvas" : "onboarding";
 
-  // Redirect to correct query param if not set or mismatched
+  // Only redirect if there's no explicit mode param and we need to set one
   useEffect(() => {
-    if (mode !== effectiveMode) {
+    if (!mode && effectiveMode !== mode) {
       router.replace(`/pipelines/builder?mode=${effectiveMode}`, { scroll: false });
     }
   }, [mode, effectiveMode, router]);
@@ -64,38 +66,8 @@ export default function PipelineBuilderPage() {
     setCollapsed("pipelines", true);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleTemplateSelect = (templateId: string, runtime: string) => {
-    const name =
-      templateId === "elt-standard"
-        ? "New ELT Pipeline"
-        : "New Streaming Pipeline";
-    usePipelineBuilderStore.getState().createPipeline({
-      project: "Healthcare Analytics",
-      name,
-      type: templateId === "elt-standard" ? "ELT" : "Streaming",
-      version: "1.0",
-      environment: "DEV",
-      runtime: runtime === "databricks" ? "databricks" : runtime === "snowflake" ? "snowflake" : "dataagentx",
-    });
-    // Transition to canvas mode via query param
-    router.replace("/pipelines/builder?mode=canvas", { scroll: false });
-  };
-
-  const handleBlank = (runtime: string) => {
-    usePipelineBuilderStore.getState().createPipeline({
-      project: "Healthcare Analytics",
-      name: "Untitled Pipeline",
-      type: "ELT",
-      version: "1.0",
-      environment: "DEV",
-      runtime: runtime === "databricks" ? "databricks" : runtime === "snowflake" ? "snowflake" : "dataagentx",
-    });
-    // Transition to canvas mode via query param
-    router.replace("/pipelines/builder?mode=canvas", { scroll: false });
-  };
-
   if (effectiveMode === "onboarding") {
-    return <PipelineOnboarding onSelect={handleTemplateSelect} onBlank={handleBlank} />;
+    return <PipelineOnboarding />;
   }
 
   return <PipelineWorkspacePage />;
@@ -172,6 +144,22 @@ function PipelineWorkspacePage() {
     return () => {
       unsubscribe();
       if (timeoutId) clearTimeout(timeoutId);
+    };
+  }, []);
+
+  // Save all progress to backend when leaving the canvas (unmount or beforeunload)
+  useEffect(() => {
+    const handleBeforeUnload = () => {
+      // Fire-and-forget save on browser close/refresh
+      usePipelineBuilderStore.getState().saveAllProgress();
+    };
+
+    window.addEventListener("beforeunload", handleBeforeUnload);
+
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      // Save all progress when the workspace component unmounts (navigating away)
+      usePipelineBuilderStore.getState().saveAllProgress();
     };
   }, []);
 

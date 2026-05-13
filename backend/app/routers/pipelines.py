@@ -8,6 +8,7 @@ from typing import Any, AsyncGenerator
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
@@ -27,8 +28,10 @@ from app.schemas.execution import (
     ExecutionOptions,
     LogEntry,
     NodeMetrics,
+    SingleNodeExecutionResponse,
 )
 from app.schemas.pipeline_components import (
+    PipelineComponentBatchItem,
     PipelineComponentResponse,
     PipelineComponentUpdate,
 )
@@ -54,7 +57,6 @@ service = GenericCRUDService(Pipeline)
 pipeline_service = build_pipeline_service()
 
 
-@router.get("")
 def _build_execution_orchestrator() -> ExecutionOrchestrator:
     """Build an ExecutionOrchestrator with its required dependencies."""
     code_merger = CodeMergerService()
@@ -67,14 +69,51 @@ def _build_execution_orchestrator() -> ExecutionOrchestrator:
     )
 
 
-@router.get("", response_model=list[PipelineResponse])
+@router.get("")
 async def list_pipelines(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     pagination: PaginationParams = Depends(get_pagination),
     db: Session = Depends(get_db),
     include_deleted: bool = False,
+    search: str | None = Query(None, description="Text search on pipeline name or description"),
+    status: str | None = Query(None, description="Filter by pipeline status (active, paused, failed, draft)"),
+    pipeline_project_id: str | None = Query(None, description="Filter by pipeline project ID"),
+    sort: str | None = Query(None, description="Sort field (name, status, environment, created_at, updated_at)"),
+    order: str | None = Query(None, description="Sort order: asc or desc (default: desc)"),
 ):
-    items, meta = service.list(db, ctx.workspace_id, pagination, include_deleted=include_deleted)
+    query = db.query(Pipeline).filter(Pipeline.workspace_id == ctx.workspace_id)
+
+    if not include_deleted:
+        query = query.filter(Pipeline.deleted_at.is_(None))
+
+    # Filter by pipeline project
+    if pipeline_project_id:
+        query = query.filter(Pipeline.pipeline_project_id == pipeline_project_id)
+
+    # Text search on name and description
+    if search:
+        search_term = f"%{search}%"
+        query = query.filter(
+            or_(
+                Pipeline.name.ilike(search_term),
+                Pipeline.description.ilike(search_term),
+            )
+        )
+
+    # Status filter
+    if status:
+        query = query.filter(Pipeline.status == status)
+
+    # Sorting
+    allowed_sort_fields = {"name", "status", "environment", "created_at", "updated_at", "pipeline_type"}
+    if sort and sort in allowed_sort_fields:
+        sort_column = getattr(Pipeline, sort)
+        if order == "asc":
+            query = query.order_by(sort_column.asc())
+        else:
+            query = query.order_by(sort_column.desc())
+
+    items, meta = paginate_query(query, pagination, id_column=Pipeline.id)
     data = [PipelineResponse.model_validate(item).model_dump(mode="json") for item in items]
     return success_response(data=data, meta=meta.to_dict())
 
@@ -96,6 +135,9 @@ async def create_pipeline(
     db: Session = Depends(get_db),
 ):
     data = body.model_dump(exclude_unset=True)
+    # owner_id is injected from the authenticated user context
+    # (ctx.user.user_id is already resolved to the internal DB user ID by get_workspace_context)
+    data["owner_id"] = ctx.user.user_id
     item = service.create(db, ctx.workspace_id, ctx.user.user_id, data)
     return success_response(
         data=PipelineResponse.model_validate(item).model_dump(mode="json"),
@@ -152,13 +194,138 @@ async def execute_pipeline(
         pipeline_timeout_ms=body.pipeline_timeout_ms,
         force=body.force,
     )
-    return await orchestrator.execute(
+    result = await orchestrator.execute(
         db=db,
         pipeline_id=UUID(id),
         workspace_id=ctx.workspace_id,
         actor_id=ctx.user.user_id,
         options=options,
     )
+    return success_response(data=result)
+
+
+@router.post("/{id}/nodes/{node_id}/execute")
+async def execute_single_node(
+    id: str,
+    node_id: str,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Execute a single node in isolation, assuming upstream data exists.
+
+    Verifies the node_id exists in the pipeline's active draft, then executes
+    only that node's component code against the resolved runtime.
+    """
+    import time as _time
+
+    pipeline_id = UUID(id)
+
+    # 1. Fetch pipeline and verify it belongs to the workspace
+    pipeline = (
+        db.query(Pipeline)
+        .filter(
+            Pipeline.id == pipeline_id,
+            Pipeline.workspace_id == ctx.workspace_id,
+            Pipeline.deleted_at.is_(None),
+        )
+        .first()
+    )
+    if pipeline is None:
+        raise HTTPException(status_code=404, detail="Pipeline not found")
+
+    # 2. Verify node_id exists in pipeline drafts
+    drafts = pipeline.drafts or []
+    if not drafts:
+        raise HTTPException(status_code=404, detail=f"Node '{node_id}' not found in pipeline drafts")
+
+    active_draft = drafts[-1]
+    nodes = active_draft.get("nodes", [])
+    node_exists = any(node.get("id") == node_id for node in nodes)
+
+    if not node_exists:
+        raise HTTPException(status_code=404, detail=f"Node '{node_id}' not found in pipeline drafts")
+
+    # 3. Fetch the component code for this node
+    component = (
+        db.query(PipelineComponent)
+        .filter(
+            PipelineComponent.pipeline_id == pipeline_id,
+            PipelineComponent.node_id == node_id,
+            PipelineComponent.workspace_id == ctx.workspace_id,
+            PipelineComponent.deleted_at.is_(None),
+        )
+        .first()
+    )
+
+    if component is None or component.code is None:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Node '{node_id}' has no component code to execute",
+        )
+
+    # 4. Resolve runtime and execute the single node's code
+    start_time = _time.time()
+
+    try:
+        orchestrator = _build_execution_orchestrator()
+        runtime = orchestrator._resolve_runtime(db, pipeline_id, ctx.workspace_id)
+        provider = get_runtime_provider(runtime.runtime_type, runtime.config)
+
+        # Execute the single node's code
+        result = provider.execute_query(component.code)
+
+        duration_ms = int((_time.time() - start_time) * 1000)
+
+        # Extract query_id for output reference
+        query_ids = result.get("query_ids", {})
+        output_ref = query_ids.get(node_id) or (
+            list(query_ids.values())[0] if query_ids else None
+        )
+
+        # Attempt to get preview data if output_ref is available
+        columns: list[str] = []
+        column_types: list[str] = []
+        rows: list[list] = []
+        row_count: int | None = None
+
+        if output_ref:
+            try:
+                preview = provider.preview_results(
+                    query_id=output_ref, node_id=node_id, limit=100
+                )
+                columns = preview.get("columns", [])
+                column_types = preview.get("column_types", [])
+                rows = preview.get("rows", [])
+                row_count = len(rows)
+            except Exception:
+                # Preview is best-effort; don't fail the response
+                pass
+
+        return success_response(
+            data=SingleNodeExecutionResponse(
+                status="success",
+                duration_ms=duration_ms,
+                node_id=node_id,
+                output_ref=output_ref,
+                columns=columns,
+                column_types=column_types,
+                rows=rows,
+                row_count=row_count,
+            ).model_dump(mode="json")
+        )
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        duration_ms = int((_time.time() - start_time) * 1000)
+        return success_response(
+            data=SingleNodeExecutionResponse(
+                status="failed",
+                duration_ms=duration_ms,
+                node_id=node_id,
+                error=str(e),
+            ).model_dump(mode="json")
+        )
 
 
 @router.post("/{id}/runs/{run_id}/cancel")
@@ -170,11 +337,12 @@ async def cancel_pipeline_run(
 ):
     """Cancel a running pipeline execution."""
     orchestrator = _build_execution_orchestrator()
-    return await orchestrator.cancel(
+    result = await orchestrator.cancel(
         db=db,
         run_id=UUID(run_id),
         workspace_id=ctx.workspace_id,
     )
+    return success_response(data=result)
 
 
 @router.post("/{id}/runs/{run_id}/retry")
@@ -186,18 +354,19 @@ async def retry_pipeline_run(
 ):
     """Retry a failed pipeline execution."""
     orchestrator = _build_execution_orchestrator()
-    return await orchestrator.retry(
+    result = await orchestrator.retry(
         db=db,
         run_id=UUID(run_id),
         workspace_id=ctx.workspace_id,
         actor_id=ctx.user.user_id,
     )
+    return success_response(data=result)
 
 
 # --- Execution History Endpoints ---
 
 
-@router.get("/{id}/runs", response_model=list[TransferRunResponse])
+@router.get("/{id}/runs")
 async def list_pipeline_runs(
     id: str,
     ctx: WorkspaceContext = Depends(get_workspace_context),
@@ -241,7 +410,8 @@ async def list_pipeline_runs(
 
     items, meta = paginate_query(query, pagination, id_column=TransferRun.id)
 
-    return items
+    data = [TransferRunResponse.model_validate(item).model_dump(mode="json") for item in items]
+    return success_response(data=data, meta=meta.to_dict())
 
 
 # --- Data Preview Endpoints ---
@@ -358,7 +528,7 @@ def _get_last_node_id(db: Session, pipeline_id: UUID, workspace_id: UUID) -> str
     return sorted_node_ids[-1]
 
 
-@router.get("/{id}/runs/{run_id}/preview", response_model=DataPreviewResponse)
+@router.get("/{id}/runs/{run_id}/preview")
 async def get_pipeline_run_preview(
     id: str,
     run_id: str,
@@ -399,7 +569,7 @@ async def get_pipeline_run_preview(
     rows = result.get("rows", [])
     truncated_rows = _truncate_string_values(rows)
 
-    return DataPreviewResponse(
+    return success_response(data=DataPreviewResponse(
         columns=result.get("columns", []),
         column_types=result.get("column_types", []),
         rows=truncated_rows,
@@ -410,10 +580,10 @@ async def get_pipeline_run_preview(
             for v in row
         ),
         node_id=last_node_id,
-    )
+    ).model_dump(mode="json"))
 
 
-@router.get("/{id}/runs/{run_id}/nodes/{node_id}/preview", response_model=DataPreviewResponse)
+@router.get("/{id}/runs/{run_id}/nodes/{node_id}/preview")
 async def get_node_preview(
     id: str,
     run_id: str,
@@ -454,7 +624,7 @@ async def get_node_preview(
     rows = result.get("rows", [])
     truncated_rows = _truncate_string_values(rows)
 
-    return DataPreviewResponse(
+    return success_response(data=DataPreviewResponse(
         columns=result.get("columns", []),
         column_types=result.get("column_types", []),
         rows=truncated_rows,
@@ -465,7 +635,7 @@ async def get_node_preview(
             for v in row
         ),
         node_id=node_id,
-    )
+    ).model_dump(mode="json"))
 
 
 
@@ -475,7 +645,7 @@ async def get_node_preview(
 logger = logging.getLogger(__name__)
 
 
-@router.get("/{id}/runs/{run_id}/metrics", response_model=ExecutionMetricsResponse)
+@router.get("/{id}/runs/{run_id}/metrics")
 async def get_execution_metrics(
     id: str,
     run_id: str,
@@ -546,13 +716,13 @@ async def get_execution_metrics(
             db.refresh(transfer_run)
 
             # Return fresh metrics
-            return _build_metrics_response(
+            return success_response(data=_build_metrics_response(
                 run_id=transfer_run.id,
                 pipeline_id=pipeline_id,
                 execution_metrics=execution_metrics,
                 cached=False,
                 stale_warning=None,
-            )
+            ).model_dump(mode="json"))
 
         except HTTPException:
             # Fall through to return cached metrics with warning
@@ -563,13 +733,13 @@ async def get_execution_metrics(
 
     # Return cached metrics (default path or fallback after failed refresh)
     execution_metrics = metrics_data.get("execution_metrics", {})
-    return _build_metrics_response(
+    return success_response(data=_build_metrics_response(
         run_id=transfer_run.id,
         pipeline_id=pipeline_id,
         execution_metrics=execution_metrics,
         cached=True,
         stale_warning=stale_warning,
-    )
+    ).model_dump(mode="json"))
 
 
 def _compute_aggregate_metrics(node_metrics_list: list[dict]) -> dict:
@@ -793,7 +963,7 @@ async def stream_pipeline_run_logs(
     )
 
 
-@router.get("/{id}/runs/{run_id}/logs", response_model=list[LogEntry])
+@router.get("/{id}/runs/{run_id}/logs")
 async def get_pipeline_run_logs(
     id: str,
     run_id: str,
@@ -833,13 +1003,14 @@ async def get_pipeline_run_logs(
             )
         )
 
-    return log_entries
+    data = [entry.model_dump(mode="json") for entry in log_entries]
+    return success_response(data=data)
 
 
 # --- Pipeline Component Endpoints ---
 
 
-@router.get("/{id}/components", response_model=list[PipelineComponentResponse])
+@router.get("/{id}/components")
 async def list_pipeline_components(
     id: str,
     ctx: WorkspaceContext = Depends(get_workspace_context),
@@ -855,10 +1026,11 @@ async def list_pipeline_components(
         )
         .all()
     )
-    return components
+    data = [PipelineComponentResponse.model_validate(c).model_dump(mode="json") for c in components]
+    return success_response(data=data)
 
 
-@router.get("/{id}/components/{node_id}", response_model=PipelineComponentResponse)
+@router.get("/{id}/components/{node_id}")
 async def get_pipeline_component(
     id: str,
     node_id: str,
@@ -878,10 +1050,10 @@ async def get_pipeline_component(
     )
     if not component:
         raise HTTPException(status_code=404, detail="PipelineComponent not found")
-    return component
+    return success_response(data=PipelineComponentResponse.model_validate(component).model_dump(mode="json"))
 
 
-@router.patch("/{id}/components/{node_id}", response_model=PipelineComponentResponse)
+@router.patch("/{id}/components/{node_id}")
 async def upsert_pipeline_component(
     id: str,
     node_id: str,
@@ -910,7 +1082,7 @@ async def upsert_pipeline_component(
         existing.updated_at = datetime.now(timezone.utc)
         db.commit()
         db.refresh(existing)
-        return existing
+        return success_response(data=PipelineComponentResponse.model_validate(existing).model_dump(mode="json"))
     else:
         component = PipelineComponent(
             pipeline_id=UUID(id),
@@ -923,4 +1095,65 @@ async def upsert_pipeline_component(
         db.add(component)
         db.commit()
         db.refresh(component)
-        return component
+        return success_response(data=PipelineComponentResponse.model_validate(component).model_dump(mode="json"))
+
+
+@router.post("/{id}/components/batch", status_code=200)
+async def batch_sync_pipeline_components(
+    id: str,
+    body: list[PipelineComponentBatchItem],
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Batch sync (replace-all upsert) pipeline components.
+
+    Deletes all existing components for the pipeline and inserts the provided
+    set as the new complete state. This is used when the user exits the
+    workspace to persist all accumulated component changes in a single request.
+    """
+    pipeline_id = UUID(id)
+
+    # Verify pipeline exists and belongs to workspace
+    pipeline = (
+        db.query(Pipeline)
+        .filter(
+            Pipeline.id == pipeline_id,
+            Pipeline.workspace_id == ctx.workspace_id,
+            Pipeline.deleted_at.is_(None),
+        )
+        .first()
+    )
+    if not pipeline:
+        raise HTTPException(status_code=404, detail="Pipeline not found")
+
+    # Delete all existing components for this pipeline
+    db.query(PipelineComponent).filter(
+        PipelineComponent.pipeline_id == pipeline_id,
+        PipelineComponent.workspace_id == ctx.workspace_id,
+    ).delete(synchronize_session="fetch")
+
+    # Insert the new set of components
+    new_components = []
+    for item in body:
+        component = PipelineComponent(
+            pipeline_id=pipeline_id,
+            node_id=item.node_id,
+            code=item.code,
+            language=item.language,
+            config=item.config,
+            node_timeout_ms=item.node_timeout_ms,
+            workspace_id=ctx.workspace_id,
+            created_by=ctx.user.user_id,
+            updated_by=ctx.user.user_id,
+        )
+        db.add(component)
+        new_components.append(component)
+
+    db.commit()
+
+    # Refresh all to get server-generated fields (id, created_at, etc.)
+    for component in new_components:
+        db.refresh(component)
+
+    data = [PipelineComponentResponse.model_validate(c).model_dump(mode="json") for c in new_components]
+    return success_response(data=data)

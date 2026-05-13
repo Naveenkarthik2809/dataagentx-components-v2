@@ -1,47 +1,62 @@
 /**
  * Pipelines Store — Single source of truth for pipeline CRUD.
  *
+ * Data is stored in two layers:
+ *   1. `data` — flat list (for global views like scheduling, overview)
+ *   2. `projectPipelines` — keyed by projectId (for project-scoped views)
+ *
+ * This prevents cross-project data contamination when opening different projects.
+ *
  * All pipeline data flows through this store:
  *   UI components → this store → apiClient → backend
- *
- * Other stores (pipeline-listing-store, pipeline-builder-store) delegate
- * persistence operations here.
  */
 
 import { create } from "zustand";
 import { apiClient } from "@/lib/api/client";
-import type { Pipeline } from "@/lib/mock/generators/pipelines";
+import type { Pipeline, PipelineDraft } from "@/lib/pipeline-workspace/types";
 import type { BaseStoreState, BaseStoreActions } from "./types";
 
 export interface PipelinesStoreExtras {
   /** Fetch a single pipeline by ID */
   fetchById: (id: string) => Promise<Pipeline | null>;
+  /** Fetch pipelines for a specific project (isolated from global `data`) */
+  fetchByProject: (projectId: string) => Promise<Pipeline[]>;
+  /** Get cached pipelines for a project (no API call) */
+  getProjectPipelines: (projectId: string) => Pipeline[];
+  /** Persist drafts (canvas state) to the backend */
+  saveDrafts: (id: string, drafts: PipelineDraft[]) => Promise<void>;
+  /** Per-project pipeline cache */
+  projectPipelines: Record<string, Pipeline[]>;
 }
 
 type PipelinesStore = BaseStoreState<Pipeline> &
   BaseStoreActions<Pipeline> &
   PipelinesStoreExtras;
 
-const initialState: BaseStoreState<Pipeline> = {
+const initialState: BaseStoreState<Pipeline> & { projectPipelines: Record<string, Pipeline[]> } = {
   data: [],
   loading: false,
   error: null,
   selectedItem: null,
   meta: null,
+  projectPipelines: {},
 };
 
 /**
  * Maps a backend PipelineResponse to the frontend Pipeline interface.
- * The backend returns snake_case fields with UUIDs; the frontend uses
- * camelCase with simpler string fields.
  */
 function mapBackendToFrontend(raw: Record<string, unknown>): Pipeline {
   return {
     id: String(raw.id ?? ""),
     name: String(raw.name ?? ""),
     description: String(raw.description ?? ""),
-    status: (raw.status as Pipeline["status"]) ?? "draft",
-    schedule: String(raw.schedule ?? "Manual"),
+    status: (raw.status as Pipeline["status"]) ?? "DRAFT",
+    environment: (raw.environment as Pipeline["environment"]) ?? "DEV",
+    pipelineType: (raw.pipeline_type as Pipeline["pipelineType"]) ?? "orchestration",
+    pipelineProjectId: raw.pipeline_project_id ? String(raw.pipeline_project_id) : undefined,
+    systemRuntimeId: raw.system_runtime_id ? String(raw.system_runtime_id) : undefined,
+    drafts: (raw.drafts as PipelineDraft[] | undefined) ?? undefined,
+    schedule: raw.schedule ? String(raw.schedule) : "Manual",
     lastRunAt: String(raw.updated_at ?? raw.created_at ?? new Date().toISOString()),
     createdAt: String(raw.created_at ?? new Date().toISOString()),
     owner: String(raw.owner_id ?? ""),
@@ -53,6 +68,10 @@ function mapBackendToFrontend(raw: Record<string, unknown>): Pipeline {
 export const usePipelinesStore = create<PipelinesStore>((set, get) => ({
   ...initialState,
 
+  /**
+   * Fetch all pipelines (global, unscoped).
+   * Used by overview dashboard, scheduling page, etc.
+   */
   fetch: async (params) => {
     set({ loading: true, error: null });
     try {
@@ -64,6 +83,43 @@ export const usePipelinesStore = create<PipelinesStore>((set, get) => ({
     } catch (e) {
       set({ error: (e as Error).message, loading: false });
     }
+  },
+
+  /**
+   * Fetch pipelines for a specific project.
+   * Stores result in `projectPipelines[projectId]` — isolated from global `data`.
+   * Returns the fetched pipelines directly for immediate use.
+   */
+  fetchByProject: async (projectId) => {
+    set({ loading: true, error: null });
+    try {
+      const res = await apiClient.get<unknown[]>("/pipelines", {
+        pipeline_project_id: projectId,
+      });
+      if (!res.success) {
+        set({ error: res.message, loading: false });
+        return [];
+      }
+      const rawData = res.data;
+      const pipelines = (Array.isArray(rawData) ? rawData : []).map((item) =>
+        mapBackendToFrontend(item as Record<string, unknown>),
+      );
+      set((s) => ({
+        projectPipelines: { ...s.projectPipelines, [projectId]: pipelines },
+        loading: false,
+      }));
+      return pipelines;
+    } catch (e) {
+      set({ error: (e as Error).message, loading: false });
+      return [];
+    }
+  },
+
+  /**
+   * Get cached pipelines for a project (no API call).
+   */
+  getProjectPipelines: (projectId) => {
+    return get().projectPipelines[projectId] ?? [];
   },
 
   fetchById: async (id) => {
@@ -84,7 +140,15 @@ export const usePipelinesStore = create<PipelinesStore>((set, get) => ({
       const res = await apiClient.post<unknown>("/pipelines", item);
       if (res.success && res.data) {
         const pipeline = mapBackendToFrontend(res.data as Record<string, unknown>);
-        set((s) => ({ data: [...s.data, pipeline], loading: false }));
+        set((s) => {
+          const newData = [...s.data, pipeline];
+          const newProjectPipelines = { ...s.projectPipelines };
+          if (pipeline.pipelineProjectId) {
+            const existing = newProjectPipelines[pipeline.pipelineProjectId] ?? [];
+            newProjectPipelines[pipeline.pipelineProjectId] = [...existing, pipeline];
+          }
+          return { data: newData, projectPipelines: newProjectPipelines, loading: false };
+        });
       } else {
         set({ error: res.message, loading: false });
       }
@@ -99,10 +163,17 @@ export const usePipelinesStore = create<PipelinesStore>((set, get) => ({
       const res = await apiClient.put<unknown>(`/pipelines/${id}`, item);
       if (res.success && res.data) {
         const pipeline = mapBackendToFrontend(res.data as Record<string, unknown>);
-        set((s) => ({
-          data: s.data.map((d) => (d.id === id ? pipeline : d)),
-          loading: false,
-        }));
+        set((s) => {
+          const newData = s.data.map((d) => (d.id === id ? pipeline : d));
+          const newProjectPipelines = { ...s.projectPipelines };
+          if (pipeline.pipelineProjectId) {
+            const existing = newProjectPipelines[pipeline.pipelineProjectId] ?? [];
+            newProjectPipelines[pipeline.pipelineProjectId] = existing.map((d) =>
+              d.id === id ? pipeline : d,
+            );
+          }
+          return { data: newData, projectPipelines: newProjectPipelines, loading: false };
+        });
       } else {
         set({ error: res.message, loading: false });
       }
@@ -112,24 +183,53 @@ export const usePipelinesStore = create<PipelinesStore>((set, get) => ({
   },
 
   remove: async (id) => {
-    set({ loading: true, error: null });
+    const { data, selectedItem } = get();
     try {
-      const res = await apiClient.delete(`/pipelines/${id}`);
-      if (res.success) {
-        set((s) => ({
-          data: s.data.filter((d) => d.id !== id),
-          selectedItem: s.selectedItem?.id === id ? null : s.selectedItem,
-          loading: false,
-        }));
+      await apiClient.delete(`/pipelines/${id}`);
+      const removed = data.find((d) => d.id === id);
+      set((s) => {
+        const newData = s.data.filter((d) => d.id !== id);
+        const newProjectPipelines = { ...s.projectPipelines };
+        if (removed?.pipelineProjectId) {
+          const existing = newProjectPipelines[removed.pipelineProjectId] ?? [];
+          newProjectPipelines[removed.pipelineProjectId] = existing.filter((d) => d.id !== id);
+        }
+        return {
+          data: newData,
+          projectPipelines: newProjectPipelines,
+          selectedItem: selectedItem?.id === id ? null : selectedItem,
+        };
+      });
+    } catch (e) {
+      set({ error: (e as Error).message });
+    }
+  },
+
+  saveDrafts: async (id, drafts) => {
+    try {
+      const res = await apiClient.put<unknown>(`/pipelines/${id}`, { drafts });
+      if (res.success && res.data) {
+        const pipeline = mapBackendToFrontend(res.data as Record<string, unknown>);
+        set((s) => {
+          const newData = s.data.map((d) => (d.id === id ? pipeline : d));
+          const newProjectPipelines = { ...s.projectPipelines };
+          if (pipeline.pipelineProjectId) {
+            const existing = newProjectPipelines[pipeline.pipelineProjectId] ?? [];
+            newProjectPipelines[pipeline.pipelineProjectId] = existing.map((d) =>
+              d.id === id ? pipeline : d,
+            );
+          }
+          return { data: newData, projectPipelines: newProjectPipelines };
+        });
       } else {
-        set({ error: res.message, loading: false });
+        set({ error: res.message });
       }
     } catch (e) {
-      set({ error: (e as Error).message, loading: false });
+      set({ error: (e as Error).message });
     }
   },
 
   setSelected: (item) => set({ selectedItem: item }),
 
-  reset: () => set(initialState),
+  reset: () => set({ ...initialState, projectPipelines: {} }),
 }));
