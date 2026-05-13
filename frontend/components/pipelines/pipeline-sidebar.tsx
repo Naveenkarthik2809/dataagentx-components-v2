@@ -26,7 +26,7 @@ export function PipelineSidebar() {
   const isActive = (href: string) => pathname.startsWith(href);
 
   const handleNewPipeline = () => {
-    router.push("/pipelines/builder");
+    router.push("/pipelines/builder?mode=onboarding");
   };
 
   return (
@@ -112,10 +112,9 @@ export function PipelineSidebar() {
         })}
       </nav>
 
-      {/* Bottom links */}
       <div className="mt-auto border-t border-outline-variant/30 p-2">
         <Link
-          href="/pipelines/builder"
+          href="/pipelines/builder?mode=canvas"
           title={collapsed ? "Builder" : undefined}
           className={`text-on-surface py-3 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-surface-container-low transition-colors ${
             collapsed ? "px-2 justify-center" : "px-4"

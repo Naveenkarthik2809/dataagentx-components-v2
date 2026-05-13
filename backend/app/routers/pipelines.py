@@ -1,23 +1,53 @@
 """
-Pipelines router — CRUD + publish + execute actions.
-
-🔒 PROTECTED: All endpoints require Keycloak JWT authentication
+Pipelines router — CRUD + publish + execute + cancel + retry actions + component management + execution history + data preview + metrics + live logs.
 """
 
+import logging
+from datetime import datetime, timezone
+from typing import Any, AsyncGenerator
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
-from app.core.pagination import PaginationParams, get_pagination
 from app.core.response import success_response
+from app.core.pagination import PaginationParams, get_pagination, paginate_query
 from app.core.workspace import WorkspaceContext, get_workspace_context
+from app.models.data import TransferRun
+from app.models.pipeline_components import PipelineComponent
 from app.models.pipelines import Pipeline
+from app.models.system_runtimes import SystemRuntime
+from app.schemas.data import TransferRunResponse
+from app.schemas.execution import (
+    AggregateMetrics,
+    DataPreviewResponse,
+    ExecutionMetricsResponse,
+    ExecutionOptions,
+    LogEntry,
+    NodeMetrics,
+)
+from app.schemas.pipeline_components import (
+    PipelineComponentResponse,
+    PipelineComponentUpdate,
+)
 from app.schemas.pipelines import PipelineCreate, PipelineResponse, PipelineUpdate
 from app.services.base import GenericCRUDService
 from app.services.pipelines import build_pipeline_service
+from app.services.pipelines.code_merger import CodeMergerService
+from app.services.pipelines.concurrency import ConcurrencyController
+from app.services.pipelines.execution_orchestrator import (
+    ExecutionOptions as OrchestratorExecutionOptions,
+    ExecutionOrchestrator,
+)
+from app.services.runtimes.factory import get_runtime_provider
+from app.services.runtimes.session_pool import SessionPoolManager
+
+try:
+    from sse_starlette.sse import EventSourceResponse
+except ImportError:  # pragma: no cover
+    EventSourceResponse = None  # type: ignore[assignment, misc]
 
 router = APIRouter(dependencies=[Depends(get_current_user)])
 service = GenericCRUDService(Pipeline)
@@ -25,6 +55,19 @@ pipeline_service = build_pipeline_service()
 
 
 @router.get("")
+def _build_execution_orchestrator() -> ExecutionOrchestrator:
+    """Build an ExecutionOrchestrator with its required dependencies."""
+    code_merger = CodeMergerService()
+    session_pool = SessionPoolManager()
+    concurrency_controller = ConcurrencyController()
+    return ExecutionOrchestrator(
+        code_merger=code_merger,
+        session_pool=session_pool,
+        concurrency_controller=concurrency_controller,
+    )
+
+
+@router.get("", response_model=list[PipelineResponse])
 async def list_pipelines(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     pagination: PaginationParams = Depends(get_pagination),
@@ -81,7 +124,7 @@ async def delete_pipeline(
     service.delete(db, UUID(id), ctx.workspace_id, ctx.user.user_id)
 
 
-# ─── Custom Actions ───────────────────────────────────────────────────────────
+# --- Custom Actions ---
 
 
 @router.post("/{id}/publish")
@@ -97,10 +140,787 @@ async def publish_pipeline(
 @router.post("/{id}/execute")
 async def execute_pipeline(
     id: str,
+    body: ExecutionOptions = ExecutionOptions(),
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
-    result = pipeline_service.execute(
-        db, UUID(id), ctx.workspace_id, "manual", ctx.user.user_id
+    """Execute a pipeline with optional execution options."""
+    orchestrator = _build_execution_orchestrator()
+    options = OrchestratorExecutionOptions(
+        dry_run=body.dry_run,
+        retry_count=body.retry_count,
+        pipeline_timeout_ms=body.pipeline_timeout_ms,
+        force=body.force,
     )
-    return success_response(data=result)
+    return await orchestrator.execute(
+        db=db,
+        pipeline_id=UUID(id),
+        workspace_id=ctx.workspace_id,
+        actor_id=ctx.user.user_id,
+        options=options,
+    )
+
+
+@router.post("/{id}/runs/{run_id}/cancel")
+async def cancel_pipeline_run(
+    id: str,
+    run_id: str,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Cancel a running pipeline execution."""
+    orchestrator = _build_execution_orchestrator()
+    return await orchestrator.cancel(
+        db=db,
+        run_id=UUID(run_id),
+        workspace_id=ctx.workspace_id,
+    )
+
+
+@router.post("/{id}/runs/{run_id}/retry")
+async def retry_pipeline_run(
+    id: str,
+    run_id: str,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Retry a failed pipeline execution."""
+    orchestrator = _build_execution_orchestrator()
+    return await orchestrator.retry(
+        db=db,
+        run_id=UUID(run_id),
+        workspace_id=ctx.workspace_id,
+        actor_id=ctx.user.user_id,
+    )
+
+
+# --- Execution History Endpoints ---
+
+
+@router.get("/{id}/runs", response_model=list[TransferRunResponse])
+async def list_pipeline_runs(
+    id: str,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    pagination: PaginationParams = Depends(get_pagination),
+    db: Session = Depends(get_db),
+    status: str | None = Query(None, description="Filter by status"),
+    triggered_by: str | None = Query(None, description="Filter by triggered_by"),
+    mode: str | None = Query(None, description="Filter by mode"),
+    started_after: datetime | None = Query(None, description="Filter runs started after this datetime"),
+    started_before: datetime | None = Query(None, description="Filter runs started before this datetime"),
+    sort: str | None = Query(None, description="Sort order for started_at: asc or desc (default: desc)"),
+):
+    """List execution history (TransferRun records) for a pipeline."""
+    pipeline_id = UUID(id)
+
+    query = (
+        db.query(TransferRun)
+        .filter(
+            TransferRun.workspace_id == ctx.workspace_id,
+            TransferRun.runner_type == "pipeline",
+            TransferRun.runner_id == pipeline_id,
+            TransferRun.deleted_at.is_(None),
+        )
+    )
+
+    if status:
+        query = query.filter(TransferRun.status == status)
+    if triggered_by:
+        query = query.filter(TransferRun.triggered_by == triggered_by)
+    if mode:
+        query = query.filter(TransferRun.mode == mode)
+    if started_after:
+        query = query.filter(TransferRun.started_at >= started_after)
+    if started_before:
+        query = query.filter(TransferRun.started_at <= started_before)
+
+    if sort == "asc":
+        query = query.order_by(TransferRun.started_at.asc())
+    else:
+        query = query.order_by(TransferRun.started_at.desc())
+
+    items, meta = paginate_query(query, pagination, id_column=TransferRun.id)
+
+    return items
+
+
+# --- Data Preview Endpoints ---
+
+
+def _truncate_string_values(rows: list[list[Any]], max_length: int = 1000) -> list[list[Any]]:
+    """Truncate string values exceeding max_length with ellipsis."""
+    truncated_rows: list[list[Any]] = []
+    for row in rows:
+        truncated_row: list[Any] = []
+        for value in row:
+            if isinstance(value, str) and len(value) > max_length:
+                truncated_row.append(value[:max_length] + "\u2026")
+            else:
+                truncated_row.append(value)
+        truncated_rows.append(truncated_row)
+    return truncated_rows
+
+
+def _resolve_runtime_for_run(
+    db: Session, transfer_run: TransferRun, workspace_id: UUID
+) -> SystemRuntime:
+    """Resolve the SystemRuntime for a given transfer run's pipeline."""
+    pipeline_id = transfer_run.runner_id
+
+    pipeline = (
+        db.query(Pipeline)
+        .filter(
+            Pipeline.id == pipeline_id,
+            Pipeline.workspace_id == workspace_id,
+            Pipeline.deleted_at.is_(None),
+        )
+        .first()
+    )
+
+    if pipeline is None:
+        raise HTTPException(status_code=404, detail="Pipeline not found")
+
+    drafts = pipeline.drafts or []
+    system_runtime_id = None
+
+    if drafts:
+        active_draft = drafts[-1]
+        draft_config = active_draft.get("config", {})
+        system_runtime_id = draft_config.get("system_runtime_id")
+
+    if system_runtime_id:
+        runtime = (
+            db.query(SystemRuntime)
+            .filter(
+                SystemRuntime.id == system_runtime_id,
+                SystemRuntime.workspace_id == workspace_id,
+                SystemRuntime.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if runtime:
+            return runtime
+
+    runtime = (
+        db.query(SystemRuntime)
+        .filter(
+            SystemRuntime.workspace_id == workspace_id,
+            SystemRuntime.status == "active",
+            SystemRuntime.deleted_at.is_(None),
+        )
+        .first()
+    )
+
+    if runtime is None:
+        raise HTTPException(
+            status_code=404,
+            detail="No active system runtime found for this workspace.",
+        )
+
+    return runtime
+
+
+def _get_last_node_id(db: Session, pipeline_id: UUID, workspace_id: UUID) -> str:
+    """Get the last node_id in topological order from the pipeline's active draft."""
+    pipeline = (
+        db.query(Pipeline)
+        .filter(
+            Pipeline.id == pipeline_id,
+            Pipeline.workspace_id == workspace_id,
+            Pipeline.deleted_at.is_(None),
+        )
+        .first()
+    )
+
+    if pipeline is None:
+        raise HTTPException(status_code=404, detail="Pipeline not found")
+
+    drafts = pipeline.drafts or []
+    if not drafts:
+        raise HTTPException(status_code=422, detail="Pipeline has no drafts")
+
+    active_draft = drafts[-1]
+    nodes = active_draft.get("nodes", [])
+    connections = active_draft.get("connections", [])
+
+    if not nodes:
+        raise HTTPException(status_code=422, detail="Pipeline draft has no nodes")
+
+    node_ids = [node["id"] for node in nodes]
+
+    code_merger = CodeMergerService()
+    sorted_node_ids = code_merger._topological_sort(node_ids, [
+        (conn.get("source") or conn.get("source_node"), conn.get("target") or conn.get("target_node"))
+        for conn in connections
+        if (conn.get("source") or conn.get("source_node")) and (conn.get("target") or conn.get("target_node"))
+    ])
+
+    return sorted_node_ids[-1]
+
+
+@router.get("/{id}/runs/{run_id}/preview", response_model=DataPreviewResponse)
+async def get_pipeline_run_preview(
+    id: str,
+    run_id: str,
+    limit: int = Query(100, ge=1, le=10000, description="Maximum number of rows to return"),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Get a preview of the final pipeline output (last node in topological order)."""
+    transfer_run = (
+        db.query(TransferRun)
+        .filter(
+            TransferRun.id == UUID(run_id),
+            TransferRun.workspace_id == ctx.workspace_id,
+            TransferRun.runner_type == "pipeline",
+            TransferRun.runner_id == UUID(id),
+            TransferRun.deleted_at.is_(None),
+        )
+        .first()
+    )
+
+    if transfer_run is None:
+        raise HTTPException(status_code=404, detail="Transfer run not found")
+
+    query_ids = (transfer_run.metrics or {}).get("query_ids", {})
+    last_node_id = _get_last_node_id(db, UUID(id), ctx.workspace_id)
+
+    query_id = query_ids.get(last_node_id)
+    if not query_id:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No execution data available for node '{last_node_id}'",
+        )
+
+    runtime = _resolve_runtime_for_run(db, transfer_run, ctx.workspace_id)
+    provider = get_runtime_provider(runtime.runtime_type, runtime.config)
+    result = provider.preview_results(query_id=query_id, node_id=last_node_id, limit=limit)
+
+    rows = result.get("rows", [])
+    truncated_rows = _truncate_string_values(rows)
+
+    return DataPreviewResponse(
+        columns=result.get("columns", []),
+        column_types=result.get("column_types", []),
+        rows=truncated_rows,
+        row_count=len(truncated_rows),
+        truncated=any(
+            isinstance(v, str) and len(v) > 1000
+            for row in rows
+            for v in row
+        ),
+        node_id=last_node_id,
+    )
+
+
+@router.get("/{id}/runs/{run_id}/nodes/{node_id}/preview", response_model=DataPreviewResponse)
+async def get_node_preview(
+    id: str,
+    run_id: str,
+    node_id: str,
+    limit: int = Query(100, ge=1, le=10000, description="Maximum number of rows to return"),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Get a preview of a specific node's output data."""
+    transfer_run = (
+        db.query(TransferRun)
+        .filter(
+            TransferRun.id == UUID(run_id),
+            TransferRun.workspace_id == ctx.workspace_id,
+            TransferRun.runner_type == "pipeline",
+            TransferRun.runner_id == UUID(id),
+            TransferRun.deleted_at.is_(None),
+        )
+        .first()
+    )
+
+    if transfer_run is None:
+        raise HTTPException(status_code=404, detail="Transfer run not found")
+
+    query_ids = (transfer_run.metrics or {}).get("query_ids", {})
+
+    query_id = query_ids.get(node_id)
+    if not query_id:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No execution data available for node '{node_id}'",
+        )
+
+    runtime = _resolve_runtime_for_run(db, transfer_run, ctx.workspace_id)
+    provider = get_runtime_provider(runtime.runtime_type, runtime.config)
+    result = provider.preview_results(query_id=query_id, node_id=node_id, limit=limit)
+
+    rows = result.get("rows", [])
+    truncated_rows = _truncate_string_values(rows)
+
+    return DataPreviewResponse(
+        columns=result.get("columns", []),
+        column_types=result.get("column_types", []),
+        rows=truncated_rows,
+        row_count=len(truncated_rows),
+        truncated=any(
+            isinstance(v, str) and len(v) > 1000
+            for row in rows
+            for v in row
+        ),
+        node_id=node_id,
+    )
+
+
+
+
+# --- Execution Metrics Endpoint ---
+
+logger = logging.getLogger(__name__)
+
+
+@router.get("/{id}/runs/{run_id}/metrics", response_model=ExecutionMetricsResponse)
+async def get_execution_metrics(
+    id: str,
+    run_id: str,
+    refresh: bool = Query(False, description="If true, fetch fresh metrics from the runtime provider"),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Get execution metrics for a pipeline run.
+
+    Returns cached metrics from the TransferRun record by default.
+    If refresh=true, queries the runtime provider for fresh metrics using stored Query_IDs
+    and updates the TransferRun record. If the runtime is unavailable during refresh,
+    returns cached metrics with a stale_warning message.
+    """
+    pipeline_id = UUID(id)
+
+    # Look up the TransferRun
+    transfer_run = (
+        db.query(TransferRun)
+        .filter(
+            TransferRun.id == UUID(run_id),
+            TransferRun.workspace_id == ctx.workspace_id,
+            TransferRun.runner_type == "pipeline",
+            TransferRun.runner_id == pipeline_id,
+            TransferRun.deleted_at.is_(None),
+        )
+        .first()
+    )
+
+    if transfer_run is None:
+        raise HTTPException(status_code=404, detail="Transfer run not found")
+
+    metrics_data = transfer_run.metrics or {}
+    query_ids: dict = metrics_data.get("query_ids", {})
+    stale_warning: str | None = None
+
+    if refresh and query_ids:
+        # Attempt to fetch fresh metrics from the runtime provider
+        try:
+            runtime = _resolve_runtime_for_run(db, transfer_run, ctx.workspace_id)
+            provider = get_runtime_provider(runtime.runtime_type, runtime.config)
+
+            # Fetch metrics for each node's query_id
+            node_metrics_list: list[dict] = []
+            for node_id, query_id in query_ids.items():
+                try:
+                    node_metric = provider.get_execution_metrics(query_id)
+                    node_metric["node_id"] = node_id
+                    node_metric["query_id"] = query_id
+                    node_metrics_list.append(node_metric)
+                except Exception as node_err:
+                    logger.warning(
+                        f"Failed to fetch metrics for node '{node_id}' (query_id={query_id}): {node_err}"
+                    )
+                    # Include partial data for this node
+                    node_metrics_list.append({"node_id": node_id, "query_id": query_id})
+
+            # Build execution_metrics structure
+            execution_metrics = {
+                "nodes": node_metrics_list,
+                "aggregate": _compute_aggregate_metrics(node_metrics_list),
+            }
+
+            # Update the TransferRun record with fresh metrics
+            updated_metrics = {**metrics_data, "execution_metrics": execution_metrics}
+            transfer_run.metrics = updated_metrics
+            db.commit()
+            db.refresh(transfer_run)
+
+            # Return fresh metrics
+            return _build_metrics_response(
+                run_id=transfer_run.id,
+                pipeline_id=pipeline_id,
+                execution_metrics=execution_metrics,
+                cached=False,
+                stale_warning=None,
+            )
+
+        except HTTPException:
+            # Fall through to return cached metrics with warning
+            stale_warning = "Runtime unavailable. Returning cached metrics which may be stale."
+        except Exception as e:
+            logger.warning(f"Failed to refresh metrics from runtime: {e}")
+            stale_warning = "Runtime unavailable. Returning cached metrics which may be stale."
+
+    # Return cached metrics (default path or fallback after failed refresh)
+    execution_metrics = metrics_data.get("execution_metrics", {})
+    return _build_metrics_response(
+        run_id=transfer_run.id,
+        pipeline_id=pipeline_id,
+        execution_metrics=execution_metrics,
+        cached=True,
+        stale_warning=stale_warning,
+    )
+
+
+def _compute_aggregate_metrics(node_metrics_list: list[dict]) -> dict:
+    """Compute aggregate metrics from a list of per-node metrics."""
+    total_rows = 0
+    total_bytes = 0
+    total_duration = 0
+    total_credits = 0.0
+    nodes_succeeded = 0
+    nodes_failed = 0
+
+    for nm in node_metrics_list:
+        if nm.get("rows_produced") is not None:
+            total_rows += nm["rows_produced"]
+        if nm.get("bytes_scanned") is not None:
+            total_bytes += nm["bytes_scanned"]
+        if nm.get("duration_ms") is not None:
+            total_duration += nm["duration_ms"]
+        if nm.get("credits_consumed") is not None:
+            total_credits += nm["credits_consumed"]
+        state = nm.get("state")
+        if state == "SUCCESS":
+            nodes_succeeded += 1
+        elif state == "FAILED":
+            nodes_failed += 1
+
+    return {
+        "total_rows_produced": total_rows or None,
+        "total_bytes_scanned": total_bytes or None,
+        "total_duration_ms": total_duration or None,
+        "total_credits_consumed": total_credits or None,
+        "node_count": len(node_metrics_list),
+        "nodes_succeeded": nodes_succeeded,
+        "nodes_failed": nodes_failed,
+    }
+
+
+def _build_metrics_response(
+    run_id: UUID,
+    pipeline_id: UUID,
+    execution_metrics: dict,
+    cached: bool,
+    stale_warning: str | None,
+) -> ExecutionMetricsResponse:
+    """Build an ExecutionMetricsResponse from raw metrics data."""
+    nodes_data = execution_metrics.get("nodes", [])
+    aggregate_data = execution_metrics.get("aggregate")
+
+    node_metrics = [
+        NodeMetrics(
+            node_id=n.get("node_id", "unknown"),
+            query_id=n.get("query_id"),
+            rows_produced=n.get("rows_produced"),
+            bytes_scanned=n.get("bytes_scanned"),
+            duration_ms=n.get("duration_ms"),
+            credits_consumed=n.get("credits_consumed"),
+            partitions_scanned=n.get("partitions_scanned"),
+            partitions_total=n.get("partitions_total"),
+            spill_to_local_storage_bytes=n.get("spill_to_local_storage_bytes"),
+            spill_to_remote_storage_bytes=n.get("spill_to_remote_storage_bytes"),
+            state=n.get("state"),
+        )
+        for n in nodes_data
+    ]
+
+    aggregate = None
+    if aggregate_data:
+        aggregate = AggregateMetrics(
+            total_rows_produced=aggregate_data.get("total_rows_produced"),
+            total_bytes_scanned=aggregate_data.get("total_bytes_scanned"),
+            total_duration_ms=aggregate_data.get("total_duration_ms"),
+            total_credits_consumed=aggregate_data.get("total_credits_consumed"),
+            node_count=aggregate_data.get("node_count"),
+            nodes_succeeded=aggregate_data.get("nodes_succeeded"),
+            nodes_failed=aggregate_data.get("nodes_failed"),
+        )
+
+    return ExecutionMetricsResponse(
+        run_id=run_id,
+        pipeline_id=pipeline_id,
+        nodes=node_metrics,
+        aggregate=aggregate,
+        cached=cached,
+        stale_warning=stale_warning,
+    )
+
+
+# --- Live Logs Streaming Endpoints ---
+
+
+async def _log_event_generator(
+    request: Request,
+    transfer_run: TransferRun,
+    runtime: SystemRuntime,
+    db: Session,
+) -> AsyncGenerator[dict, None]:
+    """Async generator that streams log events from the runtime provider.
+
+    Yields SSE-formatted events for each log entry. Persists log entries to
+    the TransferRun.tasks array. Emits a final 'complete' or 'error' event.
+    Handles client disconnect gracefully by continuing to persist logs.
+    """
+    import json as _json
+
+    query_ids: dict = (transfer_run.metrics or {}).get("query_ids", {})
+    provider = get_runtime_provider(runtime.runtime_type, runtime.config)
+
+    has_error = False
+    error_message = ""
+
+    try:
+        async for log_entry in provider.stream_execution_logs(query_ids):
+            entry_dict = {
+                "query_id": log_entry.get("query_id"),
+                "node_id": log_entry.get("node_id", "unknown"),
+                "timestamp": log_entry.get("timestamp", datetime.now(timezone.utc).isoformat()),
+                "state": log_entry.get("state", "UNKNOWN"),
+                "message": log_entry.get("message"),
+            }
+
+            # Persist to database
+            tasks = list(transfer_run.tasks or [])
+            tasks.append(entry_dict)
+            transfer_run.tasks = tasks
+            try:
+                db.commit()
+                db.refresh(transfer_run)
+            except Exception:
+                db.rollback()
+
+            # Check if client is still connected before yielding
+            if await request.is_disconnected():
+                continue
+
+            yield {
+                "event": "log",
+                "data": _json.dumps(entry_dict),
+            }
+
+    except Exception as e:
+        has_error = True
+        error_message = str(e)
+        logger.error(f"Error streaming execution logs for run {transfer_run.id}: {e}")
+
+        error_entry = {
+            "node_id": "system",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "state": "ERROR",
+            "message": error_message,
+        }
+        tasks = list(transfer_run.tasks or [])
+        tasks.append(error_entry)
+        transfer_run.tasks = tasks
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+
+    # Emit final event
+    import json as _json2
+
+    if not await request.is_disconnected():
+        if has_error:
+            yield {
+                "event": "error",
+                "data": _json2.dumps({"message": error_message}),
+            }
+        else:
+            yield {
+                "event": "complete",
+                "data": _json2.dumps({"message": "All queries completed"}),
+            }
+
+
+@router.get("/{id}/runs/{run_id}/logs/stream")
+async def stream_pipeline_run_logs(
+    id: str,
+    run_id: str,
+    request: Request,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Stream live execution logs via Server-Sent Events (SSE).
+
+    Invokes the runtime provider's stream_execution_logs method and forwards
+    log entries as SSE events. Each log entry is also persisted to the
+    TransferRun.tasks array. Emits a final 'complete' or 'error' event.
+    """
+    if EventSourceResponse is None:
+        raise HTTPException(
+            status_code=501,
+            detail="SSE streaming not available. Install sse-starlette package.",
+        )
+
+    transfer_run = (
+        db.query(TransferRun)
+        .filter(
+            TransferRun.id == UUID(run_id),
+            TransferRun.workspace_id == ctx.workspace_id,
+            TransferRun.runner_type == "pipeline",
+            TransferRun.runner_id == UUID(id),
+            TransferRun.deleted_at.is_(None),
+        )
+        .first()
+    )
+
+    if transfer_run is None:
+        raise HTTPException(status_code=404, detail="Transfer run not found")
+
+    query_ids = (transfer_run.metrics or {}).get("query_ids", {})
+    if not query_ids:
+        raise HTTPException(
+            status_code=404,
+            detail="No query IDs found for this run. The pipeline may not have been executed yet.",
+        )
+
+    runtime = _resolve_runtime_for_run(db, transfer_run, ctx.workspace_id)
+
+    return EventSourceResponse(
+        _log_event_generator(request, transfer_run, runtime, db)
+    )
+
+
+@router.get("/{id}/runs/{run_id}/logs", response_model=list[LogEntry])
+async def get_pipeline_run_logs(
+    id: str,
+    run_id: str,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Return persisted log entries from the TransferRun tasks array.
+
+    Returns the full execution log that was persisted during streaming
+    or execution.
+    """
+    transfer_run = (
+        db.query(TransferRun)
+        .filter(
+            TransferRun.id == UUID(run_id),
+            TransferRun.workspace_id == ctx.workspace_id,
+            TransferRun.runner_type == "pipeline",
+            TransferRun.runner_id == UUID(id),
+            TransferRun.deleted_at.is_(None),
+        )
+        .first()
+    )
+
+    if transfer_run is None:
+        raise HTTPException(status_code=404, detail="Transfer run not found")
+
+    tasks = transfer_run.tasks or []
+    log_entries = []
+    for task in tasks:
+        log_entries.append(
+            LogEntry(
+                query_id=task.get("query_id"),
+                node_id=task.get("node_id", "unknown"),
+                timestamp=task.get("timestamp", datetime.now(timezone.utc).isoformat()),
+                state=task.get("state", "UNKNOWN"),
+                message=task.get("message"),
+            )
+        )
+
+    return log_entries
+
+
+# --- Pipeline Component Endpoints ---
+
+
+@router.get("/{id}/components", response_model=list[PipelineComponentResponse])
+async def list_pipeline_components(
+    id: str,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """List all components for a pipeline."""
+    components = (
+        db.query(PipelineComponent)
+        .filter(
+            PipelineComponent.pipeline_id == UUID(id),
+            PipelineComponent.workspace_id == ctx.workspace_id,
+            PipelineComponent.deleted_at.is_(None),
+        )
+        .all()
+    )
+    return components
+
+
+@router.get("/{id}/components/{node_id}", response_model=PipelineComponentResponse)
+async def get_pipeline_component(
+    id: str,
+    node_id: str,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Get a single pipeline component by node_id."""
+    component = (
+        db.query(PipelineComponent)
+        .filter(
+            PipelineComponent.pipeline_id == UUID(id),
+            PipelineComponent.node_id == node_id,
+            PipelineComponent.workspace_id == ctx.workspace_id,
+            PipelineComponent.deleted_at.is_(None),
+        )
+        .first()
+    )
+    if not component:
+        raise HTTPException(status_code=404, detail="PipelineComponent not found")
+    return component
+
+
+@router.patch("/{id}/components/{node_id}", response_model=PipelineComponentResponse)
+async def upsert_pipeline_component(
+    id: str,
+    node_id: str,
+    body: PipelineComponentUpdate,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Upsert a pipeline component."""
+    existing = (
+        db.query(PipelineComponent)
+        .filter(
+            PipelineComponent.pipeline_id == UUID(id),
+            PipelineComponent.node_id == node_id,
+            PipelineComponent.workspace_id == ctx.workspace_id,
+            PipelineComponent.deleted_at.is_(None),
+        )
+        .first()
+    )
+
+    update_data = body.model_dump(exclude_unset=True)
+
+    if existing:
+        for key, value in update_data.items():
+            setattr(existing, key, value)
+        existing.updated_by = ctx.user.user_id
+        existing.updated_at = datetime.now(timezone.utc)
+        db.commit()
+        db.refresh(existing)
+        return existing
+    else:
+        component = PipelineComponent(
+            pipeline_id=UUID(id),
+            node_id=node_id,
+            workspace_id=ctx.workspace_id,
+            created_by=ctx.user.user_id,
+            updated_by=ctx.user.user_id,
+            **update_data,
+        )
+        db.add(component)
+        db.commit()
+        db.refresh(component)
+        return component

@@ -1,0 +1,813 @@
+"""Snowflake runtime provider implementation using Snowpark.
+
+Implements all 15 methods from RuntimeProviderBase using the Snowflake
+Python SDK and Snowpark for query execution, result preview, metrics
+retrieval, status polling, query cancellation, and connection validation.
+
+Uses lazy imports for snowflake-snowpark-python to handle environments
+where the SDK is not installed.
+"""
+
+import asyncio
+import logging
+import re
+from datetime import datetime, timezone
+from typing import Any, AsyncGenerator
+
+from ..base import RuntimeProviderBase
+from ..factory import register_runtime_provider
+
+logger = logging.getLogger(__name__)
+
+# Snowflake error code sets for classify_error
+TRANSIENT_CODES = {"000625", "000606", "002043"}  # warehouse suspended, resource contention
+PERMANENT_CODES = {"002003", "001003", "002014"}  # syntax error, permission denied, not found
+TIMEOUT_CODES = {"000604"}  # query timeout
+
+
+@register_runtime_provider("snowflake")
+class SnowflakeRuntimeProvider(RuntimeProviderBase):
+    """Snowflake implementation using Python SDK + Snowpark.
+
+    All Snowflake SDK imports are lazy to allow the module to load even
+    when snowflake-snowpark-python is not installed.
+    """
+
+    def __init__(self, config: dict):
+        self.config = config
+        self._session = None
+
+    def create_session(self, config: dict) -> Any:
+        """Create Snowpark session from config.
+
+        Args:
+            config: Connection parameters including account, user,
+                    password/key_pair/token, warehouse, database, schema, role.
+
+        Returns:
+            A Snowpark Session object.
+
+        Raises:
+            ImportError: If snowflake-snowpark-python is not installed.
+            Exception: If connection fails.
+        """
+        from snowflake.snowpark import Session as SnowparkSession
+
+        connection_params = {
+            "account": config["account"],
+            "user": config["user"],
+        }
+
+        # Support multiple auth methods
+        auth_method = config.get("auth_method", "password")
+        if auth_method == "key_pair":
+            connection_params["private_key"] = config.get("private_key")
+            if config.get("passphrase"):
+                connection_params["private_key_passphrase"] = config["passphrase"]
+        elif auth_method == "oauth":
+            connection_params["token"] = config.get("token")
+            connection_params["authenticator"] = "oauth"
+        elif auth_method == "pat":
+            # Programmatic Access Token
+            connection_params["token"] = config.get("pat_token")
+            connection_params["authenticator"] = "programmatic_access_token"
+        else:
+            # Default: password-based auth
+            connection_params["password"] = config.get("password")
+
+        # Optional connection parameters
+        for key in ("warehouse", "database", "schema", "role"):
+            if config.get(key):
+                connection_params[key] = config[key]
+
+        builder = SnowparkSession.builder.configs(connection_params)
+        self._session = builder.create()
+
+        logger.info(
+            "Snowflake session created for account=%s, user=%s",
+            config["account"],
+            config["user"],
+        )
+        return self._session
+
+    def close_session(self) -> None:
+        """Gracefully terminate the active Snowpark session."""
+        if self._session is not None:
+            try:
+                self._session.close()
+                logger.info("Snowflake session closed.")
+            except Exception as e:
+                logger.warning("Error closing Snowflake session: %s", e)
+            finally:
+                self._session = None
+
+    def execute_query(self, query: str, parameters: dict | None = None) -> dict:
+        """Execute SQL via Snowpark, return query_ids per statement.
+
+        Splits the merged query by semicolons and executes each statement
+        individually to capture per-statement query IDs.
+
+        Args:
+            query: The SQL query string (may contain multiple statements
+                   separated by semicolons).
+            parameters: Optional parameters dict (currently unused, reserved
+                        for future parameterized query support).
+
+        Returns:
+            A dict mapping node indices (as strings) to Snowflake query IDs.
+            Example: {"0": "01b2c3d4-...", "1": "01b2c3d5-..."}
+        """
+        self._ensure_session()
+
+        # Split multi-statement query by semicolons, filter empty
+        statements = [s.strip() for s in query.split(";") if s.strip()]
+
+        query_ids = {}
+        for idx, stmt in enumerate(statements):
+            try:
+                result = self._session.sql(stmt).collect()
+                # Get the query ID from the session's last query
+                query_id = self._get_last_query_id()
+                query_ids[str(idx)] = query_id
+                logger.debug("Statement %d executed, query_id=%s", idx, query_id)
+            except Exception as e:
+                logger.error("Statement %d failed: %s", idx, e)
+                # Store partial results and re-raise
+                query_ids[str(idx)] = None
+                raise
+
+        return query_ids
+
+    def validate_query(self, query: str) -> dict:
+        """Validate a query without executing it using EXPLAIN.
+
+        Args:
+            query: The SQL query to validate.
+
+        Returns:
+            A dict with 'valid' (bool) and optionally 'error' (str) or
+            'plan' (list of plan steps).
+        """
+        self._ensure_session()
+
+        # Split multi-statement query, validate each
+        statements = [s.strip() for s in query.split(";") if s.strip()]
+        results = []
+
+        for idx, stmt in enumerate(statements):
+            try:
+                explain_sql = f"EXPLAIN {stmt}"
+                rows = self._session.sql(explain_sql).collect()
+                results.append({
+                    "statement_index": idx,
+                    "valid": True,
+                    "plan": [str(row) for row in rows],
+                })
+            except Exception as e:
+                results.append({
+                    "statement_index": idx,
+                    "valid": False,
+                    "error": str(e),
+                })
+
+        all_valid = all(r["valid"] for r in results)
+        return {
+            "valid": all_valid,
+            "statements": results,
+        }
+
+    def preview_results(self, query_id: str, node_id: str, limit: int = 100) -> dict:
+        """Fetch limited result set with column metadata.
+
+        Uses RESULT_SCAN to retrieve results from a previously executed query.
+
+        Args:
+            query_id: The Snowflake query ID to retrieve results for.
+            node_id: The pipeline node ID (for context in the response).
+            limit: Maximum number of rows to return (default 100).
+
+        Returns:
+            A dict containing 'columns', 'column_types', 'rows', and 'node_id'.
+        """
+        self._ensure_session()
+
+        try:
+            result_sql = f"SELECT * FROM TABLE(RESULT_SCAN('{query_id}')) LIMIT {limit}"
+            df = self._session.sql(result_sql)
+
+            # Get schema info
+            schema = df.schema
+            columns = [field.name for field in schema.fields]
+            column_types = [str(field.datatype) for field in schema.fields]
+
+            # Collect rows
+            rows = df.collect()
+            row_data = []
+            for row in rows:
+                row_dict = {}
+                for col_name in columns:
+                    value = row[col_name]
+                    # Truncate long strings per requirement 7.6
+                    if isinstance(value, str) and len(value) > 1000:
+                        value = value[:1000] + "…"
+                    row_dict[col_name] = value
+                row_data.append(row_dict)
+
+            return {
+                "node_id": node_id,
+                "columns": columns,
+                "column_types": column_types,
+                "rows": row_data,
+                "row_count": len(row_data),
+            }
+        except Exception as e:
+            logger.error("Failed to preview results for query_id=%s: %s", query_id, e)
+            raise
+
+    def get_execution_metrics(self, query_id: str) -> dict:
+        """Query QUERY_HISTORY for execution metrics.
+
+        Args:
+            query_id: The Snowflake query ID to retrieve metrics for.
+
+        Returns:
+            A dict containing execution metrics: rows_produced, bytes_scanned,
+            execution_time_ms, credits_used, partitions_scanned,
+            partitions_total, bytes_spilled_to_local, bytes_spilled_to_remote.
+        """
+        self._ensure_session()
+
+        metrics_sql = f"""
+            SELECT
+                QUERY_ID,
+                ROWS_PRODUCED,
+                BYTES_SCANNED,
+                TOTAL_ELAPSED_TIME,
+                EXECUTION_STATUS,
+                START_TIME,
+                END_TIME,
+                WAREHOUSE_NAME
+            FROM TABLE(INFORMATION_SCHEMA.QUERY_HISTORY())
+            WHERE QUERY_ID = '{query_id}'
+            LIMIT 1
+        """
+
+        try:
+            rows = self._session.sql(metrics_sql).collect()
+            if not rows:
+                return {
+                    "query_id": query_id,
+                    "error": "No metrics found for query_id",
+                }
+
+            row = rows[0]
+            return {
+                "query_id": query_id,
+                "rows_produced": row["ROWS_PRODUCED"],
+                "bytes_scanned": row["BYTES_SCANNED"],
+                "execution_time_ms": row["TOTAL_ELAPSED_TIME"],
+                "credits_used": None,
+                "partitions_scanned": None,
+                "partitions_total": None,
+                "bytes_spilled_to_local": None,
+                "bytes_spilled_to_remote": None,
+                "status": row["EXECUTION_STATUS"],
+                "start_time": str(row["START_TIME"]) if row["START_TIME"] else None,
+                "end_time": str(row["END_TIME"]) if row["END_TIME"] else None,
+                "warehouse": row["WAREHOUSE_NAME"],
+            }
+        except Exception as e:
+            logger.error("Failed to get metrics for query_id=%s: %s", query_id, e)
+            raise
+
+    def get_query_status(self, query_id: str) -> dict:
+        """Poll query state from QUERY_HISTORY.
+
+        Args:
+            query_id: The Snowflake query ID to check status for.
+
+        Returns:
+            A dict with 'query_id', 'status', and 'error_message' (if failed).
+        """
+        self._ensure_session()
+
+        status_sql = f"""
+            SELECT
+                QUERY_ID,
+                EXECUTION_STATUS,
+                ERROR_MESSAGE,
+                START_TIME,
+                END_TIME
+            FROM TABLE(INFORMATION_SCHEMA.QUERY_HISTORY())
+            WHERE QUERY_ID = '{query_id}'
+            LIMIT 1
+        """
+
+        try:
+            rows = self._session.sql(status_sql).collect()
+            if not rows:
+                return {
+                    "query_id": query_id,
+                    "status": "UNKNOWN",
+                    "error_message": None,
+                }
+
+            row = rows[0]
+            return {
+                "query_id": query_id,
+                "status": row["EXECUTION_STATUS"],
+                "error_message": row["ERROR_MESSAGE"],
+                "start_time": str(row["START_TIME"]) if row["START_TIME"] else None,
+                "end_time": str(row["END_TIME"]) if row["END_TIME"] else None,
+            }
+        except Exception as e:
+            logger.error("Failed to get status for query_id=%s: %s", query_id, e)
+            raise
+
+    def cancel_query(self, query_id: str) -> bool:
+        """Cancel a running query via the Snowflake SDK.
+
+        Args:
+            query_id: The Snowflake query ID to cancel.
+
+        Returns:
+            True if cancellation was successfully submitted, False otherwise.
+        """
+        self._ensure_session()
+
+        try:
+            cancel_sql = f"SELECT SYSTEM$CANCEL_QUERY('{query_id}')"
+            self._session.sql(cancel_sql).collect()
+            logger.info("Cancel submitted for query_id=%s", query_id)
+            return True
+        except Exception as e:
+            logger.error("Failed to cancel query_id=%s: %s", query_id, e)
+            return False
+
+    def validate_connection(self) -> bool:
+        """Test connectivity by executing a simple query.
+
+        Returns:
+            True if the connection is valid, False otherwise.
+        """
+        self._ensure_session()
+
+        try:
+            result = self._session.sql("SELECT 1 AS connection_test").collect()
+            return len(result) > 0
+        except Exception as e:
+            logger.error("Connection validation failed: %s", e)
+            return False
+
+    def discover_schema(
+        self,
+        level: str,
+        database: str | None = None,
+        schema: str | None = None,
+        table: str | None = None,
+    ) -> dict:
+        """Introspect runtime metadata catalog at the specified level.
+
+        Uses SHOW DATABASES/SCHEMAS/TABLES and DESCRIBE TABLE commands.
+
+        Args:
+            level: One of 'databases', 'schemas', 'tables', 'table_details'.
+            database: Required for schemas, tables, and table_details levels.
+            schema: Required for tables and table_details levels.
+            table: Required for table_details level.
+
+        Returns:
+            A dict containing the discovered metadata at the requested level.
+
+        Raises:
+            ValueError: If required parameters are missing for the level.
+        """
+        self._ensure_session()
+
+        if level == "databases":
+            return self._discover_databases()
+        elif level == "schemas":
+            if not database:
+                raise ValueError("Parameter 'database' is required for level 'schemas'")
+            return self._discover_schemas(database)
+        elif level == "tables":
+            if not database:
+                raise ValueError("Parameter 'database' is required for level 'tables'")
+            if not schema:
+                raise ValueError("Parameter 'schema' is required for level 'tables'")
+            return self._discover_tables(database, schema)
+        elif level == "table_details":
+            if not database:
+                raise ValueError("Parameter 'database' is required for level 'table_details'")
+            if not schema:
+                raise ValueError("Parameter 'schema' is required for level 'table_details'")
+            if not table:
+                raise ValueError("Parameter 'table' is required for level 'table_details'")
+            return self._discover_table_details(database, schema, table)
+        else:
+            raise ValueError(
+                f"Invalid level '{level}'. Must be one of: databases, schemas, tables, table_details"
+            )
+
+    def execute_ddl(self, operation: str, target: str, definition: dict) -> dict:
+        """Generate and execute DDL SQL.
+
+        Args:
+            operation: One of 'create', 'alter', 'drop'.
+            target: One of 'database', 'schema', 'table'.
+            definition: DDL specification dict with target-specific fields.
+
+        Returns:
+            A dict with 'status', 'sql', and optional metadata.
+        """
+        self._ensure_session()
+
+        # Generate the DDL SQL
+        sql = self._generate_ddl_sql(operation, target, definition)
+
+        # Check for dry_run
+        if definition.get("dry_run"):
+            return {
+                "status": "dry_run",
+                "sql": sql,
+                "operation": operation,
+                "target": target,
+            }
+
+        try:
+            self._session.sql(sql).collect()
+            return {
+                "status": "success",
+                "sql": sql,
+                "operation": operation,
+                "target": target,
+            }
+        except Exception as e:
+            logger.error("DDL execution failed: %s", e)
+            return {
+                "status": "failed",
+                "sql": sql,
+                "operation": operation,
+                "target": target,
+                "error": str(e),
+            }
+
+    async def stream_execution_logs(self, query_ids: dict) -> AsyncGenerator:
+        """Async generator polling query history for state transitions.
+
+        Polls Snowflake QUERY_HISTORY for each query_id and yields log
+        entries when state transitions are detected.
+
+        Args:
+            query_ids: Dict mapping node_id to query_id.
+
+        Yields:
+            Log entry dicts with query_id, node_id, timestamp, and state.
+        """
+        # Track last known state for each query
+        last_states: dict[str, str] = {}
+        terminal_states = {"SUCCESS", "FAILED_WITH_ERROR", "FAILED", "CANCELLED"}
+        poll_interval = 2.0  # seconds
+
+        while True:
+            all_terminal = True
+
+            for node_id, query_id in query_ids.items():
+                if not query_id:
+                    continue
+
+                try:
+                    status_info = self.get_query_status(query_id)
+                    current_state = status_info.get("status", "UNKNOWN")
+
+                    # Emit log entry on state change
+                    if current_state != last_states.get(node_id):
+                        last_states[node_id] = current_state
+                        yield {
+                            "query_id": query_id,
+                            "node_id": node_id,
+                            "timestamp": datetime.now(timezone.utc).isoformat(),
+                            "state": current_state,
+                            "error_message": status_info.get("error_message"),
+                        }
+
+                    if current_state not in terminal_states:
+                        all_terminal = False
+                except Exception as e:
+                    logger.warning(
+                        "Error polling status for node=%s, query_id=%s: %s",
+                        node_id, query_id, e,
+                    )
+                    all_terminal = False
+
+            if all_terminal:
+                break
+
+            await asyncio.sleep(poll_interval)
+
+    def retry_query(self, query_id: str, node_id: str) -> dict:
+        """Re-submit SQL for a failed node.
+
+        Retrieves the original SQL from QUERY_HISTORY and re-executes it.
+
+        Args:
+            query_id: The original failed query ID.
+            node_id: The pipeline node ID.
+
+        Returns:
+            A dict with 'node_id', 'new_query_id', and 'status'.
+        """
+        self._ensure_session()
+
+        # Get the original SQL from query history
+        sql_lookup = f"""
+            SELECT QUERY_TEXT
+            FROM TABLE(INFORMATION_SCHEMA.QUERY_HISTORY())
+            WHERE QUERY_ID = '{query_id}'
+            LIMIT 1
+        """
+
+        try:
+            rows = self._session.sql(sql_lookup).collect()
+            if not rows:
+                return {
+                    "node_id": node_id,
+                    "new_query_id": None,
+                    "status": "failed",
+                    "error": f"Original query not found: {query_id}",
+                }
+
+            original_sql = rows[0]["QUERY_TEXT"]
+
+            # Re-execute the query
+            self._session.sql(original_sql).collect()
+            new_query_id = self._get_last_query_id()
+
+            return {
+                "node_id": node_id,
+                "new_query_id": new_query_id,
+                "status": "submitted",
+                "original_query_id": query_id,
+            }
+        except Exception as e:
+            logger.error("Retry failed for query_id=%s, node=%s: %s", query_id, node_id, e)
+            return {
+                "node_id": node_id,
+                "new_query_id": None,
+                "status": "failed",
+                "error": str(e),
+                "original_query_id": query_id,
+            }
+
+    def classify_error(self, error: Exception) -> str:
+        """Map Snowflake error codes to transient/permanent/timeout.
+
+        Args:
+            error: The exception to classify.
+
+        Returns:
+            One of 'transient', 'permanent', or 'timeout'.
+        """
+        code = self._extract_error_code(error)
+
+        if code in PERMANENT_CODES:
+            return "permanent"
+        if code in TIMEOUT_CODES:
+            return "timeout"
+        # Default to transient (covers known transient codes and unrecognized codes)
+        return "transient"
+
+    def get_status(self) -> dict:
+        """Return provider status information.
+
+        Returns:
+            A dict with 'provider', 'connected', 'account', and 'session_active'.
+        """
+        connected = False
+        if self._session is not None:
+            try:
+                self._session.sql("SELECT 1").collect()
+                connected = True
+            except Exception:
+                connected = False
+
+        return {
+            "provider": "snowflake",
+            "connected": connected,
+            "account": self.config.get("account"),
+            "session_active": self._session is not None,
+        }
+
+    # ─── Private Helper Methods ───────────────────────────────────────────
+
+    def _ensure_session(self) -> None:
+        """Ensure an active session exists, raise if not."""
+        if self._session is None:
+            raise RuntimeError(
+                "No active Snowflake session. Call create_session() first."
+            )
+
+    def _get_last_query_id(self) -> str | None:
+        """Retrieve the query ID of the last executed query.
+
+        Uses the session's query history to get the most recent query ID.
+        """
+        try:
+            rows = self._session.sql(
+                "SELECT LAST_QUERY_ID() AS query_id"
+            ).collect()
+            if rows:
+                return rows[0]["QUERY_ID"]
+        except Exception as e:
+            logger.warning("Could not retrieve last query ID: %s", e)
+        return None
+
+    def _extract_error_code(self, error: Exception) -> str:
+        """Extract a Snowflake-style error code from an exception.
+
+        Looks for a numeric 'errno' attribute first, then falls back to
+        parsing the error message for a 6-digit code pattern.
+        """
+        # Check for errno attribute (Snowflake connector errors)
+        errno = getattr(error, "errno", None)
+        if errno is not None:
+            try:
+                return str(int(errno)).zfill(6)
+            except (ValueError, TypeError):
+                pass
+
+        # Check for msg attribute with embedded code
+        msg = getattr(error, "msg", None) or str(error)
+
+        # Look for 6-digit numeric code pattern
+        match = re.search(r"\b(\d{6})\b", msg)
+        if match:
+            return match.group(1)
+
+        return ""
+
+    def _discover_databases(self) -> dict:
+        """List all accessible databases."""
+        rows = self._session.sql("SHOW DATABASES").collect()
+        databases = [row["name"] for row in rows]
+        return {"level": "databases", "items": databases}
+
+    def _discover_schemas(self, database: str) -> dict:
+        """List all schemas in a database."""
+        rows = self._session.sql(f"SHOW SCHEMAS IN DATABASE \"{database}\"").collect()
+        schemas = [row["name"] for row in rows]
+        return {"level": "schemas", "database": database, "items": schemas}
+
+    def _discover_tables(self, database: str, schema: str) -> dict:
+        """List all tables in a schema."""
+        rows = self._session.sql(
+            f"SHOW TABLES IN \"{database}\".\"{schema}\""
+        ).collect()
+        tables = [row["name"] for row in rows]
+        return {"level": "tables", "database": database, "schema": schema, "items": tables}
+
+    def _discover_table_details(self, database: str, schema: str, table: str) -> dict:
+        """Get full table details including columns."""
+        rows = self._session.sql(
+            f"DESCRIBE TABLE \"{database}\".\"{schema}\".\"{table}\""
+        ).collect()
+
+        columns = []
+        for row in rows:
+            columns.append({
+                "name": row["name"],
+                "data_type": row["type"],
+                "nullable": row.get("null?", "Y") == "Y",
+                "primary_key": row.get("primary key", "N") == "Y",
+                "default": row.get("default"),
+                "comment": row.get("comment"),
+            })
+
+        return {
+            "level": "table_details",
+            "database": database,
+            "schema": schema,
+            "table": table,
+            "columns": columns,
+        }
+
+    def _generate_ddl_sql(self, operation: str, target: str, definition: dict) -> str:
+        """Generate DDL SQL from operation, target, and definition.
+
+        Args:
+            operation: 'create', 'alter', or 'drop'.
+            target: 'database', 'schema', or 'table'.
+            definition: DDL specification.
+
+        Returns:
+            The generated SQL string.
+
+        Raises:
+            ValueError: If the operation/target combination is invalid.
+        """
+        if operation == "create":
+            return self._generate_create_sql(target, definition)
+        elif operation == "alter":
+            return self._generate_alter_sql(target, definition)
+        elif operation == "drop":
+            return self._generate_drop_sql(target, definition)
+        else:
+            raise ValueError(f"Invalid operation '{operation}'. Must be: create, alter, drop")
+
+    def _generate_create_sql(self, target: str, definition: dict) -> str:
+        """Generate CREATE DDL SQL."""
+        if target == "database":
+            name = definition.get("database") or definition.get("name")
+            return f'CREATE DATABASE IF NOT EXISTS "{name}"'
+        elif target == "schema":
+            db = definition.get("database", "")
+            name = definition.get("schema") or definition.get("name")
+            if db:
+                return f'CREATE SCHEMA IF NOT EXISTS "{db}"."{name}"'
+            return f'CREATE SCHEMA IF NOT EXISTS "{name}"'
+        elif target == "table":
+            db = definition.get("database", "")
+            schema = definition.get("schema", "")
+            table_name = definition.get("table_name")
+            columns = definition.get("columns", [])
+
+            col_defs = []
+            for col in columns:
+                col_def = f'"{col["name"]}" {col["data_type"]}'
+                if not col.get("nullable", True):
+                    col_def += " NOT NULL"
+                if col.get("default"):
+                    col_def += f" DEFAULT {col['default']}"
+                col_defs.append(col_def)
+
+            cols_sql = ", ".join(col_defs)
+            fqn = self._build_fqn(db, schema, table_name)
+            return f"CREATE TABLE IF NOT EXISTS {fqn} ({cols_sql})"
+        else:
+            raise ValueError(f"Invalid target '{target}' for CREATE")
+
+    def _generate_alter_sql(self, target: str, definition: dict) -> str:
+        """Generate ALTER DDL SQL."""
+        if target != "table":
+            raise ValueError(f"ALTER is only supported for 'table', got '{target}'")
+
+        db = definition.get("database", "")
+        schema = definition.get("schema", "")
+        table_name = definition.get("table_name")
+        alterations = definition.get("alterations", [])
+
+        fqn = self._build_fqn(db, schema, table_name)
+        alter_clauses = []
+
+        for alt in alterations:
+            alt_type = alt.get("type")
+            if alt_type == "add_column":
+                col_def = f'"{alt["name"]}" {alt["data_type"]}'
+                if not alt.get("nullable", True):
+                    col_def += " NOT NULL"
+                alter_clauses.append(f"ADD COLUMN {col_def}")
+            elif alt_type == "drop_column":
+                alter_clauses.append(f'DROP COLUMN "{alt["name"]}"')
+            elif alt_type == "rename_column":
+                alter_clauses.append(
+                    f'RENAME COLUMN "{alt["old_name"]}" TO "{alt["new_name"]}"'
+                )
+            elif alt_type == "modify_column":
+                col_def = f'"{alt["name"]}" {alt["data_type"]}'
+                alter_clauses.append(f"MODIFY COLUMN {col_def}")
+
+        # Snowflake supports one ALTER at a time, so join with separate statements
+        if len(alter_clauses) == 1:
+            return f"ALTER TABLE {fqn} {alter_clauses[0]}"
+        # For multiple alterations, return the first one (caller should handle batching)
+        return f"ALTER TABLE {fqn} {alter_clauses[0]}"
+
+    def _generate_drop_sql(self, target: str, definition: dict) -> str:
+        """Generate DROP DDL SQL."""
+        if target == "database":
+            name = definition.get("database") or definition.get("name")
+            return f'DROP DATABASE IF EXISTS "{name}"'
+        elif target == "schema":
+            db = definition.get("database", "")
+            name = definition.get("schema") or definition.get("name")
+            if db:
+                return f'DROP SCHEMA IF EXISTS "{db}"."{name}"'
+            return f'DROP SCHEMA IF EXISTS "{name}"'
+        elif target == "table":
+            db = definition.get("database", "")
+            schema = definition.get("schema", "")
+            table_name = definition.get("table_name")
+            fqn = self._build_fqn(db, schema, table_name)
+            return f"DROP TABLE IF EXISTS {fqn}"
+        else:
+            raise ValueError(f"Invalid target '{target}' for DROP")
+
+    def _build_fqn(self, database: str, schema: str, table: str) -> str:
+        """Build a fully qualified name for a table."""
+        parts = []
+        if database:
+            parts.append(f'"{database}"')
+        if schema:
+            parts.append(f'"{schema}"')
+        parts.append(f'"{table}"')
+        return ".".join(parts)

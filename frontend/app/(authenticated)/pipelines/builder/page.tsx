@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ReactFlowProvider } from "@xyflow/react";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
-import { useAgentChatStore } from "@/stores/agent-chat-store";
+import { useAgentChatStore, llmModels } from "@/stores/agent-chat-store";
 import { useSidebarCollapseStore } from "@/stores/sidebar-collapse-store";
 import { WorkspaceTopBar } from "@/components/pipeline-workspace/workspace-topbar";
 import { PipelineTabBar } from "@/components/pipeline-workspace/pipeline-tab-bar";
@@ -28,17 +29,37 @@ import { PANEL_CONSTRAINTS } from "@/lib/pipeline-workspace/types";
 import { Icon } from "@/components/ui/icon";
 import { useFileSyncStore } from "@/stores/file-sync-store";
 import { initForwardSync } from "@/lib/pipeline-workspace/forward-sync";
+import { getAgentChatMockResponse } from "@/lib/pipeline-workspace/mock/mock-agent-chat";
+import { AGENT_CHAT_MIN_DELAY, AGENT_CHAT_MAX_DELAY } from "@/lib/pipeline-workspace/constants";
 
 /**
- * Pipeline Builder Page — Shows onboarding template picker first,
- * then transitions to the full workspace builder.
+ * Pipeline Builder Page — Uses query params to distinguish modes:
+ *   ?mode=onboarding  → template picker / creation flow
+ *   ?mode=canvas      → full-screen workspace builder (hides app header, copilot, pipeline sidebar)
+ *
+ * Defaults to onboarding when no pipeline is active, canvas otherwise.
  */
 export default function PipelineBuilderPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
-  const [showOnboarding, setShowOnboarding] = useState(!currentPipelineId);
   const setCollapsed = useSidebarCollapseStore((s) => s.setCollapsed);
 
-  // Auto-collapse the pipeline sidebar when entering the builder (needs max canvas space)
+  const mode = searchParams.get("mode");
+
+  // Determine effective mode: explicit query param takes priority, otherwise infer from state
+  const effectiveMode = mode === "canvas" || mode === "onboarding"
+    ? mode
+    : currentPipelineId ? "canvas" : "onboarding";
+
+  // Redirect to correct query param if not set or mismatched
+  useEffect(() => {
+    if (mode !== effectiveMode) {
+      router.replace(`/pipelines/builder?mode=${effectiveMode}`, { scroll: false });
+    }
+  }, [mode, effectiveMode, router]);
+
+  // Auto-collapse the pipeline sidebar when entering the builder
   useEffect(() => {
     setCollapsed("pipelines", true);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -56,7 +77,8 @@ export default function PipelineBuilderPage() {
       environment: "DEV",
       runtime: runtime === "databricks" ? "databricks" : runtime === "snowflake" ? "snowflake" : "dataagentx",
     });
-    setShowOnboarding(false);
+    // Transition to canvas mode via query param
+    router.replace("/pipelines/builder?mode=canvas", { scroll: false });
   };
 
   const handleBlank = (runtime: string) => {
@@ -68,10 +90,11 @@ export default function PipelineBuilderPage() {
       environment: "DEV",
       runtime: runtime === "databricks" ? "databricks" : runtime === "snowflake" ? "snowflake" : "dataagentx",
     });
-    setShowOnboarding(false);
+    // Transition to canvas mode via query param
+    router.replace("/pipelines/builder?mode=canvas", { scroll: false });
   };
 
-  if (showOnboarding && !currentPipelineId) {
+  if (effectiveMode === "onboarding") {
     return <PipelineOnboarding onSelect={handleTemplateSelect} onBlank={handleBlank} />;
   }
 
@@ -155,13 +178,7 @@ function PipelineWorkspacePage() {
   return (
     <ReactFlowProvider>
       <div
-        className="flex flex-col overflow-hidden"
-        style={{
-          marginLeft: "calc(-1 * var(--content-padding))",
-          marginRight: "calc(-1 * var(--content-padding))",
-          marginBottom: "calc(-1 * var(--content-padding))",
-          height: "calc(100vh - var(--topbar-height))",
-        }}
+        className="relative flex flex-col overflow-hidden h-screen"
       >
         <WorkspaceTopBar />
         {saveIndicator && (
@@ -239,6 +256,13 @@ function PipelineWorkspacePage() {
 
             {/* Add Node Sidebar — absolutely positioned, overlays the canvas from left */}
             <AddNodeSidebar />
+
+            {/* Floating chat input — centered at bottom of canvas, shown when chat sidebar is closed */}
+            {viewMode === "canvas" && (
+              <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 w-full max-w-2xl px-4">
+                <FloatingCanvasChatInput />
+              </div>
+            )}
           </div>
 
           {/* Right Panel — mutually exclusive: Config Sidebar OR NodeSidebar OR Inspector */}
@@ -275,5 +299,162 @@ function PipelineWorkspacePage() {
         />
       </div>
     </ReactFlowProvider>
+  );
+}
+
+/**
+ * FloatingCanvasChatInput — Centered floating input on the canvas.
+ * Mirrors all behaviors from the old sidebar input: plan mode toggle,
+ * model selector, typing simulation with mock responses, shared store state.
+ * On submit it opens the AgentChatSidebar and sends the message + simulated response.
+ */
+function FloatingCanvasChatInput() {
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const {
+    inputValue,
+    activeModelId,
+    sendMessage,
+    setActiveModel,
+    setInputValue,
+  } = useAgentChatStore();
+  const [planMode, setPlanMode] = useState(false);
+
+  const handleInputChange = useCallback((e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    setInputValue(e.target.value);
+    const textarea = e.target;
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 120)}px`;
+  }, [setInputValue]);
+
+  const handleSubmit = useCallback(() => {
+    const trimmed = inputValue.trim();
+    if (!trimmed) return;
+
+    // Open the chat sidebar
+    const chatStore = useAgentChatStore.getState();
+    if (!chatStore.isOpen) {
+      chatStore.toggleChat();
+    }
+
+    // Send user message
+    sendMessage(trimmed);
+
+    // Reset textarea height
+    if (textareaRef.current) {
+      textareaRef.current.style.height = "auto";
+    }
+
+    // Simulate AI response with typing delay (same as old sidebar)
+    useAgentChatStore.getState().setIsTyping(true);
+    const delay = AGENT_CHAT_MIN_DELAY + Math.random() * (AGENT_CHAT_MAX_DELAY - AGENT_CHAT_MIN_DELAY);
+    setTimeout(() => {
+      useAgentChatStore.getState().setIsTyping(false);
+      const response = getAgentChatMockResponse(trimmed, planMode);
+      useAgentChatStore.setState((state) => ({
+        messages: [...state.messages, {
+          id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+          role: "assistant" as const,
+          content: response,
+          timestamp: new Date().toISOString(),
+        }],
+      }));
+    }, delay);
+  }, [inputValue, sendMessage, planMode]);
+
+  const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      handleSubmit();
+    }
+  }, [handleSubmit]);
+
+  return (
+    <div className="bg-surface-container-low/95 backdrop-blur-md rounded-2xl shadow-lg overflow-hidden">
+      {/* Input area */}
+      <div className="px-4 pt-4 pb-2">
+        <textarea
+          ref={textareaRef}
+          value={inputValue}
+          onChange={handleInputChange}
+          onKeyDown={handleKeyDown}
+          placeholder={planMode ? "Describe what you want to plan..." : "What would you like to change or create?"}
+          rows={1}
+          className="w-full bg-transparent text-sm text-on-surface placeholder:text-on-surface-variant/70 border-none resize-none min-h-[28px] max-h-[120px]"
+          style={{ height: "auto", outline: "none" }}
+        />
+      </div>
+      {/* Bottom toolbar */}
+      <div className="flex items-center justify-between px-4 pb-3 pt-1">
+        {/* Left actions */}
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high rounded-md transition-colors"
+            title="Add context"
+            aria-label="Add context"
+          >
+            <Icon name="add" size={18} />
+          </button>
+          <button
+            type="button"
+            className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high rounded-md transition-colors"
+            title="Attach file"
+            aria-label="Attach file"
+          >
+            <Icon name="attach_file" size={18} />
+          </button>
+        </div>
+        {/* Right actions */}
+        <div className="flex items-center gap-1">
+          {/* Plan mode toggle */}
+          <button
+            type="button"
+            onClick={() => setPlanMode(!planMode)}
+            className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-label uppercase tracking-widest transition-colors ${
+              planMode ? "bg-primary/10 text-primary" : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high"
+            }`}
+            aria-label="Toggle plan mode"
+          >
+            <Icon name="psychology" size={16} />
+            {planMode && <span>Plan</span>}
+          </button>
+          {/* Model selector */}
+          <select
+            value={activeModelId ?? ""}
+            onChange={(e) => setActiveModel(e.target.value)}
+            className="bg-transparent border-none text-xs font-medium text-on-surface-variant focus:outline-none cursor-pointer px-1 py-1"
+            aria-label="Select AI model"
+          >
+            {llmModels.length === 0 && (
+              <option value="" disabled>No models</option>
+            )}
+            {llmModels.map((model) => (
+              <option key={model.id} value={model.id}>
+                {model.name}
+              </option>
+            ))}
+          </select>
+          {/* Settings */}
+          <button
+            type="button"
+            className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high rounded-md transition-colors"
+            title="Settings"
+            aria-label="Settings"
+          >
+            <Icon name="tune" size={18} />
+          </button>
+          {/* Send */}
+          <button
+            type="button"
+            onClick={handleSubmit}
+            disabled={!inputValue.trim()}
+            className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            aria-label="Send message"
+          >
+            <Icon name="arrow_upward" size={18} />
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

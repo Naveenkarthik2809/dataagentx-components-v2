@@ -99,10 +99,10 @@ export function PublishSidebar({ isOpen, onClose }: PublishSidebarProps) {
   return (
     <div
       ref={panelRef}
-      className={`fixed top-[var(--topbar-height)] z-40 h-[calc(100%-var(--topbar-height))] bg-surface-container-lowest border-l border-outline-variant shadow-lg flex flex-col transition-transform duration-300 ease-in-out ${
+      className={`absolute top-0 right-0 z-40 h-full bg-surface-container-lowest border-l border-outline-variant shadow-lg flex flex-col transition-transform duration-300 ease-in-out ${
         isOpen ? "translate-x-0" : "translate-x-full"
       }`}
-      style={{ width: `${PANEL_WIDTH}px`, right: "3rem" }}
+      style={{ width: `${PANEL_WIDTH}px` }}
       role="complementary"
       aria-label="Publish sidebar"
     >

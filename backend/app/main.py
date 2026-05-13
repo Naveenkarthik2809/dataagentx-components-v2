@@ -8,6 +8,8 @@ Architecture:
 - Models are imported to ensure Base.metadata knows all tables
 """
 
+import logging
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -15,9 +17,14 @@ from app.config.settings import settings
 from app.core.exceptions import register_exception_handlers
 from app.core.middleware import EnvelopeMiddleware
 
+logger = logging.getLogger(__name__)
+
 # ── Import ALL models so Base.metadata knows every table ──
 # These will be populated as we build out domain models
 from app.models import base  # noqa: F401
+
+# ── Import runtime providers to trigger @register_runtime_provider decorators ──
+import app.services.runtimes.providers  # noqa: F401
 
 # ── Router Registry (plug in / plug out) ──
 # Add new routers here — they'll be auto-registered on startup.
@@ -43,6 +50,7 @@ from app.routers import (
     schema_lineage,
     semantic_models,
     tools,
+    system_runtimes,
     transfer_runs,
     users,
     workspaces,
@@ -61,6 +69,7 @@ ROUTER_REGISTRY = [
     {"router": transfer_runs.router, "prefix": "/api/v1/runs", "tags": ["Transfer Runs"]},
     # ── Pipeline & Agent Domain ──
     {"router": pipelines.router, "prefix": "/api/v1/pipelines", "tags": ["Pipelines"]},
+    {"router": system_runtimes.router, "prefix": "/api/v1/system-runtimes", "tags": ["System Runtimes"]},
     {"router": agents.router, "prefix": "/api/v1/agents", "tags": ["Agents"]},
     {"router": tools.router, "prefix": "/api/v1/tools", "tags": ["Tools"]},
     {"router": prompts.router, "prefix": "/api/v1/prompts", "tags": ["Prompts"]},
@@ -113,11 +122,12 @@ def create_app() -> FastAPI:
             tags=entry.get("tags", []),
         )
 
-    # ── Startup Event: Create tables ──
+    # ── Startup Event: Create tables & validate config ──
     @app.on_event("startup")
     def on_startup():
         """Create all tables that don't yet exist (dev convenience)."""
         from sqlalchemy import text
+        """Create all tables that don't yet exist (dev convenience) and validate config."""
         from app.core.database import engine
         from app.models.base import Base
 
@@ -142,6 +152,13 @@ def create_app() -> FastAPI:
             conn.commit()
 
         Base.metadata.create_all(bind=engine)
+
+        # Validate ENCRYPTION_KEY is configured
+        if not settings.encryption_key:
+            logger.warning(
+                "ENCRYPTION_KEY is not set. Runtime credential encryption will not work. "
+                "Set the ENCRYPTION_KEY environment variable before using system runtimes."
+            )
 
     return app
 

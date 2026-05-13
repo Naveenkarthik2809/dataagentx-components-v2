@@ -118,7 +118,7 @@ export default function PipelinesDashboardPage() {
   const handleOpen = (pipeline: Pipeline) => {
     // Open the pipeline in the builder
     usePipelineBuilderStore.getState().openPipeline(pipeline.id);
-    router.push("/pipelines/builder");
+    router.push("/pipelines/builder?mode=canvas");
   };
 
   const tableColumns: ColumnDef<Pipeline, unknown>[] = useMemo(
