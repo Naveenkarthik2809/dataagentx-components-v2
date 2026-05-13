@@ -28,8 +28,14 @@ class Pipeline(Base, BaseModel):
 
     __tablename__ = "pipelines"
 
-    project_id: Mapped[Optional[uuid_mod.UUID]] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
+    pipeline_project_id: Mapped[Optional[uuid_mod.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("pipeline_projects.id", ondelete="SET NULL"), nullable=True
+    )
+    pipeline_type: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=text("'orchestration'")
+    )
+    system_runtime_id: Mapped[Optional[uuid_mod.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("system_runtimes.id", ondelete="SET NULL"), nullable=True
     )
     name: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
@@ -46,7 +52,11 @@ class Pipeline(Base, BaseModel):
     __table_args__ = (
         CheckConstraint("status IN ('active', 'paused', 'failed', 'draft')", name="ck_pipelines_status"),
         CheckConstraint("environment IN ('DEV', 'STAGING', 'PROD')", name="ck_pipelines_environment"),
+        CheckConstraint(
+            "pipeline_type IN ('orchestration', 'transformation')", name="ck_pipelines_pipeline_type"
+        ),
         Index("idx_pipelines_workspace", "workspace_id", postgresql_where=text("deleted_at IS NULL")),
-        Index("idx_pipelines_project", "project_id", postgresql_where=text("deleted_at IS NULL")),
+        Index("idx_pipelines_pipeline_project", "pipeline_project_id", postgresql_where=text("deleted_at IS NULL")),
+        Index("idx_pipelines_runtime", "system_runtime_id", postgresql_where=text("deleted_at IS NULL")),
         Index("idx_pipelines_status", "workspace_id", "status", postgresql_where=text("deleted_at IS NULL")),
     )

@@ -1,6 +1,14 @@
 /**
  * Pipeline Builder Store — Manages pipeline list, creation, deletion,
  * and per-pipeline canvas state persistence.
+ *
+ * API-First Architecture:
+ *   All pipeline CRUD operations flow through the backend API first.
+ *   No pipeline exists only in local state — all pipelines are API-backed.
+ *
+ *   User Action → Store Action → API Call → API Response → Local State Update → UI
+ *
+ * Requirements: Design — Components 21, 22, 23
  */
 
 import { create } from "zustand";
@@ -15,6 +23,7 @@ import type {
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { useFileSyncStore } from "@/stores/file-sync-store";
 import { usePipelinesStore } from "@/stores/pipelines-store";
+import { usePipelineComponentsStore } from "@/stores/pipeline-components-store";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -34,6 +43,39 @@ export function mapPipelineRuntimeToEnvironment(
     default:
       return "dataagentx-runtime";
   }
+}
+
+/**
+ * Debounce utility — returns a debounced version of the given function.
+ */
+function debounce<T extends (...args: unknown[]) => unknown>(
+  fn: T,
+  delayMs: number,
+): (...args: Parameters<T>) => void {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  return (...args: Parameters<T>) => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      fn(...args);
+      timer = null;
+    }, delayMs);
+  };
+}
+
+/**
+ * Default "Start" node for every new pipeline.
+ */
+function createStartNode(): CanvasNode {
+  return {
+    id: "node-start",
+    type: "start",
+    label: "Start",
+    position: { x: 100, y: 200 },
+    width: 180,
+    height: 48,
+    selected: false,
+    config: { nodeMode: "output-only" },
+  };
 }
 
 // ── Interfaces ──────────────────────────────────────────────────────────────
@@ -58,9 +100,10 @@ interface PipelineBuilderState {
 
 interface PipelineBuilderActions {
   loadPipelines: () => void;
-  createPipeline: (data: CreatePipelineFormData) => string;
-  deletePipeline: (id: string) => void;
-  openPipeline: (id: string) => void;
+  createPipeline: (data: CreatePipelineFormData) => Promise<string | null>;
+  deletePipeline: (id: string) => Promise<void>;
+  openPipeline: (id: string) => Promise<void>;
+  renamePipeline: (id: string, newName: string) => void;
   closePipeline: () => void;
   syncCanvasState: () => void;
   addTab: (data?: CreatePipelineFormData) => void;
@@ -70,6 +113,12 @@ interface PipelineBuilderActions {
   renameTab: (tabId: string, newName: string) => void;
   getTransformationPipelines: () => PipelineTab[];
 }
+
+// ── Debounced rename handler (module-level to persist across renders) ────────
+
+const debouncedRenameApi = debounce((id: string, name: string) => {
+  usePipelinesStore.getState().update(id, { name });
+}, 1000);
 
 // ── Store ───────────────────────────────────────────────────────────────────
 
@@ -90,83 +139,132 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
       set({ pipelines: [], loading: false });
     },
 
-    createPipeline: (data) => {
-      const id = `pl-${Date.now()}`;
-      const newPipeline: PipelineListItem = {
-        id,
-        name: data.name,
-        project: data.project ?? "Default Project",
-        type: data.type ?? "ELT",
-        version: data.version ?? "1.0",
-        environment: data.environment ?? "DEV",
-        runtime: data.runtime,
-        status: "DRAFT",
-        lastUpdated: "Just now",
-        nodeCount: 1,
-        connectionCount: 0,
-      };
+    /**
+     * Create a pipeline — API-first.
+     * Calls POST /pipelines first, then updates local state with backend-assigned UUID.
+     * Returns the backend-assigned pipeline ID on success, or null on failure.
+     */
+    createPipeline: async (data) => {
+      set({ loading: true, error: null });
 
-      // Default "Start" node for every new pipeline
-      const startNode: CanvasNode = {
-        id: "node-start",
-        type: "start",
-        label: "Start",
-        position: { x: 100, y: 200 },
-        width: 180,
-        height: 48,
-        selected: false,
-        config: { nodeMode: "output-only" },
-      };
+      const startNode = createStartNode();
 
-      set((s) => ({
-        pipelines: [...s.pipelines, newPipeline],
-        currentPipelineId: id,
-        pipelineCanvasMap: {
-          ...s.pipelineCanvasMap,
-          [id]: { nodes: [startNode], connections: [] },
-        },
-      }));
-
-      // Load canvas with start node and set pipeline name in workspace store
-      useWorkspaceStore.setState({
+      // Build the initial draft to persist with the pipeline
+      const initialDraft = {
+        id: `draft-${Date.now()}`,
+        name: "Initial Draft",
         nodes: [startNode],
         connections: [],
-        pipelineName: data.name,
-        runtimeEnvironment: mapPipelineRuntimeToEnvironment(data.runtime),
-      });
+        savedAt: new Date().toISOString(),
+        nodeCount: 1,
+        connectionCount: 0,
+        status: "draft" as const,
+      };
 
-      // Persist to backend via the pipelines store (fire-and-forget)
-      usePipelinesStore.getState().create({
-        name: data.name,
-        description: `Pipeline for ${data.name.toLowerCase().replace(/_/g, " ")}`,
-        status: "draft",
-        environment: data.environment ?? "DEV",
-        schedule: null,
-      } as Record<string, unknown>).catch(() => {
-        // Backend persistence failed — pipeline remains in local state
-        // User can retry via publish/save later
-      });
+      try {
+        // Call backend API first — pipeline must be API-backed
+        const pipelinesStore = usePipelinesStore.getState();
+        await pipelinesStore.create({
+          name: data.name,
+          description: `Pipeline for ${data.name.toLowerCase().replace(/_/g, " ")}`,
+          status: "draft",
+          environment: data.environment ?? "DEV",
+          pipeline_type: data.pipelineType ?? "orchestration",
+          pipeline_project_id: data.pipelineProjectId ?? null,
+          system_runtime_id: data.systemRuntimeId ?? null,
+          drafts: [initialDraft],
+          schedule: null,
+        });
 
-      return id;
-    },
+        // After successful API call, the pipelines-store has the new pipeline
+        // with the backend-assigned UUID. Find it by name (most recent).
+        const updatedPipelinesStore = usePipelinesStore.getState();
+        const createdPipeline = updatedPipelinesStore.data
+          .filter((p) => p.name === data.name)
+          .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))
+          [0];
 
-    deletePipeline: (id) => {
-      set((s) => {
-        const { [id]: _, ...restCanvasMap } = s.pipelineCanvasMap;
-        return {
-          pipelines: s.pipelines.filter((p) => p.id !== id),
-          currentPipelineId: s.currentPipelineId === id ? null : s.currentPipelineId,
-          pipelineCanvasMap: restCanvasMap,
+        if (!createdPipeline) {
+          set({ loading: false, error: "Pipeline created but could not be found in store" });
+          return null;
+        }
+
+        const id = createdPipeline.id;
+
+        // Build local PipelineListItem from the backend response
+        const newPipelineListItem: PipelineListItem = {
+          id,
+          name: createdPipeline.name,
+          status: createdPipeline.status ?? "DRAFT",
+          environment: createdPipeline.environment ?? "DEV",
+          pipelineType: createdPipeline.pipelineType ?? "orchestration",
+          pipelineProjectId: createdPipeline.pipelineProjectId,
+          systemRuntimeId: createdPipeline.systemRuntimeId,
+          lastUpdated: "Just now",
+          nodeCount: 1,
+          connectionCount: 0,
+          runtime: data.runtime,
         };
-      });
 
-      // Backend deletion is handled by usePipelineListingStore.removePipeline()
-      // which delegates to usePipelinesStore.remove(). This method only cleans
-      // up local builder state (canvas map, tabs, etc.).
+        set((s) => ({
+          pipelines: [...s.pipelines, newPipelineListItem],
+          currentPipelineId: id,
+          pipelineCanvasMap: {
+            ...s.pipelineCanvasMap,
+            [id]: { nodes: [startNode], connections: [] },
+          },
+          loading: false,
+        }));
+
+        // Load canvas with start node and set pipeline name in workspace store
+        useWorkspaceStore.setState({
+          nodes: [startNode],
+          connections: [],
+          pipelineName: data.name,
+          runtimeEnvironment: mapPipelineRuntimeToEnvironment(data.runtime),
+        });
+
+        return id;
+      } catch (e) {
+        const errorMessage = e instanceof Error ? e.message : "Failed to create pipeline";
+        set({ loading: false, error: errorMessage });
+        return null;
+      }
     },
 
-    openPipeline: (id) => {
-      const { currentPipelineId, pipelineCanvasMap } = get();
+    /**
+     * Delete a pipeline — API-first.
+     * Calls DELETE /pipelines/{id} first, then removes from local state on success.
+     */
+    deletePipeline: async (id) => {
+      set({ loading: true, error: null });
+
+      try {
+        // Call backend API first
+        await usePipelinesStore.getState().remove(id);
+
+        // On success, remove from local state
+        set((s) => {
+          const { [id]: _, ...restCanvasMap } = s.pipelineCanvasMap;
+          return {
+            pipelines: s.pipelines.filter((p) => p.id !== id),
+            currentPipelineId: s.currentPipelineId === id ? null : s.currentPipelineId,
+            pipelineCanvasMap: restCanvasMap,
+            loading: false,
+          };
+        });
+      } catch (e) {
+        const errorMessage = e instanceof Error ? e.message : "Failed to delete pipeline";
+        set({ loading: false, error: errorMessage });
+      }
+    },
+
+    /**
+     * Open a pipeline — API-first.
+     * Fetches from GET /pipelines/{id}, restores canvas from drafts, loads components.
+     */
+    openPipeline: async (id) => {
+      const { currentPipelineId } = get();
 
       // Save current pipeline's canvas state before switching
       if (currentPipelineId) {
@@ -184,22 +282,108 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         }));
       }
 
-      // Set the new current pipeline
-      set({ currentPipelineId: id });
+      set({ loading: true, error: null });
 
-      // Load target pipeline's canvas state
-      const canvasState = get().pipelineCanvasMap[id];
-      const pipeline = get().pipelines.find((p) => p.id === id);
+      try {
+        // Fetch pipeline from backend API
+        const pipeline = await usePipelinesStore.getState().fetchById(id);
 
-      useWorkspaceStore.setState({
-        nodes: canvasState?.nodes ?? [],
-        connections: canvasState?.connections ?? [],
-        pipelineName: pipeline?.name ?? "Untitled Pipeline",
-        runtimeEnvironment: mapPipelineRuntimeToEnvironment(pipeline?.runtime),
-      });
+        if (!pipeline) {
+          set({ loading: false, error: `Pipeline ${id} not found` });
+          return;
+        }
 
-      // Sync counts after loading
-      get().syncCanvasState();
+        // Set the new current pipeline
+        set({ currentPipelineId: id });
+
+        // Restore canvas from the pipeline's drafts (use the latest draft)
+        let nodes: CanvasNode[] = [];
+        let connections: CanvasConnection[] = [];
+
+        if (pipeline.drafts && pipeline.drafts.length > 0) {
+          const latestDraft = pipeline.drafts[pipeline.drafts.length - 1];
+          nodes = latestDraft.nodes ?? [];
+          connections = latestDraft.connections ?? [];
+        }
+
+        // Update local canvas map
+        set((s) => ({
+          pipelineCanvasMap: {
+            ...s.pipelineCanvasMap,
+            [id]: { nodes, connections },
+          },
+        }));
+
+        // Update or add to local pipelines list
+        const pipelineListItem: PipelineListItem = {
+          id: pipeline.id,
+          name: pipeline.name,
+          status: pipeline.status ?? "DRAFT",
+          environment: pipeline.environment ?? "DEV",
+          pipelineType: pipeline.pipelineType ?? "orchestration",
+          pipelineProjectId: pipeline.pipelineProjectId,
+          systemRuntimeId: pipeline.systemRuntimeId,
+          lastUpdated: pipeline.lastRunAt ?? "Never",
+          nodeCount: nodes.length,
+          connectionCount: connections.length,
+          runtime: pipeline.runtime,
+        };
+
+        set((s) => {
+          const existingIndex = s.pipelines.findIndex((p) => p.id === id);
+          const updatedPipelines = existingIndex >= 0
+            ? s.pipelines.map((p) => (p.id === id ? pipelineListItem : p))
+            : [...s.pipelines, pipelineListItem];
+          return { pipelines: updatedPipelines };
+        });
+
+        // Restore workspace store with canvas state
+        useWorkspaceStore.setState({
+          nodes,
+          connections,
+          pipelineName: pipeline.name,
+          runtimeEnvironment: mapPipelineRuntimeToEnvironment(pipeline.runtime),
+        });
+
+        // Load components from backend
+        await usePipelineComponentsStore.getState().loadFromBackend(id);
+
+        set({ loading: false });
+      } catch (e) {
+        const errorMessage = e instanceof Error ? e.message : "Failed to open pipeline";
+        set({ loading: false, error: errorMessage });
+      }
+    },
+
+    /**
+     * Rename a pipeline — optimistic local update + debounced API call.
+     * Updates local state immediately, then calls PUT /pipelines/{id} { name } debounced.
+     */
+    renamePipeline: (id, newName) => {
+      if (!newName.trim()) return;
+
+      // Optimistic local update
+      set((s) => ({
+        pipelines: s.pipelines.map((p) =>
+          p.id === id ? { ...p, name: newName } : p,
+        ),
+      }));
+
+      // Update workspace store if this is the current pipeline
+      const { currentPipelineId } = get();
+      if (currentPipelineId === id) {
+        useWorkspaceStore.setState({ pipelineName: newName });
+      }
+
+      // Also update the tab label if there's a matching tab
+      set((s) => ({
+        tabs: s.tabs.map((t) =>
+          t.pipelineId === id ? { ...t, label: newName, isDirty: true } : t,
+        ),
+      }));
+
+      // Debounced API call
+      debouncedRenameApi(id, newName);
     },
 
     closePipeline: () => {
@@ -251,17 +435,7 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         isDirty: false,
       };
 
-      // Default "Start" node for every new pipeline tab
-      const startNode: CanvasNode = {
-        id: "node-start",
-        type: "start",
-        label: "Start",
-        position: { x: 100, y: 200 },
-        width: 180,
-        height: 48,
-        selected: false,
-        config: { nodeMode: "output-only" },
-      };
+      const startNode = createStartNode();
 
       // Save current active tab's canvas state before switching
       const { tabs } = get();
@@ -431,11 +605,19 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
       // If newName is empty, revert to the previous label (no-op)
       if (!newName.trim()) return;
 
+      const { tabs } = get();
+      const tab = tabs.find((t) => t.id === tabId);
+
       set((s) => ({
         tabs: s.tabs.map((t) =>
           t.id === tabId ? { ...t, label: newName, isDirty: true } : t,
         ),
       }));
+
+      // If the tab is linked to a pipeline, also rename the pipeline via API
+      if (tab?.pipelineId) {
+        get().renamePipeline(tab.pipelineId, newName);
+      }
 
       // Sync folder name in file sync store
       const fileSyncState = useFileSyncStore.getState();

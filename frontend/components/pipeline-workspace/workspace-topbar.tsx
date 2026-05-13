@@ -1,11 +1,13 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
+import { usePipelineExecutionStore } from "@/stores/pipeline-execution-store";
+import { useSystemRuntimesStore } from "@/stores/system-runtimes-store";
 import { RUNTIME_CONFIGS } from "@/lib/pipeline-workspace/types";
 
 export function WorkspaceTopBar() {
@@ -17,12 +19,66 @@ export function WorkspaceTopBar() {
   const isDraft = useWorkspaceStore((s) => s.isDraft);
   const branch = useWorkspaceStore((s) => s.branch);
   const selectedNodeIds = useWorkspaceStore((s) => s.selectedNodeIds);
-  const startExecution = useWorkspaceStore((s) => s.startExecution);
   const setSidebarTab = useWorkspaceStore((s) => s.setSidebarTab);
   const sidebarOpen = useWorkspaceStore((s) => s.sidebarOpen);
   const sidebarTab = useWorkspaceStore((s) => s.sidebarTab);
-  const runtimeEnvironment = useWorkspaceStore((s) => s.runtimeEnvironment);
   const setPublishSidebarOpen = useWorkspaceStore((s) => s.setPublishSidebarOpen);
+
+  // Resolve locked runtime from system-runtimes-store using pipeline.systemRuntimeId
+  const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
+  const pipelines = usePipelineBuilderStore((s) => s.pipelines);
+  const runtimes = useSystemRuntimesStore((s) => s.runtimes);
+  const fetchRuntimes = useSystemRuntimesStore((s) => s.fetchRuntimes);
+
+  // Pipeline execution store — for triggering real executions
+  const executePipeline = usePipelineExecutionStore((s) => s.executePipeline);
+
+  // Handler to start execution via pipeline-execution-store
+  const handleStartExecution = useCallback(
+    async (mode: "run" | "dry-run") => {
+      if (!currentPipelineId) return;
+      // Open the runner panel in workspace store
+      useWorkspaceStore.getState().openRunner(mode);
+      // Trigger real execution via the execution store
+      await executePipeline(currentPipelineId, { dry_run: mode === "dry-run" });
+    },
+    [currentPipelineId, executePipeline],
+  );
+
+  // Ensure runtimes are loaded
+  useEffect(() => {
+    fetchRuntimes();
+  }, [fetchRuntimes]);
+
+  // Resolve the runtime for the current pipeline
+  const resolvedRuntime = useMemo(() => {
+    const currentPipeline = pipelines.find((p) => p.id === currentPipelineId);
+    const systemRuntimeId = currentPipeline?.systemRuntimeId;
+    if (!systemRuntimeId) return null;
+    return runtimes.find((r) => r.id === systemRuntimeId) ?? null;
+  }, [pipelines, currentPipelineId, runtimes]);
+
+  // Derive display label and icon from resolved runtime or fallback to RUNTIME_CONFIGS
+  const runtimeLabel = useMemo(() => {
+    if (resolvedRuntime) return resolvedRuntime.name;
+    // Fallback to workspace-store runtimeEnvironment for backwards compatibility
+    const runtimeEnvironment = useWorkspaceStore.getState().runtimeEnvironment;
+    return RUNTIME_CONFIGS[runtimeEnvironment]?.label ?? "Runtime";
+  }, [resolvedRuntime]);
+
+  const runtimeIcon = useMemo(() => {
+    if (resolvedRuntime) {
+      // Map runtimeType to an icon
+      const iconMap: Record<string, string> = {
+        snowflake: "ac_unit",
+        databricks: "database",
+        "dataagentx": "memory",
+      };
+      return iconMap[resolvedRuntime.runtimeType] ?? "memory";
+    }
+    const runtimeEnvironment = useWorkspaceStore.getState().runtimeEnvironment;
+    return RUNTIME_CONFIGS[runtimeEnvironment]?.icon ?? "memory";
+  }, [resolvedRuntime]);
 
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(pipelineName);
@@ -129,9 +185,10 @@ export function WorkspaceTopBar() {
             <div
               className="flex items-center gap-1 md:gap-1.5 px-1.5 py-0.5 md:px-2.5 md:py-1 lg:px-3 lg:py-1.5 border border-outline-variant font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant/60 cursor-not-allowed"
               title="Runtime is locked — set during pipeline creation"
+              aria-label={`Runtime: ${runtimeLabel} (locked)`}
             >
-              <Icon name={RUNTIME_CONFIGS[runtimeEnvironment].icon} size={14} />
-              <span className="hidden md:inline">{RUNTIME_CONFIGS[runtimeEnvironment].label}</span>
+              <Icon name={runtimeIcon} size={14} />
+              <span className="hidden md:inline">{runtimeLabel}</span>
               <Icon name="lock" size={12} className="ml-0.5 opacity-50" />
             </div>
           </div>
@@ -151,7 +208,7 @@ export function WorkspaceTopBar() {
           {/* Dry Run */}
           <button
             type="button"
-            onClick={() => startExecution("dry-run")}
+            onClick={() => handleStartExecution("dry-run")}
             className="flex items-center gap-1 md:gap-1.5 px-2 py-1 md:px-3 md:py-1.5 lg:px-4 lg:py-2 border border-outline-variant font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-on-surface hover:border-primary transition-colors"
           >
             <Icon name="science" size={14} />
@@ -161,7 +218,7 @@ export function WorkspaceTopBar() {
           {/* Run */}
           <button
             type="button"
-            onClick={() => startExecution("run")}
+            onClick={() => handleStartExecution("run")}
             className="flex items-center gap-1 md:gap-1.5 px-2 py-1 md:px-3 md:py-1.5 lg:px-4 lg:py-2 bg-primary text-on-primary font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
           >
             <Icon name="play_arrow" size={14} />

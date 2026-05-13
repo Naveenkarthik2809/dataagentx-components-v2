@@ -133,3 +133,20 @@ class DDLResponse(SchemaBase):
     sql_statement: Optional[str] = None
     message: Optional[str] = None
     metadata: dict[str, Any] = {}
+
+
+# ─── Single-Node Execution ────────────────────────────────────────────────────
+
+
+class SingleNodeExecutionResponse(SchemaBase):
+    """Response for single-node execution."""
+
+    status: str  # success, failed
+    duration_ms: int
+    node_id: str
+    output_ref: Optional[str] = None
+    columns: list[str] = []
+    column_types: list[str] = []
+    rows: list[list[Any]] = []
+    row_count: Optional[int] = None
+    error: Optional[str] = None

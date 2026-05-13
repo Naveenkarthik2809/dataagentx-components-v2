@@ -39,18 +39,23 @@ from app.routers import (
     contracts,
     data_endpoints,
     domain_models,
+    github,
     health,
+    node_types,
     notifications,
     operations,
+    pipeline_projects,
     pipelines,
     policies,
     projects,
     reports,
     schema_lineage,
     semantic_models,
+    snowflake,
     system_runtimes,
     transfer_runs,
     users,
+    workspace_services,
     workspaces,
 )
 
@@ -60,14 +65,19 @@ ROUTER_REGISTRY = [
     # ── Workspace Domain ──
     {"router": workspaces.router, "prefix": "/api/v1/workspaces", "tags": ["Workspaces"]},
     {"router": users.router, "prefix": "/api/v1/users", "tags": ["Users"]},
+    {"router": workspace_services.router, "prefix": "/api/v1/workspace-services", "tags": ["Workspace Services"]},
+    {"router": github.router, "prefix": "/api/v1/github", "tags": ["GitHub"]},
+    {"router": snowflake.router, "prefix": "/api/v1/snowflake", "tags": ["Snowflake"]},
     # ── Data Domain ──
     {"router": projects.router, "prefix": "/api/v1/projects", "tags": ["Projects"]},
     {"router": connections.router, "prefix": "/api/v1/connections", "tags": ["Connections"]},
     {"router": data_endpoints.router, "prefix": "/api/v1/data-endpoints", "tags": ["Data Endpoints"]},
     {"router": transfer_runs.router, "prefix": "/api/v1/runs", "tags": ["Transfer Runs"]},
     # ── Pipeline & Agent Domain ──
+    {"router": pipeline_projects.router, "prefix": "/api/v1/pipeline-projects", "tags": ["Pipeline Projects"]},
     {"router": pipelines.router, "prefix": "/api/v1/pipelines", "tags": ["Pipelines"]},
     {"router": system_runtimes.router, "prefix": "/api/v1/system-runtimes", "tags": ["System Runtimes"]},
+    {"router": node_types.router, "prefix": "/api/v1/node-types", "tags": ["Node Types"]},
     {"router": agents.router, "prefix": "/api/v1/agents", "tags": ["Agents"]},
     {"router": agent_webhook_deliveries.router, "prefix": "/api/v1/agent-webhook-deliveries", "tags": ["Agent Webhook Deliveries"]},
     # ── Remaining Domains ──

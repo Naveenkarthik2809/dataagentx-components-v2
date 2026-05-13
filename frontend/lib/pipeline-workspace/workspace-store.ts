@@ -26,6 +26,7 @@ import type {
   NodeCategory,
   NodeRunResult,
   PanelSizes,
+  PipelineDraft,
 } from "./types";
 
 export type { SupportedLanguage } from "./file-sync-types";
@@ -385,6 +386,7 @@ interface WorkspaceActions {
   startNodeExecution: (nodeId: string) => void;
   advanceExecution: () => void;
   stopExecution: () => void;
+  openRunner: (mode: "run" | "dry-run") => void;
   closeRunner: () => void;
   toggleRunnerCollapsed: () => void;
   setRunnerHeight: (height: number) => void;
@@ -431,6 +433,7 @@ interface WorkspaceActions {
 
   // Node Run Drawer
   runNode: (nodeId: string) => void;
+  openNodeRunDrawer: (nodeId: string) => void;
   closeNodeRunDrawer: () => void;
   setNodeRunDrawerHeight: (height: number) => void;
 
@@ -451,6 +454,9 @@ interface WorkspaceActions {
 
   // User-created tables
   addUserCreatedTable: (table: { database: string; schema: string; tableName: string; columns: Array<{ name: string; type: string; nullable?: boolean }> }) => void;
+
+  // Draft restoration
+  restoreFromDraft: (draft: PipelineDraft) => void;
 }
 
 type WorkspaceStore = WorkspaceState & WorkspaceActions;
@@ -1030,6 +1036,13 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
 
   closeRunner: () => set({ runnerOpen: false, runnerMode: null }),
 
+  openRunner: (mode) => set({
+    runnerOpen: true,
+    runnerMode: mode,
+    runnerCollapsed: false,
+    runnerHeight: 350,
+  }),
+
   toggleRunnerCollapsed: () => set((s) => ({ runnerCollapsed: !s.runnerCollapsed })),
 
   setRunnerHeight: (height) => set({ runnerHeight: Math.max(150, Math.min(height, window.innerHeight * 0.85)) }),
@@ -1260,6 +1273,13 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     nodeRunResult: null,
   }),
 
+  openNodeRunDrawer: (nodeId) => set({
+    nodeRunDrawerOpen: true,
+    nodeRunningNodeId: nodeId,
+    nodeRunStatus: 'running',
+    nodeRunResult: null,
+  }),
+
   setNodeRunDrawerHeight: (height) => {
     const clamped = Math.max(
       PANEL_CONSTRAINTS.nodeRunDrawer.min,
@@ -1317,6 +1337,19 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     set((s) => ({
       userCreatedTables: [...s.userCreatedTables, table],
     }));
+  },
+
+  // ── Draft Restoration ─────────────────────────────────────────────────────
+
+  restoreFromDraft: (draft) => {
+    set({
+      nodes: draft.nodes,
+      connections: draft.connections,
+      isDraft: false,
+      // Reset selection state when restoring
+      selectedNodeIds: new Set<string>(),
+      configSidebarOpen: false,
+    });
   },
 }));
 

@@ -1,33 +1,21 @@
 "use client";
 
 import { create } from "zustand";
-import type { Pipeline, PipelineRun } from "@/lib/mock/generators/pipelines";
+import type { PipelineRun } from "@/lib/mock/generators/pipelines";
 import { usePipelinesStore } from "@/stores/pipelines-store";
-import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
-import type { PipelineListItem } from "@/lib/pipeline-workspace/types";
+import type { Pipeline } from "@/lib/pipeline-workspace/types";
 
 /**
- * Converts a PipelineListItem (from builder store) to the Pipeline format
- * used by the listing/dashboard.
+ * Query parameters for fetching pipelines from the backend.
+ * Supports server-side search, filtering, sorting, and pagination.
  */
-function builderPipelineToListing(item: PipelineListItem): Pipeline {
-  const statusMap: Record<string, Pipeline["status"]> = {
-    DRAFT: "draft",
-    ACTIVE: "active",
-    DEPRECATED: "paused",
-  };
-  return {
-    id: item.id,
-    name: item.name,
-    description: `Pipeline for ${item.name.toLowerCase().replace(/_/g, " ")}`,
-    status: statusMap[item.status] || "draft",
-    schedule: "Manual",
-    lastRunAt: new Date().toISOString(),
-    createdAt: new Date().toISOString(),
-    owner: "Current User",
-    successRate: 0,
-    avgDuration: "0s",
-  };
+export interface PipelineListingParams {
+  search?: string;
+  status?: string;
+  sort?: string;
+  order?: "asc" | "desc";
+  page?: number;
+  pageSize?: number;
 }
 
 interface PipelineListingState {
@@ -35,15 +23,17 @@ interface PipelineListingState {
   runs: PipelineRun[];
   loading: boolean;
   error: string | null;
-  /** Fetch pipelines from the backend via the pipelines store */
-  fetchPipelines: (params?: Record<string, unknown>) => Promise<void>;
+  /**
+   * Fetch pipelines from the backend API exclusively.
+   * All search, sort, and filter operations are performed server-side
+   * via query parameters passed to GET /pipelines.
+   */
+  fetchPipelines: (params?: PipelineListingParams) => Promise<void>;
   removePipeline: (id: string) => Promise<void>;
   removeRun: (id: string) => void;
-  /** Returns backend pipelines merged with any unsaved builder pipelines */
-  getAllPipelines: () => Pipeline[];
 }
 
-export const usePipelineListingStore = create<PipelineListingState>((set, get) => ({
+export const usePipelineListingStore = create<PipelineListingState>((set) => ({
   pipelines: [],
   runs: [],
   loading: false,
@@ -52,8 +42,17 @@ export const usePipelineListingStore = create<PipelineListingState>((set, get) =
   fetchPipelines: async (params) => {
     set({ loading: true, error: null });
     try {
+      // Build query params for server-side search/sort/filter
+      const queryParams: Record<string, unknown> = {};
+      if (params?.search) queryParams.search = params.search;
+      if (params?.status) queryParams.status = params.status;
+      if (params?.sort) queryParams.sort = params.sort;
+      if (params?.order) queryParams.order = params.order;
+      if (params?.page) queryParams.page = params.page;
+      if (params?.pageSize) queryParams.page_size = params.pageSize;
+
       // Delegate to the pipelines store which handles the API call
-      await usePipelinesStore.getState().fetch(params);
+      await usePipelinesStore.getState().fetch(queryParams);
       const backendPipelines = usePipelinesStore.getState().data;
       set({ pipelines: backendPipelines, loading: false });
     } catch (e) {
@@ -76,15 +75,4 @@ export const usePipelineListingStore = create<PipelineListingState>((set, get) =
 
   removeRun: (id) =>
     set((s) => ({ runs: s.runs.filter((r) => r.id !== id) })),
-
-  getAllPipelines: () => {
-    const { pipelines: listingPipelines } = get();
-    const builderPipelines = usePipelineBuilderStore.getState().pipelines;
-    // Convert builder pipelines and merge, avoiding duplicates by ID
-    const listingIds = new Set(listingPipelines.map((p) => p.id));
-    const converted = builderPipelines
-      .filter((bp) => !listingIds.has(bp.id))
-      .map(builderPipelineToListing);
-    return [...listingPipelines, ...converted];
-  },
 }));

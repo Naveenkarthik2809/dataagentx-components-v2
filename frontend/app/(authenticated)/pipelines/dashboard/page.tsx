@@ -15,7 +15,7 @@ import { Icon } from "@/components/ui/icon";
 import { useUrlState } from "@/hooks/use-url-state";
 import { usePipelineListingStore } from "@/stores/pipeline-listing-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
-import type { Pipeline } from "@/lib/mock/generators/pipelines";
+import type { Pipeline } from "@/lib/pipeline-workspace/types";
 
 const statusMap: Record<string, StatusType> = {
   active: "healthy",
@@ -50,49 +50,27 @@ export default function PipelinesDashboardPage() {
   const [view, setView] = useState<ViewMode>("grid");
   const [deleteTarget, setDeleteTarget] = useState<Pipeline | null>(null);
   const router = useRouter();
-  const listingPipelines = usePipelineListingStore((s) => s.pipelines);
+  const pipelines = usePipelineListingStore((s) => s.pipelines);
   const fetchPipelines = usePipelineListingStore((s) => s.fetchPipelines);
-  const getAllPipelines = usePipelineListingStore((s) => s.getAllPipelines);
   const removePipeline = usePipelineListingStore((s) => s.removePipeline);
   const loading = usePipelineListingStore((s) => s.loading);
-  const builderPipelines = usePipelineBuilderStore((s) => s.pipelines);
-  const allPipelines = useMemo(() => getAllPipelines(), [listingPipelines, builderPipelines, getAllPipelines]);
 
-  // Fetch pipelines from backend on mount
+  // Fetch pipelines from backend with server-side search/sort/filter params
   useEffect(() => {
-    fetchPipelines();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const filteredAndSorted = useMemo(() => {
-    let result = [...allPipelines];
-    if (urlState.search) {
-      const q = urlState.search.toLowerCase();
-      result = result.filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          p.description.toLowerCase().includes(q),
-      );
-    }
-    if (urlState.status) {
-      result = result.filter((p) => p.status === urlState.status);
-    }
-    result.sort((a, b) => {
-      switch (urlState.sort) {
-        case "successRate":
-          return b.successRate - a.successRate;
-        case "lastRun":
-          return new Date(b.lastRunAt).getTime() - new Date(a.lastRunAt).getTime();
-        default:
-          return a.name.localeCompare(b.name);
-      }
+    fetchPipelines({
+      search: urlState.search || undefined,
+      status: urlState.status || undefined,
+      sort: urlState.sort || undefined,
+      order: "asc",
+      page: urlState.page,
+      pageSize: urlState.pageSize,
     });
-    return result;
-  }, [allPipelines, urlState.search, urlState.status, urlState.sort]);
+  }, [urlState.search, urlState.status, urlState.sort, urlState.page, urlState.pageSize]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const paginated = useMemo(() => {
-    const start = (urlState.page - 1) * urlState.pageSize;
-    return filteredAndSorted.slice(start, start + urlState.pageSize);
-  }, [filteredAndSorted, urlState.page, urlState.pageSize]);
+    // Server handles pagination — pipelines from the store are already the current page
+    return pipelines;
+  }, [pipelines]);
 
   const handleSearchChange = useCallback(
     (search: string) => setUrlState({ search, page: 1 }),
@@ -168,7 +146,7 @@ export default function PipelinesDashboardPage() {
       </div>
 
       {/* Empty State */}
-      {filteredAndSorted.length === 0 && (
+      {pipelines.length === 0 && !loading && (
         <div className="flex flex-col items-center justify-center py-24 text-center">
           <Icon name="hub" size={48} className="text-on-surface-variant/40 mb-4" />
           <h3 className="text-lg font-medium text-on-surface mb-2">No pipelines found</h3>
@@ -181,7 +159,7 @@ export default function PipelinesDashboardPage() {
       )}
 
       {/* Grid View */}
-      {filteredAndSorted.length > 0 && view === "grid" && (
+      {pipelines.length > 0 && view === "grid" && (
         <>
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-8 mb-6">
             {paginated.map((pipeline) => (
@@ -196,7 +174,7 @@ export default function PipelinesDashboardPage() {
           <Pagination
             page={urlState.page}
             pageSize={urlState.pageSize}
-            totalCount={filteredAndSorted.length}
+            totalCount={pipelines.length}
             onPageChange={handlePageChange}
             onPageSizeChange={handlePageSizeChange}
           />
@@ -204,11 +182,11 @@ export default function PipelinesDashboardPage() {
       )}
 
       {/* Table View */}
-      {filteredAndSorted.length > 0 && view === "table" && (
+      {pipelines.length > 0 && view === "table" && (
         <DataTable<Pipeline>
           columns={tableColumns}
           data={paginated}
-          totalCount={filteredAndSorted.length}
+          totalCount={pipelines.length}
           page={urlState.page}
           pageSize={urlState.pageSize}
           onPageChange={handlePageChange}

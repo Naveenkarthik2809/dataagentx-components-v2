@@ -64,38 +64,8 @@ export default function PipelineBuilderPage() {
     setCollapsed("pipelines", true);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleTemplateSelect = (templateId: string, runtime: string) => {
-    const name =
-      templateId === "elt-standard"
-        ? "New ELT Pipeline"
-        : "New Streaming Pipeline";
-    usePipelineBuilderStore.getState().createPipeline({
-      project: "Healthcare Analytics",
-      name,
-      type: templateId === "elt-standard" ? "ELT" : "Streaming",
-      version: "1.0",
-      environment: "DEV",
-      runtime: runtime === "databricks" ? "databricks" : runtime === "snowflake" ? "snowflake" : "dataagentx",
-    });
-    // Transition to canvas mode via query param
-    router.replace("/pipelines/builder?mode=canvas", { scroll: false });
-  };
-
-  const handleBlank = (runtime: string) => {
-    usePipelineBuilderStore.getState().createPipeline({
-      project: "Healthcare Analytics",
-      name: "Untitled Pipeline",
-      type: "ELT",
-      version: "1.0",
-      environment: "DEV",
-      runtime: runtime === "databricks" ? "databricks" : runtime === "snowflake" ? "snowflake" : "dataagentx",
-    });
-    // Transition to canvas mode via query param
-    router.replace("/pipelines/builder?mode=canvas", { scroll: false });
-  };
-
   if (effectiveMode === "onboarding") {
-    return <PipelineOnboarding onSelect={handleTemplateSelect} onBlank={handleBlank} />;
+    return <PipelineOnboarding />;
   }
 
   return <PipelineWorkspacePage />;

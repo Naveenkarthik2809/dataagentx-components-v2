@@ -3,7 +3,9 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
-import type { TaskStatus, LogLine, ExecutionMetrics } from "@/lib/pipeline-workspace/types";
+import { usePipelineExecutionStore } from "@/stores/pipeline-execution-store";
+import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
+import type { TaskStatus, ExecutionMetrics } from "@/lib/pipeline-workspace/types";
 
 // ── Task status visual config ───────────────────────────────────────────────
 
@@ -13,61 +15,6 @@ const taskStatusConfig: Record<TaskStatus, { icon: string; color: string; label:
   success: { icon: "check_circle", color: "text-tertiary", label: "Success" },
   failed: { icon: "error", color: "text-error", label: "Failed" },
   skipped: { icon: "skip_next", color: "text-on-surface-variant", label: "Skipped" },
-};
-
-// ── Timestamped log lines per task (simulating real Airflow logs for dry-run) ─
-
-interface LocalLogLine {
-  timestamp: string;
-  tag: "INFO" | "SUCC" | "WARN" | "ERR" | "DBT";
-  message: string;
-}
-
-const taskLogs: Record<string, LocalLogLine[]> = {
-  "task-extract": [
-    { timestamp: "14:02:10.123", tag: "INFO", message: "Starting execution run_7829a_b for pipeline Customer ETL Pipeline..." },
-    { timestamp: "14:02:11.450", tag: "INFO", message: "Task 'Extract' queued." },
-    { timestamp: "14:02:15.802", tag: "INFO", message: "Task 'Extract' running. Connecting to PostgresDB..." },
-    { timestamp: "14:02:45.110", tag: "INFO", message: "Extracting from table: users (145,230 rows)" },
-    { timestamp: "14:03:12.340", tag: "INFO", message: "Extracting from table: orders (892,410 rows)" },
-    { timestamp: "14:03:27.891", tag: "SUCC", message: "Task 'Extract' completed successfully. 1,037,640 rows extracted." },
-  ],
-  "task-transform": [
-    { timestamp: "14:03:28.100", tag: "INFO", message: "Task 'Transform' queued." },
-    { timestamp: "14:03:30.422", tag: "INFO", message: "Task 'Transform' running. Executing dbt run -m clean_events..." },
-    { timestamp: "14:04:12.005", tag: "DBT", message: "Running model clean_events (1/1)" },
-    { timestamp: "14:04:45.230", tag: "INFO", message: "Running deduplication on email column (keep: last)" },
-    { timestamp: "14:04:52.110", tag: "INFO", message: "Removed 3,130 duplicate records" },
-    { timestamp: "14:05:10.111", tag: "DBT", message: "Executing SQL: SELECT * FROM raw_events WHERE event_date >= '2023-10-01'..." },
-    { timestamp: "14:05:38.200", tag: "INFO", message: "Handling nulls in shipping_address (strategy: static, value: N/A)" },
-    { timestamp: "14:05:45.890", tag: "INFO", message: "Replaced 12,450 null values" },
-    { timestamp: "14:06:05.442", tag: "DBT", message: "Applying schema transformations..." },
-    { timestamp: "14:06:12.770", tag: "SUCC", message: "Task 'Transform' completed. 889,280 rows produced." },
-  ],
-  "task-load": [
-    { timestamp: "14:06:13.100", tag: "INFO", message: "Task 'Load' queued." },
-    { timestamp: "14:06:15.200", tag: "INFO", message: "Task 'Load' running. Target: warehouse_db.marts.dim_customers" },
-    { timestamp: "14:06:15.500", tag: "INFO", message: "Materialization: TABLE (overwrite)" },
-    { timestamp: "14:06:30.800", tag: "INFO", message: "Loading 142,100 rows..." },
-    { timestamp: "14:07:02.100", tag: "SUCC", message: "Load complete. 142,100 rows written to marts.dim_customers." },
-  ],
-  "task-pii": [
-    { timestamp: "14:07:03.000", tag: "INFO", message: "Task 'PII Masking' queued." },
-    { timestamp: "14:07:05.100", tag: "INFO", message: "Scanning for PII columns..." },
-    { timestamp: "14:07:06.200", tag: "WARN", message: "Found 3 PII columns: email, full_name, phone" },
-    { timestamp: "14:07:10.300", tag: "INFO", message: "Masking email with SHA-256 hash" },
-    { timestamp: "14:07:15.400", tag: "INFO", message: "Masking full_name with partial mask" },
-    { timestamp: "14:07:18.500", tag: "INFO", message: "Masking phone with full mask" },
-    { timestamp: "14:07:22.600", tag: "SUCC", message: "PII masking complete. 3 columns masked." },
-  ],
-  "task-validate": [
-    { timestamp: "14:07:23.000", tag: "INFO", message: "Task 'Validate' queued." },
-    { timestamp: "14:07:25.100", tag: "INFO", message: "Running validation checks..." },
-    { timestamp: "14:07:28.200", tag: "SUCC", message: "✓ Not-null check on customer_id: PASSED" },
-    { timestamp: "14:07:30.300", tag: "SUCC", message: "✓ Unique check on email_hash: PASSED" },
-    { timestamp: "14:07:32.400", tag: "SUCC", message: "✓ Row count check: 142,100 (expected ≥ 140,000): PASSED" },
-    { timestamp: "14:07:34.500", tag: "SUCC", message: "All 3 validation checks passed." },
-  ],
 };
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -93,22 +40,64 @@ const tagColors: Record<string, string> = {
 type RunnerTab = "logs" | "metrics" | "data-preview";
 
 export function PipelineRunner() {
+  // Workspace store — UI state only (runner panel open/close, collapse, height)
   const {
-    runnerOpen, runnerMode, execution,
-    closeRunner, stopExecution, startExecution, toggleRunnerCollapsed,
-    runnerCollapsed, runnerHeight, setRunnerHeight, runnerElapsed,
-    executionLogs, executionMetrics, executionDataPreview, logFilter, setLogFilter,
+    runnerOpen,
+    runnerMode,
+    closeRunner,
+    toggleRunnerCollapsed,
+    runnerCollapsed,
+    runnerHeight,
+    setRunnerHeight,
   } = useWorkspaceStore();
+
+  // Pipeline execution store — real execution state from API
+  const {
+    currentExecution,
+    logs: executionLogs,
+    executionMetrics,
+    dataPreview,
+    loading: executionLoading,
+    error: executionError,
+    executePipeline,
+    cancelRun,
+    reset: resetExecution,
+  } = usePipelineExecutionStore();
+
+  // Current pipeline ID from builder store
+  const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
 
   const [activeTab, setActiveTab] = useState<RunnerTab>("logs");
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
-  const [localLogFilter, setLocalLogFilter] = useState("");
+  const [logFilter, setLogFilter] = useState("");
   const [isDragging, setIsDragging] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
   const logsEndRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const elapsedTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Determine if we're in full-run mode (use store logs/metrics) or dry-run (use local mock)
-  const isFullRun = runnerMode === "run";
+  // ── Elapsed timer ─────────────────────────────────────────────────────
+  useEffect(() => {
+    if (currentExecution && currentExecution.phase === "running") {
+      const startTime = new Date(currentExecution.startedAt).getTime();
+      elapsedTimerRef.current = setInterval(() => {
+        const now = Date.now();
+        setElapsed(Math.floor((now - startTime) / 1000));
+      }, 1000);
+    } else if (currentExecution && (currentExecution.phase === "completed" || currentExecution.phase === "failed")) {
+      if (elapsedTimerRef.current) {
+        clearInterval(elapsedTimerRef.current);
+        elapsedTimerRef.current = null;
+      }
+    }
+
+    return () => {
+      if (elapsedTimerRef.current) {
+        clearInterval(elapsedTimerRef.current);
+        elapsedTimerRef.current = null;
+      }
+    };
+  }, [currentExecution?.phase, currentExecution?.startedAt, currentExecution]);
 
   // ── Drag-to-resize handle ───────────────────────────────────────────────
   const handleResizeStart = useCallback((e: React.MouseEvent) => {
@@ -139,85 +128,79 @@ export function PipelineRunner() {
     if (logsEndRef.current && activeTab === "logs") {
       logsEndRef.current.scrollIntoView({ behavior: "smooth" });
     }
-  }, [execution?.tasks, activeTab, executionLogs]);
+  }, [executionLogs, activeTab]);
 
   // Auto-select the running/latest task
   useEffect(() => {
-    if (!execution) return;
-    const running = execution.tasks.find((t) => t.status === "running");
+    if (!currentExecution) return;
+    const running = currentExecution.tasks.find((t) => t.status === "running");
     if (running) {
       setSelectedTaskId(running.id);
     } else {
-      const lastDone = [...execution.tasks].reverse().find((t) => t.status === "success" || t.status === "failed");
+      const lastDone = [...currentExecution.tasks].reverse().find((t) => t.status === "success" || t.status === "failed");
       if (lastDone) setSelectedTaskId(lastDone.id);
     }
-  }, [execution?.tasks, execution]);
+  }, [currentExecution?.tasks, currentExecution]);
 
-  if (!runnerOpen || !execution) return null;
+  // Fetch metrics and preview when execution completes
+  useEffect(() => {
+    if (currentExecution?.phase === "completed" && currentPipelineId) {
+      const { fetchMetrics, fetchPreview } = usePipelineExecutionStore.getState();
+      fetchMetrics(currentPipelineId, currentExecution.id);
+      fetchPreview(currentPipelineId, currentExecution.id);
+    }
+  }, [currentExecution?.phase, currentExecution?.id, currentPipelineId]);
 
-  const isComplete = execution.phase === "completed";
-  const isFailed = execution.phase === "failed";
+  if (!runnerOpen || !currentExecution) return null;
+
+  const isComplete = currentExecution.phase === "completed";
+  const isFailed = currentExecution.phase === "failed";
   const isRunning = !isComplete && !isFailed;
 
-  const completedTasks = execution.tasks.filter((t) => t.status === "success").length;
-  const totalTasks = execution.tasks.length;
+  const completedTasks = currentExecution.tasks.filter((t) => t.status === "success").length;
+  const totalTasks = currentExecution.tasks.length;
   const progressPct = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
 
-  const executionId = execution.id.slice(0, 12);
+  const executionId = currentExecution.id.slice(0, 12);
 
-  // ── Logs: full-run uses store executionLogs; dry-run uses local taskLogs ──
-  const currentFilterValue = isFullRun ? logFilter : localLogFilter;
+  // ── Logs from execution store ─────────────────────────────────────────
+  const allLogs = executionLogs.map((log) => ({
+    timestamp: log.timestamp,
+    tag: log.tag,
+    message: log.message,
+  }));
 
-  const allLogs: Array<{ timestamp: string; tag: string; message: string }> = [];
-  if (isFullRun) {
-    // Use store-driven execution logs
-    for (const log of executionLogs) {
-      allLogs.push({ timestamp: log.timestamp, tag: log.tag, message: log.message });
-    }
-  } else {
-    // Use local mock logs for dry-run
-    for (const task of execution.tasks) {
-      if (task.status === "pending") continue;
-      const lines = taskLogs[task.id] ?? [];
-      allLogs.push(...lines);
-    }
-  }
-
-  const filteredLogs = currentFilterValue
-    ? allLogs.filter((l) => l.message.toLowerCase().includes(currentFilterValue.toLowerCase()) || l.tag.toLowerCase().includes(currentFilterValue.toLowerCase()))
+  const filteredLogs = logFilter
+    ? allLogs.filter((l) => l.message.toLowerCase().includes(logFilter.toLowerCase()) || l.tag.toLowerCase().includes(logFilter.toLowerCase()))
     : allLogs;
 
-  // ── Metrics: full-run uses store executionMetrics; dry-run uses hardcoded ──
-  const metricsData: ExecutionMetrics | null = isFullRun
-    ? executionMetrics
-    : {
-        rowsExtracted: 1037640,
-        rowsTransformed: 889280,
-        rowsLoaded: 142100,
-        stepDurations: execution.tasks.map((t) => ({
-          step: t.name,
-          durationMs: t.duration ? parseFloat(t.duration) * 1000 : 0,
-        })),
-      };
+  // ── Metrics from execution store ──────────────────────────────────────
+  const metricsData: ExecutionMetrics | null = executionMetrics;
+
+  // ── Data preview from execution store ───────────────────────────────
+  const executionDataPreview = dataPreview;
 
   // Status label
-  const statusLabel = isComplete ? "Completed" : isFailed ? "Failed" : "Running";
+  const statusLabel = isComplete ? "Completed" : isFailed ? "Failed" : executionLoading ? "Starting..." : "Running";
   const statusDot = isComplete ? "bg-tertiary" : isFailed ? "bg-error" : "bg-primary animate-pulse";
 
-  // Handle filter change
-  const handleFilterChange = (value: string) => {
-    if (isFullRun) {
-      setLogFilter(value);
-    } else {
-      setLocalLogFilter(value);
+  // ── Handlers ──────────────────────────────────────────────────────────
+  const handleStop = async () => {
+    if (currentPipelineId && currentExecution) {
+      await cancelRun(currentPipelineId, currentExecution.id);
     }
   };
 
-  // Re-run handler
-  const handleReRun = () => {
-    if (runnerMode) {
-      startExecution(runnerMode);
+  const handleReRun = async () => {
+    if (currentPipelineId && runnerMode) {
+      resetExecution();
+      await executePipeline(currentPipelineId, { dry_run: runnerMode === "dry-run" });
     }
+  };
+
+  const handleClose = () => {
+    resetExecution();
+    closeRunner();
   };
 
   return (
@@ -266,8 +249,16 @@ export function PipelineRunner() {
               </span>
               <span className="text-on-surface-variant">·</span>
               <span className="font-mono text-[length:var(--text-label-sm)] text-on-surface-variant">
-                {formatElapsed(runnerElapsed)} elapsed
+                {formatElapsed(elapsed)} elapsed
               </span>
+              {executionError && (
+                <>
+                  <span className="text-on-surface-variant">·</span>
+                  <span className="font-label text-[length:var(--text-label-sm)] text-error">
+                    {executionError}
+                  </span>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -275,7 +266,7 @@ export function PipelineRunner() {
         <div className="flex items-center gap-2">
           {/* Mode indicator */}
           <span className={`font-label text-[length:var(--text-label-sm)] uppercase tracking-widest px-2 py-0.5 border ${
-            isFullRun
+            runnerMode === "run"
               ? "text-primary border-primary bg-primary/5"
               : "text-on-surface-variant border-outline-variant bg-surface-container-high"
           }`}>
@@ -284,13 +275,13 @@ export function PipelineRunner() {
 
           {/* Toolbar buttons */}
           <div className="flex items-center border border-outline-variant">
-            {/* Stop */}
+            {/* Stop / Cancel */}
             <button
               type="button"
-              onClick={stopExecution}
+              onClick={handleStop}
               disabled={!isRunning}
               className="p-1.5 hover:bg-surface-container-high transition-colors text-error disabled:text-on-surface-variant/30 disabled:cursor-not-allowed"
-              aria-label="Stop execution"
+              aria-label="Cancel execution"
             >
               <Icon name="stop" size={16} />
             </button>
@@ -317,7 +308,7 @@ export function PipelineRunner() {
           </button>
 
           {/* Close */}
-          <button type="button" onClick={closeRunner} className="p-1.5 hover:bg-surface-container-high transition-colors text-on-surface-variant" aria-label="Close runner">
+          <button type="button" onClick={handleClose} className="p-1.5 hover:bg-surface-container-high transition-colors text-on-surface-variant" aria-label="Close runner">
             <Icon name="close" size={16} />
           </button>
         </div>
@@ -346,7 +337,7 @@ export function PipelineRunner() {
               </span>
             </div>
             <div className="flex-1 py-1">
-              {execution.tasks.map((task) => {
+              {currentExecution.tasks.map((task) => {
                 const cfg = taskStatusConfig[task.status];
                 const isSelected = selectedTaskId === task.id;
                 return (
@@ -392,7 +383,7 @@ export function PipelineRunner() {
               <div className="flex items-center gap-1">
                 {(["logs", "metrics", "data-preview"] as RunnerTab[]).map((tab) => {
                   const tabLabel = tab === "logs"
-                    ? (isFullRun ? "Live Logs" : "Logs")
+                    ? "Live Logs"
                     : tab === "metrics"
                     ? "Metrics"
                     : "Data Preview";
@@ -422,8 +413,8 @@ export function PipelineRunner() {
                   <div className="relative">
                     <Icon name="filter_list" size={14} className="absolute left-1.5 top-1/2 -translate-y-1/2 text-on-surface-variant" />
                     <input
-                      value={currentFilterValue}
-                      onChange={(e) => handleFilterChange(e.target.value)}
+                      value={logFilter}
+                      onChange={(e) => setLogFilter(e.target.value)}
                       placeholder="Filter logs..."
                       aria-label="Filter log lines by message or tag"
                       className="pl-6 pr-2 py-0.5 w-36 bg-surface-container-low border border-outline-variant text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
@@ -522,7 +513,7 @@ export function PipelineRunner() {
                       {/* Total time */}
                       <div className="flex items-center justify-between px-3 py-2 border border-outline-variant bg-surface-container-low">
                         <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Total Elapsed</span>
-                        <span className="font-mono text-sm text-on-surface">{formatElapsed(runnerElapsed)}</span>
+                        <span className="font-mono text-sm text-on-surface">{formatElapsed(elapsed)}</span>
                       </div>
                     </>
                   ) : (

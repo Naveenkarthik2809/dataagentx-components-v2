@@ -386,29 +386,74 @@ export interface ExecutionMetrics {
   stepDurations: Array<{ step: string; durationMs: number }>;
 }
 
-// ── Pipeline Builder Landing Page ───────────────────────────────────────────
+// ── Pipeline (Full Interface) ────────────────────────────────────────────────
 
-export interface PipelineListItem {
+export type PipelineEnvironment = "DEV" | "STAGING" | "PROD";
+
+export type PipelineType = "orchestration" | "transformation";
+
+export type PipelineStatus = "DRAFT" | "ACTIVE" | "DEPRECATED";
+
+/**
+ * Full Pipeline interface — the canonical frontend representation of a pipeline.
+ * All pipeline-related types (PipelineListItem, etc.) derive from this.
+ */
+export interface Pipeline {
   id: string;
   name: string;
-  project: string;
-  type: "ETL" | "ELT" | "Ingestion" | "Transformation" | "Streaming";
-  version: string;
-  environment: "DEV" | "STAGING" | "PROD";
+  description?: string;
+  status: PipelineStatus;
+  environment: PipelineEnvironment;
+  pipelineType: PipelineType;
+  pipelineProjectId?: string;
+  systemRuntimeId?: string;
+  drafts?: PipelineDraft[];
+  /** @deprecated Use pipelineProjectId instead */
+  project?: string;
+  /** @deprecated Use pipelineType instead */
+  type?: "ETL" | "ELT" | "Ingestion" | "Transformation" | "Streaming";
+  version?: string;
   runtime?: "databricks" | "snowflake" | "dataagentx";
-  status: "DRAFT" | "ACTIVE" | "DEPRECATED";
+  schedule?: string | null;
+  lastRunAt?: string;
+  createdAt?: string;
+  owner?: string;
+  successRate?: number;
+  avgDuration?: string;
+}
+
+// ── Pipeline Builder Landing Page ───────────────────────────────────────────
+
+/**
+ * PipelineListItem — a lightweight subset of Pipeline used for dashboard lists.
+ * Structurally derived from Pipeline via Pick, extended with display-only fields.
+ */
+export type PipelineListItem = Pick<
+  Pipeline,
+  'id' | 'name' | 'status' | 'environment' | 'pipelineType' | 'pipelineProjectId' | 'systemRuntimeId'
+> & {
   lastUpdated: string;
   nodeCount: number;
   connectionCount: number;
-}
+  /** @deprecated Use pipelineProjectId instead */
+  project?: string;
+  /** @deprecated Use pipelineType instead */
+  type?: "ETL" | "ELT" | "Ingestion" | "Transformation" | "Streaming";
+  version?: string;
+  runtime?: "databricks" | "snowflake" | "dataagentx";
+};
 
 export interface CreatePipelineFormData {
   name: string;
-  pipelineType?: "orchestration" | "transformation";
+  pipelineType?: PipelineType;
+  environment?: PipelineEnvironment;
+  pipelineProjectId?: string;
+  systemRuntimeId?: string;
+  /** @deprecated Use pipelineProjectId instead */
   project?: string;
+  /** @deprecated Use pipelineType instead */
   type?: "ETL" | "ELT" | "Ingestion" | "Transformation" | "Streaming";
   version?: string;
-  environment?: "DEV" | "STAGING" | "PROD";
   runtime?: "databricks" | "snowflake" | "dataagentx";
 }
 

@@ -120,6 +120,13 @@ from app.schemas.pipelines import (
     PipelineUpdate,
 )
 
+# ─── Pipeline Project domain schemas ─────────────────────────────────────────
+from app.schemas.pipeline_projects import (
+    PipelineProjectCreate,
+    PipelineProjectResponse,
+    PipelineProjectUpdate,
+)
+
 # ─── Pipeline Component domain schemas ───────────────────────────────────────
 from app.schemas.pipeline_components import (
     PipelineComponentCreate,
@@ -132,6 +139,12 @@ from app.schemas.system_runtimes import (
     SystemRuntimeCreate,
     SystemRuntimeResponse,
     SystemRuntimeUpdate,
+)
+
+# ─── Node Type Definition domain schemas ─────────────────────────────────────
+from app.schemas.node_type_definitions import (
+    NodeConfigSchemaResponse,
+    NodeTypeDefinitionResponse,
 )
 
 # ─── Execution domain schemas ────────────────────────────────────────────────
@@ -200,6 +213,13 @@ from app.schemas.reports import (
     ReportCreate,
     ReportResponse,
     ReportUpdate,
+)
+
+# ─── Workspace Service Config domain schemas ─────────────────────────────────
+from app.schemas.workspace_service_configs import (
+    WorkspaceServiceConfigCreate,
+    WorkspaceServiceConfigResponse,
+    WorkspaceServiceConfigUpdate,
 )
 
 # ─── Admin domain schemas ────────────────────────────────────────────────────
