@@ -1,0 +1,28 @@
+# Tasks: Connector Schema Introspection
+
+- [x] 1. Extend BaseConnector with abstract introspection methods
+  - [x] 1.1. Add fetch_schemas abstract method to BaseConnector
+  - [x] 1.2. Add list_tables abstract method to BaseConnector
+  - [x] 1.3. Add get_table_metadata abstract method to BaseConnector
+  - [x] 1.4. Add get_full_metadata abstract method to BaseConnector
+- [x] 2. Implement PostgresConnector introspection methods with psycopg2
+  - [x] 2.1. Add _get_connection helper and real test_connection implementation
+  - [x] 2.2. Implement fetch_schemas querying information_schema.schemata
+  - [x] 2.3. Implement list_tables querying information_schema.tables
+  - [x] 2.4. Implement get_table_metadata with column and primary key queries
+  - [x] 2.5. Implement get_full_metadata combining all introspection in single connection
+- [x] 3. Create Pydantic request schemas for introspection endpoints
+  - [x] 3.1. Create IntrospectionRequest, SchemaIntrospectionRequest, and TableIntrospectionRequest models
+- [x] 4. Add introspection POST endpoints to connections router
+  - [x] 4.1. Add POST /test endpoint for raw connection testing
+  - [x] 4.2. Add POST /schemas endpoint for listing database schemas
+  - [x] 4.3. Add POST /tables endpoint for listing tables in a schema
+  - [x] 4.4. Add POST /metadata endpoint for table column metadata
+  - [x] 4.5. Add POST /full-metadata endpoint for combined metadata dump
+  - [x] 4.6. Add POST /full-metadata/table endpoint for single table metadata
+- [x] 5. Verify psycopg2-binary dependency
+  - [x] 5.1. Check and add psycopg2-binary to project dependencies if missing
+- [x] 6. Create frontend Zustand store for connection introspection
+  - [x] 6.1. Create connection-introspection-store with state and all API actions
+- [x] 7. Integrate introspection store into connection wizard
+  - [x] 7.1. Wire introspection store into wizard steps for test connection and schema discovery

@@ -1,5 +1,5 @@
 """
-Data domain schemas — Create/Update/Response for Project, Connection, DataSource, Destination, TransferRun.
+Data domain schemas — Create/Update/Response for Project, DataSource, TransferRun.
 """
 
 import uuid
@@ -10,16 +10,31 @@ from typing import Any, Optional
 from pydantic import ConfigDict
 
 from app.schemas.base import (
-    AuthMethod,
-    ColumnMapping,
-    ConnectionTestResult,
     DataObject,
     ProjectResource,
-    ScheduleConfig,
     SchemaBase,
     TransferRunMetrics,
     TransferRunTask,
 )
+
+
+# ─── ConnectorCatalog Schemas ─────────────────────────────────────────────────
+
+
+class ConnectorCatalogResponse(SchemaBase):
+    """Connector catalog entry returned from API."""
+
+    id: uuid.UUID
+    slug: str
+    name: str
+    icon: str
+    category: str
+    version: str
+    status: str
+    description: str
+    capabilities: dict[str, Any]
+    created_at: datetime
+    updated_at: datetime
 
 
 # ─── Project Schemas ──────────────────────────────────────────────────────────
@@ -74,96 +89,28 @@ class ProjectResponse(SchemaBase):
     deleted_at: Optional[datetime] = None
 
 
-# ─── Connection Schemas ───────────────────────────────────────────────────────
+# ─── DataSource Schemas (unified source + destination) ────────────────────────
 
 
-class ConnectionCreate(SchemaBase):
-    """Schema for creating a connection."""
+class DataSourceCreate(SchemaBase):
+    """Schema for creating a data source."""
 
-    name: str
-    connector_type: str
-    connector_slug: str
-    connector_icon_url: Optional[str] = None
-    connector_category: str
-    connector_version: Optional[str] = None
-    connector_capabilities: dict[str, Any] = {}
-    auth_method: AuthMethod = AuthMethod(name="default")
-    auth_config: dict[str, Any] = {}
-    environment: str
-    status: str = "active"
-    load_type: Optional[str] = None
-    schedule_config: ScheduleConfig = ScheduleConfig()
-    column_mappings: list[ColumnMapping] = []
-
-
-class ConnectionUpdate(SchemaBase):
-    """Schema for updating a connection (all fields optional)."""
-
-    name: Optional[str] = None
-    connector_type: Optional[str] = None
-    connector_slug: Optional[str] = None
-    connector_icon_url: Optional[str] = None
-    connector_category: Optional[str] = None
-    connector_version: Optional[str] = None
-    connector_capabilities: Optional[dict[str, Any]] = None
-    auth_method: Optional[AuthMethod] = None
-    auth_config: Optional[dict[str, Any]] = None
-    environment: Optional[str] = None
-    status: Optional[str] = None
-    load_type: Optional[str] = None
-    schedule_config: Optional[ScheduleConfig] = None
-    last_test: Optional[ConnectionTestResult] = None
-    column_mappings: Optional[list[ColumnMapping]] = None
-
-
-class ConnectionResponse(SchemaBase):
-    """Full connection representation returned from API."""
-
-    id: uuid.UUID
-    workspace_id: uuid.UUID
-    name: str
-    connector_type: str
-    connector_slug: str
-    connector_icon_url: Optional[str] = None
-    connector_category: str
-    connector_version: Optional[str] = None
-    connector_capabilities: dict[str, Any]
-    auth_method: AuthMethod
-    auth_config: dict[str, Any]
-    environment: str
-    status: str
-    load_type: Optional[str] = None
-    schedule_config: ScheduleConfig
-    last_test: Optional[ConnectionTestResult] = None
-    column_mappings: list[ColumnMapping]
-    created_at: datetime
-    updated_at: datetime
-    created_by: Optional[uuid.UUID] = None
-    updated_by: Optional[uuid.UUID] = None
-    deleted_at: Optional[datetime] = None
-
-
-# ─── DataEndpoint Schemas (unified source + destination) ──────────────────────
-
-
-class DataEndpointCreate(SchemaBase):
-    """Schema for creating a data endpoint (source or destination)."""
-
-    connection_id: uuid.UUID
+    connection_id: Optional[uuid.UUID] = None
     project_id: Optional[uuid.UUID] = None
     name: str
-    direction: str  # 'source' or 'destination'
-    type: Optional[str] = None  # destination type
+    direction: Optional[str] = None
+    type: Optional[str] = None
     status: str = "healthy"
-    sync_mode: Optional[str] = None  # for sources
-    owner_id: uuid.UUID
+    sync_mode: Optional[str] = None
+    owner_id: Optional[uuid.UUID] = None
     sync_config: dict[str, Any] = {}
     write_config: dict[str, Any] = {}
     objects: list[DataObject] = []
+    auth_config: dict[str, Any] = {}
 
 
-class DataEndpointUpdate(SchemaBase):
-    """Schema for updating a data endpoint (all fields optional)."""
+class DataSourceUpdate(SchemaBase):
+    """Schema for updating a data source (all fields optional)."""
 
     connection_id: Optional[uuid.UUID] = None
     project_id: Optional[uuid.UUID] = None
@@ -178,17 +125,18 @@ class DataEndpointUpdate(SchemaBase):
     sync_config: Optional[dict[str, Any]] = None
     write_config: Optional[dict[str, Any]] = None
     objects: Optional[list[DataObject]] = None
+    auth_config: Optional[dict[str, Any]] = None
 
 
-class DataEndpointResponse(SchemaBase):
-    """Full data endpoint representation returned from API."""
+class DataSourceResponse(SchemaBase):
+    """Full data source representation returned from API."""
 
     id: uuid.UUID
     workspace_id: uuid.UUID
-    connection_id: uuid.UUID
+    connection_id: Optional[uuid.UUID] = None
     project_id: Optional[uuid.UUID] = None
     name: str
-    direction: str
+    direction: Optional[str] = None
     type: Optional[str] = None
     status: str
     sync_mode: Optional[str] = None
@@ -198,6 +146,7 @@ class DataEndpointResponse(SchemaBase):
     sync_config: dict[str, Any]
     write_config: dict[str, Any]
     objects: list[DataObject]
+    auth_config: dict[str, Any]
     created_at: datetime
     updated_at: datetime
     created_by: Optional[uuid.UUID] = None

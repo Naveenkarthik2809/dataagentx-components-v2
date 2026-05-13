@@ -31,7 +31,7 @@ export default function SemanticWizardRulesPage() {
   const data = useSemanticModelStore((s) => s.data);
   const setSelected = useSemanticModelStore((s) => s.setSelected);
   const selectedItem = useSemanticModelStore((s) => s.selectedItem);
-  const create = useSemanticModelStore((s) => s.create);
+  const ensureWizardModel = useSemanticModelStore((s) => s.ensureWizardModel);
   const modelRules = useSemanticModelStore((s) => s.modelRules);
   const modelTables = useSemanticModelStore((s) => s.modelTables);
   const addRule = useSemanticModelStore((s) => s.addRule);
@@ -50,13 +50,10 @@ export default function SemanticWizardRulesPage() {
 
   useEffect(() => {
     if (!wizardActive || !id) return;
-    let model = data.find((m) => m.id === id);
-    if (!model) {
-      create({ id, name: wizardModelName });
-      model = useSemanticModelStore.getState().data.find((m) => m.id === id) ?? undefined;
-    }
+    ensureWizardModel();
+    const model = useSemanticModelStore.getState().data.find((m) => m.id === id);
     if (model) setSelected(model);
-  }, [id, wizardActive, wizardModelName, data, create, setSelected]);
+  }, [id, wizardActive, ensureWizardModel, setSelected]);
 
   const model = selectedItem;
   const rules: ValidationRule[] = modelRules[id] ?? [];

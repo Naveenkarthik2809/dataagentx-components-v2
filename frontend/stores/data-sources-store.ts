@@ -60,7 +60,9 @@ export const useDataSourcesStore = create<DataSourcesState & DataSourcesActions>
     fetch: async (params) => {
       set({ loading: true, error: null });
       try {
-        const res = await apiClient.get<Source[]>("/data/sources", params);
+        const res = await apiClient.get<Source[]>("/data-sources", {
+          ...params,
+        });
         set({ data: Array.isArray(res.data) ? res.data : [], meta: res.meta ?? null, loading: false });
       } catch (e) {
         set({ error: (e as Error).message, loading: false });
@@ -70,7 +72,7 @@ export const useDataSourcesStore = create<DataSourcesState & DataSourcesActions>
     create: async (item) => {
       set({ loading: true, error: null });
       try {
-        const res = await apiClient.post<Source>("/data/sources", item);
+        const res = await apiClient.post<Source>("/data-sources", item);
         if (res.success)
           set((s) => ({ data: [...s.data, res.data], loading: false }));
         else set({ error: res.message, loading: false });
@@ -82,7 +84,7 @@ export const useDataSourcesStore = create<DataSourcesState & DataSourcesActions>
     update: async (id, item) => {
       set({ loading: true, error: null });
       try {
-        const res = await apiClient.put<Source>(`/data/sources/${id}`, item);
+        const res = await apiClient.put<Source>(`/data-sources/${id}`, item);
         if (res.success)
           set((s) => ({
             data: s.data.map((d) => (d.id === id ? { ...d, ...res.data } : d)),
@@ -95,12 +97,21 @@ export const useDataSourcesStore = create<DataSourcesState & DataSourcesActions>
     },
 
     remove: async (id) => {
-      const { data, selectedItem } = get();
-      await apiClient.delete(`/data/sources/${id}`);
-      set({
-        data: data.filter((d) => d.id !== id),
-        selectedItem: selectedItem?.id === id ? null : selectedItem,
-      });
+      set({ loading: true, error: null });
+      try {
+        const res = await apiClient.delete(`/data-sources/${id}`);
+        if (res.success) {
+          set((s) => ({
+            data: s.data.filter((d) => d.id !== id),
+            selectedItem: s.selectedItem?.id === id ? null : s.selectedItem,
+            loading: false,
+          }));
+        } else {
+          set({ error: res.message, loading: false });
+        }
+      } catch (e) {
+        set({ error: (e as Error).message, loading: false });
+      }
     },
 
     setSelected: (item) => set({ selectedItem: item }),

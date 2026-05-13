@@ -57,10 +57,6 @@ export default function ConnectionsPage() {
     if (filters.connectorType && filters.connectorType !== "all") {
       result = result.filter((s) => s.connectorType === filters.connectorType);
     }
-    if (filters.owner && filters.owner !== "all") {
-      result = result.filter((s) => s.owner === filters.owner);
-    }
-
     result.sort((a, b) => {
       switch (sortBy) {
         case "nameAsc":

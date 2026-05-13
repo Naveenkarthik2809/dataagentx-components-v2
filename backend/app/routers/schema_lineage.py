@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.core.pagination import PaginationParams, get_pagination
+from app.core.response import success_response
 from app.core.workspace import WorkspaceContext, get_workspace_context
 from app.models.admin import SchemaLineage
 from app.schemas.admin import SchemaLineageCreate, SchemaLineageResponse, SchemaLineageUpdate
@@ -21,7 +22,7 @@ router = APIRouter(dependencies=[Depends(get_current_user)])
 service = GenericCRUDService(SchemaLineage)
 
 
-@router.get("", response_model=list[SchemaLineageResponse])
+@router.get("")
 async def list_schema_lineage(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     pagination: PaginationParams = Depends(get_pagination),
@@ -29,29 +30,35 @@ async def list_schema_lineage(
     include_deleted: bool = False,
 ):
     items, meta = service.list(db, ctx.workspace_id, pagination, include_deleted=include_deleted)
-    return items
+    data = [SchemaLineageResponse.model_validate(item).model_dump(mode="json") for item in items]
+    return success_response(data=data, meta=meta.to_dict())
 
 
-@router.get("/{id}", response_model=SchemaLineageResponse)
+@router.get("/{id}")
 async def get_schema_lineage(
     id: str,
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
-    return service.get(db, UUID(id), ctx.workspace_id)
+    item = service.get(db, UUID(id), ctx.workspace_id)
+    return success_response(data=SchemaLineageResponse.model_validate(item).model_dump(mode="json"))
 
 
-@router.post("", response_model=SchemaLineageResponse, status_code=201)
+@router.post("", status_code=201)
 async def create_schema_lineage(
     body: SchemaLineageCreate,
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
     data = body.model_dump(exclude_unset=True)
-    return service.create(db, ctx.workspace_id, ctx.user.user_id, data)
+    item = service.create(db, ctx.workspace_id, ctx.user.user_id, data)
+    return success_response(
+        data=SchemaLineageResponse.model_validate(item).model_dump(mode="json"),
+        status_code=201,
+    )
 
 
-@router.put("/{id}", response_model=SchemaLineageResponse)
+@router.put("/{id}")
 async def update_schema_lineage(
     id: str,
     body: SchemaLineageUpdate,
@@ -59,7 +66,8 @@ async def update_schema_lineage(
     db: Session = Depends(get_db),
 ):
     data = body.model_dump(exclude_unset=True)
-    return service.update(db, UUID(id), ctx.workspace_id, ctx.user.user_id, data)
+    item = service.update(db, UUID(id), ctx.workspace_id, ctx.user.user_id, data)
+    return success_response(data=SchemaLineageResponse.model_validate(item).model_dump(mode="json"))
 
 
 @router.delete("/{id}", status_code=204)
@@ -82,4 +90,4 @@ async def get_schema_versions(
 ):
     """Return the versions array from the schema lineage record."""
     record = service.get(db, UUID(id), ctx.workspace_id)
-    return record.versions or []
+    return success_response(data=record.versions or [])

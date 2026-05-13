@@ -64,3 +64,5 @@ docker compose exec fastapi alembic upgrade head
 docker compose exec fastapi python -m app.create_tables
 
 docker compose exec postgres psql -U dataagentx -d dataagentx -c "CREATE SCHEMA IF NOT EXISTS public;"
+
+docker compose exec fastapi python scripts/seed_connectors.py

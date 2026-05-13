@@ -1,6 +1,10 @@
 /**
- * Connectors Store — Manages the data/marketplace page state including
- * connector data, filters, search, pagination, and sorting.
+ * Connectors Store — Manages the connector catalog fetched once after login.
+ *
+ * Fetch lifecycle:
+ *   1. auth-provider calls `useConnectorsStore.getState().fetch()` after login.
+ *   2. `initialized` is set to true on first successful fetch.
+ *   3. Components read from `data` — no individual page re-fetches needed.
  */
 
 import { create } from "zustand";
@@ -11,6 +15,7 @@ import type { BaseStoreState, BaseStoreActions } from "./types";
 // ── Interfaces ──────────────────────────────────────────────────────────────
 
 export interface ConnectorsState extends BaseStoreState<Connector> {
+  initialized: boolean; // true after first successful fetch
   filters: {
     category: string;
     status: string;
@@ -19,7 +24,7 @@ export interface ConnectorsState extends BaseStoreState<Connector> {
   sortBy: "nameAsc" | "nameDesc";
   page: number;
   pageSize: number;
-  installingIds: string[]; // IDs of connectors currently being installed
+  installingIds: string[];
 }
 
 export interface ConnectorsActions extends BaseStoreActions<Connector> {
@@ -39,6 +44,7 @@ const initialState: ConnectorsState = {
   error: null,
   selectedItem: null,
   meta: null,
+  initialized: false,
   filters: {
     category: "all",
     status: "all",
@@ -59,49 +65,28 @@ export const useConnectorsStore = create<ConnectorsState & ConnectorsActions>(
     // ── BaseStoreActions ──────────────────────────────────────────────────
 
     fetch: async (params) => {
+      // Skip if already loaded — data lives in Zustand for the session
+      if (get().initialized) return;
+
       set({ loading: true, error: null });
       try {
         const res = await apiClient.get<Connector[]>("/connectors", params);
-        set({ data: res.data ?? [], meta: res.meta ?? null, loading: false });
+        set({ data: res.data ?? [], meta: res.meta ?? null, loading: false, initialized: true });
       } catch (e) {
         set({ error: (e as Error).message, loading: false });
       }
     },
 
-    create: async (item) => {
-      set({ loading: true, error: null });
-      try {
-        const res = await apiClient.post<Connector>("/connectors", item);
-        if (res.success)
-          set((s) => ({ data: [...s.data, res.data], loading: false }));
-        else set({ error: res.message, loading: false });
-      } catch (e) {
-        set({ error: (e as Error).message, loading: false });
-      }
+    create: async () => {
+      throw new Error("Connectors are read-only. Use the data-sources store to create data sources.");
     },
 
-    update: async (id, item) => {
-      set({ loading: true, error: null });
-      try {
-        const res = await apiClient.put<Connector>(`/connectors/${id}`, item);
-        if (res.success)
-          set((s) => ({
-            data: s.data.map((d) => (d.id === id ? { ...d, ...res.data } : d)),
-            loading: false,
-          }));
-        else set({ error: res.message, loading: false });
-      } catch (e) {
-        set({ error: (e as Error).message, loading: false });
-      }
+    update: async () => {
+      throw new Error("Connectors are read-only. Use the data-sources store to update data sources.");
     },
 
-    remove: async (id) => {
-      const { data, selectedItem } = get();
-      await apiClient.delete(`/connectors/${id}`);
-      set({
-        data: data.filter((d) => d.id !== id),
-        selectedItem: selectedItem?.id === id ? null : selectedItem,
-      });
+    remove: async () => {
+      throw new Error("Connectors are read-only. Use the data-sources store to remove data sources.");
     },
 
     setSelected: (item) => set({ selectedItem: item }),
@@ -125,13 +110,11 @@ export const useConnectorsStore = create<ConnectorsState & ConnectorsActions>(
     setPageSize: (size) => set({ pageSize: size, page: 1 }),
 
     installConnector: async (id) => {
-      // Add to installing list
       set((s) => ({ installingIds: [...s.installingIds, id] }));
 
-      // Simulate installation delay (5 seconds)
+      // Simulate installation delay
       await new Promise((resolve) => setTimeout(resolve, 5000));
 
-      // Update connector status to "installed" and remove from installing list
       set((s) => ({
         data: s.data.map((c) => (c.id === id ? { ...c, status: "installed" as const } : c)),
         installingIds: s.installingIds.filter((i) => i !== id),

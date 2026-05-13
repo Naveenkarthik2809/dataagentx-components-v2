@@ -11,12 +11,15 @@ from app.models.base import Base, BaseModel, AppendOnlyBase, SoftDeleteMixin
 from app.models.workspaces import Workspace, User, WorkspaceMember  # noqa: F401
 from app.models.data import Project, Connection, DataEndpoint, TransferRun  # noqa: F401
 from app.models.pipeline_projects import PipelineProject  # noqa: F401
+from app.models.data import ConnectorCatalog, Project, DataSource, TransferRun  # noqa: F401
 from app.models.pipelines import Pipeline  # noqa: F401
 from app.models.pipeline_components import PipelineComponent  # noqa: F401
 from app.models.system_runtimes import SystemRuntime  # noqa: F401
 from app.models.node_type_definitions import NodeTypeDefinition  # noqa: F401
 from app.models.node_config_schemas import NodeConfigSchema  # noqa: F401
 from app.models.agents import Agent, AgentWebhookDelivery  # noqa: F401
+from app.models.tools import Tool  # noqa: F401
+from app.models.prompts import Prompt  # noqa: F401
 from app.models.ai_models import AiModel  # noqa: F401
 from app.models.semantic import SemanticModel, DomainModel  # noqa: F401
 from app.models.rules import Policy  # noqa: F401

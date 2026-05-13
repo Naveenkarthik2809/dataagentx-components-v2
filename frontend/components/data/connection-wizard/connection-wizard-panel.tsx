@@ -112,10 +112,14 @@ export function ConnectionWizardPanel({ open, onClose }: ConnectionWizardPanelPr
   const canProceedFn = useConnectionWizardStore((s) => s.canProceed);
   const canProceedValue = canProceedFn();
 
-  // Build step indicator data
-  const steps = STEP_LABELS.map((s, i) => ({
+  // In edit mode skip step 1; shift display index accordingly
+  const minStep = editMode ? 2 : 1;
+  const visibleStepLabels = editMode ? STEP_LABELS.slice(1) : STEP_LABELS;
+  const displayStep = currentStep - (minStep - 1);
+
+  const steps = visibleStepLabels.map((s, i) => ({
     label: s.label,
-    completed: i + 1 < currentStep,
+    completed: i + 1 < displayStep,
   }));
 
   // ── Resize logic ────────────────────────────────────────────────────────
@@ -246,8 +250,8 @@ export function ConnectionWizardPanel({ open, onClose }: ConnectionWizardPanelPr
         {/* Step Indicator */}
         <div className="px-6 py-3 border-b border-outline-variant/15 shrink-0">
           <StepIndicator
-            currentStep={currentStep}
-            totalSteps={TOTAL_STEPS}
+            currentStep={displayStep}
+            totalSteps={visibleStepLabels.length}
             steps={steps}
             compact={width < 480}
           />
@@ -261,7 +265,7 @@ export function ConnectionWizardPanel({ open, onClose }: ConnectionWizardPanelPr
         {/* Navigation Controls */}
         <div className="px-6 py-4 border-t border-outline-variant/30 shrink-0">
           <NavigationControls
-            canGoBack={currentStep > 1}
+            canGoBack={currentStep > minStep}
             canGoNext={canProceedValue}
             isLastStep={currentStep === TOTAL_STEPS}
             onBack={prevStep}

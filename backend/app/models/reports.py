@@ -89,7 +89,7 @@ class Contract(Base, BaseModel):
 
     datasource_id: Mapped[uuid_mod.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("data_endpoints.id", ondelete="CASCADE"),
+        ForeignKey("data_sources.id", ondelete="CASCADE"),
         nullable=False,
     )
     owner_id: Mapped[uuid_mod.UUID] = mapped_column(

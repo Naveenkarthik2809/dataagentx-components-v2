@@ -3,7 +3,6 @@
 import { useState, useMemo } from "react";
 import { Icon } from "@/components/ui/icon";
 import { usePromptsStore } from "@/stores/prompts-store";
-import { mockId } from "@/lib/mock/generators/helpers";
 import { toast } from "sonner";
 import type { Prompt } from "@/lib/mock/generators/agents";
 
@@ -44,20 +43,27 @@ export function PromptDesignerForm({ onSuccess, initialData }: PromptDesignerFor
     setTestResult(result);
   };
 
-  const handleSave = () => {
+  const promptsStore = usePromptsStore();
+
+  const handleSave = async () => {
     if (!name.trim()) { setNameError("Prompt name is required"); return; }
     setNameError("");
 
     if (isEdit && initialData) {
-      usePromptsStore.setState((s) => ({
-        data: s.data.map((p) =>
-          p.id === initialData.id ? { ...p, name: name.trim(), template, variables, version } : p,
-        ),
-      }));
+      await promptsStore.update(initialData.id, {
+        name: name.trim(),
+        template,
+        variables,
+        version,
+      });
       toast.success(`Prompt "${name.trim()}" updated successfully!`);
     } else {
-      const newPrompt = { id: mockId("pmt"), name: name.trim(), template, variables, agentId: "", version, createdAt: new Date().toISOString() };
-      usePromptsStore.setState((s) => ({ data: [newPrompt, ...s.data] }));
+      await promptsStore.create({
+        name: name.trim(),
+        template,
+        variables,
+        version,
+      } as Partial<Prompt>);
       toast.success(`Prompt "${name.trim()}" created successfully!`);
     }
     onSuccess?.();

@@ -33,9 +33,16 @@ def register_connector(connector_type: str):
     return wrapper
 
 
+CONNECTOR_ALIASES: Dict[str, str] = {
+    "postgresql": "postgres",
+}
+
+
 def build_connector(connector_type: str) -> BaseConnector:
     """Factory builder — create connector instance from registry."""
-    cls = CONNECTOR_REGISTRY.get(connector_type)
+    # Resolve aliases (e.g. "postgresql" -> "postgres")
+    resolved = CONNECTOR_ALIASES.get(connector_type, connector_type)
+    cls = CONNECTOR_REGISTRY.get(resolved)
     if not cls:
         known = ", ".join(CONNECTOR_REGISTRY.keys()) or "None registered"
         raise ValueError(

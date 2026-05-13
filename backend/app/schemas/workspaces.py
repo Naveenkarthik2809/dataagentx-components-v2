@@ -20,48 +20,37 @@ from app.schemas.base import (
 
 
 class WorkspaceCreate(SchemaBase):
-    """Schema for creating a workspace."""
+    """Schema for creating a workspace.
+
+    Only client-provided fields are accepted here. Server-managed fields
+    (plan, status, member_count, owner_id) are set by the backend.
+    """
 
     name: str
     slug: str
     description: Optional[str] = None
-    plan: str
-    status: str = "active"
-    owner_id: uuid.UUID
-    member_count: int = 0
     settings: WorkspaceSettings = WorkspaceSettings()
 
 
 class WorkspaceUpdate(SchemaBase):
-    """Schema for updating a workspace (all fields optional)."""
+    """Schema for updating a workspace (all fields optional for partial updates)."""
 
     name: Optional[str] = None
     slug: Optional[str] = None
     description: Optional[str] = None
-    plan: Optional[str] = None
-    status: Optional[str] = None
-    owner_id: Optional[uuid.UUID] = None
-    member_count: Optional[int] = None
     settings: Optional[WorkspaceSettings] = None
 
 
 class WorkspaceResponse(SchemaBase):
-    """Full workspace representation returned from API."""
+    """Workspace representation returned from API."""
 
     id: uuid.UUID
     name: str
     slug: str
     description: Optional[str] = None
-    plan: str
-    status: str
     owner_id: uuid.UUID
-    member_count: int
-    settings: WorkspaceSettings
     created_at: datetime
     updated_at: datetime
-    created_by: Optional[uuid.UUID] = None
-    updated_by: Optional[uuid.UUID] = None
-    deleted_at: Optional[datetime] = None
 
 
 # ─── User Schemas ─────────────────────────────────────────────────────────────

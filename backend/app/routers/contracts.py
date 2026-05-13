@@ -12,9 +12,10 @@ from sqlalchemy.orm import Session
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.core.pagination import PaginationParams, get_pagination
+from app.core.response import success_response
 from app.core.workspace import WorkspaceContext, get_workspace_context
 from app.models.reports import Contract
-from app.schemas.reports import ContractCreate, ContractResponse, ContractUpdate
+from app.schemas.reports import ContractCreate, ContractUpdate
 from app.services.base import GenericCRUDService
 from app.services.contracts import build_contract_service
 
@@ -23,7 +24,7 @@ service = GenericCRUDService(Contract)
 contract_service = build_contract_service()
 
 
-@router.get("", response_model=list[ContractResponse])
+@router.get("")
 async def list_contracts(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     pagination: PaginationParams = Depends(get_pagination),
@@ -31,29 +32,31 @@ async def list_contracts(
     include_deleted: bool = False,
 ):
     items, meta = service.list(db, ctx.workspace_id, pagination, include_deleted=include_deleted)
-    return items
+    return success_response(data=[item.__dict__ for item in items], meta=meta.to_dict())
 
 
-@router.get("/{id}", response_model=ContractResponse)
+@router.get("/{id}")
 async def get_contract(
     id: str,
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
-    return service.get(db, UUID(id), ctx.workspace_id)
+    item = service.get(db, UUID(id), ctx.workspace_id)
+    return success_response(data=item.__dict__)
 
 
-@router.post("", response_model=ContractResponse, status_code=201)
+@router.post("", status_code=201)
 async def create_contract(
     body: ContractCreate,
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
     data = body.model_dump(exclude_unset=True)
-    return service.create(db, ctx.workspace_id, ctx.user.user_id, data)
+    item = service.create(db, ctx.workspace_id, ctx.user.user_id, data)
+    return success_response(data=item.__dict__, status_code=201)
 
 
-@router.put("/{id}", response_model=ContractResponse)
+@router.put("/{id}")
 async def update_contract(
     id: str,
     body: ContractUpdate,
@@ -61,7 +64,8 @@ async def update_contract(
     db: Session = Depends(get_db),
 ):
     data = body.model_dump(exclude_unset=True)
-    return service.update(db, UUID(id), ctx.workspace_id, ctx.user.user_id, data)
+    item = service.update(db, UUID(id), ctx.workspace_id, ctx.user.user_id, data)
+    return success_response(data=item.__dict__)
 
 
 @router.delete("/{id}", status_code=204)
@@ -82,4 +86,5 @@ async def validate_contract(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
-    return contract_service.validate(db, UUID(id), ctx.workspace_id)
+    result = contract_service.validate(db, UUID(id), ctx.workspace_id)
+    return success_response(data=result)

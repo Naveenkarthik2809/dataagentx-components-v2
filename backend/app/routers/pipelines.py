@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
+from app.core.response import success_response
 from app.core.pagination import PaginationParams, get_pagination, paginate_query
 from app.core.workspace import WorkspaceContext, get_workspace_context
 from app.models.data import TransferRun
@@ -56,6 +57,7 @@ service = GenericCRUDService(Pipeline)
 pipeline_service = build_pipeline_service()
 
 
+@router.get("")
 def _build_execution_orchestrator() -> ExecutionOrchestrator:
     """Build an ExecutionOrchestrator with its required dependencies."""
     code_merger = CodeMergerService()
@@ -111,16 +113,17 @@ async def list_pipelines(
     return items
 
 
-@router.get("/{id}", response_model=PipelineResponse)
+@router.get("/{id}")
 async def get_pipeline(
     id: str,
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
-    return service.get(db, UUID(id), ctx.workspace_id)
+    item = service.get(db, UUID(id), ctx.workspace_id)
+    return success_response(data=PipelineResponse.model_validate(item).model_dump(mode="json"))
 
 
-@router.post("", response_model=PipelineResponse, status_code=201)
+@router.post("", status_code=201)
 async def create_pipeline(
     body: PipelineCreate,
     ctx: WorkspaceContext = Depends(get_workspace_context),
@@ -138,7 +141,7 @@ async def create_pipeline(
     return service.create(db, ctx.workspace_id, str(user.id), data)
 
 
-@router.put("/{id}", response_model=PipelineResponse)
+@router.put("/{id}")
 async def update_pipeline(
     id: str,
     body: PipelineUpdate,
@@ -146,7 +149,8 @@ async def update_pipeline(
     db: Session = Depends(get_db),
 ):
     data = body.model_dump(exclude_unset=True)
-    return service.update(db, UUID(id), ctx.workspace_id, ctx.user.user_id, data)
+    item = service.update(db, UUID(id), ctx.workspace_id, ctx.user.user_id, data)
+    return success_response(data=PipelineResponse.model_validate(item).model_dump(mode="json"))
 
 
 @router.delete("/{id}", status_code=204)
@@ -167,7 +171,8 @@ async def publish_pipeline(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
-    return pipeline_service.publish(db, UUID(id), ctx.workspace_id, ctx.user.user_id)
+    result = pipeline_service.publish(db, UUID(id), ctx.workspace_id, ctx.user.user_id)
+    return success_response(data=result)
 
 
 @router.post("/{id}/execute")

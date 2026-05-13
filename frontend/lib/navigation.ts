@@ -48,7 +48,7 @@ export const navigationItems: NavItem[] = [
     resource: "data.*",
     children: [
       { label: "Connections", href: "/data/connections", resource: "data.sources" },
-      { label: "Marketplace", href: "/data/marketplace", resource: "data.marketplace" },
+      { label: "Connectors", href: "/data/marketplace", resource: "data.marketplace" },
     ],
   },
   {

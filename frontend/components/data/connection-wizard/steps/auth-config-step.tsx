@@ -2,7 +2,8 @@
 
 import { useRef, useMemo, useEffect } from "react";
 import { useConnectionWizardStore } from "@/stores/connection-wizard-store";
-import { connectorAuthConfigs } from "@/lib/mock/generators/connection-wizard";
+import { useConnectionIntrospectionStore } from "@/stores/connection-introspection-store";
+import { useConnectorsStore } from "@/stores/connectors-store";
 import {
   DynamicFormRenderer,
   type DynamicFormRendererHandle,
@@ -17,22 +18,39 @@ export function AuthConfigStep() {
   const setAuthMethod = useConnectionWizardStore((s) => s.setAuthMethod);
   const setAuthConfig = useConnectionWizardStore((s) => s.setAuthConfig);
 
+  const connectorsData = useConnectorsStore((s) => s.data);
+
+  // Introspection store — test connection state
+  const testResult = useConnectionIntrospectionStore((s) => s.testResult);
+  const testLoading = useConnectionIntrospectionStore((s) => s.testLoading);
+  const testError = useConnectionIntrospectionStore((s) => s.testError);
+
   const formRef = useRef<DynamicFormRendererHandle>(null);
 
-  // Find the auth config for the selected connector (match by name or ID)
+  // Find the auth config from the connector's capabilities (fetched from backend)
   const authConfig = useMemo(() => {
     if (!selectedConnector) return null;
+    // Match by name or id from the connectors store data
     const name = selectedConnector.name.toLowerCase();
-    return (
-      connectorAuthConfigs.find(
-        (c) =>
-          c.connectorName.toLowerCase() === name ||
-          c.connectorId === name ||
-          name.includes(c.connectorId) ||
-          name.includes(c.connectorName.toLowerCase())
-      ) ?? null
+    const connector = connectorsData.find(
+      (c) =>
+        c.name.toLowerCase() === name ||
+        (c as unknown as { slug?: string }).slug === name ||
+        name.includes(c.name.toLowerCase())
     );
-  }, [selectedConnector]);
+    if (!connector) return null;
+    const capabilities = (connector as unknown as { capabilities?: { auth_methods?: unknown[]; load_types?: unknown[] } }).capabilities;
+    if (!capabilities || !capabilities.auth_methods || capabilities.auth_methods.length === 0) return null;
+    return {
+      connectorName: connector.name,
+      authMethods: capabilities.auth_methods as Array<{
+        id: string;
+        name: string;
+        description: string;
+        fields: Array<{ name: string; label: string; type: string; required: boolean; placeholder?: string; defaultValue?: unknown; options?: unknown[] }>;
+      }>,
+    };
+  }, [selectedConnector, connectorsData]);
 
   // Auto-select the first auth method if none is selected
   useEffect(() => {
@@ -141,6 +159,28 @@ export function AuthConfigStep() {
           defaultValues={Object.keys(storedAuthConfig).length > 0 ? storedAuthConfig : undefined}
         />
       )}
+
+      {/* Test Connection */}
+      <div className="mt-4 flex items-center gap-3">
+        <button
+          type="button"
+          onClick={() => useConnectionWizardStore.getState().testCurrentConnection()}
+          disabled={testLoading}
+          className="px-4 py-2 text-sm font-medium rounded-md border border-gray-300 hover:bg-gray-50 disabled:opacity-50"
+        >
+          {testLoading ? "Testing..." : "Test Connection"}
+        </button>
+        {testResult && (
+          <span className={testResult.success ? "text-green-600 text-sm" : "text-red-600 text-sm"}>
+            {testResult.success
+              ? `✓ Connected (${testResult.latency_ms}ms)`
+              : `✗ ${testResult.message}`}
+          </span>
+        )}
+        {testError && (
+          <span className="text-red-600 text-sm">✗ {testError}</span>
+        )}
+      </div>
     </div>
   );
 }
