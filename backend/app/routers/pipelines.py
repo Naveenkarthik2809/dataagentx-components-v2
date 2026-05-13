@@ -77,6 +77,7 @@ async def list_pipelines(
     include_deleted: bool = False,
     search: str | None = Query(None, description="Text search on pipeline name or description"),
     status: str | None = Query(None, description="Filter by pipeline status (active, paused, failed, draft)"),
+    pipeline_project_id: str | None = Query(None, description="Filter by pipeline project ID"),
     sort: str | None = Query(None, description="Sort field (name, status, environment, created_at, updated_at)"),
     order: str | None = Query(None, description="Sort order: asc or desc (default: desc)"),
 ):
@@ -84,6 +85,10 @@ async def list_pipelines(
 
     if not include_deleted:
         query = query.filter(Pipeline.deleted_at.is_(None))
+
+    # Filter by pipeline project
+    if pipeline_project_id:
+        query = query.filter(Pipeline.pipeline_project_id == pipeline_project_id)
 
     # Text search on name and description
     if search:
@@ -129,16 +134,11 @@ async def create_pipeline(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
-    from app.models.workspaces import User
-
     data = body.model_dump(exclude_unset=True)
-    # Resolve internal user ID from Keycloak external_id
-    user = db.query(User).filter(User.external_id == ctx.user.user_id).first()
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    # Inject owner_id as the internal user ID (FK to users.id)
-    data["owner_id"] = user.id
-    item = service.create(db, ctx.workspace_id, str(user.id), data)
+    # owner_id is injected from the authenticated user context
+    # (ctx.user.user_id is already resolved to the internal DB user ID by get_workspace_context)
+    data["owner_id"] = ctx.user.user_id
+    item = service.create(db, ctx.workspace_id, ctx.user.user_id, data)
     return success_response(
         data=PipelineResponse.model_validate(item).model_dump(mode="json"),
         status_code=201,

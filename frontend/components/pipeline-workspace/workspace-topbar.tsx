@@ -13,7 +13,11 @@ import { RUNTIME_CONFIGS } from "@/lib/pipeline-workspace/types";
 export function WorkspaceTopBar() {
   const router = useRouter();
 
-  // Individual selectors for minimal re-renders
+  // Project-level selectors
+  const projectName = useWorkspaceStore((s) => s.projectName);
+  const setProjectName = useWorkspaceStore((s) => s.setProjectName);
+
+  // Pipeline-level selectors
   const pipelineName = useWorkspaceStore((s) => s.pipelineName);
   const setPipelineName = useWorkspaceStore((s) => s.setPipelineName);
   const isDraft = useWorkspaceStore((s) => s.isDraft);
@@ -61,14 +65,12 @@ export function WorkspaceTopBar() {
   // Derive display label and icon from resolved runtime or fallback to RUNTIME_CONFIGS
   const runtimeLabel = useMemo(() => {
     if (resolvedRuntime) return resolvedRuntime.name;
-    // Fallback to workspace-store runtimeEnvironment for backwards compatibility
     const runtimeEnvironment = useWorkspaceStore.getState().runtimeEnvironment;
     return RUNTIME_CONFIGS[runtimeEnvironment]?.label ?? "Runtime";
   }, [resolvedRuntime]);
 
   const runtimeIcon = useMemo(() => {
     if (resolvedRuntime) {
-      // Map runtimeType to an icon
       const iconMap: Record<string, string> = {
         snowflake: "ac_unit",
         databricks: "database",
@@ -80,14 +82,26 @@ export function WorkspaceTopBar() {
     return RUNTIME_CONFIGS[runtimeEnvironment]?.icon ?? "memory";
   }, [resolvedRuntime]);
 
-  const [editing, setEditing] = useState(false);
-  const [editValue, setEditValue] = useState(pipelineName);
+  // ── Project name editing state ──────────────────────────────────────────
+  const [editingProject, setEditingProject] = useState(false);
+  const [projectEditValue, setProjectEditValue] = useState(projectName);
+  const projectInputRef = useRef<HTMLInputElement>(null);
+
+  // ── Pipeline name editing state ─────────────────────────────────────────
+  const [editingPipeline, setEditingPipeline] = useState(false);
+  const [pipelineEditValue, setPipelineEditValue] = useState(pipelineName);
+  const pipelineInputRef = useRef<HTMLInputElement>(null);
+
   const [toast, setToast] = useState<string | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+
+  // Focus inputs when editing starts
+  useEffect(() => {
+    if (editingProject && projectInputRef.current) projectInputRef.current.focus();
+  }, [editingProject]);
 
   useEffect(() => {
-    if (editing && inputRef.current) inputRef.current.focus();
-  }, [editing]);
+    if (editingPipeline && pipelineInputRef.current) pipelineInputRef.current.focus();
+  }, [editingPipeline]);
 
   // Auto-dismiss toast
   useEffect(() => {
@@ -96,16 +110,22 @@ export function WorkspaceTopBar() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const showComingSoon = useCallback(
-    (feature: string) => setToast(`${feature} — Coming soon`),
-    [],
-  );
-
-  const handleNameSubmit = () => {
-    if (editValue.trim()) {
-      setPipelineName(editValue.trim());
+  // ── Project name handlers ───────────────────────────────────────────────
+  const handleProjectNameSubmit = () => {
+    const trimmed = projectEditValue.trim();
+    if (trimmed && trimmed !== projectName) {
+      setProjectName(trimmed);
     }
-    setEditing(false);
+    setEditingProject(false);
+  };
+
+  // ── Pipeline name handlers ──────────────────────────────────────────────
+  const handlePipelineNameSubmit = () => {
+    const trimmed = pipelineEditValue.trim();
+    if (trimmed && trimmed !== pipelineName) {
+      setPipelineName(trimmed);
+    }
+    setEditingPipeline(false);
   };
 
   const selectedCount = selectedNodeIds.size;
@@ -120,6 +140,7 @@ export function WorkspaceTopBar() {
           <button
             type="button"
             onClick={() => {
+              usePipelineBuilderStore.getState().saveAllProgress();
               router.push("/pipelines/dashboard");
               usePipelineBuilderStore.getState().closePipeline();
             }}
@@ -129,23 +150,50 @@ export function WorkspaceTopBar() {
             <Icon name="arrow_back" size={18} />
           </button>
 
-          {/* Pipeline name */}
+          {/* Project name (editable) */}
+          {projectName && (
+            <div className="flex items-center gap-1 min-w-0">
+              {editingProject ? (
+                <input
+                  ref={projectInputRef}
+                  value={projectEditValue}
+                  onChange={(e) => setProjectEditValue(e.target.value)}
+                  onBlur={handleProjectNameSubmit}
+                  onKeyDown={(e) => { if (e.key === "Enter") handleProjectNameSubmit(); if (e.key === "Escape") setEditingProject(false); }}
+                  className="bg-transparent border-b-2 border-primary px-1 py-0.5 font-headline text-xs md:text-sm text-on-surface-variant outline-none w-32 md:w-48"
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => { setProjectEditValue(projectName); setEditingProject(true); }}
+                  className="group flex items-center gap-1 font-headline text-xs md:text-sm text-on-surface-variant hover:text-primary transition-colors truncate max-w-[100px] md:max-w-[180px] border-b border-dashed border-transparent hover:border-on-surface-variant"
+                  title="Click to rename project"
+                >
+                  {projectName}
+                  <Icon name="edit" size={12} className="opacity-0 group-hover:opacity-60 transition-opacity shrink-0" />
+                </button>
+              )}
+              <span className="text-on-surface-variant/40 mx-1 shrink-0">/</span>
+            </div>
+          )}
+
+          {/* Pipeline name (editable) */}
           <div className="flex items-center gap-2 min-w-0">
-            {editing ? (
+            {editingPipeline ? (
               <input
-                ref={inputRef}
-                value={editValue}
-                onChange={(e) => setEditValue(e.target.value)}
-                onBlur={handleNameSubmit}
-                onKeyDown={(e) => { if (e.key === "Enter") handleNameSubmit(); if (e.key === "Escape") setEditing(false); }}
+                ref={pipelineInputRef}
+                value={pipelineEditValue}
+                onChange={(e) => setPipelineEditValue(e.target.value)}
+                onBlur={handlePipelineNameSubmit}
+                onKeyDown={(e) => { if (e.key === "Enter") handlePipelineNameSubmit(); if (e.key === "Escape") setEditingPipeline(false); }}
                 className="bg-transparent border-b-2 border-primary px-1 py-0.5 font-headline text-sm md:text-[length:var(--text-title-md)] text-on-surface outline-none w-40 md:w-64"
               />
             ) : (
               <button
                 type="button"
-                onClick={() => { setEditValue(pipelineName); setEditing(true); }}
+                onClick={() => { setPipelineEditValue(pipelineName); setEditingPipeline(true); }}
                 className="group flex items-center gap-1.5 font-headline text-sm md:text-[length:var(--text-title-md)] text-on-surface hover:text-primary transition-colors truncate max-w-[120px] md:max-w-none border-b border-dashed border-transparent hover:border-on-surface-variant"
-                title="Click to rename"
+                title="Click to rename pipeline"
               >
                 {pipelineName}
                 <Icon name="edit" size={14} className="opacity-0 group-hover:opacity-60 transition-opacity shrink-0" />

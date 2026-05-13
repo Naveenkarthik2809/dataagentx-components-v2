@@ -231,6 +231,9 @@ function wouldCreateCycle(
 // ── Store Interface ─────────────────────────────────────────────────────────
 
 interface WorkspaceState {
+  // Project meta
+  projectName: string;
+  projectId: string | null;
   // Pipeline meta
   pipelineName: string;
   templateMode: TemplateMode;
@@ -337,6 +340,8 @@ interface WorkspaceState {
 }
 
 interface WorkspaceActions {
+  // Project meta
+  setProjectName: (name: string) => void;
   // Pipeline meta
   setPipelineName: (name: string) => void;
   setTemplateMode: (mode: TemplateMode) => void;
@@ -465,6 +470,8 @@ type WorkspaceStore = WorkspaceState & WorkspaceActions;
 
 export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   // ── Initial State ───────────────────────────────────────────────────────
+  projectName: "",
+  projectId: null,
   pipelineName: "Customer ETL Pipeline",
   templateMode: "sql",
   environment: "development",
@@ -559,28 +566,43 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
 
   // ── Actions ─────────────────────────────────────────────────────────────
 
+  setProjectName: (name) => {
+    if (!name.trim()) return;
+    set({ projectName: name });
+    // Sync project name to the backend via pipeline-projects store (debounced)
+    const { projectId } = get();
+    if (projectId) {
+      try {
+        const projectsModule = require("@/stores/pipeline-projects-store");
+        const projectsStore = projectsModule.usePipelineProjectsStore.getState();
+        projectsStore.updateProject(projectId, { name });
+      } catch { /* pipeline-projects-store not available yet */ }
+    }
+  },
+
   setPipelineName: (name) => {
+    if (!name.trim()) return;
     set({ pipelineName: name, isDraft: true });
-    // Sync name to the pipeline builder store's pipelines list
+    // Sync name ONLY to the current pipeline in the builder store (not project)
     const builderState = usePipelineBuilderStore.getState();
     const currentId = builderState.currentPipelineId;
     if (currentId) {
-      usePipelineBuilderStore.setState({
-        pipelines: builderState.pipelines.map((p) =>
+      // Update pipeline list item name in builder store
+      usePipelineBuilderStore.setState((s) => ({
+        pipelines: s.pipelines.map((p) =>
           p.id === currentId ? { ...p, name } : p
         ),
-      });
+        tabs: s.tabs.map((t) =>
+          t.pipelineId === currentId ? { ...t, label: name, isDirty: true } : t
+        ),
+      }));
+      // Debounced API call to rename pipeline on backend
+      // (uses pipelines-store directly to avoid circular workspace setState)
+      try {
+        const pipelinesModule = require("@/stores/pipelines-store");
+        pipelinesModule.usePipelinesStore.getState().update(currentId, { name });
+      } catch { /* pipelines-store not available yet */ }
     }
-    // Sync name to the file tree root folder (lazy require to avoid circular dependency)
-    try {
-      const fileSyncModule = require("@/stores/file-sync-store");
-      const fileSyncState = fileSyncModule.useFileSyncStore.getState();
-      if (fileSyncState.fileTree.name !== "") {
-        fileSyncModule.useFileSyncStore.setState({
-          fileTree: { ...fileSyncState.fileTree, name },
-        });
-      }
-    } catch { /* file-sync-store not available yet */ }
   },
   setTemplateMode: (mode) => set({ templateMode: mode }),
   setEnvironment: (env) => set({ environment: env }),

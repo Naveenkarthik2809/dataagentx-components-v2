@@ -1,10 +1,13 @@
 /**
- * Pipeline Components Store — Accumulates node component data locally
- * and batch-syncs to the backend on workspace exit.
+ * Pipeline Components Store — Per-pipeline component data with batch sync.
+ *
+ * Stores components keyed by pipelineId → nodeId, so each tab/pipeline
+ * retains its own node components independently.
  *
  * Data flow:
- *   User edits node code/config → setComponent(nodeId, data) → local accumulation
- *   User exits workspace → syncToBackend(pipelineId) → POST /pipelines/{id}/components/batch
+ *   User edits node code/config → setComponent(pipelineId, nodeId, data) → local accumulation
+ *   User switches tab → components for previous tab remain in memory
+ *   User exits workspace → saveAll() → syncs all dirty pipelines to backend
  *   User opens pipeline → loadFromBackend(pipelineId) → GET /pipelines/{id}/components
  *
  * Requirements: 4.1, 4.2
@@ -27,10 +30,15 @@ export interface ComponentData {
 }
 
 interface PipelineComponentsState {
-  /** Accumulated components keyed by node_id */
-  components: Record<string, ComponentData>;
-  /** Whether local state has unsaved changes */
-  dirty: boolean;
+  /**
+   * Per-pipeline component storage.
+   * Key: pipelineId → Record<nodeId, ComponentData>
+   */
+  componentsMap: Record<string, Record<string, ComponentData>>;
+  /** Set of pipeline IDs with unsaved changes */
+  dirtyPipelines: Set<string>;
+  /** The currently active pipeline ID (for convenience accessors) */
+  activePipelineId: string | null;
   /** Loading state for async operations */
   loading: boolean;
   /** Error message from last failed operation */
@@ -38,16 +46,30 @@ interface PipelineComponentsState {
 }
 
 interface PipelineComponentsActions {
-  /** Set or update component data for a specific node */
-  setComponent: (nodeId: string, data: Partial<ComponentData>) => void;
-  /** Remove a component by node ID */
-  removeComponent: (nodeId: string) => void;
-  /** Batch-sync all accumulated components to the backend */
+  /** Set the active pipeline (called on tab switch) */
+  setActivePipeline: (pipelineId: string | null) => void;
+  /** Get components for the active pipeline (convenience accessor) */
+  getActiveComponents: () => Record<string, ComponentData>;
+  /** Set or update component data for a specific node in a specific pipeline */
+  setComponent: (nodeId: string, data: Partial<ComponentData>, pipelineId?: string) => void;
+  /** Remove a component by node ID from the active (or specified) pipeline */
+  removeComponent: (nodeId: string, pipelineId?: string) => void;
+  /** Batch-sync components for a specific pipeline to the backend */
   syncToBackend: (pipelineId: string) => Promise<void>;
-  /** Load components from the backend and populate the store */
+  /** Save ALL dirty pipelines' components to the backend */
+  saveAll: () => Promise<void>;
+  /** Load components from the backend for a specific pipeline */
   loadFromBackend: (pipelineId: string) => Promise<void>;
+  /** Remove all components for a pipeline (e.g., on pipeline delete) */
+  removePipeline: (pipelineId: string) => void;
   /** Reset store to initial state */
   reset: () => void;
+
+  // ── Legacy compatibility (delegates to active pipeline) ──────────────────
+  /** @deprecated Use getActiveComponents() instead */
+  readonly components: Record<string, ComponentData>;
+  /** @deprecated Check dirtyPipelines.size > 0 instead */
+  readonly dirty: boolean;
 }
 
 type PipelineComponentsStore = PipelineComponentsState & PipelineComponentsActions;
@@ -55,8 +77,9 @@ type PipelineComponentsStore = PipelineComponentsState & PipelineComponentsActio
 // ─── Initial State ───────────────────────────────────────────────────────────
 
 const initialState: PipelineComponentsState = {
-  components: {},
-  dirty: false,
+  componentsMap: {},
+  dirtyPipelines: new Set(),
+  activePipelineId: null,
   loading: false,
   error: null,
 };
@@ -66,37 +89,92 @@ const initialState: PipelineComponentsState = {
 export const usePipelineComponentsStore = create<PipelineComponentsStore>((set, get) => ({
   ...initialState,
 
-  setComponent: (nodeId, data) => {
+  // ── Legacy computed properties ──────────────────────────────────────────
+  get components() {
+    const { componentsMap, activePipelineId } = get();
+    if (!activePipelineId) return {};
+    return componentsMap[activePipelineId] ?? {};
+  },
+
+  get dirty() {
+    return get().dirtyPipelines.size > 0;
+  },
+
+  // ── Actions ─────────────────────────────────────────────────────────────
+
+  setActivePipeline: (pipelineId) => {
+    set({ activePipelineId: pipelineId });
+  },
+
+  getActiveComponents: () => {
+    const { componentsMap, activePipelineId } = get();
+    if (!activePipelineId) return {};
+    return componentsMap[activePipelineId] ?? {};
+  },
+
+  setComponent: (nodeId, data, pipelineId?) => {
+    const targetId = pipelineId ?? get().activePipelineId;
+    if (!targetId) return;
+
     set((state) => {
-      const existing = state.components[nodeId];
+      const pipelineComponents = state.componentsMap[targetId] ?? {};
+      const existing = pipelineComponents[nodeId];
       const merged: ComponentData = {
         code: data.code !== undefined ? data.code : (existing?.code ?? null),
         language: data.language !== undefined ? data.language : (existing?.language ?? "sql"),
         config: data.config !== undefined ? data.config : (existing?.config ?? {}),
         nodeTimeoutMs: data.nodeTimeoutMs !== undefined ? data.nodeTimeoutMs : (existing?.nodeTimeoutMs ?? null),
       };
+
+      const newDirty = new Set(state.dirtyPipelines);
+      newDirty.add(targetId);
+
       return {
-        components: { ...state.components, [nodeId]: merged },
-        dirty: true,
+        componentsMap: {
+          ...state.componentsMap,
+          [targetId]: { ...pipelineComponents, [nodeId]: merged },
+        },
+        dirtyPipelines: newDirty,
       };
     });
   },
 
-  removeComponent: (nodeId) => {
+  removeComponent: (nodeId, pipelineId?) => {
+    const targetId = pipelineId ?? get().activePipelineId;
+    if (!targetId) return;
+
     set((state) => {
-      const { [nodeId]: _, ...rest } = state.components;
+      const pipelineComponents = state.componentsMap[targetId] ?? {};
+      const { [nodeId]: _, ...rest } = pipelineComponents;
+
+      const newDirty = new Set(state.dirtyPipelines);
+      newDirty.add(targetId);
+
       return {
-        components: rest,
-        dirty: Object.keys(rest).length > 0 || state.dirty,
+        componentsMap: {
+          ...state.componentsMap,
+          [targetId]: rest,
+        },
+        dirtyPipelines: newDirty,
       };
     });
   },
 
   syncToBackend: async (pipelineId) => {
-    const { components, dirty } = get();
+    const { componentsMap, dirtyPipelines } = get();
+    const components = componentsMap[pipelineId];
 
-    // Skip sync if nothing has changed
-    if (!dirty) return;
+    // Skip sync if this pipeline has no dirty changes
+    if (!dirtyPipelines.has(pipelineId)) return;
+    if (!components || Object.keys(components).length === 0) {
+      // Mark as clean even if empty
+      set((state) => {
+        const newDirty = new Set(state.dirtyPipelines);
+        newDirty.delete(pipelineId);
+        return { dirtyPipelines: newDirty };
+      });
+      return;
+    }
 
     set({ loading: true, error: null });
     try {
@@ -115,12 +193,40 @@ export const usePipelineComponentsStore = create<PipelineComponentsStore>((set, 
       );
 
       if (res.success) {
-        set({ dirty: false, loading: false });
+        set((state) => {
+          const newDirty = new Set(state.dirtyPipelines);
+          newDirty.delete(pipelineId);
+          return { dirtyPipelines: newDirty, loading: false };
+        });
       } else {
         set({ error: res.message, loading: false });
       }
     } catch (e) {
       set({ error: (e as Error).message, loading: false });
+    }
+  },
+
+  saveAll: async () => {
+    const { dirtyPipelines } = get();
+    if (dirtyPipelines.size === 0) return;
+
+    set({ loading: true, error: null });
+
+    const errors: string[] = [];
+
+    // Sync each dirty pipeline's components
+    for (const pipelineId of Array.from(dirtyPipelines)) {
+      try {
+        await get().syncToBackend(pipelineId);
+      } catch (e) {
+        errors.push(`${pipelineId}: ${e instanceof Error ? e.message : "Unknown error"}`);
+      }
+    }
+
+    if (errors.length > 0) {
+      set({ error: `Failed to save some pipelines: ${errors.join("; ")}`, loading: false });
+    } else {
+      set({ loading: false });
     }
   },
 
@@ -145,7 +251,13 @@ export const usePipelineComponentsStore = create<PipelineComponentsStore>((set, 
             };
           }
         }
-        set({ components, dirty: false, loading: false });
+        set((state) => ({
+          componentsMap: {
+            ...state.componentsMap,
+            [pipelineId]: components,
+          },
+          loading: false,
+        }));
       } else {
         set({ error: res.message, loading: false });
       }
@@ -154,5 +266,17 @@ export const usePipelineComponentsStore = create<PipelineComponentsStore>((set, 
     }
   },
 
-  reset: () => set(initialState),
+  removePipeline: (pipelineId) => {
+    set((state) => {
+      const { [pipelineId]: _, ...restMap } = state.componentsMap;
+      const newDirty = new Set(state.dirtyPipelines);
+      newDirty.delete(pipelineId);
+      return {
+        componentsMap: restMap,
+        dirtyPipelines: newDirty,
+      };
+    });
+  },
+
+  reset: () => set({ ...initialState, dirtyPipelines: new Set() }),
 }));

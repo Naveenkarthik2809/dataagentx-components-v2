@@ -47,14 +47,16 @@ export default function PipelineBuilderPage() {
 
   const mode = searchParams.get("mode");
 
-  // Determine effective mode: explicit query param takes priority, otherwise infer from state
+  // Determine effective mode: explicit query param takes priority
+  // If mode=canvas is set explicitly (e.g., from dashboard navigation), trust it
+  // Only infer from state when no explicit mode is provided
   const effectiveMode = mode === "canvas" || mode === "onboarding"
     ? mode
     : currentPipelineId ? "canvas" : "onboarding";
 
-  // Redirect to correct query param if not set or mismatched
+  // Only redirect if there's no explicit mode param and we need to set one
   useEffect(() => {
-    if (mode !== effectiveMode) {
+    if (!mode && effectiveMode !== mode) {
       router.replace(`/pipelines/builder?mode=${effectiveMode}`, { scroll: false });
     }
   }, [mode, effectiveMode, router]);
@@ -142,6 +144,22 @@ function PipelineWorkspacePage() {
     return () => {
       unsubscribe();
       if (timeoutId) clearTimeout(timeoutId);
+    };
+  }, []);
+
+  // Save all progress to backend when leaving the canvas (unmount or beforeunload)
+  useEffect(() => {
+    const handleBeforeUnload = () => {
+      // Fire-and-forget save on browser close/refresh
+      usePipelineBuilderStore.getState().saveAllProgress();
+    };
+
+    window.addEventListener("beforeunload", handleBeforeUnload);
+
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      // Save all progress when the workspace component unmounts (navigating away)
+      usePipelineBuilderStore.getState().saveAllProgress();
     };
   }, []);
 
