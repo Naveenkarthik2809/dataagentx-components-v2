@@ -62,7 +62,7 @@ export default function SemanticTablesPage() {
     [wizardSchemaTables, wizardSelectedSchema],
   );
 
-  // Persist selected tables to model whenever selection changes
+  // Keep local Zustand state in sync with table selection (backend save happens on NEXT)
   useEffect(() => {
     const modelId = wizardModelId;
     if (!modelId || wizardTableIds.size === 0) return;
@@ -82,19 +82,9 @@ export default function SemanticTablesPage() {
       columns: t.columns.map((c) => c.column_name),
     }));
 
-    const { data, create, setModelTables } = useSemanticModelStore.getState();
-    if (!data.find((d) => d.id === modelId)) {
-      create({
-        id: modelId,
-        name: wizardModelName,
-        description: `Semantic model with ${semanticTables.length} tables`,
-        entityCount: semanticTables.length,
-        status: "draft",
-      });
-    }
-    setModelTables(modelId, semanticTables);
+    useSemanticModelStore.getState().setModelTables(modelId, semanticTables);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wizardTableIds, wizardSchemaTables, wizardModelId, wizardModelName, selectedConnection?.name]);
+  }, [wizardTableIds, wizardSchemaTables, wizardModelId, selectedConnection?.name]);
 
   const toggleTable = useCallback(
     (id: string) => useSemanticModelStore.getState().toggleWizardTable(id),

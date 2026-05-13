@@ -127,6 +127,8 @@ export interface SemanticModelState {
   wizardMode: "new" | "edit";
   wizardModelId: string | null;
   wizardStep: number;
+  wizardStepSaving: boolean;
+  wizardStepSaveError: string | null;
   // Wizard introspection state
   wizardSchemas: string[];
   wizardSchemaTables: Record<string, WizardTableMeta[]>;
@@ -178,7 +180,8 @@ export interface SemanticModelActions {
   updateMasking: (modelId: string, maskingId: string, updates: Partial<ColumnMasking>) => void;
   removeMasking: (modelId: string, maskingId: string) => void;
   // Wizard
-  ensureWizardModel: () => void;
+  ensureWizardModel: () => Promise<void>;
+  saveCurrentStep: (step: number) => Promise<void>;
   startWizard: () => void;
   loadWizardForEdit: (model: DataModel) => void;
   resetWizard: () => void;
