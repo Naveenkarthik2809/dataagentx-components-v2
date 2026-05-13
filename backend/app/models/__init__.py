@@ -9,7 +9,7 @@ from app.models.base import Base, BaseModel, AppendOnlyBase, SoftDeleteMixin
 
 # Domain models — import to register with Base.metadata
 from app.models.workspaces import Workspace, User, WorkspaceMember  # noqa: F401
-from app.models.data import ConnectorCatalog, Project, Connection, DataEndpoint, TransferRun  # noqa: F401
+from app.models.data import ConnectorCatalog, Project, DataSource, TransferRun  # noqa: F401
 from app.models.pipelines import Pipeline  # noqa: F401
 from app.models.agents import Agent, AgentWebhookDelivery  # noqa: F401
 from app.models.tools import Tool  # noqa: F401

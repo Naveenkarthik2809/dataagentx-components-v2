@@ -14,7 +14,6 @@ export interface DataSourcesState extends BaseStoreState<Source> {
   filters: {
     status: string;
     connectorType: string;
-    owner: string;
   };
   searchQuery: string;
   sortBy: "newest" | "nameAsc" | "nameDesc" | "mostRecords";
@@ -41,7 +40,6 @@ const initialState: DataSourcesState = {
   filters: {
     status: "all",
     connectorType: "all",
-    owner: "all",
   },
   searchQuery: "",
   sortBy: "newest",
@@ -60,7 +58,7 @@ export const useDataSourcesStore = create<DataSourcesState & DataSourcesActions>
     fetch: async (params) => {
       set({ loading: true, error: null });
       try {
-        const res = await apiClient.get<Source[]>("/data-endpoints", {
+        const res = await apiClient.get<Source[]>("/data-sources", {
           direction: "source",
           ...params,
         });
@@ -73,7 +71,7 @@ export const useDataSourcesStore = create<DataSourcesState & DataSourcesActions>
     create: async (item) => {
       set({ loading: true, error: null });
       try {
-        const res = await apiClient.post<Source>("/data-endpoints", item);
+        const res = await apiClient.post<Source>("/data-sources", item);
         if (res.success)
           set((s) => ({ data: [...s.data, res.data], loading: false }));
         else set({ error: res.message, loading: false });
@@ -85,7 +83,7 @@ export const useDataSourcesStore = create<DataSourcesState & DataSourcesActions>
     update: async (id, item) => {
       set({ loading: true, error: null });
       try {
-        const res = await apiClient.put<Source>(`/data-endpoints/${id}`, item);
+        const res = await apiClient.put<Source>(`/data-sources/${id}`, item);
         if (res.success)
           set((s) => ({
             data: s.data.map((d) => (d.id === id ? { ...d, ...res.data } : d)),
@@ -100,7 +98,7 @@ export const useDataSourcesStore = create<DataSourcesState & DataSourcesActions>
     remove: async (id) => {
       set({ loading: true, error: null });
       try {
-        const res = await apiClient.delete(`/data-endpoints/${id}`);
+        const res = await apiClient.delete(`/data-sources/${id}`);
         if (res.success) {
           set((s) => ({
             data: s.data.filter((d) => d.id !== id),

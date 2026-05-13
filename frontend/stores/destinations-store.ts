@@ -65,7 +65,7 @@ export const useDestinationsStore = create<
     set({ loading: true, error: null });
     try {
       const res = await apiClient.get<Destination[]>(
-        "/data-endpoints",
+        "/data-sources",
         { direction: "destination", ...params }
       );
       set({ data: res.data ?? [], meta: res.meta ?? null, loading: false });
@@ -77,7 +77,7 @@ export const useDestinationsStore = create<
   create: async (item) => {
     set({ loading: true, error: null });
     try {
-      const res = await apiClient.post<Destination>("/data-endpoints", item);
+      const res = await apiClient.post<Destination>("/data-sources", item);
       if (res.success)
         set((s) => ({ data: [...s.data, res.data], loading: false }));
       else set({ error: res.message, loading: false });
@@ -90,7 +90,7 @@ export const useDestinationsStore = create<
     set({ loading: true, error: null });
     try {
       const res = await apiClient.put<Destination>(
-        `/data-endpoints/${id}`,
+        `/data-sources/${id}`,
         item
       );
       if (res.success)
@@ -109,7 +109,7 @@ export const useDestinationsStore = create<
   remove: async (id) => {
     set({ loading: true, error: null });
     try {
-      const res = await apiClient.delete(`/data-endpoints/${id}`);
+      const res = await apiClient.delete(`/data-sources/${id}`);
       if (res.success) {
         set((s) => ({
           data: s.data.filter((d) => d.id !== id),

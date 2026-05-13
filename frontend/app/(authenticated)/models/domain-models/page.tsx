@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { DomainModelCard } from "@/components/domain-modeler/domain-model-card";
@@ -40,6 +40,11 @@ export default function DomainModelsListingPage() {
   const [urlState, setUrlState] = useUrlState(urlSchema);
   const router = useRouter();
   const allModels = useDomainModelerStore((s) => s.data);
+  const fetchModels = useDomainModelerStore((s) => s.fetch);
+
+  useEffect(() => {
+    fetchModels();
+  }, [fetchModels]);
 
   // Draft state
   const draftActive = useModelCreationStore((s) => s.active);

@@ -77,49 +77,16 @@ export const useConnectorsStore = create<ConnectorsState & ConnectorsActions>(
       }
     },
 
-    create: async (item) => {
-      set({ loading: true, error: null });
-      try {
-        const res = await apiClient.post<Connector>("/connections", item);
-        if (res.success)
-          set((s) => ({ data: [...s.data, res.data], loading: false }));
-        else set({ error: res.message, loading: false });
-      } catch (e) {
-        set({ error: (e as Error).message, loading: false });
-      }
+    create: async () => {
+      throw new Error("Connectors are read-only. Use the data-sources store to create data sources.");
     },
 
-    update: async (id, item) => {
-      set({ loading: true, error: null });
-      try {
-        const res = await apiClient.put<Connector>(`/connections/${id}`, item);
-        if (res.success)
-          set((s) => ({
-            data: s.data.map((d) => (d.id === id ? { ...d, ...res.data } : d)),
-            loading: false,
-          }));
-        else set({ error: res.message, loading: false });
-      } catch (e) {
-        set({ error: (e as Error).message, loading: false });
-      }
+    update: async () => {
+      throw new Error("Connectors are read-only. Use the data-sources store to update data sources.");
     },
 
-    remove: async (id) => {
-      set({ loading: true, error: null });
-      try {
-        const res = await apiClient.delete(`/connections/${id}`);
-        if (res.success) {
-          set((s) => ({
-            data: s.data.filter((d) => d.id !== id),
-            selectedItem: s.selectedItem?.id === id ? null : s.selectedItem,
-            loading: false,
-          }));
-        } else {
-          set({ error: res.message, loading: false });
-        }
-      } catch (e) {
-        set({ error: (e as Error).message, loading: false });
-      }
+    remove: async () => {
+      throw new Error("Connectors are read-only. Use the data-sources store to remove data sources.");
     },
 
     setSelected: (item) => set({ selectedItem: item }),

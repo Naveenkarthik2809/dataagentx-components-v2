@@ -1,15 +1,14 @@
 """
-Data domain models — Tables 05-09.
+Data domain models — Tables 04-09.
 
+- ConnectorCatalog: Global catalog of available connector types
 - Project: Logical grouping of resources within a workspace
-- Connection: External system connection with encrypted auth config
-- DataEndpoint: Unified data source/destination linked to a connection
+- DataSource: Unified data source/destination linked to a connector catalog entry
 - TransferRun: Unified run log for syncs, pipeline runs, agent runs
 """
 
 import uuid as uuid_mod
 from datetime import datetime, timezone
-from decimal import Decimal
 from typing import Optional
 
 from sqlalchemy import (
@@ -19,7 +18,6 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
-    Numeric,
     Text,
     UniqueConstraint,
     text,
@@ -103,65 +101,27 @@ class Project(Base, BaseModel):
     )
 
 
-# ─── TABLE 06: connections ───────────────────────────────────────────────────
+# ─── TABLE 07: data_sources (combined sources + destinations) ─────────────────
 
-class Connection(Base, BaseModel):
-    """External system connection with encrypted auth config."""
-
-    __tablename__ = "connections"
-
-    name: Mapped[str] = mapped_column(Text, nullable=False)
-    connector_type: Mapped[str] = mapped_column(Text, nullable=False)
-    connector_slug: Mapped[str] = mapped_column(Text, nullable=False)
-    connector_icon_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    connector_category: Mapped[str] = mapped_column(Text, nullable=False)
-    connector_version: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    connector_capabilities: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
-    auth_method: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
-    auth_config: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))  # ENCRYPTED
-    environment: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[str] = mapped_column(Text, nullable=False)
-    load_type: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    schedule_config: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
-    last_test: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
-    column_mappings: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
-
-    __table_args__ = (
-        CheckConstraint(
-            "connector_category IN ('database','warehouse','file','streaming','saas','api')",
-            name="ck_connections_category",
-        ),
-        CheckConstraint("environment IN ('DEV', 'STAGING', 'PROD')", name="ck_connections_environment"),
-        CheckConstraint("status IN ('active', 'inactive', 'error')", name="ck_connections_status"),
-        CheckConstraint(
-            "load_type IS NULL OR load_type IN ('full_refresh', 'incremental', 'cdc')",
-            name="ck_connections_load_type",
-        ),
-        Index("idx_connections_workspace", "workspace_id", postgresql_where=text("deleted_at IS NULL")),
-        Index("idx_connections_type", "workspace_id", "connector_type", postgresql_where=text("deleted_at IS NULL")),
-    )
-
-
-# ─── TABLE 07: data_endpoints (combined sources + destinations) ───────────────
-
-class DataEndpoint(Base, BaseModel):
+class DataSource(Base, BaseModel):
     """
-    Unified data endpoint — combines data sources and destinations.
-    
+    Unified data source/destination linked to a connector catalog entry.
+
     direction='source' → ingestion endpoint (reads data from external system)
     direction='destination' → output endpoint (writes data to external system)
+    direction=NULL → direction not yet assigned
     """
 
-    __tablename__ = "data_endpoints"
+    __tablename__ = "data_sources"
 
-    connection_id: Mapped[uuid_mod.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("connections.id", ondelete="CASCADE"), nullable=False
+    connection_id: Mapped[Optional[uuid_mod.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("connector_catalog.id", ondelete="SET NULL"), nullable=True
     )
     project_id: Mapped[Optional[uuid_mod.UUID]] = mapped_column(
         UUID(as_uuid=True), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
     )
     name: Mapped[str] = mapped_column(Text, nullable=False)
-    direction: Mapped[str] = mapped_column(Text, nullable=False)  # 'source' or 'destination'
+    direction: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     type: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # destination type (e.g., warehouse, lake)
     status: Mapped[str] = mapped_column(Text, nullable=False)
     sync_mode: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # for sources
@@ -173,21 +133,25 @@ class DataEndpoint(Base, BaseModel):
     sync_config: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     write_config: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     objects: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    auth_config: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
 
     __table_args__ = (
-        CheckConstraint("direction IN ('source', 'destination')", name="ck_data_endpoints_direction"),
+        CheckConstraint(
+            "direction IS NULL OR direction IN ('source', 'destination')",
+            name="ck_data_sources_direction",
+        ),
         CheckConstraint(
             "status IN ('healthy', 'syncing', 'failed', 'paused', 'active', 'inactive', 'error')",
-            name="ck_data_endpoints_status",
+            name="ck_data_sources_status",
         ),
         CheckConstraint(
             "sync_mode IS NULL OR sync_mode IN ('full_refresh', 'incremental', 'cdc')",
-            name="ck_data_endpoints_sync_mode",
+            name="ck_data_sources_sync_mode",
         ),
-        Index("idx_data_endpoints_workspace", "workspace_id", postgresql_where=text("deleted_at IS NULL")),
-        Index("idx_data_endpoints_connection", "connection_id", postgresql_where=text("deleted_at IS NULL")),
-        Index("idx_data_endpoints_project", "project_id", postgresql_where=text("deleted_at IS NULL")),
-        Index("idx_data_endpoints_direction", "workspace_id", "direction", postgresql_where=text("deleted_at IS NULL")),
+        Index("idx_data_sources_workspace", "workspace_id", postgresql_where=text("deleted_at IS NULL")),
+        Index("idx_data_sources_connection", "connection_id", postgresql_where=text("deleted_at IS NULL")),
+        Index("idx_data_sources_project", "project_id", postgresql_where=text("deleted_at IS NULL")),
+        Index("idx_data_sources_direction", "workspace_id", "direction", postgresql_where=text("deleted_at IS NULL")),
     )
 
 

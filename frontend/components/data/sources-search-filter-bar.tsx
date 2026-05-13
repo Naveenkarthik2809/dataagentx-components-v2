@@ -1,36 +1,18 @@
 "use client";
 
+import { useMemo } from "react";
 import {
   SearchFilterBar as BaseSearchFilterBar,
   SelectFilter,
 } from "@/components/ui/search-filter";
 import { useDataSourcesStore } from "@/stores/data-sources-store";
+import { useConnectorsStore } from "@/stores/connectors-store";
 
 const STATUS_OPTIONS = [
   { label: "Healthy", value: "healthy" },
   { label: "Syncing", value: "syncing" },
   { label: "Failed", value: "failed" },
   { label: "Paused", value: "paused" },
-];
-
-const CONNECTOR_TYPE_OPTIONS = [
-  { label: "PostgreSQL", value: "PostgreSQL" },
-  { label: "MySQL", value: "MySQL" },
-  { label: "Snowflake", value: "Snowflake" },
-  { label: "BigQuery", value: "BigQuery" },
-  { label: "S3", value: "S3" },
-  { label: "Kafka", value: "Kafka" },
-  { label: "MongoDB", value: "MongoDB" },
-  { label: "Redshift", value: "Redshift" },
-  { label: "Salesforce", value: "Salesforce" },
-  { label: "HubSpot", value: "HubSpot" },
-];
-
-const OWNER_OPTIONS = [
-  { label: "alice@dataagentx.io", value: "alice@dataagentx.io" },
-  { label: "bob@dataagentx.io", value: "bob@dataagentx.io" },
-  { label: "carol@dataagentx.io", value: "carol@dataagentx.io" },
-  { label: "dave@dataagentx.io", value: "dave@dataagentx.io" },
 ];
 
 const SORT_OPTIONS = [
@@ -48,6 +30,13 @@ export function SourcesSearchFilterBar() {
   const setFilter = useDataSourcesStore((s) => s.setFilter);
   const setSortBy = useDataSourcesStore((s) => s.setSortBy);
 
+  const connectors = useConnectorsStore((s) => s.data);
+  const connectorTypeOptions = useMemo(
+    () =>
+      connectors.map((c) => ({ label: c.name, value: c.name })),
+    [connectors],
+  );
+
   return (
     <BaseSearchFilterBar
       searchValue={searchQuery}
@@ -64,14 +53,8 @@ export function SourcesSearchFilterBar() {
       <SelectFilter
         label="Connector Type"
         value={filters.connectorType === "all" ? "" : filters.connectorType}
-        options={CONNECTOR_TYPE_OPTIONS}
+        options={connectorTypeOptions}
         onChange={(v) => setFilter("connectorType", v || "all")}
-      />
-      <SelectFilter
-        label="Owner"
-        value={filters.owner === "all" ? "" : filters.owner}
-        options={OWNER_OPTIONS}
-        onChange={(v) => setFilter("owner", v || "all")}
       />
       <SelectFilter
         label="Sort By"

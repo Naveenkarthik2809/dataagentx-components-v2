@@ -99,12 +99,9 @@ from app.schemas.workspaces import (
 
 # ─── Data domain schemas ─────────────────────────────────────────────────────
 from app.schemas.data import (
-    ConnectionCreate,
-    ConnectionResponse,
-    ConnectionUpdate,
-    DataEndpointCreate,
-    DataEndpointResponse,
-    DataEndpointUpdate,
+    DataSourceCreate,
+    DataSourceResponse,
+    DataSourceUpdate,
     ProjectCreate,
     ProjectResponse,
     ProjectUpdate,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { SemanticModelListingCard } from "@/components/semantic-architect/semantic-model-listing-card";
@@ -34,6 +34,11 @@ export default function SemanticModelsListingPage() {
   const [urlState, setUrlState] = useUrlState(urlSchema);
   const router = useRouter();
   const allModels = useSemanticModelStore((s) => s.data);
+  const fetchModels = useSemanticModelStore((s) => s.fetch);
+
+  useEffect(() => {
+    fetchModels();
+  }, [fetchModels]);
 
   const filteredAndSorted = useMemo(() => {
     let result = [...allModels];
