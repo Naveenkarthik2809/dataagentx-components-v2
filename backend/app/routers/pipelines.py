@@ -57,7 +57,6 @@ service = GenericCRUDService(Pipeline)
 pipeline_service = build_pipeline_service()
 
 
-@router.get("")
 def _build_execution_orchestrator() -> ExecutionOrchestrator:
     """Build an ExecutionOrchestrator with its required dependencies."""
     code_merger = CodeMergerService()
@@ -70,7 +69,7 @@ def _build_execution_orchestrator() -> ExecutionOrchestrator:
     )
 
 
-@router.get("", response_model=list[PipelineResponse])
+@router.get("")
 async def list_pipelines(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     pagination: PaginationParams = Depends(get_pagination),
@@ -110,7 +109,8 @@ async def list_pipelines(
             query = query.order_by(sort_column.desc())
 
     items, meta = paginate_query(query, pagination, id_column=Pipeline.id)
-    return items
+    data = [PipelineResponse.model_validate(item).model_dump(mode="json") for item in items]
+    return success_response(data=data, meta=meta.to_dict())
 
 
 @router.get("/{id}")
@@ -138,7 +138,11 @@ async def create_pipeline(
         raise HTTPException(status_code=404, detail="User not found")
     # Inject owner_id as the internal user ID (FK to users.id)
     data["owner_id"] = user.id
-    return service.create(db, ctx.workspace_id, str(user.id), data)
+    item = service.create(db, ctx.workspace_id, str(user.id), data)
+    return success_response(
+        data=PipelineResponse.model_validate(item).model_dump(mode="json"),
+        status_code=201,
+    )
 
 
 @router.put("/{id}")
@@ -190,16 +194,17 @@ async def execute_pipeline(
         pipeline_timeout_ms=body.pipeline_timeout_ms,
         force=body.force,
     )
-    return await orchestrator.execute(
+    result = await orchestrator.execute(
         db=db,
         pipeline_id=UUID(id),
         workspace_id=ctx.workspace_id,
         actor_id=ctx.user.user_id,
         options=options,
     )
+    return success_response(data=result)
 
 
-@router.post("/{id}/nodes/{node_id}/execute", response_model=SingleNodeExecutionResponse)
+@router.post("/{id}/nodes/{node_id}/execute")
 async def execute_single_node(
     id: str,
     node_id: str,
@@ -296,26 +301,30 @@ async def execute_single_node(
                 # Preview is best-effort; don't fail the response
                 pass
 
-        return SingleNodeExecutionResponse(
-            status="success",
-            duration_ms=duration_ms,
-            node_id=node_id,
-            output_ref=output_ref,
-            columns=columns,
-            column_types=column_types,
-            rows=rows,
-            row_count=row_count,
+        return success_response(
+            data=SingleNodeExecutionResponse(
+                status="success",
+                duration_ms=duration_ms,
+                node_id=node_id,
+                output_ref=output_ref,
+                columns=columns,
+                column_types=column_types,
+                rows=rows,
+                row_count=row_count,
+            ).model_dump(mode="json")
         )
 
     except HTTPException:
         raise
     except Exception as e:
         duration_ms = int((_time.time() - start_time) * 1000)
-        return SingleNodeExecutionResponse(
-            status="failed",
-            duration_ms=duration_ms,
-            node_id=node_id,
-            error=str(e),
+        return success_response(
+            data=SingleNodeExecutionResponse(
+                status="failed",
+                duration_ms=duration_ms,
+                node_id=node_id,
+                error=str(e),
+            ).model_dump(mode="json")
         )
 
 
@@ -328,11 +337,12 @@ async def cancel_pipeline_run(
 ):
     """Cancel a running pipeline execution."""
     orchestrator = _build_execution_orchestrator()
-    return await orchestrator.cancel(
+    result = await orchestrator.cancel(
         db=db,
         run_id=UUID(run_id),
         workspace_id=ctx.workspace_id,
     )
+    return success_response(data=result)
 
 
 @router.post("/{id}/runs/{run_id}/retry")
@@ -344,18 +354,19 @@ async def retry_pipeline_run(
 ):
     """Retry a failed pipeline execution."""
     orchestrator = _build_execution_orchestrator()
-    return await orchestrator.retry(
+    result = await orchestrator.retry(
         db=db,
         run_id=UUID(run_id),
         workspace_id=ctx.workspace_id,
         actor_id=ctx.user.user_id,
     )
+    return success_response(data=result)
 
 
 # --- Execution History Endpoints ---
 
 
-@router.get("/{id}/runs", response_model=list[TransferRunResponse])
+@router.get("/{id}/runs")
 async def list_pipeline_runs(
     id: str,
     ctx: WorkspaceContext = Depends(get_workspace_context),
@@ -399,7 +410,8 @@ async def list_pipeline_runs(
 
     items, meta = paginate_query(query, pagination, id_column=TransferRun.id)
 
-    return items
+    data = [TransferRunResponse.model_validate(item).model_dump(mode="json") for item in items]
+    return success_response(data=data, meta=meta.to_dict())
 
 
 # --- Data Preview Endpoints ---
@@ -516,7 +528,7 @@ def _get_last_node_id(db: Session, pipeline_id: UUID, workspace_id: UUID) -> str
     return sorted_node_ids[-1]
 
 
-@router.get("/{id}/runs/{run_id}/preview", response_model=DataPreviewResponse)
+@router.get("/{id}/runs/{run_id}/preview")
 async def get_pipeline_run_preview(
     id: str,
     run_id: str,
@@ -557,7 +569,7 @@ async def get_pipeline_run_preview(
     rows = result.get("rows", [])
     truncated_rows = _truncate_string_values(rows)
 
-    return DataPreviewResponse(
+    return success_response(data=DataPreviewResponse(
         columns=result.get("columns", []),
         column_types=result.get("column_types", []),
         rows=truncated_rows,
@@ -568,10 +580,10 @@ async def get_pipeline_run_preview(
             for v in row
         ),
         node_id=last_node_id,
-    )
+    ).model_dump(mode="json"))
 
 
-@router.get("/{id}/runs/{run_id}/nodes/{node_id}/preview", response_model=DataPreviewResponse)
+@router.get("/{id}/runs/{run_id}/nodes/{node_id}/preview")
 async def get_node_preview(
     id: str,
     run_id: str,
@@ -612,7 +624,7 @@ async def get_node_preview(
     rows = result.get("rows", [])
     truncated_rows = _truncate_string_values(rows)
 
-    return DataPreviewResponse(
+    return success_response(data=DataPreviewResponse(
         columns=result.get("columns", []),
         column_types=result.get("column_types", []),
         rows=truncated_rows,
@@ -623,7 +635,7 @@ async def get_node_preview(
             for v in row
         ),
         node_id=node_id,
-    )
+    ).model_dump(mode="json"))
 
 
 
@@ -633,7 +645,7 @@ async def get_node_preview(
 logger = logging.getLogger(__name__)
 
 
-@router.get("/{id}/runs/{run_id}/metrics", response_model=ExecutionMetricsResponse)
+@router.get("/{id}/runs/{run_id}/metrics")
 async def get_execution_metrics(
     id: str,
     run_id: str,
@@ -704,13 +716,13 @@ async def get_execution_metrics(
             db.refresh(transfer_run)
 
             # Return fresh metrics
-            return _build_metrics_response(
+            return success_response(data=_build_metrics_response(
                 run_id=transfer_run.id,
                 pipeline_id=pipeline_id,
                 execution_metrics=execution_metrics,
                 cached=False,
                 stale_warning=None,
-            )
+            ).model_dump(mode="json"))
 
         except HTTPException:
             # Fall through to return cached metrics with warning
@@ -721,13 +733,13 @@ async def get_execution_metrics(
 
     # Return cached metrics (default path or fallback after failed refresh)
     execution_metrics = metrics_data.get("execution_metrics", {})
-    return _build_metrics_response(
+    return success_response(data=_build_metrics_response(
         run_id=transfer_run.id,
         pipeline_id=pipeline_id,
         execution_metrics=execution_metrics,
         cached=True,
         stale_warning=stale_warning,
-    )
+    ).model_dump(mode="json"))
 
 
 def _compute_aggregate_metrics(node_metrics_list: list[dict]) -> dict:
@@ -951,7 +963,7 @@ async def stream_pipeline_run_logs(
     )
 
 
-@router.get("/{id}/runs/{run_id}/logs", response_model=list[LogEntry])
+@router.get("/{id}/runs/{run_id}/logs")
 async def get_pipeline_run_logs(
     id: str,
     run_id: str,
@@ -991,13 +1003,14 @@ async def get_pipeline_run_logs(
             )
         )
 
-    return log_entries
+    data = [entry.model_dump(mode="json") for entry in log_entries]
+    return success_response(data=data)
 
 
 # --- Pipeline Component Endpoints ---
 
 
-@router.get("/{id}/components", response_model=list[PipelineComponentResponse])
+@router.get("/{id}/components")
 async def list_pipeline_components(
     id: str,
     ctx: WorkspaceContext = Depends(get_workspace_context),
@@ -1013,10 +1026,11 @@ async def list_pipeline_components(
         )
         .all()
     )
-    return components
+    data = [PipelineComponentResponse.model_validate(c).model_dump(mode="json") for c in components]
+    return success_response(data=data)
 
 
-@router.get("/{id}/components/{node_id}", response_model=PipelineComponentResponse)
+@router.get("/{id}/components/{node_id}")
 async def get_pipeline_component(
     id: str,
     node_id: str,
@@ -1036,10 +1050,10 @@ async def get_pipeline_component(
     )
     if not component:
         raise HTTPException(status_code=404, detail="PipelineComponent not found")
-    return component
+    return success_response(data=PipelineComponentResponse.model_validate(component).model_dump(mode="json"))
 
 
-@router.patch("/{id}/components/{node_id}", response_model=PipelineComponentResponse)
+@router.patch("/{id}/components/{node_id}")
 async def upsert_pipeline_component(
     id: str,
     node_id: str,
@@ -1068,7 +1082,7 @@ async def upsert_pipeline_component(
         existing.updated_at = datetime.now(timezone.utc)
         db.commit()
         db.refresh(existing)
-        return existing
+        return success_response(data=PipelineComponentResponse.model_validate(existing).model_dump(mode="json"))
     else:
         component = PipelineComponent(
             pipeline_id=UUID(id),
@@ -1081,10 +1095,10 @@ async def upsert_pipeline_component(
         db.add(component)
         db.commit()
         db.refresh(component)
-        return component
+        return success_response(data=PipelineComponentResponse.model_validate(component).model_dump(mode="json"))
 
 
-@router.post("/{id}/components/batch", response_model=list[PipelineComponentResponse], status_code=200)
+@router.post("/{id}/components/batch", status_code=200)
 async def batch_sync_pipeline_components(
     id: str,
     body: list[PipelineComponentBatchItem],
@@ -1141,4 +1155,5 @@ async def batch_sync_pipeline_components(
     for component in new_components:
         db.refresh(component)
 
-    return new_components
+    data = [PipelineComponentResponse.model_validate(c).model_dump(mode="json") for c in new_components]
+    return success_response(data=data)
