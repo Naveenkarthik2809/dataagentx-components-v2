@@ -14,6 +14,7 @@ export interface DataSourcesState extends BaseStoreState<Source> {
   filters: {
     status: string;
     connectorType: string;
+    owner: string;
   };
   searchQuery: string;
   sortBy: "newest" | "nameAsc" | "nameDesc" | "mostRecords";
@@ -40,6 +41,7 @@ const initialState: DataSourcesState = {
   filters: {
     status: "all",
     connectorType: "all",
+    owner: "all",
   },
   searchQuery: "",
   sortBy: "newest",
@@ -59,7 +61,6 @@ export const useDataSourcesStore = create<DataSourcesState & DataSourcesActions>
       set({ loading: true, error: null });
       try {
         const res = await apiClient.get<Source[]>("/data-sources", {
-          direction: "source",
           ...params,
         });
         set({ data: Array.isArray(res.data) ? res.data : [], meta: res.meta ?? null, loading: false });

@@ -87,6 +87,22 @@ export interface ColumnMasking {
   exemptRoles: string;
 }
 
+// ── Wizard introspection types ──────────────────────────────────────────────
+
+export interface WizardColumnMeta {
+  column_name: string;
+  data_type: string;
+  is_primary_key: boolean;
+}
+
+export interface WizardTableMeta {
+  id: string; // "${schema}.${table_name}"
+  table_name: string;
+  table_type: string;
+  schema: string;
+  columns: WizardColumnMeta[];
+}
+
 // ── Store Interface ─────────────────────────────────────────────────────────
 
 export interface SemanticModelState {
@@ -111,6 +127,12 @@ export interface SemanticModelState {
   wizardMode: "new" | "edit";
   wizardModelId: string | null;
   wizardStep: number;
+  // Wizard introspection state
+  wizardSchemas: string[];
+  wizardSchemaTables: Record<string, WizardTableMeta[]>;
+  wizardSelectedSchema: string | null;
+  wizardFetchingSchemas: boolean;
+  wizardFetchError: string | null;
 }
 
 export interface SemanticModelActions {
@@ -156,6 +178,7 @@ export interface SemanticModelActions {
   updateMasking: (modelId: string, maskingId: string, updates: Partial<ColumnMasking>) => void;
   removeMasking: (modelId: string, maskingId: string) => void;
   // Wizard
+  ensureWizardModel: () => void;
   startWizard: () => void;
   loadWizardForEdit: (model: DataModel) => void;
   resetWizard: () => void;
@@ -165,6 +188,8 @@ export interface SemanticModelActions {
   setWizardStep: (step: number) => void;
   saveWizard: () => void;
   deployWizard: () => void;
+  fetchWizardSchemas: (connectionId: string) => Promise<void>;
+  setWizardSelectedSchema: (schema: string | null) => void;
 }
 
 export type SemanticModelStore = SemanticModelState & SemanticModelActions;

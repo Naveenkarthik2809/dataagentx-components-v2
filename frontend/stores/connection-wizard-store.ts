@@ -162,7 +162,7 @@ export const useConnectionWizardStore = create<
       isOpen: true,
       editMode: true,
       editingConnectionId: connectionId,
-      currentStep: 1 as WizardStep,
+      currentStep: 2 as WizardStep,
       selectedConnector: connector,
       selectedAuthMethod: null,
       authConfig,
@@ -188,8 +188,9 @@ export const useConnectionWizardStore = create<
   },
 
   prevStep: () => {
-    const { currentStep } = get();
-    if (currentStep <= 1) return;
+    const { currentStep, editMode } = get();
+    const minStep = editMode ? 2 : 1;
+    if (currentStep <= minStep) return;
     const prev = (currentStep - 1) as WizardStep;
     set({ currentStep: prev });
   },
@@ -264,10 +265,16 @@ export const useConnectionWizardStore = create<
       const ownerId = getCurrentUserId();
 
       // Build a DataSourceCreate-compatible payload
+      // Resolve connector slug (backend registered type, e.g. "postgres") from the catalog entry
+      const connectorSlug = (
+        (state.selectedConnector as unknown as Record<string, unknown>)?.slug as string
+      ) ?? state.selectedConnector?.name?.toLowerCase() ?? null;
+
       const payload = {
         connection_id: state.selectedConnector?.id ?? null, // connector_catalog ID
         name: state.connectionName || `${state.selectedConnector?.name ?? "Unknown"} Connection`,
         owner_id: ownerId,
+        type: connectorSlug,
         auth_config: state.authConfig,
         direction: null,
         status: "active",
@@ -277,8 +284,9 @@ export const useConnectionWizardStore = create<
       const dataSourcesStore = useDataSourcesStore.getState();
 
       if (state.editMode && state.editingConnectionId) {
-        // Update existing data source
-        await dataSourcesStore.update(state.editingConnectionId, payload as unknown as Parameters<typeof dataSourcesStore.update>[1]);
+        // Omit owner_id on update — it's immutable and the FK may not resolve for the current token sub
+        const { owner_id: _omit, ...updatePayload } = payload as typeof payload & { owner_id?: string };
+        await dataSourcesStore.update(state.editingConnectionId, updatePayload as unknown as Parameters<typeof dataSourcesStore.update>[1]);
       } else {
         // Create new data source via POST /data-sources
         await dataSourcesStore.create(payload as unknown as Parameters<typeof dataSourcesStore.create>[0]);

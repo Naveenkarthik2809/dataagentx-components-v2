@@ -19,7 +19,7 @@ export default function SemanticWizardSecurityPage() {
   const data = useSemanticModelStore((s) => s.data);
   const setSelected = useSemanticModelStore((s) => s.setSelected);
   const selectedItem = useSemanticModelStore((s) => s.selectedItem);
-  const create = useSemanticModelStore((s) => s.create);
+  const ensureWizardModel = useSemanticModelStore((s) => s.ensureWizardModel);
   const modelRls = useSemanticModelStore((s) => s.modelRls);
   const modelTables = useSemanticModelStore((s) => s.modelTables);
   const addRls = useSemanticModelStore((s) => s.addRls);
@@ -32,13 +32,10 @@ export default function SemanticWizardSecurityPage() {
 
   useEffect(() => {
     if (!wizardActive || !id) return;
-    let model = data.find((m) => m.id === id);
-    if (!model) {
-      create({ id, name: wizardModelName });
-      model = useSemanticModelStore.getState().data.find((m) => m.id === id) ?? undefined;
-    }
+    ensureWizardModel();
+    const model = useSemanticModelStore.getState().data.find((m) => m.id === id);
     if (model) setSelected(model);
-  }, [id, wizardActive, wizardModelName, data, create, setSelected]);
+  }, [id, wizardActive, ensureWizardModel, setSelected]);
 
   const model = selectedItem;
   const rlsRules: RlsRule[] = modelRls[id] ?? [];
