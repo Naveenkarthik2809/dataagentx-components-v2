@@ -101,11 +101,16 @@ class RealApiClient implements ApiClient {
       // Parse the envelope response from the backend
       const envelope = await response.json();
 
+      // Handle two response formats:
+      // 1. Wrapped: { success, data, message, meta } (from success_response())
+      // 2. Direct: { id, name, ... } (from response_model= endpoints)
+      const isWrapped = "success" in envelope && "data" in envelope;
+
       return {
-        success: envelope.success ?? response.ok,
-        data: envelope.data as T,
+        success: isWrapped ? (envelope.success ?? response.ok) : response.ok,
+        data: (isWrapped ? envelope.data : envelope) as T,
         message: envelope.message ?? (response.ok ? "Success" : "Error"),
-        meta: envelope.meta as PaginationMeta | undefined,
+        meta: isWrapped ? (envelope.meta as PaginationMeta | undefined) : undefined,
       };
     } catch (err) {
       clearTimeout(timeoutId);

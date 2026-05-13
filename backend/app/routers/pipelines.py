@@ -126,10 +126,16 @@ async def create_pipeline(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
+    from app.models.workspaces import User
+
     data = body.model_dump(exclude_unset=True)
-    # Inject owner_id from authenticated user context (not accepted from request body)
-    data["owner_id"] = ctx.user.user_id
-    return service.create(db, ctx.workspace_id, ctx.user.user_id, data)
+    # Resolve internal user ID from Keycloak external_id
+    user = db.query(User).filter(User.external_id == ctx.user.user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    # Inject owner_id as the internal user ID (FK to users.id)
+    data["owner_id"] = user.id
+    return service.create(db, ctx.workspace_id, str(user.id), data)
 
 
 @router.put("/{id}", response_model=PipelineResponse)

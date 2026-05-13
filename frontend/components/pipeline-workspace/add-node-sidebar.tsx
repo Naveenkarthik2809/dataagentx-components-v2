@@ -67,7 +67,7 @@ function groupNodeTypesByCategory(nodeTypes: NodeTypeDefinition[]): NodeCategory
     if (!nt.isActive) continue;
 
     const card: NodeCardMeta = {
-      nodeType: nt.nodeType,
+      nodeType: nt.baseType,
       label: nt.label,
       description: nt.description ?? "",
       icon: nt.icon ?? "code",
