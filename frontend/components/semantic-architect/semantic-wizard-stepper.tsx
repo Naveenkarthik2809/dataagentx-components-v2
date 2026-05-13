@@ -31,6 +31,9 @@ export function SemanticWizardStepper({ currentStep }: SemanticWizardStepperProp
   const markStepComplete = useSemanticArchitectStore((s) => s.markStepComplete);
   const setArchitectStep = useSemanticArchitectStore((s) => s.setStep);
 
+  const wizardStepSaving = useSemanticModelStore((s) => s.wizardStepSaving);
+  const saveCurrentStep = useSemanticModelStore((s) => s.saveCurrentStep);
+
   const isEdit = wizardMode === "edit";
   const modeParam = isEdit ? `edit&id=${wizardModelId}` : "new";
   const isLast = currentStep === 7;
@@ -58,13 +61,21 @@ export function SemanticWizardStepper({ currentStep }: SemanticWizardStepperProp
     if (showVersionPanel) setTimeout(() => versionInputRef.current?.select(), 50);
   }, [showVersionPanel]);
 
-  const goToStep = (step: number) => {
+  const goToStep = async (step: number) => {
     if (step > currentStep) {
       markStepComplete(currentStep as 1 | 2 | 3 | 4 | 5 | 6 | 7);
+      await saveCurrentStep(currentStep);
+      // Re-read modelId after ensureWizardModel may have updated it
+      const updatedModelId = useSemanticModelStore.getState().wizardModelId;
+      const updatedModeParam = isEdit ? `edit&id=${updatedModelId}` : "new";
+      setWizardStep(step);
+      setArchitectStep(step as 1 | 2 | 3 | 4 | 5 | 6 | 7);
+      router.push(`/models/semantic/${STEPS[step - 1].path}?mode=${updatedModeParam}`);
+    } else {
+      setWizardStep(step);
+      setArchitectStep(step as 1 | 2 | 3 | 4 | 5 | 6 | 7);
+      router.push(`/models/semantic/${STEPS[step - 1].path}?mode=${modeParam}`);
     }
-    setWizardStep(step);
-    setArchitectStep(step as 1 | 2 | 3 | 4 | 5 | 6 | 7);
-    router.push(`/models/semantic/${STEPS[step - 1].path}?mode=${modeParam}`);
   };
 
   const handleConfirmDeploy = () => {
@@ -122,8 +133,11 @@ export function SemanticWizardStepper({ currentStep }: SemanticWizardStepperProp
         )}
         {!isLast ? (
           <button type="button" onClick={() => goToStep(currentStep + 1)}
-            className="px-3 py-1.5 bg-primary text-on-primary font-label font-bold text-[10px] uppercase tracking-widest shadow-brutalist flex items-center gap-1">
-            Next <Icon name="arrow_forward" size={12} />
+            disabled={wizardStepSaving}
+            className="px-3 py-1.5 bg-primary text-on-primary font-label font-bold text-[10px] uppercase tracking-widest shadow-brutalist flex items-center gap-1 disabled:opacity-60 disabled:cursor-wait">
+            {wizardStepSaving
+              ? <><Icon name="sync" size={12} className="animate-spin" /> Saving…</>
+              : <>Next <Icon name="arrow_forward" size={12} /></>}
           </button>
         ) : (
           /* Deploy button + version panel */

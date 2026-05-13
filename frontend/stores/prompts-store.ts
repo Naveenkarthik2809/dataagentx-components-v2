@@ -1,6 +1,9 @@
 /**
  * Prompts Store — Manages the Prompts list page state including
  * prompt data, filters, search, pagination, and sorting.
+ *
+ * Prompts are now standalone workspace-scoped resources with their own table.
+ * API endpoints: GET/POST /prompts, GET/PUT/DELETE /prompts/{id}
  */
 
 import { create } from "zustand";
@@ -48,7 +51,7 @@ const initialState: PromptsState = {
 // ── Store ───────────────────────────────────────────────────────────────────
 
 export const usePromptsStore = create<PromptsState & PromptsActions>(
-  (set, get) => ({
+  (set) => ({
     ...initialState,
 
     // ── BaseStoreActions ──────────────────────────────────────────────────
@@ -57,7 +60,7 @@ export const usePromptsStore = create<PromptsState & PromptsActions>(
       set({ loading: true, error: null });
       try {
         const res = await apiClient.get<Prompt[]>("/prompts", params);
-        set({ data: res.data ?? [], meta: res.meta ?? null, loading: false });
+        set({ data: Array.isArray(res.data) ? res.data : [], meta: res.meta ?? null, loading: false });
       } catch (e) {
         set({ error: (e as Error).message, loading: false });
       }
@@ -82,6 +85,7 @@ export const usePromptsStore = create<PromptsState & PromptsActions>(
         if (res.success)
           set((s) => ({
             data: s.data.map((d) => (d.id === id ? { ...d, ...res.data } : d)),
+            selectedItem: s.selectedItem?.id === id ? { ...s.selectedItem, ...res.data } : s.selectedItem,
             loading: false,
           }));
         else set({ error: res.message, loading: false });
@@ -91,12 +95,21 @@ export const usePromptsStore = create<PromptsState & PromptsActions>(
     },
 
     remove: async (id) => {
-      const { data, selectedItem } = get();
-      await apiClient.delete(`/prompts/${id}`);
-      set({
-        data: data.filter((d) => d.id !== id),
-        selectedItem: selectedItem?.id === id ? null : selectedItem,
-      });
+      set({ loading: true, error: null });
+      try {
+        const res = await apiClient.delete(`/prompts/${id}`);
+        if (res.success) {
+          set((s) => ({
+            data: s.data.filter((d) => d.id !== id),
+            selectedItem: s.selectedItem?.id === id ? null : s.selectedItem,
+            loading: false,
+          }));
+        } else {
+          set({ error: res.message, loading: false });
+        }
+      } catch (e) {
+        set({ error: (e as Error).message, loading: false });
+      }
     },
 
     setSelected: (item) => set({ selectedItem: item }),

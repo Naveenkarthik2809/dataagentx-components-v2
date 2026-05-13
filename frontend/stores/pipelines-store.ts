@@ -112,15 +112,20 @@ export const usePipelinesStore = create<PipelinesStore>((set, get) => ({
   },
 
   remove: async (id) => {
-    const { data, selectedItem } = get();
+    set({ loading: true, error: null });
     try {
-      await apiClient.delete(`/pipelines/${id}`);
-      set({
-        data: data.filter((d) => d.id !== id),
-        selectedItem: selectedItem?.id === id ? null : selectedItem,
-      });
+      const res = await apiClient.delete(`/pipelines/${id}`);
+      if (res.success) {
+        set((s) => ({
+          data: s.data.filter((d) => d.id !== id),
+          selectedItem: s.selectedItem?.id === id ? null : s.selectedItem,
+          loading: false,
+        }));
+      } else {
+        set({ error: res.message, loading: false });
+      }
     } catch (e) {
-      set({ error: (e as Error).message });
+      set({ error: (e as Error).message, loading: false });
     }
   },
 

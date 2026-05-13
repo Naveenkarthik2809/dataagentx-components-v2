@@ -4,6 +4,7 @@
  */
 
 import type { DataModel } from "@/lib/semantic-architect/types";
+import type { PaginationMeta } from "@/lib/api/types";
 
 // ── Per-model data types ────────────────────────────────────────────────────
 
@@ -86,6 +87,22 @@ export interface ColumnMasking {
   exemptRoles: string;
 }
 
+// ── Wizard introspection types ──────────────────────────────────────────────
+
+export interface WizardColumnMeta {
+  column_name: string;
+  data_type: string;
+  is_primary_key: boolean;
+}
+
+export interface WizardTableMeta {
+  id: string; // "${schema}.${table_name}"
+  table_name: string;
+  table_type: string;
+  schema: string;
+  columns: WizardColumnMeta[];
+}
+
 // ── Store Interface ─────────────────────────────────────────────────────────
 
 export interface SemanticModelState {
@@ -93,6 +110,7 @@ export interface SemanticModelState {
   selectedItem: DataModel | null;
   loading: boolean;
   error: string | null;
+  meta: PaginationMeta | null;
   // Per-model data keyed by model id
   modelTables: Record<string, SemanticTable[]>;
   modelMappings: Record<string, MappedEntity[]>;
@@ -109,14 +127,30 @@ export interface SemanticModelState {
   wizardMode: "new" | "edit";
   wizardModelId: string | null;
   wizardStep: number;
+  wizardStepSaving: boolean;
+  wizardStepSaveError: string | null;
+  // Wizard introspection state
+  wizardSchemas: string[];
+  wizardSchemaTables: Record<string, WizardTableMeta[]>;
+  wizardSelectedSchema: string | null;
+  wizardFetchingSchemas: boolean;
+  wizardFetchError: string | null;
 }
 
 export interface SemanticModelActions {
-  create: (item: Partial<DataModel>) => void;
-  update: (id: string, item: Partial<DataModel>) => void;
-  remove: (id: string) => void;
+  fetch: (params?: Record<string, unknown>) => Promise<void>;
+  create: (item: Partial<DataModel>) => Promise<void>;
+  update: (id: string, item: Partial<DataModel>) => Promise<void>;
+  remove: (id: string) => Promise<void>;
   setSelected: (item: DataModel | null) => void;
   reset: () => void;
+  // Sub-resource save actions
+  saveTables: (modelId: string) => Promise<void>;
+  saveMappings: (modelId: string) => Promise<void>;
+  saveRelations: (modelId: string) => Promise<void>;
+  saveMetrics: (modelId: string) => Promise<void>;
+  saveRules: (modelId: string) => Promise<void>;
+  saveSecurity: (modelId: string) => Promise<void>;
   // Tables
   addTablesToModel: (modelId: string, tables: SemanticTable[]) => void;
   setModelTables: (modelId: string, tables: SemanticTable[]) => void;
@@ -146,6 +180,8 @@ export interface SemanticModelActions {
   updateMasking: (modelId: string, maskingId: string, updates: Partial<ColumnMasking>) => void;
   removeMasking: (modelId: string, maskingId: string) => void;
   // Wizard
+  ensureWizardModel: () => Promise<void>;
+  saveCurrentStep: (step: number) => Promise<void>;
   startWizard: () => void;
   loadWizardForEdit: (model: DataModel) => void;
   resetWizard: () => void;
@@ -155,6 +191,8 @@ export interface SemanticModelActions {
   setWizardStep: (step: number) => void;
   saveWizard: () => void;
   deployWizard: () => void;
+  fetchWizardSchemas: (connectionId: string) => Promise<void>;
+  setWizardSelectedSchema: (schema: string | null) => void;
 }
 
 export type SemanticModelStore = SemanticModelState & SemanticModelActions;

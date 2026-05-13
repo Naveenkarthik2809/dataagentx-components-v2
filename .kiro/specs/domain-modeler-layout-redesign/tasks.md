@@ -73,8 +73,8 @@ Write property-based tests for the two correctness properties identified in the 
 
 Write example-based unit tests for key components and interactions.
 
-- [-] 8.1 Write tests for CreationStepper: 2 step indicators, correct labels, compact classes, Deploy button on step 2, Next on step 1
-- [~] 8.2 Write tests for DomainModelerSidebar: completed step indicators render with correct icons, active step highlighting, 2 wizard nav links
-- [~] 8.3 Write tests for Events & Actions page: sub-step tabs render, switching tabs updates panel content, empty initial state, event/action CRUD flow
-- [~] 8.4 Write tests for redirect pages: /events?mode=new and /actions?mode=new redirect to /events-actions?mode=new
-- [~] 8.5 Write tests for store changes: activeSubStep persistence, completedSteps tracking, updated validation logic
+- [ ] 8.1 Write tests for CreationStepper: 2 step indicators, correct labels, compact classes, Deploy button on step 2, Next on step 1
+- [ ] 8.2 Write tests for DomainModelerSidebar: completed step indicators render with correct icons, active step highlighting, 2 wizard nav links
+- [ ] 8.3 Write tests for Events & Actions page: sub-step tabs render, switching tabs updates panel content, empty initial state, event/action CRUD flow
+- [ ] 8.4 Write tests for redirect pages: /events?mode=new and /actions?mode=new redirect to /events-actions?mode=new
+- [ ] 8.5 Write tests for store changes: activeSubStep persistence, completedSteps tracking, updated validation logic

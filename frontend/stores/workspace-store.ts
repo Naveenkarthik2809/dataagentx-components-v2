@@ -57,9 +57,18 @@ interface WorkspaceState {
   activeWorkspaceId: string | null;
   loading: boolean;
   initialized: boolean;
+  selectedItem: Workspace | null;
+  error: string | null;
 }
 
 interface WorkspaceActions {
+  // Standard BaseStoreActions CRUD
+  fetch: (params?: Record<string, unknown>) => Promise<void>;
+  create: (item: Partial<Workspace>) => Promise<void>;
+  update: (id: string, item: Partial<Workspace>) => Promise<void>;
+  remove: (id: string) => Promise<void>;
+  setSelected: (item: Workspace | null) => void;
+  // Legacy actions (preserved for backward compatibility)
   fetchWorkspaces: () => Promise<void>;
   provisionWorkspace: (userName: string) => Promise<Workspace | null>;
   addWorkspace: (data: WorkspaceFormData, sourceStorage: "github" | "gitlab" | null) => Workspace;
@@ -72,6 +81,7 @@ interface WorkspaceActions {
   viewWorkspace: (workspace: Workspace) => void;
   closeView: () => void;
   setActiveWorkspace: (id: string) => void;
+  reset: () => void;
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -112,6 +122,107 @@ export const useWorkspaceSetupStore = create<WorkspaceState & WorkspaceActions>(
       activeWorkspaceId: null,
       loading: false,
       initialized: false,
+      selectedItem: null,
+      error: null,
+
+      // ── Standard BaseStoreActions CRUD ────────────────────────────────────
+
+      fetch: async (params?) => {
+        set({ loading: true, error: null });
+        try {
+          const res = await apiClient.get<Record<string, unknown>[]>("/workspaces", params);
+          if (res.success && Array.isArray(res.data)) {
+            const workspaces = res.data.map(mapApiWorkspace);
+            const currentActive = get().activeWorkspaceId;
+            const activeExists = workspaces.some((w) => w.id === currentActive);
+            set({
+              workspaces,
+              setupComplete: workspaces.length > 0,
+              activeWorkspaceId: activeExists ? currentActive : (workspaces[0]?.id ?? null),
+              initialized: true,
+              loading: false,
+            });
+          } else {
+            set({ error: res.message, loading: false });
+          }
+        } catch (e) {
+          set({ error: (e as Error).message, loading: false });
+        }
+      },
+
+      create: async (item) => {
+        set({ loading: true, error: null });
+        try {
+          const res = await apiClient.post<Record<string, unknown>>("/workspaces", item);
+          if (res.success && res.data) {
+            const workspace = mapApiWorkspace(res.data);
+            set((s) => ({
+              workspaces: [...s.workspaces, workspace],
+              setupComplete: true,
+              loading: false,
+            }));
+          } else {
+            set({ error: res.message, loading: false });
+          }
+        } catch (e) {
+          set({ error: (e as Error).message, loading: false });
+        }
+      },
+
+      update: async (id, item) => {
+        set({ loading: true, error: null });
+        try {
+          const res = await apiClient.put<Record<string, unknown>>(`/workspaces/${id}`, item);
+          if (res.success && res.data) {
+            const updated = mapApiWorkspace(res.data);
+            set((s) => ({
+              workspaces: s.workspaces.map((w) => (w.id === id ? { ...w, ...updated } : w)),
+              selectedItem: s.selectedItem?.id === id ? { ...s.selectedItem, ...updated } : s.selectedItem,
+              loading: false,
+            }));
+          } else {
+            set({ error: res.message, loading: false });
+          }
+        } catch (e) {
+          set({ error: (e as Error).message, loading: false });
+        }
+      },
+
+      remove: async (id) => {
+        set({ loading: true, error: null });
+        try {
+          const res = await apiClient.delete(`/workspaces/${id}`);
+          if (res.success) {
+            set((s) => ({
+              workspaces: s.workspaces.filter((w) => w.id !== id),
+              selectedItem: s.selectedItem?.id === id ? null : s.selectedItem,
+              activeWorkspaceId: s.activeWorkspaceId === id ? (s.workspaces.find((w) => w.id !== id)?.id ?? null) : s.activeWorkspaceId,
+              loading: false,
+            }));
+          } else {
+            set({ error: res.message, loading: false });
+          }
+        } catch (e) {
+          set({ error: (e as Error).message, loading: false });
+        }
+      },
+
+      setSelected: (item) => set({ selectedItem: item }),
+
+      reset: () => set({
+        workspaces: [],
+        setupComplete: false,
+        editingWorkspace: null,
+        showSetupForm: false,
+        viewingWorkspace: null,
+        activeWorkspaceId: null,
+        loading: false,
+        initialized: false,
+        selectedItem: null,
+        error: null,
+      }),
+
+      // ── Legacy Actions ────────────────────────────────────────────────────
 
       fetchWorkspaces: async () => {
         set({ loading: true });

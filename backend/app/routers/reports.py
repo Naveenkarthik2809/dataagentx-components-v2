@@ -12,18 +12,19 @@ from sqlalchemy.orm import Session
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.core.pagination import PaginationParams, get_pagination
+from app.core.response import success_response
 from app.core.workspace import WorkspaceContext, get_workspace_context
 from app.models.reports import Report
 from app.schemas.reports import ReportCreate, ReportResponse, ReportUpdate
 from app.services.base import GenericCRUDService
 from app.services.reports import build_report_service
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(get_current_user)])
 service = GenericCRUDService(Report)
 report_service = build_report_service()
 
 
-@router.get("", response_model=list[ReportResponse])
+@router.get("")
 async def list_reports(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     pagination: PaginationParams = Depends(get_pagination),
@@ -31,29 +32,37 @@ async def list_reports(
     include_deleted: bool = False,
 ):
     items, meta = service.list(db, ctx.workspace_id, pagination, include_deleted=include_deleted)
-    return items
+    return success_response(
+        data=[ReportResponse.model_validate(item).model_dump(mode="json") for item in items],
+        meta=meta.to_dict(),
+    )
 
 
-@router.get("/{id}", response_model=ReportResponse)
+@router.get("/{id}")
 async def get_report(
     id: str,
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
-    return service.get(db, UUID(id), ctx.workspace_id)
+    item = service.get(db, UUID(id), ctx.workspace_id)
+    return success_response(data=ReportResponse.model_validate(item).model_dump(mode="json"))
 
 
-@router.post("", response_model=ReportResponse, status_code=201)
+@router.post("", status_code=201)
 async def create_report(
     body: ReportCreate,
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
     data = body.model_dump(exclude_unset=True)
-    return service.create(db, ctx.workspace_id, ctx.user.user_id, data)
+    item = service.create(db, ctx.workspace_id, ctx.user.user_id, data)
+    return success_response(
+        data=ReportResponse.model_validate(item).model_dump(mode="json"),
+        status_code=201,
+    )
 
 
-@router.put("/{id}", response_model=ReportResponse)
+@router.put("/{id}")
 async def update_report(
     id: str,
     body: ReportUpdate,
@@ -61,7 +70,8 @@ async def update_report(
     db: Session = Depends(get_db),
 ):
     data = body.model_dump(exclude_unset=True)
-    return service.update(db, UUID(id), ctx.workspace_id, ctx.user.user_id, data)
+    item = service.update(db, UUID(id), ctx.workspace_id, ctx.user.user_id, data)
+    return success_response(data=ReportResponse.model_validate(item).model_dump(mode="json"))
 
 
 @router.delete("/{id}", status_code=204)
@@ -82,4 +92,5 @@ async def run_report(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
-    return report_service.run_report(db, UUID(id), ctx.workspace_id)
+    result = report_service.run_report(db, UUID(id), ctx.workspace_id)
+    return success_response(data=result)

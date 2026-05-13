@@ -35,9 +35,9 @@ from app.routers import (
     ai_models,
     audit_logs,
     billing,
-    connections,
+    connectors,
     contracts,
-    data_endpoints,
+    data_sources,
     domain_models,
     health,
     notifications,
@@ -45,9 +45,11 @@ from app.routers import (
     pipelines,
     policies,
     projects,
+    prompts,
     reports,
     schema_lineage,
     semantic_models,
+    tools,
     system_runtimes,
     transfer_runs,
     users,
@@ -62,13 +64,15 @@ ROUTER_REGISTRY = [
     {"router": users.router, "prefix": "/api/v1/users", "tags": ["Users"]},
     # ── Data Domain ──
     {"router": projects.router, "prefix": "/api/v1/projects", "tags": ["Projects"]},
-    {"router": connections.router, "prefix": "/api/v1/connections", "tags": ["Connections"]},
-    {"router": data_endpoints.router, "prefix": "/api/v1/data-endpoints", "tags": ["Data Endpoints"]},
+    {"router": connectors.router, "prefix": "/api/v1/connectors", "tags": ["Connectors"]},
+    {"router": data_sources.router, "prefix": "/api/v1/data-sources", "tags": ["Data Sources"]},
     {"router": transfer_runs.router, "prefix": "/api/v1/runs", "tags": ["Transfer Runs"]},
     # ── Pipeline & Agent Domain ──
     {"router": pipelines.router, "prefix": "/api/v1/pipelines", "tags": ["Pipelines"]},
     {"router": system_runtimes.router, "prefix": "/api/v1/system-runtimes", "tags": ["System Runtimes"]},
     {"router": agents.router, "prefix": "/api/v1/agents", "tags": ["Agents"]},
+    {"router": tools.router, "prefix": "/api/v1/tools", "tags": ["Tools"]},
+    {"router": prompts.router, "prefix": "/api/v1/prompts", "tags": ["Prompts"]},
     {"router": agent_webhook_deliveries.router, "prefix": "/api/v1/agent-webhook-deliveries", "tags": ["Agent Webhook Deliveries"]},
     # ── Remaining Domains ──
     {"router": ai_models.router, "prefix": "/api/v1/ai-models", "tags": ["AI Models"]},
@@ -121,9 +125,32 @@ def create_app() -> FastAPI:
     # ── Startup Event: Create tables & validate config ──
     @app.on_event("startup")
     def on_startup():
+        """Create all tables that don't yet exist (dev convenience)."""
+        from sqlalchemy import text
         """Create all tables that don't yet exist (dev convenience) and validate config."""
         from app.core.database import engine
         from app.models.base import Base
+
+        with engine.connect() as conn:
+            conn.execute(text("""
+                CREATE OR REPLACE FUNCTION gen_uuid_v7() RETURNS uuid AS $$
+                DECLARE
+                    unix_ts_ms bytea;
+                    uuid_bytes bytea;
+                BEGIN
+                    unix_ts_ms = substring(
+                        int8send(floor(extract(epoch from clock_timestamp()) * 1000)::bigint)
+                        from 3
+                    );
+                    uuid_bytes = unix_ts_ms || gen_random_bytes(10);
+                    uuid_bytes = set_byte(uuid_bytes, 6, (get_byte(uuid_bytes, 6) & 15) | 112);
+                    uuid_bytes = set_byte(uuid_bytes, 8, (get_byte(uuid_bytes, 8) & 63) | 128);
+                    RETURN encode(uuid_bytes, 'hex')::uuid;
+                END
+                $$ LANGUAGE plpgsql VOLATILE;
+            """))
+            conn.commit()
+
         Base.metadata.create_all(bind=engine)
 
         # Validate ENCRYPTION_KEY is configured

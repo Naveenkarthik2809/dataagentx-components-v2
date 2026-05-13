@@ -97,6 +97,56 @@ class BaseConnector(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    def fetch_schemas(self, config: dict[str, Any]) -> list[dict[str, Any]]:
+        """
+        Fetch all available schemas from the data source.
+
+        Returns:
+            List of schema dicts: [{"schema_name": "public"}, ...]
+        """
+        raise NotImplementedError
+
+    @abstractmethod
+    def list_tables(self, config: dict[str, Any], schema_name: str) -> list[dict[str, Any]]:
+        """
+        List all tables within a specific schema.
+
+        Args:
+            config: Connection configuration
+            schema_name: Name of the schema to list tables from
+
+        Returns:
+            List of table dicts: [{"table_name": "users", "table_type": "BASE TABLE"}, ...]
+        """
+        raise NotImplementedError
+
+    @abstractmethod
+    def get_table_metadata(self, config: dict[str, Any], schema_name: str, table_name: str) -> dict[str, Any]:
+        """
+        Get column-level metadata for a specific table.
+
+        Args:
+            config: Connection configuration
+            schema_name: Schema containing the table
+            table_name: Name of the table
+
+        Returns:
+            Dict with schema_name, table_name, and columns list.
+            Each column: {column_name, data_type, is_nullable, column_default, is_primary_key}
+        """
+        raise NotImplementedError
+
+    @abstractmethod
+    def get_full_metadata(self, config: dict[str, Any]) -> dict[str, Any]:
+        """
+        Get combined metadata dump of all schemas, tables, and columns.
+
+        Returns:
+            Dict with schemas list, each containing tables with column metadata.
+        """
+        raise NotImplementedError
+
+    @abstractmethod
     def read(
         self,
         config: dict[str, Any],

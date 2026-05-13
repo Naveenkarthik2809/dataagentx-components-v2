@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { type ColumnDef } from "@tanstack/react-table";
 import { ToolCard } from "@/components/agents/tool-card";
@@ -33,6 +33,11 @@ export default function ToolsPage() {
   const setPage = useToolsStore((s) => s.setPage);
   const setPageSize = useToolsStore((s) => s.setPageSize);
   const removeTool = useToolsStore((s) => s.remove);
+  const fetchTools = useToolsStore((s) => s.fetch);
+
+  useEffect(() => {
+    fetchTools();
+  }, [fetchTools]);
 
   const filteredSorted = useMemo(() => {
     let result = [...data];

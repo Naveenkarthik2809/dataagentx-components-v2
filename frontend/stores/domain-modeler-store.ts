@@ -8,6 +8,7 @@ import {
   type SourceTable,
 } from "@/lib/mock/generators";
 import { mockId } from "@/lib/mock/generators/helpers";
+import { apiClient } from "@/lib/api/client";
 import type { BaseStoreState, BaseStoreActions } from "./types";
 
 // ── Tab & Wizard Types ──────────────────────────────────────────────────────
@@ -44,6 +45,11 @@ interface DomainModelerUIActions {
   removeAction: (id: string) => void;
   reorderAction: (fromIndex: number, toIndex: number) => void;
   setActionSequence: (actions: EventAction[]) => void;
+
+  // Sub-resource save actions
+  saveEntities: (modelId: string) => Promise<void>;
+  saveEvents: (modelId: string) => Promise<void>;
+  saveRules: (modelId: string) => Promise<void>;
 
   // Model-level mutations
   updateModelField: (id: string, field: string, value: unknown) => void;
@@ -91,58 +97,70 @@ const initialState: BaseStoreState<DomainModel> & DomainModelerUIState = {
 export const useDomainModelerStore = create<DomainModelerStore>((set, get) => ({
   ...initialState,
 
-  // ── Base CRUD Actions (no API round-trip) ───────────────────────────────
+  // ── Base CRUD Actions (real API calls) ───────────────────────────────────
 
   fetch: async (params?) => {
-    const { data } = get();
-    const page = (params?.page as number) ?? 1;
-    const pageSize = (params?.pageSize as number) ?? data.length;
-    const totalCount = data.length;
-    const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
-
-    set({
-      meta: { totalCount, totalPages, currentPage: page, pageSize },
-    });
+    set({ loading: true, error: null });
+    try {
+      const res = await apiClient.get<DomainModel[]>("/domain-models", params);
+      set({ data: Array.isArray(res.data) ? res.data : [], meta: res.meta ?? null, loading: false });
+    } catch (e) {
+      set({ error: (e as Error).message, loading: false });
+    }
   },
 
   create: async (item) => {
-    const newModel: DomainModel = {
-      id: mockId("dm"),
-      name: "",
-      description: "",
-      industry: "healthcare",
-      version: "1.0.0",
-      icon: "domain",
-      tags: [],
-      entities: [],
-      events: [],
-      rules: [],
-      semanticModels: [],
-      versionHistory: [],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      ...item,
-    } as DomainModel;
-    set((s) => ({ data: [...s.data, newModel] }));
+    set({ loading: true, error: null });
+    try {
+      const res = await apiClient.post<DomainModel>("/domain-models", item);
+      if (res.success) {
+        set((s) => ({ data: [...s.data, res.data], loading: false }));
+      } else {
+        set({ error: res.message, loading: false });
+      }
+    } catch (e) {
+      set({ error: (e as Error).message, loading: false });
+    }
   },
 
   update: async (id, item) => {
-    set((s) => {
-      const updatedData = s.data.map((d) =>
-        d.id === id ? { ...d, ...item, updatedAt: new Date().toISOString() } : d,
-      );
-      const updatedSelected = s.selectedItem?.id === id
-        ? { ...s.selectedItem, ...item, updatedAt: new Date().toISOString() }
-        : s.selectedItem;
-      return { data: updatedData, selectedItem: updatedSelected } as Partial<DomainModelerStore>;
-    });
+    set({ loading: true, error: null });
+    try {
+      const res = await apiClient.put<DomainModel>(`/domain-models/${id}`, item);
+      if (res.success) {
+        set((s) => {
+          const updatedData = s.data.map((d) =>
+            d.id === id ? { ...d, ...res.data } : d,
+          );
+          const updatedSelected = s.selectedItem?.id === id
+            ? { ...s.selectedItem, ...res.data }
+            : s.selectedItem;
+          return { data: updatedData, selectedItem: updatedSelected, loading: false } as Partial<DomainModelerStore>;
+        });
+      } else {
+        set({ error: res.message, loading: false });
+      }
+    } catch (e) {
+      set({ error: (e as Error).message, loading: false });
+    }
   },
 
   remove: async (id) => {
-    set((s) => ({
-      data: s.data.filter((d) => d.id !== id),
-      selectedItem: s.selectedItem?.id === id ? null : s.selectedItem,
-    }));
+    set({ loading: true, error: null });
+    try {
+      const res = await apiClient.delete(`/domain-models/${id}`);
+      if (res.success) {
+        set((s) => ({
+          data: s.data.filter((d) => d.id !== id),
+          selectedItem: s.selectedItem?.id === id ? null : s.selectedItem,
+          loading: false,
+        }));
+      } else {
+        set({ error: res.message, loading: false });
+      }
+    } catch (e) {
+      set({ error: (e as Error).message, loading: false });
+    }
   },
 
   setSelected: (item) => {
@@ -154,6 +172,50 @@ export const useDomainModelerStore = create<DomainModelerStore>((set, get) => ({
   },
 
   reset: () => set({ ...initialState }),
+
+  // ── Sub-resource Save Actions ───────────────────────────────────────────
+
+  saveEntities: async (modelId: string) => {
+    set({ loading: true, error: null });
+    try {
+      const model = get().data.find((d) => d.id === modelId);
+      const entities = model?.entities ?? [];
+      const res = await apiClient.put(`/domain-models/${modelId}/entities`, entities);
+      if (!res.success) set({ error: res.message });
+    } catch (e) {
+      set({ error: (e as Error).message });
+    } finally {
+      set({ loading: false });
+    }
+  },
+
+  saveEvents: async (modelId: string) => {
+    set({ loading: true, error: null });
+    try {
+      const model = get().data.find((d) => d.id === modelId);
+      const events = model?.events ?? [];
+      const res = await apiClient.put(`/domain-models/${modelId}/events`, events);
+      if (!res.success) set({ error: res.message });
+    } catch (e) {
+      set({ error: (e as Error).message });
+    } finally {
+      set({ loading: false });
+    }
+  },
+
+  saveRules: async (modelId: string) => {
+    set({ loading: true, error: null });
+    try {
+      const model = get().data.find((d) => d.id === modelId);
+      const rules = model?.rules ?? [];
+      const res = await apiClient.put(`/domain-models/${modelId}/rules`, rules);
+      if (!res.success) set({ error: res.message });
+    } catch (e) {
+      set({ error: (e as Error).message });
+    } finally {
+      set({ loading: false });
+    }
+  },
 
   // ── UI Actions ──────────────────────────────────────────────────────────
 

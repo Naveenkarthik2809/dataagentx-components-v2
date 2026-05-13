@@ -10,15 +10,35 @@
  */
 
 import { create } from "zustand";
-import { mockId } from "@/lib/mock/generators/helpers";
 import {
-  connectorAuthConfigs,
   type SourceSchema,
-  type ConnectionRecord,
 } from "@/lib/mock/generators/connection-wizard";
 import type { Connector } from "@/lib/mock/generators/connectors";
 import { useDataSourcesStore } from "./data-sources-store";
 import { useConnectorsStore } from "./connectors-store";
+import { useConnectionIntrospectionStore } from "./connection-introspection-store";
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
+
+/**
+ * Extract the current user ID (sub claim) from the access_token cookie.
+ * Uses the same cookie-reading pattern as the API client.
+ */
+function getCurrentUserId(): string {
+  if (typeof window === "undefined") return "";
+  const match = document.cookie
+    .split("; ")
+    .find((c) => c.startsWith("access_token="));
+  if (!match) return "";
+  const token = decodeURIComponent(match.split("=")[1]);
+  if (!token) return "";
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1]));
+    return (payload.sub as string) ?? "";
+  } catch {
+    return "";
+  }
+}
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -75,6 +95,9 @@ export interface ConnectionWizardActions {
   loadSourceSchemas: () => void;
   toggleTableSelection: (tableId: string) => void;
 
+  // Introspection
+  testCurrentConnection: () => Promise<void>;
+
   // Connection name
   setConnectionName: (name: string) => void;
 
@@ -118,31 +141,34 @@ export const useConnectionWizardStore = create<
   openWizard: () => set({ isOpen: true }),
 
   openWizardForEdit: (connectionId: string) => {
-    // Find the connection in the data sources store
+    // Find the data source in the data sources store
     const dataSourcesStore = useDataSourcesStore.getState();
-    const connection = dataSourcesStore.data.find((d: { id: string }) => d.id === connectionId) as unknown as ConnectionRecord | undefined;
-    if (!connection) return;
+    const dataSource = dataSourcesStore.data.find((d: { id: string }) => d.id === connectionId);
+    if (!dataSource) return;
 
-    // Find the connector from the connectors store
+    // Find the connector from the connectors store using connection_id (connector_catalog ID)
     const allConnectors = useConnectorsStore.getState().data;
-    const connector = allConnectors.find((c: Connector) =>
-      c.name.toLowerCase() === connection.connectorType.toLowerCase()
-    ) ?? null;
+    const dsAny = dataSource as unknown as Record<string, unknown>;
+    const connectionIdValue = dsAny.connection_id as string | undefined;
+    const connector = connectionIdValue
+      ? allConnectors.find((c: Connector) => c.id === connectionIdValue) ?? null
+      : null;
 
-    // Restore wizard state from snapshot or basic fields
-    const snapshot = connection.wizardSnapshot;
+    // Restore wizard state from the data source record
+    const authConfig = (dsAny.auth_config as Record<string, unknown>) ?? {};
+    const objects = (dsAny.objects as Array<{ name?: string; id?: string }>) ?? [];
 
     set({
       isOpen: true,
       editMode: true,
       editingConnectionId: connectionId,
-      currentStep: 1 as WizardStep, // Open on step 1 for edit so user can review all steps
+      currentStep: 2 as WizardStep,
       selectedConnector: connector,
-      selectedAuthMethod: snapshot?.authMethod ?? null,
-      authConfig: snapshot?.authConfig ?? {},
+      selectedAuthMethod: null,
+      authConfig,
       sourceSchemas: [],
-      selectedTables: snapshot?.selectedTableIds ?? [],
-      connectionName: connection.name ?? "",
+      selectedTables: objects.map((o) => o.name ?? o.id ?? ""),
+      connectionName: dataSource.name ?? "",
     });
   },
 
@@ -162,8 +188,9 @@ export const useConnectionWizardStore = create<
   },
 
   prevStep: () => {
-    const { currentStep } = get();
-    if (currentStep <= 1) return;
+    const { currentStep, editMode } = get();
+    const minStep = editMode ? 2 : 1;
+    if (currentStep <= minStep) return;
     const prev = (currentStep - 1) as WizardStep;
     set({ currentStep: prev });
   },
@@ -192,7 +219,25 @@ export const useConnectionWizardStore = create<
   // ── Step 3: Schema Discovery ────────────────────────────────────────────
 
   loadSourceSchemas: () => {
+    const state = get();
+    if (!state.selectedConnector) return;
+    
+    const connectorType = state.selectedConnector.name.toLowerCase();
+    const config = state.authConfig as Record<string, unknown>;
+    
+    // Fetch schemas using the introspection store
+    useConnectionIntrospectionStore.getState().fetchSchemas(connectorType, config);
     set({ sourceSchemas: [] });
+  },
+
+  testCurrentConnection: async () => {
+    const state = get();
+    if (!state.selectedConnector) return;
+    
+    const connectorType = state.selectedConnector.name.toLowerCase();
+    const config = state.authConfig as Record<string, unknown>;
+    
+    await useConnectionIntrospectionStore.getState().testConnection(connectorType, config);
   },
 
   toggleTableSelection: (tableId: string) => {
@@ -217,46 +262,34 @@ export const useConnectionWizardStore = create<
     set({ submitting: true, submitError: null });
 
     try {
-      // Build the connection record from wizard state
-      const record: ConnectionRecord = {
-        id: state.editMode && state.editingConnectionId ? state.editingConnectionId : mockId("conn"),
+      const ownerId = getCurrentUserId();
+
+      // Build a DataSourceCreate-compatible payload
+      // Resolve connector slug (backend registered type, e.g. "postgres") from the catalog entry
+      const connectorSlug = (
+        (state.selectedConnector as unknown as Record<string, unknown>)?.slug as string
+      ) ?? state.selectedConnector?.name?.toLowerCase() ?? null;
+
+      const payload = {
+        connection_id: state.selectedConnector?.id ?? null, // connector_catalog ID
         name: state.connectionName || `${state.selectedConnector?.name ?? "Unknown"} Connection`,
-        connectorType: state.selectedConnector?.name ?? "Unknown",
-        connectorIcon: state.selectedConnector?.icon ?? "database",
-        environment: "Default",
-        mappingSummary: {
-          sourceTableCount: state.selectedTables.length,
-          targetTableCount: 0,
-          columnMappingCount: 0,
-        },
-        loadType: "Full Load",
-        status: "healthy",
-        createdAt: new Date().toISOString(),
-        owner: "Current User",
-        wizardSnapshot: {
-          connectorId: state.selectedConnector?.id ?? "",
-          connectorName: state.selectedConnector?.name ?? "",
-          connectorIcon: state.selectedConnector?.icon ?? "database",
-          authMethod: state.selectedAuthMethod ?? "",
-          authConfig: state.authConfig,
-          selectedTableIds: state.selectedTables,
-          environmentId: "",
-          environmentName: "Default",
-          targetSchema: null,
-          targetTableIds: [],
-          mappingCount: 0,
-          loadTypeName: "Full Load",
-        },
+        owner_id: ownerId,
+        type: connectorSlug,
+        auth_config: state.authConfig,
+        direction: null,
+        status: "active",
+        objects: state.selectedTables.map((tableId) => ({ name: tableId, type: "table" })),
       };
 
       const dataSourcesStore = useDataSourcesStore.getState();
 
       if (state.editMode && state.editingConnectionId) {
-        // Update existing connection
-        await dataSourcesStore.update(state.editingConnectionId, record as unknown as Parameters<typeof dataSourcesStore.update>[1]);
+        // Omit owner_id on update — it's immutable and the FK may not resolve for the current token sub
+        const { owner_id: _omit, ...updatePayload } = payload as typeof payload & { owner_id?: string };
+        await dataSourcesStore.update(state.editingConnectionId, updatePayload as unknown as Parameters<typeof dataSourcesStore.update>[1]);
       } else {
-        // Add new connection to data sources store
-        await dataSourcesStore.create(record as unknown as Parameters<typeof dataSourcesStore.create>[0]);
+        // Create new data source via POST /data-sources
+        await dataSourcesStore.create(payload as unknown as Parameters<typeof dataSourcesStore.create>[0]);
       }
 
       // Close and reset wizard on success
@@ -283,14 +316,14 @@ export const useConnectionWizardStore = create<
         // Must have auth method selected AND all required fields filled
         if (!state.selectedAuthMethod || !state.selectedConnector) return false;
         const connectorName = state.selectedConnector.name.toLowerCase();
-        const config = connectorAuthConfigs.find(
+        const connectorsData = useConnectorsStore.getState().data;
+        const connector = connectorsData.find(
           (c) =>
-            c.connectorName.toLowerCase() === connectorName ||
-            c.connectorId === connectorName ||
-            connectorName.includes(c.connectorId) ||
-            connectorName.includes(c.connectorName.toLowerCase())
+            c.name.toLowerCase() === connectorName ||
+            connectorName.includes(c.name.toLowerCase())
         );
-        const method = config?.authMethods.find((m) => m.id === state.selectedAuthMethod);
+        const capabilities = (connector as unknown as { capabilities?: { auth_methods?: Array<{ id: string; fields: Array<{ name: string; required: boolean; type: string }> }> } })?.capabilities;
+        const method = capabilities?.auth_methods?.find((m) => m.id === state.selectedAuthMethod);
         if (!method) return false;
         // Check all required fields have non-empty values in authConfig
         const requiredFields = method.fields.filter((f) => f.required && f.type !== "toggle");

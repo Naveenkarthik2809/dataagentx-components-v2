@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.core.pagination import PaginationParams, get_pagination
+from app.core.response import success_response
 from app.core.workspace import WorkspaceContext, get_workspace_context
 from app.models.data import Project
 from app.schemas.data import ProjectCreate, ProjectResponse, ProjectUpdate
@@ -21,7 +22,7 @@ router = APIRouter(dependencies=[Depends(get_current_user)])
 service = GenericCRUDService(Project)
 
 
-@router.get("", response_model=list[ProjectResponse])
+@router.get("")
 async def list_projects(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     pagination: PaginationParams = Depends(get_pagination),
@@ -29,29 +30,32 @@ async def list_projects(
     include_deleted: bool = False,
 ):
     items, meta = service.list(db, ctx.workspace_id, pagination, include_deleted=include_deleted)
-    return items
+    data = [ProjectResponse.model_validate(item).model_dump(mode="json") for item in items]
+    return success_response(data=data, meta=meta.to_dict())
 
 
-@router.get("/{id}", response_model=ProjectResponse)
+@router.get("/{id}")
 async def get_project(
     id: str,
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
-    return service.get(db, UUID(id), ctx.workspace_id)
+    item = service.get(db, UUID(id), ctx.workspace_id)
+    return success_response(data=ProjectResponse.model_validate(item).model_dump(mode="json"))
 
 
-@router.post("", response_model=ProjectResponse, status_code=201)
+@router.post("", status_code=201)
 async def create_project(
     body: ProjectCreate,
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
     data = body.model_dump(exclude_unset=True)
-    return service.create(db, ctx.workspace_id, ctx.user.user_id, data)
+    item = service.create(db, ctx.workspace_id, ctx.user.user_id, data)
+    return success_response(data=ProjectResponse.model_validate(item).model_dump(mode="json"), status_code=201)
 
 
-@router.put("/{id}", response_model=ProjectResponse)
+@router.put("/{id}")
 async def update_project(
     id: str,
     body: ProjectUpdate,
@@ -59,7 +63,8 @@ async def update_project(
     db: Session = Depends(get_db),
 ):
     data = body.model_dump(exclude_unset=True)
-    return service.update(db, UUID(id), ctx.workspace_id, ctx.user.user_id, data)
+    item = service.update(db, UUID(id), ctx.workspace_id, ctx.user.user_id, data)
+    return success_response(data=ProjectResponse.model_validate(item).model_dump(mode="json"))
 
 
 @router.delete("/{id}", status_code=204)

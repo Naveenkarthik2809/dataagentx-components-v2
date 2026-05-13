@@ -53,12 +53,21 @@ export const useAuditLogsStore = create<AuditLogsStore>((set, get) => ({
   },
 
   remove: async (id) => {
-    const { data, selectedItem } = get();
-    await apiClient.delete(`/audit-logs/${id}`);
-    set({
-      data: data.filter((d) => d.id !== id),
-      selectedItem: selectedItem?.id === id ? null : selectedItem,
-    });
+    set({ loading: true, error: null });
+    try {
+      const res = await apiClient.delete(`/audit-logs/${id}`);
+      if (res.success) {
+        set((s) => ({
+          data: s.data.filter((d) => d.id !== id),
+          selectedItem: s.selectedItem?.id === id ? null : s.selectedItem,
+          loading: false,
+        }));
+      } else {
+        set({ error: res.message, loading: false });
+      }
+    } catch (e) {
+      set({ error: (e as Error).message, loading: false });
+    }
   },
 
   setSelected: (item) => set({ selectedItem: item }),

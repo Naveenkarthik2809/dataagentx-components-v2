@@ -23,12 +23,14 @@ class AgentCreate(SchemaBase):
     model_name: str
     model_provider: str
     status: str = "active"
-    owner_id: uuid.UUID
+    owner_id: Optional[uuid.UUID] = None
     config: dict[str, Any] = {}
     stats: dict[str, Any] = {}
     prompts: list[AgentPrompt] = []
     tools: list[AgentTool] = []
     rag_contexts: list[RagContext] = []
+    tool_ids: list[str] = []
+    prompt_ids: list[str] = []
 
 
 class AgentUpdate(SchemaBase):
@@ -46,6 +48,8 @@ class AgentUpdate(SchemaBase):
     prompts: Optional[list[AgentPrompt]] = None
     tools: Optional[list[AgentTool]] = None
     rag_contexts: Optional[list[RagContext]] = None
+    tool_ids: Optional[list[str]] = None
+    prompt_ids: Optional[list[str]] = None
 
 
 class AgentResponse(SchemaBase):
@@ -65,6 +69,8 @@ class AgentResponse(SchemaBase):
     prompts: list[AgentPrompt]
     tools: list[AgentTool]
     rag_contexts: list[RagContext]
+    tool_ids: list[str] = []
+    prompt_ids: list[str] = []
     created_at: datetime
     updated_at: datetime
     created_by: Optional[uuid.UUID] = None

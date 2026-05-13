@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useToolsStore } from "@/stores/tools-store";
-import { mockId } from "@/lib/mock/generators/helpers";
 import { toast } from "sonner";
 import type { AgentTool } from "@/lib/mock/generators/agents";
 
@@ -76,29 +75,31 @@ export function NewToolForm({ onSuccess, onCancel, initialData }: NewToolFormPro
     return Object.keys(errs).length === 0;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validate()) return;
 
     if (isEdit && initialData) {
-      useToolsStore.setState((s) => ({
-        data: s.data.map((t) => t.id === initialData.id ? { ...t, name: name.trim(), type, description: description.trim(), endpoint: endpoint.trim(), auth, timeoutMs, tags: tags.length > 0 ? tags : undefined } : t),
-      }));
-      toast.success(`Tool "${name.trim()}" updated successfully!`);
-    } else {
-      const newTool = {
-        id: mockId("tool"),
+      await toolsStore.update(initialData.id, {
         name: name.trim(),
         type,
         description: description.trim(),
         endpoint: endpoint.trim(),
-        agentId: "",
-        createdAt: new Date().toISOString(),
         auth,
         timeoutMs,
         tags: tags.length > 0 ? tags : undefined,
-      };
-      useToolsStore.setState({ data: [newTool, ...toolsStore.data] });
+      });
+      toast.success(`Tool "${name.trim()}" updated successfully!`);
+    } else {
+      await toolsStore.create({
+        name: name.trim(),
+        type,
+        description: description.trim(),
+        endpoint: endpoint.trim(),
+        auth,
+        timeout_ms: timeoutMs,
+        tags: tags.length > 0 ? tags : [],
+      } as Partial<AgentTool>);
       toast.success(`Tool "${name.trim()}" created successfully!`);
     }
     onSuccess?.();
