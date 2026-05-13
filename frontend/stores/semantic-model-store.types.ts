@@ -4,6 +4,7 @@
  */
 
 import type { DataModel } from "@/lib/semantic-architect/types";
+import type { PaginationMeta } from "@/lib/api/types";
 
 // ── Per-model data types ────────────────────────────────────────────────────
 
@@ -93,6 +94,7 @@ export interface SemanticModelState {
   selectedItem: DataModel | null;
   loading: boolean;
   error: string | null;
+  meta: PaginationMeta | null;
   // Per-model data keyed by model id
   modelTables: Record<string, SemanticTable[]>;
   modelMappings: Record<string, MappedEntity[]>;
@@ -112,11 +114,19 @@ export interface SemanticModelState {
 }
 
 export interface SemanticModelActions {
-  create: (item: Partial<DataModel>) => void;
-  update: (id: string, item: Partial<DataModel>) => void;
-  remove: (id: string) => void;
+  fetch: (params?: Record<string, unknown>) => Promise<void>;
+  create: (item: Partial<DataModel>) => Promise<void>;
+  update: (id: string, item: Partial<DataModel>) => Promise<void>;
+  remove: (id: string) => Promise<void>;
   setSelected: (item: DataModel | null) => void;
   reset: () => void;
+  // Sub-resource save actions
+  saveTables: (modelId: string) => Promise<void>;
+  saveMappings: (modelId: string) => Promise<void>;
+  saveRelations: (modelId: string) => Promise<void>;
+  saveMetrics: (modelId: string) => Promise<void>;
+  saveRules: (modelId: string) => Promise<void>;
+  saveSecurity: (modelId: string) => Promise<void>;
   // Tables
   addTablesToModel: (modelId: string, tables: SemanticTable[]) => void;
   setModelTables: (modelId: string, tables: SemanticTable[]) => void;

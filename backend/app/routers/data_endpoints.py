@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.core.pagination import PaginationParams, get_pagination
+from app.core.response import success_response
 from app.core.workspace import WorkspaceContext, get_workspace_context
 from app.models.data import DataEndpoint
 from app.schemas.data import DataEndpointCreate, DataEndpointResponse, DataEndpointUpdate
@@ -23,7 +24,7 @@ router = APIRouter(dependencies=[Depends(get_current_user)])
 service = GenericCRUDService(DataEndpoint)
 
 
-@router.get("", response_model=list[DataEndpointResponse])
+@router.get("")
 async def list_data_endpoints(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     pagination: PaginationParams = Depends(get_pagination),
@@ -34,29 +35,37 @@ async def list_data_endpoints(
     items, meta = service.list(db, ctx.workspace_id, pagination, include_deleted=include_deleted)
     if direction:
         items = [i for i in items if i.direction == direction]
-    return items
+    return success_response(
+        data=[DataEndpointResponse.model_validate(i).model_dump(mode="json") for i in items],
+        meta=meta.to_dict(),
+    )
 
 
-@router.get("/{id}", response_model=DataEndpointResponse)
+@router.get("/{id}")
 async def get_data_endpoint(
     id: str,
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
-    return service.get(db, UUID(id), ctx.workspace_id)
+    item = service.get(db, UUID(id), ctx.workspace_id)
+    return success_response(data=DataEndpointResponse.model_validate(item).model_dump(mode="json"))
 
 
-@router.post("", response_model=DataEndpointResponse, status_code=201)
+@router.post("", status_code=201)
 async def create_data_endpoint(
     body: DataEndpointCreate,
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
     data = body.model_dump(exclude_unset=True)
-    return service.create(db, ctx.workspace_id, ctx.user.user_id, data)
+    item = service.create(db, ctx.workspace_id, ctx.user.user_id, data)
+    return success_response(
+        data=DataEndpointResponse.model_validate(item).model_dump(mode="json"),
+        status_code=201,
+    )
 
 
-@router.put("/{id}", response_model=DataEndpointResponse)
+@router.put("/{id}")
 async def update_data_endpoint(
     id: str,
     body: DataEndpointUpdate,
@@ -64,7 +73,8 @@ async def update_data_endpoint(
     db: Session = Depends(get_db),
 ):
     data = body.model_dump(exclude_unset=True)
-    return service.update(db, UUID(id), ctx.workspace_id, ctx.user.user_id, data)
+    item = service.update(db, UUID(id), ctx.workspace_id, ctx.user.user_id, data)
+    return success_response(data=DataEndpointResponse.model_validate(item).model_dump(mode="json"))
 
 
 @router.delete("/{id}", status_code=204)
@@ -87,7 +97,7 @@ async def sync_data_endpoint(
 ):
     """Initiate a sync for a source-type data endpoint."""
     # TODO: Implement sync service
-    return {"status": "sync_initiated", "endpoint_id": id}
+    return success_response(data={"status": "sync_initiated", "endpoint_id": id})
 
 
 @router.get("/{id}/objects")
@@ -98,4 +108,4 @@ async def get_data_endpoint_objects(
 ):
     """Get the objects (tables/schemas) for a data endpoint."""
     endpoint = service.get(db, UUID(id), ctx.workspace_id)
-    return endpoint.objects or []
+    return success_response(data=endpoint.objects or [])

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { Icon } from "@/components/ui/icon";
 import { ConnectorIcon } from "@/components/ui/connector-icon";
 import { Pagination } from "@/components/ui/pagination";
@@ -18,12 +18,6 @@ export default function MarketplacePage() {
   const setPageSize = useConnectorsStore((s) => s.setPageSize);
   const installingIds = useConnectorsStore((s) => s.installingIds);
   const installConnector = useConnectorsStore((s) => s.installConnector);
-  const fetchConnectors = useConnectorsStore((s) => s.fetch);
-
-  // Fetch connectors from backend on mount
-  useEffect(() => {
-    fetchConnectors();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Client-side filter pipeline: search → categorical filters → sort
   const filteredSorted = useMemo(() => {

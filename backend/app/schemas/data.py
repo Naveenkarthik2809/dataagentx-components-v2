@@ -22,6 +22,25 @@ from app.schemas.base import (
 )
 
 
+# ─── ConnectorCatalog Schemas ─────────────────────────────────────────────────
+
+
+class ConnectorCatalogResponse(SchemaBase):
+    """Connector catalog entry returned from API."""
+
+    id: uuid.UUID
+    slug: str
+    name: str
+    icon: str
+    category: str
+    version: str
+    status: str
+    description: str
+    capabilities: dict[str, Any]
+    created_at: datetime
+    updated_at: datetime
+
+
 # ─── Project Schemas ──────────────────────────────────────────────────────────
 
 

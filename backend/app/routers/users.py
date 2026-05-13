@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.core.pagination import PaginationParams, get_pagination
+from app.core.response import success_response
 from app.core.workspace import WorkspaceContext, get_workspace_context
 from app.models.workspaces import User
 from app.schemas.workspaces import UserCreate, UserResponse, UserUpdate
@@ -21,7 +22,7 @@ router = APIRouter(dependencies=[Depends(get_current_user)])
 service = GenericCRUDService(User)
 
 
-@router.get("", response_model=list[UserResponse])
+@router.get("")
 async def list_users(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     pagination: PaginationParams = Depends(get_pagination),
@@ -29,29 +30,35 @@ async def list_users(
     include_deleted: bool = False,
 ):
     items, meta = service.list(db, ctx.workspace_id, pagination, include_deleted=include_deleted)
-    return items
+    data = [UserResponse.model_validate(item).model_dump(mode="json") for item in items]
+    return success_response(data=data, meta=meta.to_dict())
 
 
-@router.get("/{id}", response_model=UserResponse)
+@router.get("/{id}")
 async def get_user(
     id: str,
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
-    return service.get(db, UUID(id), ctx.workspace_id)
+    item = service.get(db, UUID(id), ctx.workspace_id)
+    return success_response(data=UserResponse.model_validate(item).model_dump(mode="json"))
 
 
-@router.post("", response_model=UserResponse, status_code=201)
+@router.post("", status_code=201)
 async def create_user(
     body: UserCreate,
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
     data = body.model_dump(exclude_unset=True)
-    return service.create(db, ctx.workspace_id, ctx.user.user_id, data)
+    item = service.create(db, ctx.workspace_id, ctx.user.user_id, data)
+    return success_response(
+        data=UserResponse.model_validate(item).model_dump(mode="json"),
+        status_code=201,
+    )
 
 
-@router.put("/{id}", response_model=UserResponse)
+@router.put("/{id}")
 async def update_user(
     id: str,
     body: UserUpdate,
@@ -59,7 +66,8 @@ async def update_user(
     db: Session = Depends(get_db),
 ):
     data = body.model_dump(exclude_unset=True)
-    return service.update(db, UUID(id), ctx.workspace_id, ctx.user.user_id, data)
+    item = service.update(db, UUID(id), ctx.workspace_id, ctx.user.user_id, data)
+    return success_response(data=UserResponse.model_validate(item).model_dump(mode="json"))
 
 
 @router.delete("/{id}", status_code=204)

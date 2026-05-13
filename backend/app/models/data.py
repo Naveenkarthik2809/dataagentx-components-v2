@@ -30,6 +30,51 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.models.base import Base, BaseModel
 
 
+# ─── TABLE 04: connector_catalog ─────────────────────────────────────────────
+
+class ConnectorCatalog(Base):
+    """Global catalog of available connector types (not workspace-scoped)."""
+
+    __tablename__ = "connector_catalog"
+
+    id: Mapped[uuid_mod.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        server_default=text("gen_uuid_v7()"),
+        default=uuid_mod.uuid4,
+    )
+    slug: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    icon: Mapped[str] = mapped_column(Text, nullable=False)
+    category: Mapped[str] = mapped_column(Text, nullable=False)
+    version: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="available")
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    capabilities: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=text("now()"),
+        default=lambda: datetime.now(timezone.utc),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=text("now()"),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "category IN ('database','warehouse','file','streaming','saas','api')",
+            name="ck_connector_catalog_category",
+        ),
+        CheckConstraint(
+            "status IN ('available','installed','deprecated')",
+            name="ck_connector_catalog_status",
+        ),
+    )
+
+
 # ─── TABLE 05: projects ──────────────────────────────────────────────────────
 
 class Project(Base, BaseModel):

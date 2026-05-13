@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.core.pagination import PaginationParams, get_pagination
+from app.core.response import success_response
 from app.core.workspace import WorkspaceContext, get_workspace_context
 from app.models.operations import Operation
 from app.schemas.operations import OperationCreate, OperationResponse, OperationUpdate
@@ -21,7 +22,7 @@ router = APIRouter(dependencies=[Depends(get_current_user)])
 service = GenericCRUDService(Operation)
 
 
-@router.get("", response_model=list[OperationResponse])
+@router.get("")
 async def list_operations(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     pagination: PaginationParams = Depends(get_pagination),
@@ -29,29 +30,35 @@ async def list_operations(
     include_deleted: bool = False,
 ):
     items, meta = service.list(db, ctx.workspace_id, pagination, include_deleted=include_deleted)
-    return items
+    data = [OperationResponse.model_validate(item).model_dump(mode="json") for item in items]
+    return success_response(data=data, meta=meta.to_dict())
 
 
-@router.get("/{id}", response_model=OperationResponse)
+@router.get("/{id}")
 async def get_operation(
     id: str,
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
-    return service.get(db, UUID(id), ctx.workspace_id)
+    item = service.get(db, UUID(id), ctx.workspace_id)
+    return success_response(data=OperationResponse.model_validate(item).model_dump(mode="json"))
 
 
-@router.post("", response_model=OperationResponse, status_code=201)
+@router.post("", status_code=201)
 async def create_operation(
     body: OperationCreate,
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
     data = body.model_dump(exclude_unset=True)
-    return service.create(db, ctx.workspace_id, ctx.user.user_id, data)
+    item = service.create(db, ctx.workspace_id, ctx.user.user_id, data)
+    return success_response(
+        data=OperationResponse.model_validate(item).model_dump(mode="json"),
+        status_code=201,
+    )
 
 
-@router.put("/{id}", response_model=OperationResponse)
+@router.put("/{id}")
 async def update_operation(
     id: str,
     body: OperationUpdate,
@@ -59,7 +66,8 @@ async def update_operation(
     db: Session = Depends(get_db),
 ):
     data = body.model_dump(exclude_unset=True)
-    return service.update(db, UUID(id), ctx.workspace_id, ctx.user.user_id, data)
+    item = service.update(db, UUID(id), ctx.workspace_id, ctx.user.user_id, data)
+    return success_response(data=OperationResponse.model_validate(item).model_dump(mode="json"))
 
 
 @router.delete("/{id}", status_code=204)
@@ -74,7 +82,7 @@ async def delete_operation(
 # ─── Alert Actions ────────────────────────────────────────────────────────────
 
 
-@router.put("/alerts/{alert_id}/acknowledge", response_model=OperationResponse)
+@router.put("/alerts/{alert_id}/acknowledge")
 async def acknowledge_alert(
     alert_id: str,
     ctx: WorkspaceContext = Depends(get_workspace_context),
@@ -104,12 +112,14 @@ async def acknowledge_alert(
                 op.updated_by = ctx.user.user_id
                 db.commit()
                 db.refresh(op)
-                return op
+                return success_response(
+                    data=OperationResponse.model_validate(op).model_dump(mode="json")
+                )
 
     raise HTTPException(status_code=404, detail="Resource not found")
 
 
-@router.put("/alerts/{alert_id}/resolve", response_model=OperationResponse)
+@router.put("/alerts/{alert_id}/resolve")
 async def resolve_alert(
     alert_id: str,
     ctx: WorkspaceContext = Depends(get_workspace_context),
@@ -138,6 +148,8 @@ async def resolve_alert(
                 op.updated_by = ctx.user.user_id
                 db.commit()
                 db.refresh(op)
-                return op
+                return success_response(
+                    data=OperationResponse.model_validate(op).model_dump(mode="json")
+                )
 
     raise HTTPException(status_code=404, detail="Resource not found")

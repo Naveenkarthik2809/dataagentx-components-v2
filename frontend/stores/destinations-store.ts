@@ -65,8 +65,8 @@ export const useDestinationsStore = create<
     set({ loading: true, error: null });
     try {
       const res = await apiClient.get<Destination[]>(
-        "/destinations",
-        params
+        "/data-endpoints",
+        { direction: "destination", ...params }
       );
       set({ data: res.data ?? [], meta: res.meta ?? null, loading: false });
     } catch (e) {
@@ -77,7 +77,7 @@ export const useDestinationsStore = create<
   create: async (item) => {
     set({ loading: true, error: null });
     try {
-      const res = await apiClient.post<Destination>("/destinations", item);
+      const res = await apiClient.post<Destination>("/data-endpoints", item);
       if (res.success)
         set((s) => ({ data: [...s.data, res.data], loading: false }));
       else set({ error: res.message, loading: false });
@@ -90,7 +90,7 @@ export const useDestinationsStore = create<
     set({ loading: true, error: null });
     try {
       const res = await apiClient.put<Destination>(
-        `/destinations/${id}`,
+        `/data-endpoints/${id}`,
         item
       );
       if (res.success)
@@ -107,12 +107,21 @@ export const useDestinationsStore = create<
   },
 
   remove: async (id) => {
-    const { data, selectedItem } = get();
-    await apiClient.delete(`/destinations/${id}`);
-    set({
-      data: data.filter((d) => d.id !== id),
-      selectedItem: selectedItem?.id === id ? null : selectedItem,
-    });
+    set({ loading: true, error: null });
+    try {
+      const res = await apiClient.delete(`/data-endpoints/${id}`);
+      if (res.success) {
+        set((s) => ({
+          data: s.data.filter((d) => d.id !== id),
+          selectedItem: s.selectedItem?.id === id ? null : s.selectedItem,
+          loading: false,
+        }));
+      } else {
+        set({ error: res.message, loading: false });
+      }
+    } catch (e) {
+      set({ error: (e as Error).message, loading: false });
+    }
   },
 
   setSelected: (item) => set({ selectedItem: item }),
