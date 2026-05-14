@@ -12,19 +12,18 @@ import {
   type CreationEvent,
 } from "@/stores/model-creation-store";
 import { useSemanticModelStore } from "@/stores/semantic-model-store";
-import { getSemanticModelTables } from "@/lib/mock/semantic-model-tables";
+import { apiClient } from "@/lib/api/client";
 import { toast } from "sonner";
 import {
   classificationOptions,
   operatorOptions,
-  valueOptions,
   actionLibrary,
   ruleOperatorOptions,
 } from "@/lib/domain-modeler/constants";
 
 // ── EventEditor ──────────────────────────────────────────────────────────────
 
-function EventEditor({ event }: { event: CreationEvent }) {
+function EventEditor({ event, fieldsByEntity, onSave, saving }: { event: CreationEvent; fieldsByEntity: Record<string, string[]>; onSave: () => void; saving: boolean }) {
   const updateEvent = useModelCreationStore((s) => s.updateEvent);
   const addTrigger = useModelCreationStore((s) => s.addTriggerToEvent);
   const updateTrigger = useModelCreationStore((s) => s.updateTrigger);
@@ -179,10 +178,9 @@ function EventEditor({ event }: { event: CreationEvent }) {
                           className="w-full bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary py-1.5 px-2 font-body text-on-surface text-sm outline-none"
                         >
                           <option value="">Field…</option>
-                          <option value="encounter_type">encounter_type</option>
-                          <option value="patient_status">patient_status</option>
-                          <option value="claim_status">claim_status</option>
-                          <option value="encounter">encounter</option>
+                          {(fieldsByEntity[row.entity] ?? []).map((f) => (
+                            <option key={f} value={f}>{f}</option>
+                          ))}
                         </select>
                         <select
                           value={row.operator}
@@ -193,16 +191,13 @@ function EventEditor({ event }: { event: CreationEvent }) {
                             <option key={op} value={op}>{op}</option>
                           ))}
                         </select>
-                        <select
+                        <input
+                          type="text"
                           value={row.value}
                           onChange={(e) => updateTrigger(event.id, row.id, "value", e.target.value)}
+                          placeholder="Value…"
                           className="w-full bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary py-1.5 px-2 font-body text-on-surface text-sm outline-none"
-                        >
-                          <option value="">Value…</option>
-                          {valueOptions.map((v) => (
-                            <option key={v} value={v}>{v}</option>
-                          ))}
-                        </select>
+                        />
                       </div>
                       <button
                         type="button"
@@ -332,10 +327,9 @@ function EventEditor({ event }: { event: CreationEvent }) {
                           <select value={cond.field} onChange={(e) => updateRuleCondition(action.id, cond.id, "field", e.target.value)}
                             className="flex-1 min-w-0 bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary py-1.5 px-2 font-body text-sm outline-none">
                             <option value="">Field…</option>
-                            <option value="encounter_type">encounter_type</option>
-                            <option value="patient_status">patient_status</option>
-                            <option value="claim_status">claim_status</option>
-                            <option value="context.tier">context.tier</option>
+                            {Object.values(fieldsByEntity).flat().filter((f, i, arr) => arr.indexOf(f) === i).map((f) => (
+                              <option key={f} value={f}>{f}</option>
+                            ))}
                           </select>
                           <select value={cond.operator} onChange={(e) => updateRuleCondition(action.id, cond.id, "operator", e.target.value)}
                             className="flex-1 min-w-0 bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary py-1.5 px-2 font-body text-sm outline-none">
@@ -417,6 +411,19 @@ function EventEditor({ event }: { event: CreationEvent }) {
           )}
         </div>
       </div>
+
+      {/* Save button at the bottom of the form */}
+      <div className="flex justify-end px-6 py-4 border-t border-outline-variant/15">
+        <button
+          type="button"
+          onClick={onSave}
+          disabled={saving}
+          className="px-6 py-2.5 bg-primary text-on-primary font-label font-bold text-[10px] uppercase tracking-widest shadow-[3px_3px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-0.5 hover:translate-y-0.5 transition-all flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          <Icon name={saving ? "sync" : "save"} size={14} className={saving ? "animate-spin" : ""} />
+          {saving ? "Saving…" : "Save"}
+        </button>
+      </div>
     </div>
   );
 }
@@ -467,11 +474,47 @@ export default function EntitiesPage() {
     () => deployedSemanticModels.find((m) => m.id === selectedSemanticModelId) ?? null,
     [deployedSemanticModels, selectedSemanticModelId],
   );
-  const semanticModelTables = useMemo(
-    () => (selectedSemanticModel ? getSemanticModelTables(selectedSemanticModel.name) : []),
-    [selectedSemanticModel],
-  );
-  const semanticTablesLocked = !!selectedSemanticModel;
+
+  // Fetch real tables from the backend when a semantic model is selected
+  const [semanticModelTables, setSemanticModelTables] = useState<
+    { id: string; schema: string; name: string; columns: number; columnNames: string[] }[]
+  >([]);
+  const [loadingTables, setLoadingTables] = useState(false);
+
+  useEffect(() => {
+    if (!selectedSemanticModel) {
+      setSemanticModelTables([]);
+      return;
+    }
+    let cancelled = false;
+    setLoadingTables(true);
+    apiClient
+      .get<{ tables?: { name: string; schema_name?: string; columns?: { name: string }[] }[] }>(
+        `/semantic-models/${selectedSemanticModel.id}`,
+      )
+      .then((res) => {
+        if (cancelled) return;
+        const raw = (res.data as Record<string, unknown>)?.tables;
+        const tables = Array.isArray(raw) ? raw : [];
+        setSemanticModelTables(
+          tables.map((t: { name: string; schema_name?: string; columns?: { name: string }[] }, idx: number) => ({
+            id: `sm-table-${selectedSemanticModel.id}-${idx}`,
+            schema: t.schema_name ?? "public",
+            name: t.name,
+            columns: Array.isArray(t.columns) ? t.columns.length : 0,
+            columnNames: Array.isArray(t.columns) ? t.columns.map((c: { name: string }) => c.name) : [],
+          })),
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setSemanticModelTables([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingTables(false);
+      });
+    return () => { cancelled = true; };
+  }, [selectedSemanticModel]);
+
   const filteredSemanticTables = useMemo(() => {
     if (!tableSearch) return semanticModelTables;
     const q = tableSearch.toLowerCase();
@@ -483,7 +526,7 @@ export default function EntitiesPage() {
   const selectedTableKey = useMemo(() => Array.from(selectedTableIds).sort().join(","), [selectedTableIds]);
 
   useEffect(() => {
-    if (!selectedSemanticModel) return;
+    if (!selectedSemanticModel || semanticModelTables.length === 0) return;
     const semanticTableIds = semanticModelTables.map((t) => t.id).sort();
     const semanticTableKey = semanticTableIds.join(",");
     if (semanticTableKey === selectedTableKey) return;
@@ -501,6 +544,15 @@ export default function EntitiesPage() {
     setSelectedTableIds,
     setSelectedTableNames,
   ]);
+
+  // Create the domain model in the backend when a semantic model is selected (draft with empty events/rules)
+  const backendId = useModelCreationStore((s) => s.backendId);
+  const createInBackend = useModelCreationStore((s) => s.createInBackend);
+  useEffect(() => {
+    if (!selectedSemanticModel || !isWizardMode) return;
+    if (backendId) return; // Already created
+    createInBackend();
+  }, [selectedSemanticModel, isWizardMode, backendId, createInBackend]);
 
   const toggleTable = useCallback(
     (id: string) => {
@@ -531,6 +583,15 @@ export default function EntitiesPage() {
     [events, selectedEventId],
   );
 
+  // Build fieldsByEntity map from real table data (table name → column names)
+  const fieldsByEntity = useMemo(() => {
+    const map: Record<string, string[]> = {};
+    for (const table of semanticModelTables) {
+      map[table.name] = table.columnNames;
+    }
+    return map;
+  }, [semanticModelTables]);
+
   // Deploy state
   const mode = useModelCreationStore((s) => s.mode);
   const modelId = useModelCreationStore((s) => s.modelId);
@@ -538,6 +599,11 @@ export default function EntitiesPage() {
   const reset = useModelCreationStore((s) => s.reset);
   const setDeployVersion = useModelCreationStore((s) => s.setDeployVersion);
   const draftSavedAt = useModelCreationStore((s) => s.draftSavedAt);
+
+  const handleSaveDraft = useCallback(async () => {
+    await creationStore.saveDraft();
+    toast.success("Draft saved!");
+  }, [creationStore]);
 
   const isEdit = mode === "edit";
   const [showVersionPanel, setShowVersionPanel] = useState(false);
@@ -563,10 +629,10 @@ export default function EntitiesPage() {
     }
   }, [showVersionPanel]);
 
-  const handleConfirmDeploy = () => {
+  const handleConfirmDeploy = async () => {
     if (!version.trim()) return;
     setDeployVersion(version.trim());
-    const result = deploy();
+    const result = await deploy();
     if (!result.valid) {
       toast.error(result.message, { duration: 4000 });
       return;
@@ -912,7 +978,7 @@ export default function EntitiesPage() {
         <section className="flex-1 overflow-y-auto bg-[#FAFAFC]">
           <div className="w-full p-4 md:p-6 flex flex-col gap-6">
             {selectedEvent ? (
-              <EventEditor event={selectedEvent} />
+              <EventEditor event={selectedEvent} fieldsByEntity={fieldsByEntity} onSave={handleSaveDraft} saving={creationStore.saving} />
             ) : selectedSemanticModel ? (
               <>
                 <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-4">
@@ -927,7 +993,7 @@ export default function EntitiesPage() {
                       {selectedSemanticModel.name}
                     </h2>
                     <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-                      {selectedSemanticModel.entityCount} entities · Select tables to include
+                      {semanticModelTables.length} tables included
                     </p>
                   </div>
                   <div className="flex items-center gap-3">
@@ -945,30 +1011,26 @@ export default function EntitiesPage() {
                 </div>
 
                 <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
-                  {filteredSemanticTables.map((table) => {
-                    const isSelected = selectedTableIds.has(table.id);
-                    return (
+                  {loadingTables ? (
+                    <div className="col-span-full flex items-center justify-center py-12">
+                      <Icon name="sync" size={24} className="text-primary animate-spin" />
+                      <span className="ml-2 font-body text-sm text-on-surface-variant">Loading tables…</span>
+                    </div>
+                  ) : filteredSemanticTables.length === 0 ? (
+                    <div className="col-span-full flex items-center justify-center py-12">
+                      <p className="font-body text-sm text-on-surface-variant">No tables found in this semantic model.</p>
+                    </div>
+                  ) : (
+                    filteredSemanticTables.map((table) => (
                       <div
                         key={table.id}
-                        onClick={() => toggleTable(table.id)}
-                        role={semanticTablesLocked ? undefined : "button"}
-                        tabIndex={semanticTablesLocked ? -1 : 0}
-                        aria-disabled={semanticTablesLocked || undefined}
-                        onKeyDown={(e) => {
-                          if (semanticTablesLocked) return;
-                          if (e.key === "Enter" || e.key === " ") toggleTable(table.id);
-                        }}
-                        className={`bg-surface-container-lowest p-3 relative transition-all ${
-                          isSelected
-                            ? "border border-primary shadow-[4px_4px_0px_0px_rgba(47,84,235,0.2)]"
-                            : "border border-outline-variant/15 hover:border-outline-variant/40 hover:shadow-brutalist"
-                        } ${semanticTablesLocked ? "cursor-not-allowed opacity-80" : "cursor-pointer"}`}
+                        className="bg-surface-container-lowest p-3 relative border border-primary shadow-[4px_4px_0px_0px_rgba(47,84,235,0.2)]"
                       >
                         <div className="absolute top-3 right-3">
                           <Icon
-                            name={isSelected ? "check_box" : "check_box_outline_blank"}
+                            name="check_box"
                             size={18}
-                            className={isSelected ? "text-primary" : "text-outline-variant"}
+                            className="text-primary"
                           />
                         </div>
                         <div className="mb-3 pr-6">
@@ -979,37 +1041,32 @@ export default function EntitiesPage() {
                             <Icon
                               name="table"
                               size={14}
-                              className={`shrink-0 ${isSelected ? "text-primary" : "text-on-surface-variant"}`}
+                              className="shrink-0 text-primary"
                             />
                             <span className="truncate">{table.name}</span>
                           </h3>
                         </div>
-                        <div className="grid grid-cols-2 gap-3 pt-2.5 border-t border-outline-variant/15">
-                          <div>
-                            <p className="font-label text-[8px] uppercase tracking-widest text-on-surface-variant mb-0.5">Rows</p>
-                            <p className="font-bold text-on-surface text-xs">{table.rows}</p>
-                          </div>
-                          <div>
-                            <p className="font-label text-[8px] uppercase tracking-widest text-on-surface-variant mb-0.5">Columns</p>
-                            <p className="font-bold text-on-surface text-xs">{table.columns}</p>
-                          </div>
+                        <div className="pt-2.5 border-t border-outline-variant/15">
+                          <p className="font-label text-[8px] uppercase tracking-widest text-on-surface-variant mb-0.5">Columns</p>
+                          <p className="font-bold text-on-surface text-xs">{table.columns}</p>
                         </div>
-                        {table.tags.length > 0 ? (
+                        {table.columnNames.length > 0 && (
                           <div className="mt-2.5 flex flex-wrap gap-1">
-                            {table.tags.map((tag) => (
-                              <span key={tag} className="px-1.5 py-0.5 bg-surface-container-high font-label text-[8px] text-on-surface truncate">
-                                {tag}
+                            {table.columnNames.slice(0, 4).map((col) => (
+                              <span key={col} className="px-1.5 py-0.5 bg-surface-container-high font-label text-[8px] text-on-surface truncate">
+                                {col}
                               </span>
                             ))}
+                            {table.columnNames.length > 4 && (
+                              <span className="px-1.5 py-0.5 bg-surface-container-high font-label text-[8px] text-on-surface-variant">
+                                +{table.columnNames.length - 4} more
+                              </span>
+                            )}
                           </div>
-                        ) : (
-                          <p className="mt-2.5 font-label text-[8px] font-bold uppercase tracking-widest text-on-surface-variant">
-                            Metadata obscured
-                          </p>
                         )}
                       </div>
-                    );
-                  })}
+                    ))
+                  )}
                 </div>
               </>
             ) : (

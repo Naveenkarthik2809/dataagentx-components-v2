@@ -54,7 +54,6 @@ service = GenericCRUDService(Pipeline)
 pipeline_service = build_pipeline_service()
 
 
-@router.get("")
 def _build_execution_orchestrator() -> ExecutionOrchestrator:
     """Build an ExecutionOrchestrator with its required dependencies."""
     code_merger = CodeMergerService()

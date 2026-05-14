@@ -6,7 +6,7 @@ Domain Models router — CRUD + sub-resource PUT endpoints for entities, events,
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Body, Depends
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
@@ -85,7 +85,7 @@ async def delete_domain_model(
 @router.put("/{id}/entities")
 async def update_entities(
     id: str,
-    body: list,
+    body: list = Body(...),
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
@@ -96,7 +96,7 @@ async def update_entities(
 @router.put("/{id}/events")
 async def update_events(
     id: str,
-    body: list,
+    body: list = Body(...),
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
@@ -107,7 +107,7 @@ async def update_events(
 @router.put("/{id}/rules")
 async def update_rules(
     id: str,
-    body: list,
+    body: list = Body(...),
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):

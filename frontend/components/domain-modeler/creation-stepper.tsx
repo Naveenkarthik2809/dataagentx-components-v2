@@ -19,12 +19,12 @@ export function CreationStepper({ currentStep }: CreationStepperProps) {
   const router = useRouter();
   const mode = useModelCreationStore((s) => s.mode);
   const modelId = useModelCreationStore((s) => s.modelId);
-  const validateStep = useModelCreationStore((s) => s.validateStep);
-  const markStepComplete = useModelCreationStore((s) => s.markStepComplete);
+  const goToStep2 = useModelCreationStore((s) => s.goToStep2);
   const deploy = useModelCreationStore((s) => s.deploy);
   const reset = useModelCreationStore((s) => s.reset);
   const setDeployVersion = useModelCreationStore((s) => s.setDeployVersion);
   const draftSavedAt = useModelCreationStore((s) => s.draftSavedAt);
+  const saving = useModelCreationStore((s) => s.saving);
 
   const isEdit = mode === "edit";
   const modeParam = isEdit ? `edit&id=${modelId}` : "new";
@@ -61,20 +61,22 @@ export function CreationStepper({ currentStep }: CreationStepperProps) {
     router.push(`/models/domain-models/${stepDef.path}?mode=${modeParam}`);
   };
 
-  const handleNext = () => {
-    const result = validateStep(currentStep);
+  const handleNext = async () => {
+    // goToStep2 validates Step 1, POSTs the stub model to the backend, then
+    // advances the store's currentStep.  We navigate to the events-actions
+    // route only after the backend record is created so backendId is set.
+    const result = await goToStep2();
     if (!result.valid) {
       toast.error(result.message, { duration: 4000 });
       return;
     }
-    markStepComplete(1);
     goToStep(2);
   };
 
-  const handleConfirmDeploy = () => {
+  const handleConfirmDeploy = async () => {
     if (!version.trim()) return;
     setDeployVersion(version.trim());
-    const result = deploy();
+    const result = await deploy();
     if (!result.valid) {
       toast.error(result.message, { duration: 4000 });
       return;
@@ -148,9 +150,11 @@ export function CreationStepper({ currentStep }: CreationStepperProps) {
           <button
             type="button"
             onClick={handleNext}
-            className="px-3 py-1.5 bg-primary text-on-primary font-label font-bold text-[10px] uppercase tracking-widest shadow-brutalist flex items-center gap-1"
+            disabled={saving}
+            className="px-3 py-1.5 bg-primary text-on-primary font-label font-bold text-[10px] uppercase tracking-widest shadow-brutalist flex items-center gap-1 disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            Next <Icon name="arrow_forward" size={12} />
+            {saving ? <Icon name="progress_activity" size={12} className="animate-spin" /> : <Icon name="arrow_forward" size={12} />}
+            {saving ? "Saving…" : "Next"}
           </button>
         ) : (
           /* Deploy button + version panel */

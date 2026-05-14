@@ -38,6 +38,14 @@ export default function SemanticModelDetailPage() {
   }
 
   const model = selectedItem;
+  // API returns snake_case; DataModel type only declares camelCase aliases
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const raw = model as unknown as Record<string, any>;
+  const entityCount: number = raw.entity_count ?? model.entityCount ?? 0;
+  const team: string = raw.team ?? model.team ?? "—";
+  const lastActivity: string = raw.last_activity_at
+    ? new Date(raw.last_activity_at as string).toLocaleDateString()
+    : model.lastActivity ?? "—";
 
   return (
     <div className="p-[var(--content-padding)]">
@@ -57,9 +65,8 @@ export default function SemanticModelDetailPage() {
         <p className="font-body text-lg text-on-surface-variant max-w-3xl leading-relaxed border-l-4 border-outline-variant/30 pl-6">
           {model.description}
         </p>
-        <button type="button" onClick={() => {
-            const store = useSemanticModelStore.getState();
-            store.loadWizardForEdit(model);
+        <button type="button" onClick={async () => {
+            await useSemanticModelStore.getState().loadModelForEdit(model.id);
             router.push(`/models/semantic/tables?mode=edit&id=${model.id}`);
           }}
           className="mt-6 flex items-center gap-2 bg-primary text-on-primary px-6 py-3 font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist">
@@ -78,7 +85,7 @@ export default function SemanticModelDetailPage() {
             <Icon name="schema" size={22} className="text-on-surface-variant/30" />
           </div>
           <span className="font-headline text-6xl font-bold tracking-tighter text-on-surface">
-            {model.entityCount}
+            {entityCount}
           </span>
         </div>
 
@@ -90,7 +97,7 @@ export default function SemanticModelDetailPage() {
             <Icon name="group" size={22} className="text-on-surface-variant/30" />
           </div>
           <span className="font-headline text-2xl font-bold tracking-tight text-on-surface">
-            {model.team}
+            {team}
           </span>
         </div>
 
@@ -114,7 +121,7 @@ export default function SemanticModelDetailPage() {
             <Icon name="schedule" size={22} className="text-on-surface-variant/30" />
           </div>
           <span className="font-headline text-2xl font-bold tracking-tight text-on-surface">
-            {model.lastActivity}
+            {lastActivity}
           </span>
         </div>
       </div>
