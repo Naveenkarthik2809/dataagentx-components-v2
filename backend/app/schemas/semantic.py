@@ -4,9 +4,9 @@ Semantic & Domain model schemas — Create/Update/Response for SemanticModel and
 
 import uuid
 from datetime import datetime
-from typing import Optional
+from typing import Any, Optional
 
-from pydantic import ConfigDict
+from pydantic import ConfigDict, field_validator
 
 from app.schemas.base import (
     DomainEntity,
@@ -31,7 +31,7 @@ class SemanticModelCreate(SchemaBase):
     """Schema for creating a semantic model."""
 
     name: str
-    version: int = 1
+    version: str = "1.0"
     status: str = "draft"
     team: Optional[str] = None
     description: Optional[str] = None
@@ -50,7 +50,7 @@ class SemanticModelUpdate(SchemaBase):
     """Schema for updating a semantic model (all fields optional)."""
 
     name: Optional[str] = None
-    version: Optional[int] = None
+    version: Optional[str] = None
     status: Optional[str] = None
     team: Optional[str] = None
     description: Optional[str] = None
@@ -72,7 +72,7 @@ class SemanticModelResponse(SchemaBase):
     id: uuid.UUID
     workspace_id: uuid.UUID
     name: str
-    version: int
+    version: str
     status: str
     team: Optional[str] = None
     description: Optional[str] = None
@@ -91,6 +91,12 @@ class SemanticModelResponse(SchemaBase):
     created_by: Optional[uuid.UUID] = None
     updated_by: Optional[uuid.UUID] = None
     deleted_at: Optional[datetime] = None
+
+    @field_validator("version", mode="before")
+    @classmethod
+    def coerce_version(cls, v: Any) -> str:
+        """Accept legacy integer versions stored in the DB and convert to string."""
+        return str(v) if v is not None else "1.0"
 
 
 # ─── DomainModel Schemas ──────────────────────────────────────────────────────

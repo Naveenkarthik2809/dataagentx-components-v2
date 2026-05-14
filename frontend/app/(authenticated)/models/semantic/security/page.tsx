@@ -7,6 +7,7 @@ import {
   type RlsRule,
 } from "@/stores/semantic-model-store";
 import { SemanticWizardStepper } from "@/components/semantic-architect/semantic-wizard-stepper";
+import { validateRlsRule } from "@/lib/semantic-architect/validators";
 
 const emptyRlsForm = { name: "", entity: "", condition: "", roles: "" };
 
@@ -14,6 +15,8 @@ export default function SemanticWizardSecurityPage() {
   const wizardModelId = useSemanticModelStore((s) => s.wizardModelId);
   const wizardActive = useSemanticModelStore((s) => s.wizardActive);
   const wizardModelName = useSemanticModelStore((s) => s.wizardModelName);
+  const wizardStepSaving = useSemanticModelStore((s) => s.wizardStepSaving);
+  const wizardStepSaveError = useSemanticModelStore((s) => s.wizardStepSaveError);
   const id = wizardModelId ?? "";
 
   const data = useSemanticModelStore((s) => s.data);
@@ -29,6 +32,7 @@ export default function SemanticWizardSecurityPage() {
   const [editingRlsId, setEditingRlsId] = useState<string | null>(null);
   const [showRlsForm, setShowRlsForm] = useState(false);
   const [activeTab, setActiveTab] = useState<"visual" | "sql" | "ai">("visual");
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!wizardActive || !id) return;
@@ -47,6 +51,7 @@ export default function SemanticWizardSecurityPage() {
     setRlsForm(emptyRlsForm);
     setEditingRlsId(null);
     setShowRlsForm(false);
+    setFormErrors({});
   }, []);
 
   const handleEditRls = useCallback((rule: RlsRule) => {
@@ -56,14 +61,23 @@ export default function SemanticWizardSecurityPage() {
   }, []);
 
   const handleSaveRls = useCallback(() => {
-    if (!rlsForm.name.trim()) return;
+    const ruleToValidate: RlsRule = { id: editingRlsId ?? `sm-rls-${Date.now()}`, ...rlsForm };
+    const existingNames = rlsRules
+      .filter((r) => r.id !== editingRlsId)
+      .map((r) => r.name);
+    const result = validateRlsRule(ruleToValidate, existingNames);
+    if (!result.valid) {
+      setFormErrors(result.errors);
+      return;
+    }
+    setFormErrors({});
     if (editingRlsId) {
       updateRls(id, editingRlsId, { ...rlsForm });
     } else {
-      addRls(id, { id: `sm-rls-${Date.now()}`, ...rlsForm });
+      addRls(id, ruleToValidate);
     }
     resetRlsForm();
-  }, [id, editingRlsId, rlsForm, addRls, updateRls, resetRlsForm]);
+  }, [id, editingRlsId, rlsForm, rlsRules, addRls, updateRls, resetRlsForm]);
 
   const handleDeleteRls = useCallback(
     (ruleId: string) => {
@@ -81,6 +95,30 @@ export default function SemanticWizardSecurityPage() {
       <div className="shrink-0">
         <SemanticWizardStepper currentStep={6} />
       </div>
+
+      {/* Save error banner */}
+      {wizardStepSaveError && (
+        <div className="px-8 py-2 bg-error/10 border-b border-error/20 flex items-center gap-2">
+          <Icon name="error_outline" size={16} className="text-error shrink-0" />
+          <p className="font-body text-sm text-error flex-1">{wizardStepSaveError}</p>
+          <button
+            type="button"
+            onClick={() => useSemanticModelStore.setState({ wizardStepSaveError: null })}
+            className="text-error/70 hover:text-error transition-colors"
+          >
+            <Icon name="close" size={14} />
+          </button>
+        </div>
+      )}
+
+      {/* Saving overlay */}
+      {wizardStepSaving && (
+        <div className="px-8 py-2 bg-primary/5 border-b border-primary/20 flex items-center gap-2">
+          <Icon name="sync" size={16} className="text-primary animate-spin shrink-0" />
+          <p className="font-label text-sm text-primary">Saving security configuration…</p>
+        </div>
+      )}
+
       <div className="flex-1 flex overflow-hidden">
         <aside className="w-64 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
           <div className="px-4 pt-2 pb-3 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
@@ -168,32 +206,44 @@ export default function SemanticWizardSecurityPage() {
                             <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Rule Name</label>
                             <input type="text" value={rlsForm.name}
                               onChange={(e) => setRlsForm((p) => ({ ...p, name: e.target.value }))}
-                              className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
+                              className={`w-full appearance-none bg-surface-container-lowest border-b-2 ${formErrors.name ? "border-error" : "border-outline"} focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors`}
                               placeholder="e.g. Region Filter" />
+                            {formErrors.name && (
+                              <p className="text-error font-body text-xs mt-1">{formErrors.name}</p>
+                            )}
                           </div>
                           <div>
                             <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Entity</label>
                             <select value={rlsForm.entity}
                               onChange={(e) => setRlsForm((p) => ({ ...p, entity: e.target.value }))}
-                              className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors">
+                              className={`w-full appearance-none bg-surface-container-lowest border-b-2 ${formErrors.entity ? "border-error" : "border-outline"} focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors`}>
                               <option value="">Select entity...</option>
                               {entityNames.map((e) => <option key={e} value={e}>{e}</option>)}
                             </select>
+                            {formErrors.entity && (
+                              <p className="text-error font-body text-xs mt-1">{formErrors.entity}</p>
+                            )}
                           </div>
                         </div>
                         <div className="mb-3">
                           <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">SQL Condition</label>
                           <textarea value={rlsForm.condition}
                             onChange={(e) => setRlsForm((p) => ({ ...p, condition: e.target.value }))}
-                            className="w-full bg-surface-container-lowest font-mono text-sm p-2 border-b-2 border-outline focus:border-primary text-on-surface outline-none transition-colors min-h-[60px]"
+                            className={`w-full bg-surface-container-lowest font-mono text-sm p-2 border-b-2 ${formErrors.condition ? "border-error" : "border-outline"} focus:border-primary text-on-surface outline-none transition-colors min-h-[60px]`}
                             placeholder="e.g. region = CURRENT_USER_REGION()" />
+                          {formErrors.condition && (
+                            <p className="text-error font-body text-xs mt-1">{formErrors.condition}</p>
+                          )}
                         </div>
                         <div className="mb-4">
                           <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Roles (comma-separated)</label>
                           <input type="text" value={rlsForm.roles}
                             onChange={(e) => setRlsForm((p) => ({ ...p, roles: e.target.value }))}
-                            className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
+                            className={`w-full appearance-none bg-surface-container-lowest border-b-2 ${formErrors.roles ? "border-error" : "border-outline"} focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors`}
                             placeholder="e.g. Analyst, Viewer" />
+                          {formErrors.roles && (
+                            <p className="text-error font-body text-xs mt-1">{formErrors.roles}</p>
+                          )}
                         </div>
                       </div>
                     )}

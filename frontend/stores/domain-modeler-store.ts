@@ -9,6 +9,10 @@ import {
 } from "@/lib/mock/generators";
 import { mockId } from "@/lib/mock/generators/helpers";
 import { apiClient } from "@/lib/api/client";
+import {
+  normalizeDomainModel,
+  type BackendDomainModel,
+} from "@/lib/api/domain-model-codec";
 import type { BaseStoreState, BaseStoreActions } from "./types";
 
 // ── Tab & Wizard Types ──────────────────────────────────────────────────────
@@ -102,8 +106,9 @@ export const useDomainModelerStore = create<DomainModelerStore>((set, get) => ({
   fetch: async (params?) => {
     set({ loading: true, error: null });
     try {
-      const res = await apiClient.get<DomainModel[]>("/domain-models", params);
-      set({ data: Array.isArray(res.data) ? res.data : [], meta: res.meta ?? null, loading: false });
+      const res = await apiClient.get<BackendDomainModel[]>("/domain-models", params);
+      const raw = Array.isArray(res.data) ? res.data : [];
+      set({ data: raw.map(normalizeDomainModel), meta: res.meta ?? null, loading: false });
     } catch (e) {
       set({ error: (e as Error).message, loading: false });
     }
@@ -112,9 +117,10 @@ export const useDomainModelerStore = create<DomainModelerStore>((set, get) => ({
   create: async (item) => {
     set({ loading: true, error: null });
     try {
-      const res = await apiClient.post<DomainModel>("/domain-models", item);
-      if (res.success) {
-        set((s) => ({ data: [...s.data, res.data], loading: false }));
+      const res = await apiClient.post<BackendDomainModel>("/domain-models", item);
+      if (res.success && res.data) {
+        const normalized = normalizeDomainModel(res.data);
+        set((s) => ({ data: [...s.data, normalized], loading: false }));
       } else {
         set({ error: res.message, loading: false });
       }
@@ -126,15 +132,13 @@ export const useDomainModelerStore = create<DomainModelerStore>((set, get) => ({
   update: async (id, item) => {
     set({ loading: true, error: null });
     try {
-      const res = await apiClient.put<DomainModel>(`/domain-models/${id}`, item);
-      if (res.success) {
+      const res = await apiClient.put<BackendDomainModel>(`/domain-models/${id}`, item);
+      if (res.success && res.data) {
+        const normalized = normalizeDomainModel(res.data);
         set((s) => {
-          const updatedData = s.data.map((d) =>
-            d.id === id ? { ...d, ...res.data } : d,
-          );
-          const updatedSelected = s.selectedItem?.id === id
-            ? { ...s.selectedItem, ...res.data }
-            : s.selectedItem;
+          const updatedData = s.data.map((d) => (d.id === id ? normalized : d));
+          const updatedSelected =
+            s.selectedItem?.id === id ? normalized : s.selectedItem;
           return { data: updatedData, selectedItem: updatedSelected, loading: false } as Partial<DomainModelerStore>;
         });
       } else {
@@ -180,8 +184,16 @@ export const useDomainModelerStore = create<DomainModelerStore>((set, get) => ({
     try {
       const model = get().data.find((d) => d.id === modelId);
       const entities = model?.entities ?? [];
-      const res = await apiClient.put(`/domain-models/${modelId}/entities`, entities);
-      if (!res.success) set({ error: res.message });
+      const res = await apiClient.put<BackendDomainModel>(`/domain-models/${modelId}/entities`, entities);
+      if (res.success && res.data) {
+        const normalized = normalizeDomainModel(res.data);
+        set((s) => ({
+          data: s.data.map((d) => (d.id === modelId ? normalized : d)),
+          selectedItem: s.selectedItem?.id === modelId ? normalized : s.selectedItem,
+        }));
+      } else {
+        set({ error: res.message });
+      }
     } catch (e) {
       set({ error: (e as Error).message });
     } finally {
@@ -194,8 +206,16 @@ export const useDomainModelerStore = create<DomainModelerStore>((set, get) => ({
     try {
       const model = get().data.find((d) => d.id === modelId);
       const events = model?.events ?? [];
-      const res = await apiClient.put(`/domain-models/${modelId}/events`, events);
-      if (!res.success) set({ error: res.message });
+      const res = await apiClient.put<BackendDomainModel>(`/domain-models/${modelId}/events`, events);
+      if (res.success && res.data) {
+        const normalized = normalizeDomainModel(res.data);
+        set((s) => ({
+          data: s.data.map((d) => (d.id === modelId ? normalized : d)),
+          selectedItem: s.selectedItem?.id === modelId ? normalized : s.selectedItem,
+        }));
+      } else {
+        set({ error: res.message });
+      }
     } catch (e) {
       set({ error: (e as Error).message });
     } finally {
@@ -208,8 +228,16 @@ export const useDomainModelerStore = create<DomainModelerStore>((set, get) => ({
     try {
       const model = get().data.find((d) => d.id === modelId);
       const rules = model?.rules ?? [];
-      const res = await apiClient.put(`/domain-models/${modelId}/rules`, rules);
-      if (!res.success) set({ error: res.message });
+      const res = await apiClient.put<BackendDomainModel>(`/domain-models/${modelId}/rules`, rules);
+      if (res.success && res.data) {
+        const normalized = normalizeDomainModel(res.data);
+        set((s) => ({
+          data: s.data.map((d) => (d.id === modelId ? normalized : d)),
+          selectedItem: s.selectedItem?.id === modelId ? normalized : s.selectedItem,
+        }));
+      } else {
+        set({ error: res.message });
+      }
     } catch (e) {
       set({ error: (e as Error).message });
     } finally {

@@ -7,7 +7,7 @@ relations, rules, metrics, and security.
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Body, Depends
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
@@ -91,7 +91,7 @@ async def delete_semantic_model(
 @router.put("/{id}/tables")
 async def update_tables(
     id: str,
-    body: list,
+    body: list = Body(...),
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
@@ -102,7 +102,7 @@ async def update_tables(
 @router.put("/{id}/mappings")
 async def update_mappings(
     id: str,
-    body: list,
+    body: list = Body(...),
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
@@ -113,7 +113,7 @@ async def update_mappings(
 @router.put("/{id}/relations")
 async def update_relations(
     id: str,
-    body: list,
+    body: list = Body(...),
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
@@ -124,7 +124,7 @@ async def update_relations(
 @router.put("/{id}/rules")
 async def update_rules(
     id: str,
-    body: list,
+    body: list = Body(...),
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
@@ -137,7 +137,7 @@ async def update_rules(
 @router.put("/{id}/metrics")
 async def update_metrics(
     id: str,
-    body: list,
+    body: list = Body(...),
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
@@ -148,7 +148,7 @@ async def update_metrics(
 @router.put("/{id}/security")
 async def update_security(
     id: str,
-    body: dict,
+    body: dict = Body(...),
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
