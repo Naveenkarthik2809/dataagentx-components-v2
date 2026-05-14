@@ -5,6 +5,7 @@ import { Icon } from "@/components/ui/icon";
 import { useConnectorsStore } from "@/stores/connectors-store";
 import { useDataSourcesStore } from "@/stores/data-sources-store";
 import { useConnectionIntrospectionStore } from "@/stores/connection-introspection-store";
+import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import {
   DynamicFormRenderer,
   type DynamicFormRendererHandle,
@@ -253,10 +254,35 @@ export function SourceConfigWizard({
   }, []);
 
   const handleSave = useCallback(() => {
+    // Save all config to the node
     onFieldChange("authConfig", authConfig);
     onFieldChange("selectedTables", selectedTables);
     onFieldChange("configComplete", true);
-  }, [onFieldChange, authConfig, selectedTables]);
+
+    // If a table is selected, store table details in node config
+    if (selectedTables.length > 0 && schemaData.length > 0) {
+      for (const schema of schemaData) {
+        for (const table of schema.tables) {
+          if (selectedTables.includes(table.id)) {
+            onFieldChange("database", matchedConnector?.name ?? connectorId);
+            onFieldChange("schema", schema.name);
+            onFieldChange("table", table.name);
+            onFieldChange("columns", table.columns.map((c) => ({
+              name: c.name,
+              type: c.type,
+              nullable: true,
+              isPii: false,
+            })));
+            break;
+          }
+        }
+        break;
+      }
+    }
+
+    // Close the config sidebar
+    useWorkspaceStore.getState().deselectAll();
+  }, [onFieldChange, authConfig, selectedTables, schemaData, matchedConnector, connectorId]);
 
   // ── Can Advance Logic ───────────────────────────────────────────────────
   const canAdvance = useMemo(() => {
