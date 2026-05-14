@@ -815,13 +815,14 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
 
         columns = []
         for row in rows:
+            row_dict = row.asDict()
             columns.append({
-                "name": row["name"],
-                "data_type": row["type"],
-                "nullable": row.get("null?", "Y") == "Y",
-                "primary_key": row.get("primary key", "N") == "Y",
-                "default": row.get("default"),
-                "comment": row.get("comment"),
+                "name": row_dict.get("name", ""),
+                "data_type": row_dict.get("type", ""),
+                "nullable": row_dict.get("null?", "Y") == "Y",
+                "primary_key": row_dict.get("primary key", "N") == "Y",
+                "default": row_dict.get("default"),
+                "comment": row_dict.get("comment"),
             })
 
         return {

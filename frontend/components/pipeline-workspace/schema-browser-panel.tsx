@@ -117,11 +117,13 @@ export function SchemaBrowserPanel() {
     });
   }, [fetchTableColumns, discoveryContext]);
 
+  const refetchSchemaTree = useSchemaDiscoveryStore((s) => s.refetchSchemaTree);
+
   // ── Refresh handler ─────────────────────────────────────────────────────────
 
   const handleRefresh = useCallback(() => {
-    fetchSchemaTree(discoveryContext);
-  }, [fetchSchemaTree, discoveryContext]);
+    refetchSchemaTree(discoveryContext);
+  }, [refetchSchemaTree, discoveryContext]);
 
   // ── Search filtering ────────────────────────────────────────────────────────
 

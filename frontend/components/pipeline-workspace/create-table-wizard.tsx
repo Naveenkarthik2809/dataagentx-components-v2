@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useCallback, useEffect } from "react";
+import React, { useState, useMemo, useCallback, useEffect } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
@@ -58,6 +58,7 @@ export function CreateTableWizard({
   const fetchSchemaTree = useSchemaDiscoveryStore((s) => s.fetchSchemaTree);
   const fetchTableColumns = useSchemaDiscoveryStore((s) => s.fetchTableColumns);
   const createTableOnRuntime = useSchemaDiscoveryStore((s) => s.createTable);
+  const refetchSchemaTree = useSchemaDiscoveryStore((s) => s.refetchSchemaTree);
 
   // Resolve the pipeline's system runtime ID
   const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
@@ -262,11 +263,13 @@ export function CreateTableWizard({
   }, [schemaTree, effectiveDatabase, schema, userCreatedTables]);
 
   // Auto-set database on mount if not already set
-  useMemo(() => {
-    if (!database && effectiveDatabase) {
+  const [dbInitialized, setDbInitialized] = useState(!!database);
+  useEffect(() => {
+    if (!dbInitialized && !database && effectiveDatabase) {
       onFieldChange("database", effectiveDatabase);
+      setDbInitialized(true);
     }
-  }, [database, effectiveDatabase]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dbInitialized, database, effectiveDatabase, onFieldChange]);
 
   // ── Handlers ────────────────────────────────────────────────────────────────
 
@@ -290,10 +293,13 @@ export function CreateTableWizard({
     [effectiveDatabase, schema, fetchTableColumns, discoveryContext, onFieldChange],
   );
 
-  // Sync fetched columns into node config when they arrive
+  // Sync fetched columns into node config when they arrive (once per table selection)
+  const [columnsSyncedFor, setColumnsSyncedFor] = useState<string>("");
   useEffect(() => {
     if (createTableMode !== "select-existing" || !effectiveDatabase || !schema || !tableName) return;
     const key = `${effectiveDatabase}.${schema}.${tableName}`;
+    // Only sync once per table
+    if (columnsSyncedFor === key) return;
     const fetchedCols = schemaColumns[key];
     if (fetchedCols && fetchedCols.length > 0) {
       const columnDefs: ColumnDef[] = fetchedCols.map((col) => ({
@@ -304,8 +310,9 @@ export function CreateTableWizard({
         selected: true,
       }));
       onFieldChange("createTableColumns", columnDefs);
+      setColumnsSyncedFor(key);
     }
-  }, [schemaColumns, effectiveDatabase, schema, tableName, createTableMode, onFieldChange]);
+  }, [schemaColumns, effectiveDatabase, schema, tableName, createTableMode, onFieldChange, columnsSyncedFor]);
 
   // Column tree editor handlers
   const handleAddColumn = useCallback(
@@ -447,12 +454,31 @@ export function CreateTableWizard({
         columns: columns.map((c) => ({ name: c.name, type: c.type, nullable: c.nullable })),
       });
       onFieldChange("tableSavedToSchema", true);
+      // Refresh schema tree so the new table appears in dropdowns and schema browser
+      refetchSchemaTree(discoveryContext);
     } else {
       setDdlError(result.error ?? "Failed to create table");
     }
-  }, [tableName, schema, effectiveDatabase, columns, tableType, ifNotExists, createTableOnRuntime, discoveryContext, addUserCreatedTable, onFieldChange]);
+  }, [tableName, schema, effectiveDatabase, columns, tableType, ifNotExists, createTableOnRuntime, discoveryContext, addUserCreatedTable, onFieldChange, refetchSchemaTree]);
 
   const tableSavedToSchema = (currentConfig.tableSavedToSchema as boolean) ?? false;
+
+  // Track previous column count and table name to detect changes after save
+  const prevColumnsLengthRef = React.useRef(columns.length);
+  const prevTableNameRef = React.useRef(tableName);
+
+  useEffect(() => {
+    // Only reset if something actually changed after it was saved
+    if (tableSavedToSchema) {
+      const columnsChanged = prevColumnsLengthRef.current !== columns.length;
+      const nameChanged = prevTableNameRef.current !== tableName;
+      if (columnsChanged || nameChanged) {
+        onFieldChange("tableSavedToSchema", false);
+      }
+    }
+    prevColumnsLengthRef.current = columns.length;
+    prevTableNameRef.current = tableName;
+  }, [columns.length, tableName, tableSavedToSchema, onFieldChange]);
 
   const handleSave = useCallback(() => {
     onFieldChange("createTableWizardStage", currentStage);
@@ -680,7 +706,7 @@ export function CreateTableWizard({
                 ) : (
                   <>
                     <Icon name="save" size={16} />
-                    Save Table to Schema
+                    Create Table on Runtime
                   </>
                 )}
               </button>

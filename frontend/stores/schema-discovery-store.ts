@@ -70,6 +70,8 @@ export interface SchemaDiscoveryState {
   resolutionMode: string | null;
   /** Current discovery context */
   discoveryContext: SchemaDiscoveryContext;
+  /** Whether the schema tree has been loaded (cache flag) */
+  loaded: boolean;
   /** Loading state */
   loading: boolean;
   /** Loading state for columns (separate from tree loading) */
@@ -81,9 +83,11 @@ export interface SchemaDiscoveryState {
 export interface SchemaDiscoveryActions {
   /** Set the discovery context (runtime ID or workspace service ID) */
   setDiscoveryContext: (ctx: SchemaDiscoveryContext) => void;
-  /** Fetch the full schema tree using the current discovery context */
+  /** Fetch the full schema tree using the current discovery context. Skips if already loaded. */
   fetchSchemaTree: (ctx?: SchemaDiscoveryContext) => Promise<void>;
-  /** Fetch column definitions for a specific table */
+  /** Force re-fetch the schema tree (ignores cache) */
+  refetchSchemaTree: (ctx?: SchemaDiscoveryContext) => Promise<void>;
+  /** Fetch column definitions for a specific table (cached per table) */
   fetchTableColumns: (
     database: string,
     schema: string,
@@ -123,6 +127,7 @@ const initialState: SchemaDiscoveryState = {
   resolvedRuntimeType: null,
   resolutionMode: null,
   discoveryContext: {},
+  loaded: false,
   loading: false,
   columnsLoading: false,
   error: null,
@@ -157,6 +162,10 @@ export const useSchemaDiscoveryStore = create<
 
   fetchSchemaTree: async (ctx) => {
     const context = ctx ?? get().discoveryContext;
+
+    // Skip if already loaded and same runtime context
+    if (get().loaded && !get().loading) return;
+
     set({ loading: true, error: null });
 
     try {
@@ -174,6 +183,39 @@ export const useSchemaDiscoveryStore = create<
           resolvedRuntimeType: res.data.runtime_type,
           resolutionMode: res.data.resolution_mode,
           loading: false,
+          loaded: true,
+        });
+      } else {
+        set({
+          error: res.message || "Failed to fetch schema tree",
+          loading: false,
+        });
+      }
+    } catch (e) {
+      set({ error: (e as Error).message, loading: false });
+    }
+  },
+
+  refetchSchemaTree: async (ctx) => {
+    const context = ctx ?? get().discoveryContext;
+    set({ loading: true, error: null, loaded: false });
+
+    try {
+      const body = buildRequestBody(context);
+      const res = await apiClient.post<{
+        databases: SchemaDatabaseNode[];
+        runtime_type: string;
+        resolution_mode: string;
+        message?: string;
+      }>("/schema-discovery/tree", body);
+
+      if (res.success && res.data) {
+        set({
+          schemaTree: res.data.databases ?? [],
+          resolvedRuntimeType: res.data.runtime_type,
+          resolutionMode: res.data.resolution_mode,
+          loading: false,
+          loaded: true,
         });
       } else {
         set({
@@ -188,6 +230,11 @@ export const useSchemaDiscoveryStore = create<
 
   fetchTableColumns: async (database, schema, table, ctx) => {
     const context = ctx ?? get().discoveryContext;
+    const key = columnKey(database, schema, table);
+
+    // Skip if already cached
+    if (get().columns[key]) return;
+
     set({ columnsLoading: true, error: null });
 
     try {
@@ -199,7 +246,6 @@ export const useSchemaDiscoveryStore = create<
       }>("/schema-discovery/columns", body);
 
       if (res.success && res.data) {
-        const key = columnKey(database, schema, table);
         set((state) => ({
           columns: { ...state.columns, [key]: res.data.columns ?? [] },
           columnsLoading: false,
