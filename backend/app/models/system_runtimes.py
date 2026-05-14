@@ -27,6 +27,11 @@ class SystemRuntime(Base):
 
     These are shared across all workspaces — any authenticated user can
     see and use the available runtimes. Admin-only for create/update/delete.
+
+    Resolution at execution time:
+    - SystemRuntime provides the base config (account, warehouse, database, schema, role)
+    - WorkspaceServiceConfig provides user-level credential overrides (PAT, password, OAuth)
+    - The ExecutionOrchestrator merges both: system base + user credentials
     """
 
     __tablename__ = "system_runtimes"

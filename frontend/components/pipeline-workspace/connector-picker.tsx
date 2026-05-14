@@ -1,13 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Icon } from "@/components/ui/icon";
 import { StatusBadge } from "@/components/ui/status-badge";
 import type { StatusType } from "@/components/ui/status-badge";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
-import { mockConnectors, mockSemanticModels } from "@/lib/pipeline-workspace/mock/pipeline-builder-mock";
+import { useConnectorsStore } from "@/stores/connectors-store";
+import { useSemanticModelStore } from "@/stores/semantic-model-store";
 import { DatabaseTreeBrowser, SelectedTablePreview, type SelectedTableInfo } from "./database-tree-browser";
 import type { ConnectorDef } from "@/lib/pipeline-workspace/types";
+import type { Connector } from "@/lib/mock/generators";
 
 interface ConnectorPickerProps {
   mode: "source" | "target";
@@ -29,6 +31,9 @@ const filterOptions: { value: "all" | "table" | "file" | "semantic-model"; label
 const statusMap: Record<string, StatusType> = {
   ACTIVE: "healthy",
   DRAFT: "pending",
+  active: "healthy",
+  draft: "pending",
+  deprecated: "failed",
 };
 
 export function ConnectorPicker({ mode }: ConnectorPickerProps) {
@@ -49,7 +54,54 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
 
   const { closeSidebar, addNode, nodes } = useWorkspaceStore();
 
-  const filtered = mockConnectors.filter((c) => {
+  // Read from stores instead of mock data
+  const { data: connectorCatalog, loading: connectorsLoading, fetch: fetchConnectors, initialized: connectorsInitialized } = useConnectorsStore();
+  const { data: semanticModels, loading: modelsLoading, fetch: fetchModels } = useSemanticModelStore();
+
+  // Fetch connectors on mount if not yet initialized
+  useEffect(() => {
+    if (!connectorsInitialized) {
+      fetchConnectors();
+    }
+  }, [connectorsInitialized, fetchConnectors]);
+
+  // Fetch semantic models on mount if empty
+  useEffect(() => {
+    if (semanticModels.length === 0) {
+      fetchModels();
+    }
+  }, [semanticModels.length, fetchModels]);
+
+  // Map Connector records from the catalog store to ConnectorDef-compatible objects
+  const connectorDefs: ConnectorDef[] = useMemo(() => {
+    const categoryMap: Record<Connector["category"], ConnectorDef["category"]> = {
+      database: "table",
+      warehouse: "table",
+      file: "file",
+      streaming: "file",
+      saas: "table",
+      api: "table",
+    };
+
+    const mapped: ConnectorDef[] = connectorCatalog.map((c) => ({
+      id: c.id,
+      name: c.name,
+      icon: c.icon,
+      category: categoryMap[c.category] ?? "table",
+    }));
+
+    // Add semantic models as ConnectorDef entries
+    const semanticModelDefs: ConnectorDef[] = semanticModels.map((m) => ({
+      id: `sm-${m.id}`,
+      name: m.name,
+      icon: "schema",
+      category: "semantic-model" as const,
+    }));
+
+    return [...mapped, ...semanticModelDefs];
+  }, [connectorCatalog, semanticModels]);
+
+  const filtered = connectorDefs.filter((c) => {
     if (filterCategory !== "all" && c.category !== filterCategory) return false;
     if (searchQuery && !c.name.toLowerCase().includes(searchQuery.toLowerCase())) return false;
     return true;
@@ -64,7 +116,7 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
 
   // Look up matching semantic model for preview
   const matchedModel = isSemanticModel
-    ? mockSemanticModels.find((m) => m.name === selectedConnector?.name) ?? null
+    ? semanticModels.find((m) => m.name === selectedConnector?.name) ?? null
     : null;
 
   function handleConfirm() {
@@ -129,30 +181,40 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
         {/* Step 1: Type */}
         {step === 1 && (
           <div className="p-3 space-y-3">
-            <div className="flex gap-2">
-              <select value={filterCategory} onChange={(e) => setFilterCategory(e.target.value as typeof filterCategory)} className="flex-1 border border-outline-variant bg-surface-container-lowest px-2 py-1.5 text-[length:var(--text-body-sm)] text-on-surface font-label focus:outline-none focus:border-primary" aria-label="Filter connector type">
-                {filterOptions.map((opt) => (<option key={opt.value} value={opt.value}>{opt.label}</option>))}
-              </select>
-              <input type="text" placeholder="Search…" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="flex-1 border border-outline-variant bg-surface-container-lowest px-2 py-1.5 text-[length:var(--text-body-sm)] text-on-surface placeholder:text-on-surface-variant font-label focus:outline-none focus:border-primary" aria-label="Search connectors" />
-            </div>
-            {grouped.map((group) => (
-              <div key={group.category}>
-                <h3 className="font-headline text-[length:var(--text-label-md)] text-on-surface-variant uppercase tracking-widest mb-2">{group.label}</h3>
-                <div className="grid grid-cols-3 gap-2">
-                  {group.connectors.map((connector) => {
-                    const isSelected = selectedConnector?.id === connector.id;
-                    return (
-                      <button key={connector.id} type="button" onClick={() => { setSelectedConnector(connector); setSelectedTable(null); setAlias(""); }}
-                        className={`flex flex-col items-center gap-1 border p-2 transition-colors text-center min-w-0 ${isSelected ? "border-primary bg-primary/10" : "border-outline-variant bg-surface-container-lowest hover:bg-surface-container-high"}`} aria-pressed={isSelected}>
-                        <Icon name={connector.icon} size={20} className={isSelected ? "text-primary" : "text-on-surface-variant"} />
-                        <span className="font-label text-[length:var(--text-label-sm)] text-on-surface truncate w-full">{connector.name}</span>
-                      </button>
-                    );
-                  })}
+            {(connectorsLoading || modelsLoading) && (
+              <p className="text-on-surface-variant text-[length:var(--text-body-sm)] text-center py-8">Loading connectors…</p>
+            )}
+            {!connectorsLoading && !modelsLoading && connectorDefs.length === 0 && (
+              <p className="text-on-surface-variant text-[length:var(--text-body-sm)] text-center py-8">Connector data is unavailable. Please check your connection or try again later.</p>
+            )}
+            {!connectorsLoading && !modelsLoading && connectorDefs.length > 0 && (
+              <>
+                <div className="flex gap-2">
+                  <select value={filterCategory} onChange={(e) => setFilterCategory(e.target.value as typeof filterCategory)} className="flex-1 border border-outline-variant bg-surface-container-lowest px-2 py-1.5 text-[length:var(--text-body-sm)] text-on-surface font-label focus:outline-none focus:border-primary" aria-label="Filter connector type">
+                    {filterOptions.map((opt) => (<option key={opt.value} value={opt.value}>{opt.label}</option>))}
+                  </select>
+                  <input type="text" placeholder="Search…" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="flex-1 border border-outline-variant bg-surface-container-lowest px-2 py-1.5 text-[length:var(--text-body-sm)] text-on-surface placeholder:text-on-surface-variant font-label focus:outline-none focus:border-primary" aria-label="Search connectors" />
                 </div>
-              </div>
-            ))}
-            {grouped.length === 0 && <p className="text-on-surface-variant text-[length:var(--text-body-sm)] text-center py-8">No connectors match your search.</p>}
+                {grouped.map((group) => (
+                  <div key={group.category}>
+                    <h3 className="font-headline text-[length:var(--text-label-md)] text-on-surface-variant uppercase tracking-widest mb-2">{group.label}</h3>
+                    <div className="grid grid-cols-3 gap-2">
+                      {group.connectors.map((connector) => {
+                        const isSelected = selectedConnector?.id === connector.id;
+                        return (
+                          <button key={connector.id} type="button" onClick={() => { setSelectedConnector(connector); setSelectedTable(null); setAlias(""); }}
+                            className={`flex flex-col items-center gap-1 border p-2 transition-colors text-center min-w-0 ${isSelected ? "border-primary bg-primary/10" : "border-outline-variant bg-surface-container-lowest hover:bg-surface-container-high"}`} aria-pressed={isSelected}>
+                            <Icon name={connector.icon} size={20} className={isSelected ? "text-primary" : "text-on-surface-variant"} />
+                            <span className="font-label text-[length:var(--text-label-sm)] text-on-surface truncate w-full">{connector.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+                {grouped.length === 0 && <p className="text-on-surface-variant text-[length:var(--text-body-sm)] text-center py-8">No connectors match your search.</p>}
+              </>
+            )}
           </div>
         )}
 
