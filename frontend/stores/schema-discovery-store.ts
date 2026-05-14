@@ -1,0 +1,288 @@
+/**
+ * Schema Discovery Store — Generic runtime-agnostic schema discovery.
+ *
+ * Dynamically resolves the correct runtime (Snowflake, Databricks, etc.)
+ * based on the pipeline's system runtime ID or workspace service config,
+ * then performs schema discovery via the generic /schema-discovery API.
+ *
+ * Data flow:
+ *   UI (Schema Browser) → this store → POST /schema-discovery/* → Backend
+ *   Backend resolves runtime → calls provider.discover_schema() → response
+ *
+ * Resolution modes:
+ *   - "system": Uses a system runtime ID (admin-configured)
+ *   - "user": Uses workspace service configuration (user-configured)
+ *   - "auto": Falls back to PIPELINE_EXECUTION_MODE env on backend
+ */
+
+import { create } from "zustand";
+import { apiClient } from "@/lib/api/client";
+
+// ── Types ───────────────────────────────────────────────────────────────────
+
+export interface SchemaColumn {
+  name: string;
+  data_type: string;
+  nullable?: boolean;
+  primary_key?: boolean;
+  default?: string | null;
+  comment?: string | null;
+}
+
+export interface SchemaTableNode {
+  name: string;
+}
+
+export interface SchemaSchemaNode {
+  name: string;
+  tables: SchemaTableNode[];
+}
+
+export interface SchemaDatabaseNode {
+  name: string;
+  schemas: SchemaSchemaNode[];
+}
+
+export interface SchemaPreviewData {
+  columns: string[];
+  rows: Record<string, unknown>[];
+  row_count: number;
+}
+
+/** Context for resolving which runtime to use for discovery */
+export interface SchemaDiscoveryContext {
+  /** System runtime ID (from pipeline's systemRuntimeId) */
+  runtimeId?: string;
+}
+
+// ── State & Actions ─────────────────────────────────────────────────────────
+
+export interface SchemaDiscoveryState {
+  /** The full schema tree (databases → schemas → tables) */
+  schemaTree: SchemaDatabaseNode[];
+  /** Column cache keyed by "database.schema.table" */
+  columns: Record<string, SchemaColumn[]>;
+  /** Preview data for the last previewed table */
+  previewData: SchemaPreviewData | null;
+  /** The runtime type that was resolved (e.g., "snowflake") */
+  resolvedRuntimeType: string | null;
+  /** How the runtime was resolved ("system" | "user") */
+  resolutionMode: string | null;
+  /** Current discovery context */
+  discoveryContext: SchemaDiscoveryContext;
+  /** Loading state */
+  loading: boolean;
+  /** Loading state for columns (separate from tree loading) */
+  columnsLoading: boolean;
+  /** Error message */
+  error: string | null;
+}
+
+export interface SchemaDiscoveryActions {
+  /** Set the discovery context (runtime ID or workspace service ID) */
+  setDiscoveryContext: (ctx: SchemaDiscoveryContext) => void;
+  /** Fetch the full schema tree using the current discovery context */
+  fetchSchemaTree: (ctx?: SchemaDiscoveryContext) => Promise<void>;
+  /** Fetch column definitions for a specific table */
+  fetchTableColumns: (
+    database: string,
+    schema: string,
+    table: string,
+    ctx?: SchemaDiscoveryContext,
+  ) => Promise<void>;
+  /** Fetch preview data for a specific table */
+  fetchPreview: (
+    database: string,
+    schema: string,
+    table: string,
+    limit?: number,
+    ctx?: SchemaDiscoveryContext,
+  ) => Promise<void>;
+  /** Execute CREATE TABLE DDL on the runtime */
+  createTable: (
+    params: {
+      database: string;
+      schema: string;
+      tableName: string;
+      columns: Array<{ name: string; data_type: string; nullable?: boolean; default?: string | null }>;
+      tableType?: string;
+      ifNotExists?: boolean;
+    },
+    ctx?: SchemaDiscoveryContext,
+  ) => Promise<{ success: boolean; sql?: string; error?: string }>;
+  /** Reset store to initial state */
+  reset: () => void;
+}
+
+// ── Initial State ───────────────────────────────────────────────────────────
+
+const initialState: SchemaDiscoveryState = {
+  schemaTree: [],
+  columns: {},
+  previewData: null,
+  resolvedRuntimeType: null,
+  resolutionMode: null,
+  discoveryContext: {},
+  loading: false,
+  columnsLoading: false,
+  error: null,
+};
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
+
+function columnKey(db: string, schema: string, table: string): string {
+  return `${db}.${schema}.${table}`;
+}
+
+/** Build the request body with runtime_id */
+function buildRequestBody(
+  ctx: SchemaDiscoveryContext,
+  extra: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const body: Record<string, unknown> = { ...extra };
+  if (ctx.runtimeId) body.runtime_id = ctx.runtimeId;
+  return body;
+}
+
+// ── Store ───────────────────────────────────────────────────────────────────
+
+export const useSchemaDiscoveryStore = create<
+  SchemaDiscoveryState & SchemaDiscoveryActions
+>((set, get) => ({
+  ...initialState,
+
+  setDiscoveryContext: (ctx) => {
+    set({ discoveryContext: ctx });
+  },
+
+  fetchSchemaTree: async (ctx) => {
+    const context = ctx ?? get().discoveryContext;
+    set({ loading: true, error: null });
+
+    try {
+      const body = buildRequestBody(context);
+      const res = await apiClient.post<{
+        databases: SchemaDatabaseNode[];
+        runtime_type: string;
+        resolution_mode: string;
+        message?: string;
+      }>("/schema-discovery/tree", body);
+
+      if (res.success && res.data) {
+        set({
+          schemaTree: res.data.databases ?? [],
+          resolvedRuntimeType: res.data.runtime_type,
+          resolutionMode: res.data.resolution_mode,
+          loading: false,
+        });
+      } else {
+        set({
+          error: res.message || "Failed to fetch schema tree",
+          loading: false,
+        });
+      }
+    } catch (e) {
+      set({ error: (e as Error).message, loading: false });
+    }
+  },
+
+  fetchTableColumns: async (database, schema, table, ctx) => {
+    const context = ctx ?? get().discoveryContext;
+    set({ columnsLoading: true, error: null });
+
+    try {
+      const body = buildRequestBody(context, { database, schema, table });
+      const res = await apiClient.post<{
+        columns: SchemaColumn[];
+        runtime_type: string;
+        resolution_mode: string;
+      }>("/schema-discovery/columns", body);
+
+      if (res.success && res.data) {
+        const key = columnKey(database, schema, table);
+        set((state) => ({
+          columns: { ...state.columns, [key]: res.data.columns ?? [] },
+          columnsLoading: false,
+        }));
+      } else {
+        set({
+          error: res.message || "Failed to fetch table columns",
+          columnsLoading: false,
+        });
+      }
+    } catch (e) {
+      set({ error: (e as Error).message, columnsLoading: false });
+    }
+  },
+
+  fetchPreview: async (database, schema, table, limit = 50, ctx) => {
+    const context = ctx ?? get().discoveryContext;
+    set({ loading: true, error: null });
+
+    try {
+      const body = buildRequestBody(context, { database, schema, table, limit });
+      const res = await apiClient.post<{
+        columns: string[];
+        rows: Record<string, unknown>[];
+        row_count: number;
+        runtime_type: string;
+        resolution_mode: string;
+      }>("/schema-discovery/preview", body);
+
+      if (res.success && res.data) {
+        set({
+          previewData: {
+            columns: res.data.columns ?? [],
+            rows: res.data.rows ?? [],
+            row_count: res.data.row_count ?? 0,
+          },
+          loading: false,
+        });
+      } else {
+        set({
+          error: res.message || "Failed to fetch table preview",
+          loading: false,
+        });
+      }
+    } catch (e) {
+      set({ error: (e as Error).message, loading: false });
+    }
+  },
+
+  createTable: async (params, ctx) => {
+    const context = ctx ?? get().discoveryContext;
+
+    try {
+      const body = buildRequestBody(context, {
+        database: params.database,
+        schema: params.schema,
+        table_name: params.tableName,
+        columns: params.columns,
+        table_type: params.tableType ?? "permanent",
+        if_not_exists: params.ifNotExists ?? true,
+      });
+
+      const res = await apiClient.post<{
+        status: string;
+        sql: string;
+        runtime_type: string;
+        resolution_mode: string;
+        error?: string;
+      }>("/schema-discovery/execute-ddl", body);
+
+      if (res.success && res.data && res.data.status === "success") {
+        return { success: true, sql: res.data.sql };
+      } else {
+        const errorMsg = res.data?.error || res.message || "Failed to create table";
+        set({ error: errorMsg });
+        return { success: false, error: errorMsg };
+      }
+    } catch (e) {
+      const errorMsg = (e as Error).message;
+      set({ error: errorMsg });
+      return { success: false, error: errorMsg };
+    }
+  },
+
+  reset: () => set(initialState),
+}));

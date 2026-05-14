@@ -1,14 +1,11 @@
 "use client";
 
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
+import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
+import { useSchemaDiscoveryStore } from "@/stores/schema-discovery-store";
 import { ColumnTreeEditor } from "./column-tree-editor";
-import {
-  getRuntimeTables,
-  getRuntimeTableColumns,
-  getRuntimeSchemaTree,
-} from "@/lib/pipeline-workspace/mock/node-configs-mock";
 import { mockSchemaTree } from "./source-config-wizard";
 import type { ColumnDef } from "@/lib/pipeline-workspace/types";
 
@@ -51,6 +48,34 @@ export function CreateTableWizard({
   const setColumnMapperOpen = useWorkspaceStore((s) => s.setColumnMapperOpen);
   const connections = useWorkspaceStore((s) => s.connections);
   const nodes = useWorkspaceStore((s) => s.nodes);
+
+  // ── Schema Discovery Store (real API) ───────────────────────────────────────
+
+  const schemaTree = useSchemaDiscoveryStore((s) => s.schemaTree);
+  const schemaColumns = useSchemaDiscoveryStore((s) => s.columns);
+  const schemaLoading = useSchemaDiscoveryStore((s) => s.loading);
+  const columnsLoading = useSchemaDiscoveryStore((s) => s.columnsLoading);
+  const fetchSchemaTree = useSchemaDiscoveryStore((s) => s.fetchSchemaTree);
+  const fetchTableColumns = useSchemaDiscoveryStore((s) => s.fetchTableColumns);
+  const createTableOnRuntime = useSchemaDiscoveryStore((s) => s.createTable);
+
+  // Resolve the pipeline's system runtime ID
+  const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
+  const pipelines = usePipelineBuilderStore((s) => s.pipelines);
+
+  const discoveryContext = useMemo(() => {
+    const currentPipeline = pipelines.find((p) => p.id === currentPipelineId);
+    const systemRuntimeId = currentPipeline?.systemRuntimeId;
+    if (systemRuntimeId) return { runtimeId: systemRuntimeId };
+    return {};
+  }, [pipelines, currentPipelineId]);
+
+  // Fetch schema tree on mount
+  useEffect(() => {
+    if (discoveryContext.runtimeId) {
+      fetchSchemaTree(discoveryContext);
+    }
+  }, [fetchSchemaTree, discoveryContext]);
 
   // ── Local state ─────────────────────────────────────────────────────────────
 
@@ -191,55 +216,50 @@ export function CreateTableWizard({
     );
   }, []);
 
-  // ── Runtime data ────────────────────────────────────────────────────────────
+  // ── Runtime data (from schema discovery API) ─────────────────────────────────
 
   // Auto-set database from the first available database in the schema tree
   const effectiveDatabase = useMemo(() => {
     if (database) {
-      // Verify the stored database exists in the schema tree
-      const tree = getRuntimeSchemaTree(runtimeEnvironment);
-      const exists = tree.databases.some((d) => d.name === database);
+      const exists = schemaTree.some((d) => d.name === database);
       if (exists) return database;
     }
-    // Fall back to first database in the schema tree
-    const tree = getRuntimeSchemaTree(runtimeEnvironment);
-    return tree.databases.length > 0 ? tree.databases[0].name : "";
-  }, [database, runtimeEnvironment]);
+    return schemaTree.length > 0 ? schemaTree[0].name : "";
+  }, [database, schemaTree]);
 
-  // Get database options dynamically from the schema tree
+  // Get database options from live schema tree
   const databaseOptions = useMemo(() => {
-    const tree = getRuntimeSchemaTree(runtimeEnvironment);
-    return tree.databases.map((d) => ({ label: d.name, value: d.name }));
-  }, [runtimeEnvironment]);
+    return schemaTree.map((d) => ({ label: d.name, value: d.name }));
+  }, [schemaTree]);
 
-  // Get schemas dynamically from the schema tree for the selected database
+  // Get schemas from live schema tree for the selected database
   const schemaOptions = useMemo(() => {
-    const tree = getRuntimeSchemaTree(runtimeEnvironment);
-    const db = tree.databases.find((d) => d.name === effectiveDatabase);
+    const db = schemaTree.find((d) => d.name === effectiveDatabase);
     if (!db) return [];
     return db.schemas.map((s) => ({ label: s.name, value: s.name }));
-  }, [runtimeEnvironment, effectiveDatabase]);
+  }, [schemaTree, effectiveDatabase]);
 
-  // Get tables dynamically based on selected database + schema (includes user-created tables)
+  // Get tables from live schema tree filtered by database + schema, merged with userCreatedTables
   const userCreatedTables = useWorkspaceStore((s) => s.userCreatedTables);
 
   const tableOptions = useMemo(() => {
     if (!effectiveDatabase || !schema) return [];
-    const runtimeTables = getRuntimeTables(runtimeEnvironment, effectiveDatabase, schema);
+    const db = schemaTree.find((d) => d.name === effectiveDatabase);
+    const schemaNode = db?.schemas.find((s) => s.name === schema);
+    const liveTables = (schemaNode?.tables ?? []).map((t) => ({ label: t.name, value: t.name }));
     // Merge user-created tables for this database+schema
     const userTables = userCreatedTables
       .filter((t) => t.database === effectiveDatabase && t.schema === schema)
       .map((t) => ({ label: t.tableName, value: t.tableName }));
-    // Deduplicate
-    const allValues = new Set(runtimeTables.map((t) => t.value));
-    const merged = [...runtimeTables];
+    const allValues = new Set(liveTables.map((t) => t.value));
+    const merged = [...liveTables];
     for (const ut of userTables) {
       if (!allValues.has(ut.value)) {
         merged.push(ut);
       }
     }
     return merged;
-  }, [runtimeEnvironment, effectiveDatabase, schema, userCreatedTables]);
+  }, [schemaTree, effectiveDatabase, schema, userCreatedTables]);
 
   // Auto-set database on mount if not already set
   useMemo(() => {
@@ -262,26 +282,30 @@ export function CreateTableWizard({
   const handleTableSelect = useCallback(
     (selectedTable: string) => {
       onFieldChange("tableName", selectedTable);
-      // Auto-populate columns from runtime schema
+      // Fetch real columns from the runtime via schema discovery API
       if (effectiveDatabase && schema && selectedTable) {
-        const runtimeCols = getRuntimeTableColumns(
-          runtimeEnvironment,
-          effectiveDatabase,
-          schema,
-          selectedTable,
-        );
-        const columnDefs: ColumnDef[] = runtimeCols.map((col) => ({
-          name: col.name,
-          type: col.type,
-          nullable: col.nullable ?? true,
-          isPii: false,
-          selected: true,
-        }));
-        onFieldChange("createTableColumns", columnDefs);
+        fetchTableColumns(effectiveDatabase, schema, selectedTable, discoveryContext);
       }
     },
-    [effectiveDatabase, schema, runtimeEnvironment, onFieldChange],
+    [effectiveDatabase, schema, fetchTableColumns, discoveryContext, onFieldChange],
   );
+
+  // Sync fetched columns into node config when they arrive
+  useEffect(() => {
+    if (createTableMode !== "select-existing" || !effectiveDatabase || !schema || !tableName) return;
+    const key = `${effectiveDatabase}.${schema}.${tableName}`;
+    const fetchedCols = schemaColumns[key];
+    if (fetchedCols && fetchedCols.length > 0) {
+      const columnDefs: ColumnDef[] = fetchedCols.map((col) => ({
+        name: col.name,
+        type: col.data_type,
+        nullable: col.nullable ?? true,
+        isPii: false,
+        selected: true,
+      }));
+      onFieldChange("createTableColumns", columnDefs);
+    }
+  }, [schemaColumns, effectiveDatabase, schema, tableName, createTableMode, onFieldChange]);
 
   // Column tree editor handlers
   const handleAddColumn = useCallback(
@@ -387,17 +411,46 @@ export function CreateTableWizard({
   }, [sourceTablesWithColumns, columns, setColumnMapperOpen]);
 
   const addUserCreatedTable = useWorkspaceStore((s) => s.addUserCreatedTable);
+  const [ddlExecuting, setDdlExecuting] = useState(false);
+  const [ddlError, setDdlError] = useState<string | null>(null);
 
-  const handleSaveTableToSchema = useCallback(() => {
+  const handleSaveTableToSchema = useCallback(async () => {
     if (!tableName.trim() || !schema || !effectiveDatabase) return;
-    addUserCreatedTable({
-      database: effectiveDatabase,
-      schema,
-      tableName: tableName.trim(),
-      columns: columns.map((c) => ({ name: c.name, type: c.type, nullable: c.nullable })),
-    });
-    onFieldChange("tableSavedToSchema", true);
-  }, [tableName, schema, effectiveDatabase, columns, addUserCreatedTable, onFieldChange]);
+    setDdlExecuting(true);
+    setDdlError(null);
+
+    // Call the DDL API to create the table on the runtime
+    const result = await createTableOnRuntime(
+      {
+        database: effectiveDatabase,
+        schema,
+        tableName: tableName.trim(),
+        columns: columns.map((c) => ({
+          name: c.name,
+          data_type: c.type,
+          nullable: c.nullable ?? true,
+        })),
+        tableType: tableType,
+        ifNotExists: ifNotExists,
+      },
+      discoveryContext,
+    );
+
+    setDdlExecuting(false);
+
+    if (result.success) {
+      // Also add to local state so other nodes can reference it immediately
+      addUserCreatedTable({
+        database: effectiveDatabase,
+        schema,
+        tableName: tableName.trim(),
+        columns: columns.map((c) => ({ name: c.name, type: c.type, nullable: c.nullable })),
+      });
+      onFieldChange("tableSavedToSchema", true);
+    } else {
+      setDdlError(result.error ?? "Failed to create table");
+    }
+  }, [tableName, schema, effectiveDatabase, columns, tableType, ifNotExists, createTableOnRuntime, discoveryContext, addUserCreatedTable, onFieldChange]);
 
   const tableSavedToSchema = (currentConfig.tableSavedToSchema as boolean) ?? false;
 
@@ -427,9 +480,14 @@ export function CreateTableWizard({
             onFieldChange("tableName", "");
             onFieldChange("createTableColumns", []);
           }}
-          className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+          disabled={schemaLoading}
+          className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-50"
         >
-          <option value="">Select Database...</option>
+          {schemaLoading ? (
+            <option value="">Loading databases...</option>
+          ) : (
+            <option value="">Select Database...</option>
+          )}
           {databaseOptions.map((opt) => (
             <option key={opt.value} value={opt.value}>
               {opt.label}
@@ -600,17 +658,39 @@ export function CreateTableWizard({
           {tableSavedToSchema ? (
             <div className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-green-700 bg-green-50 border border-green-200 rounded">
               <Icon name="check_circle" size={14} />
-              Table saved to schema
+              Table created on runtime
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={handleSaveTableToSchema}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium rounded border border-blue-300 text-blue-700 bg-blue-50 hover:bg-blue-100 transition-colors"
-            >
-              <Icon name="save" size={16} />
-              Save Table to Schema
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={handleSaveTableToSchema}
+                disabled={ddlExecuting}
+                className={`w-full flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium rounded border transition-colors ${
+                  ddlExecuting
+                    ? "border-gray-200 text-gray-400 bg-gray-50 cursor-not-allowed"
+                    : "border-blue-300 text-blue-700 bg-blue-50 hover:bg-blue-100"
+                }`}
+              >
+                {ddlExecuting ? (
+                  <>
+                    <Icon name="hourglass_empty" size={16} className="animate-spin" />
+                    Creating table...
+                  </>
+                ) : (
+                  <>
+                    <Icon name="save" size={16} />
+                    Save Table to Schema
+                  </>
+                )}
+              </button>
+              {ddlError && (
+                <div className="flex items-center gap-2 px-3 py-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded">
+                  <Icon name="error" size={14} />
+                  <span>{ddlError}</span>
+                </div>
+              )}
+            </>
           )}
         </div>
       )}
