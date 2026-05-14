@@ -27,7 +27,6 @@ interface WizardStage {
 
 const STAGES: WizardStage[] = [
   { id: 1, label: "Table Configuration", icon: "table_chart" },
-  { id: 2, label: "Target & Mapping", icon: "swap_horiz" },
 ];
 
 const TABLE_TYPE_OPTIONS = [
@@ -113,12 +112,33 @@ export function CreateTableWizard({
     return nodes.filter(
       (n) =>
         upstreamIds.includes(n.id) &&
-        n.type === "source-table" &&
-        n.config.wizardCompleted === true,
+        (n.type === "source-table" || n.type === "source") &&
+        (n.config.wizardCompleted === true ||
+         n.config.configComplete === true ||
+         (n.config.selectedTables as string[] | undefined)?.length),
     );
   }, [connections, nodes, nodeId]);
 
   const hasUpstreamSource = upstreamSourceNodes.length > 0 && createTableMode === "create-new";
+
+  // Fetch columns for upstream source tables if not in cache
+  useEffect(() => {
+    for (const sourceNode of upstreamSourceNodes) {
+      const nodeColumns = (sourceNode.config.columns as Array<{ name: string; type: string }> | undefined) ?? [];
+      if (nodeColumns.length > 0) continue; // Already has columns in config
+
+      const tName = (sourceNode.config.table as string) ?? "";
+      const sName = (sourceNode.config.schema as string) ?? "";
+      const dbName = (sourceNode.config.database as string) ?? "";
+
+      if (tName && sName && dbName && discoveryContext.runtimeId) {
+        const cacheKey = `${dbName}.${sName}.${tName}`;
+        if (!schemaColumns[cacheKey]) {
+          fetchTableColumns(dbName, sName, tName, discoveryContext);
+        }
+      }
+    }
+  }, [upstreamSourceNodes, discoveryContext, schemaColumns, fetchTableColumns]);
 
   // Get all source tables from upstream source nodes for the picker
   const availableSourceTables = useMemo(() => {
@@ -364,24 +384,63 @@ export function CreateTableWizard({
   const sourceTablesWithColumns = useMemo(() => {
     const result: Array<{ tableName: string; columns: Array<{ name: string; type: string }> }> = [];
     for (const sourceNode of upstreamSourceNodes) {
-      const selectedTableIds = (sourceNode.config.selectedTables as string[] | undefined) ?? [];
-      const selectedColumnsMap = (sourceNode.config.selectedColumns as Record<string, string[]> | undefined) ?? {};
-      for (const db of mockSchemaTree) {
-        for (const sch of db.schemas) {
-          for (const table of sch.tables) {
-            if (selectedTableIds.includes(table.id)) {
-              const colIds = selectedColumnsMap[table.id] ?? table.columns.map((c) => c.id);
-              const cols = table.columns
-                .filter((c) => colIds.includes(c.id))
-                .map((c) => ({ name: c.name, type: c.type }));
-              result.push({ tableName: table.name, columns: cols });
+      const selectedTables = (sourceNode.config.selectedTables as string[] | undefined) ?? [];
+      const nodeColumns = (sourceNode.config.columns as Array<{ name: string; type: string }> | undefined) ?? [];
+      const tableName = (sourceNode.config.table as string) ?? "";
+      const schemaName = (sourceNode.config.schema as string) ?? "";
+
+      // The source wizard stores columns directly on the node config
+      if (nodeColumns.length > 0) {
+        const displayName = tableName || sourceNode.label;
+        result.push({
+          tableName: displayName,
+          columns: nodeColumns.map((c) => ({ name: c.name, type: c.type })),
+        });
+      } else if (tableName && schemaName) {
+        // Columns not stored on node, but we know the table — try schema discovery cache
+        const dbName = (sourceNode.config.database as string) ?? "";
+        const cacheKey = `${dbName}.${schemaName}.${tableName}`;
+        const cachedCols = schemaColumns[cacheKey];
+        if (cachedCols && cachedCols.length > 0) {
+          result.push({
+            tableName: tableName,
+            columns: cachedCols.map((c) => ({ name: c.name, type: c.data_type })),
+          });
+        } else {
+          // No cached columns — show table with empty columns
+          result.push({ tableName: tableName, columns: [] });
+        }
+      } else if (selectedTables.length > 0) {
+        // Has selected table IDs but no resolved table name/columns
+        for (const tableId of selectedTables) {
+          // tableId format is "schema.table_name" — try to resolve from cache
+          const parts = tableId.split(".");
+          if (parts.length === 2) {
+            const [sName, tName] = parts;
+            // Try all databases in the schema tree
+            for (const db of schemaTree) {
+              const cacheKey = `${db.name}.${sName}.${tName}`;
+              const cachedCols = schemaColumns[cacheKey];
+              if (cachedCols && cachedCols.length > 0) {
+                result.push({
+                  tableName: tName,
+                  columns: cachedCols.map((c) => ({ name: c.name, type: c.data_type })),
+                });
+                break;
+              }
             }
+            // If not found in cache, still show the table
+            if (!result.find((r) => r.tableName === tName)) {
+              result.push({ tableName: tName, columns: [] });
+            }
+          } else {
+            result.push({ tableName: tableId, columns: [] });
           }
         }
       }
     }
     return result;
-  }, [upstreamSourceNodes]);
+  }, [upstreamSourceNodes, schemaColumns, schemaTree]);
 
   const handleMapColumns = useCallback(() => {
     // Source columns = all columns from upstream source tables
@@ -790,99 +849,6 @@ export function CreateTableWizard({
     </div>
   );
 
-  // ── Stage 2 Render ──────────────────────────────────────────────────────────
-
-  const renderStage2 = () => (
-    <div className="space-y-4">
-      {/* Source Tables */}
-      <div className="space-y-1">
-        <label className="block text-xs font-medium text-gray-700">
-          Source Tables
-        </label>
-        <div className="border border-gray-200 rounded overflow-hidden max-h-60 overflow-y-auto">
-          {sourceTablesWithColumns.length === 0 ? (
-            <div className="px-3 py-3 text-center text-xs text-gray-400">
-              No source tables found.
-            </div>
-          ) : (
-            sourceTablesWithColumns.map((table) => (
-              <div key={table.tableName} className="border-b border-gray-100 last:border-b-0">
-                <div className="flex items-center gap-2 px-3 py-2 bg-gray-50">
-                  <Icon name="table_chart" size={14} className="text-blue-500" />
-                  <span className="text-xs font-medium text-gray-800">{table.tableName}</span>
-                  <span className="text-[10px] text-gray-400 ml-auto">{table.columns.length} cols</span>
-                </div>
-                <div className="pl-6">
-                  {table.columns.map((col, idx) => (
-                    <div key={`${col.name}-${idx}`} className="flex items-center gap-2 px-3 py-1 border-b border-gray-50 last:border-b-0">
-                      <span className="text-xs text-gray-600">{col.name}</span>
-                      <span className="text-[10px] text-gray-400 font-mono ml-auto">{col.type}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-
-      {/* Target Table */}
-      <div className="space-y-1">
-        <label className="block text-xs font-medium text-gray-700">
-          Target Table
-        </label>
-        <div className="border border-gray-200 rounded overflow-hidden">
-          {tableName ? (
-            <div>
-              <div className="flex items-center gap-2 px-3 py-2 bg-green-50">
-                <Icon name="table_chart" size={14} className="text-green-600" />
-                <span className="text-xs font-medium text-gray-800">{tableName}</span>
-                <span className="text-[10px] text-gray-400 ml-auto">
-                  {effectiveDatabase}.{schema}
-                </span>
-              </div>
-              <div className="pl-6">
-                {columns.map((col, idx) => (
-                  <div key={`${col.name}-${idx}`} className="flex items-center gap-2 px-3 py-1 border-b border-gray-50 last:border-b-0">
-                    <span className="text-xs text-gray-600">{col.name}</span>
-                    <span className="text-[10px] text-gray-400 font-mono ml-auto">{col.type}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div className="px-3 py-3 text-center text-xs text-gray-400">
-              No table configured.
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Map Columns Button */}
-      <button
-        type="button"
-        onClick={handleMapColumns}
-        disabled={columns.length === 0 || sourceTablesWithColumns.length === 0}
-        className={`w-full flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium rounded border transition-colors ${
-          columns.length === 0 || sourceTablesWithColumns.length === 0
-            ? "border-gray-200 text-gray-400 bg-gray-50 cursor-not-allowed"
-            : "border-blue-300 text-blue-700 bg-blue-50 hover:bg-blue-100"
-        }`}
-      >
-        <Icon name="swap_horiz" size={16} />
-        Map Columns
-      </button>
-
-      {/* Mapping Summary */}
-      <div className="flex items-center justify-between px-3 py-2 bg-gray-50 border border-gray-200 rounded">
-        <span className="text-xs font-medium text-gray-700">Mapping Summary</span>
-        <span className="text-xs text-gray-500">
-          {mappedCount} column{mappedCount !== 1 ? "s" : ""} mapped
-        </span>
-      </div>
-    </div>
-  );
-
   // ── Main Render ───────────────────────────────────────────────────────────
 
   return (
@@ -903,71 +869,20 @@ export function CreateTableWizard({
         </button>
       </div>
 
-      {/* Stepper */}
-      <div className="flex items-center gap-1 px-4 py-3 border-b border-gray-200">
-        {STAGES.map((stage, index) => (
-          <div key={stage.id} className="flex items-center gap-1">
-            {index > 0 && (
-              <Icon name="chevron_right" size={14} className="text-gray-400" />
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                if (stage.id <= currentStage) setCurrentStage(stage.id);
-              }}
-              disabled={stage.id > currentStage}
-              className={`flex items-center gap-1 px-2 py-1 text-xs font-medium rounded transition-colors ${
-                currentStage === stage.id
-                  ? "text-blue-600 bg-blue-50"
-                  : stage.id < currentStage
-                    ? "text-gray-600 hover:text-blue-600 cursor-pointer"
-                    : "text-gray-400 cursor-not-allowed"
-              }`}
-            >
-              <Icon name={stage.icon} size={14} />
-              <span>{stage.label}</span>
-            </button>
-          </div>
-        ))}
-      </div>
-
       {/* Stage Content */}
       <div className="flex-1 overflow-y-auto px-4 py-3">
-        {currentStage === 1 && renderStage1()}
-        {currentStage === 2 && renderStage2()}
+        {renderStage1()}
       </div>
 
-      {/* Navigation */}
-      <div className="flex items-center justify-between px-4 py-3 border-t border-gray-200">
-        {currentStage === 1 ? (
-          <>
-            <div />
-            <button
-              type="button"
-              onClick={() => setCurrentStage(2)}
-              className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
-            >
-              Next
-            </button>
-          </>
-        ) : (
-          <>
-            <button
-              type="button"
-              onClick={() => setCurrentStage(1)}
-              className="px-3 py-1.5 text-sm text-gray-600 border border-gray-300 rounded hover:bg-gray-50"
-            >
-              Back
-            </button>
-            <button
-              type="button"
-              onClick={handleSave}
-              className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
-            >
-              Save
-            </button>
-          </>
-        )}
+      {/* Footer */}
+      <div className="flex items-center justify-end px-4 py-3 border-t border-gray-200">
+        <button
+          type="button"
+          onClick={handleSave}
+          className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+        >
+          Save
+        </button>
       </div>
     </div>
   );

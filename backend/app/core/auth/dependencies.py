@@ -63,16 +63,28 @@ def get_current_user(
     Validate JWT and return authenticated UserContext.
     Raises 401 if token is missing, invalid, or expired.
     Exempt paths (health, docs) return None.
+
+    Supports token from:
+    1. Authorization: Bearer <token> header (standard)
+    2. ?token=<token> query parameter (for SSE/EventSource which can't set headers)
     """
     import sys
     path = request.url.path
     if any(path.startswith(ep) for ep in EXEMPT_PATHS):
         return None  # type: ignore[return-value]
 
-    if credentials is None or not credentials.credentials:
+    # Try Authorization header first
+    token = None
+    if credentials and credentials.credentials:
+        token = credentials.credentials
+
+    # Fallback: read token from query parameter (for SSE streams)
+    if not token:
+        token = request.query_params.get("token")
+
+    if not token:
         raise HTTPException(status_code=401, detail="Missing or invalid Authorization header")
 
-    token = credentials.credentials
     try:
         result = auth_provider.validate_token(token)
         return result

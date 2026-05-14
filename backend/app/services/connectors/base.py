@@ -230,7 +230,7 @@ class BaseConnector(ABC):
         table_name: str,
         batch_size: int,
         *,
-        cursor_column: str = "id",
+        cursor_column: Optional[str] = None,
         cursor_state: Optional[dict[str, Any]] = None,
     ) -> Any:
         """
@@ -245,7 +245,8 @@ class BaseConnector(ABC):
             schema_name: Schema containing the table
             table_name: Name of the table
             batch_size: Number of rows per batch fetch
-            cursor_column: Column used for keyset pagination (must be indexed)
+            cursor_column: Column used for keyset pagination (must be indexed).
+                           If None, no ORDER BY is applied.
             cursor_state: Resume state from a previous run, e.g. {"last_value": "uuid-xxx"}
 
         Returns:

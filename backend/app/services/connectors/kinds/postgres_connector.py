@@ -300,7 +300,7 @@ class PostgresConnector(BaseConnector):
         table_name: str,
         batch_size: int,
         *,
-        cursor_column: str = "id",
+        cursor_column: Optional[str] = None,
         cursor_state: Optional[dict[str, Any]] = None,
     ) -> Any:
         """
@@ -309,6 +309,9 @@ class PostgresConnector(BaseConnector):
         Uses keyset pagination (WHERE cursor_column > last_value) for O(1)
         performance regardless of offset depth. The connection is kept open
         and returned as part of the cursor handle.
+
+        If cursor_column is None, no ORDER BY is applied and keyset pagination
+        is disabled (simple sequential scan).
         """
         conn = self._get_connection(config)
         # Use a named server-side cursor for memory efficiency
@@ -316,27 +319,33 @@ class PostgresConnector(BaseConnector):
         cursor = conn.cursor(name=cursor_name)
         cursor.itersize = batch_size
 
-        # Build the extraction query with keyset pagination
-        last_value = None
-        if cursor_state and cursor_state.get("last_value") is not None:
-            last_value = cursor_state["last_value"]
-
-        # Quote identifiers to prevent SQL injection
+        # Build the extraction query
         qualified_table = f'"{schema_name}"."{table_name}"'
-        quoted_col = f'"{cursor_column}"'
 
-        if last_value is not None:
-            query = (
-                f"SELECT * FROM {qualified_table} "
-                f"WHERE {quoted_col} > %s "
-                f"ORDER BY {quoted_col} ASC"
-            )
-            cursor.execute(query, (last_value,))
+        if cursor_column:
+            # Keyset pagination with ORDER BY
+            last_value = None
+            if cursor_state and cursor_state.get("last_value") is not None:
+                last_value = cursor_state["last_value"]
+
+            quoted_col = f'"{cursor_column}"'
+
+            if last_value is not None:
+                query = (
+                    f"SELECT * FROM {qualified_table} "
+                    f"WHERE {quoted_col} > %s "
+                    f"ORDER BY {quoted_col} ASC"
+                )
+                cursor.execute(query, (last_value,))
+            else:
+                query = (
+                    f"SELECT * FROM {qualified_table} "
+                    f"ORDER BY {quoted_col} ASC"
+                )
+                cursor.execute(query)
         else:
-            query = (
-                f"SELECT * FROM {qualified_table} "
-                f"ORDER BY {quoted_col} ASC"
-            )
+            # No cursor column — simple sequential scan without ORDER BY
+            query = f"SELECT * FROM {qualified_table}"
             cursor.execute(query)
 
         # Return a handle dict with everything needed for fetch/close

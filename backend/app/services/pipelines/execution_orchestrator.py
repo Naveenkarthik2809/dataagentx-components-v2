@@ -747,8 +747,8 @@ class ExecutionOrchestrator:
         for node in nodes:
             node_type = node.get("type", "")
             base_type = node.get("base_type", "")
-            # Match source-table nodes (e.g., type="source" or base_type="source-table")
-            if node_type == "source" or base_type.startswith("source-table"):
+            # Match source-table nodes
+            if node_type in ("source", "source-table") or base_type.startswith("source-table"):
                 return True
 
         return False
@@ -786,8 +786,8 @@ class ExecutionOrchestrator:
         nodes = active_draft.get("nodes", [])
         connections = active_draft.get("connections", [])
 
-        # Topological sort (reuse CodeMergerService logic)
-        node_ids = [node["id"] for node in nodes]
+        # Topological sort (reuse CodeMergerService logic) — skip start nodes
+        node_ids = [node["id"] for node in nodes if node.get("type") != "start"]
         edges = []
         for conn in connections:
             source = conn.get("source") or conn.get("source_node")
@@ -838,6 +838,7 @@ class ExecutionOrchestrator:
 
             is_source_node = (
                 node_type == "source"
+                or node_type == "source-table"
                 or base_type.startswith("source-table")
             )
 

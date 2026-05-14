@@ -16,7 +16,7 @@ import uuid as uuid_mod
 from dataclasses import dataclass, field
 from typing import Optional
 
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import UserContext, get_current_user
@@ -32,6 +32,7 @@ class WorkspaceContext:
 
 
 def get_workspace_context(
+    request: Request,
     x_workspace_id: Optional[str] = Header(None, alias="X-Workspace-Id"),
     current_user: UserContext = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -40,6 +41,7 @@ def get_workspace_context(
     Extract workspace context from request headers and validate.
 
     - Reads X-Workspace-Id header
+    - Falls back to ?workspace_id query parameter (for SSE/EventSource)
     - Falls back to workspace_id from JWT if header not provided
     - Resolves internal user ID from external_id (Keycloak sub)
     - Permissions are sourced from the Keycloak JWT (no DB lookup needed)
@@ -49,8 +51,13 @@ def get_workspace_context(
     if current_user is None:
         return None  # type: ignore[return-value]
 
-    # Determine workspace_id
-    workspace_id_str = x_workspace_id or current_user.workspace_id
+    # Determine workspace_id: header → query param → JWT
+    workspace_id_str = x_workspace_id
+    if not workspace_id_str:
+        workspace_id_str = request.query_params.get("workspace_id")
+    if not workspace_id_str:
+        workspace_id_str = current_user.workspace_id
+
     if not workspace_id_str:
         raise HTTPException(
             status_code=400,

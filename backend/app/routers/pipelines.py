@@ -201,6 +201,15 @@ async def execute_pipeline(
         actor_id=ctx.user.user_id,
         options=options,
     )
+
+    # Serialize TransferRun to a JSON-safe response
+    if hasattr(result, "id"):
+        return success_response(data={
+            "run_id": str(result.id),
+            "status": getattr(result, "status", "running"),
+            "pipeline_id": str(getattr(result, "runner_id", id)),
+        })
+    # If result is already a dict
     return success_response(data=result)
 
 

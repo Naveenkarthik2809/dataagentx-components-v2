@@ -544,7 +544,15 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
             id: `draft-${Date.now()}-${tab.pipelineId.slice(0, 8)}`,
             name: "Auto-save",
             nodes: canvasState.nodes,
-            connections: canvasState.connections,
+            connections: canvasState.connections.map((c) => ({
+              id: c.id,
+              source_node: c.sourceNodeId,
+              target_node: c.targetNodeId,
+              config: {
+                source_handle: c.sourceHandle,
+                target_handle: c.targetHandle,
+              },
+            })),
             savedAt: new Date().toISOString(),
             nodeCount: canvasState.nodes.length,
             connectionCount: canvasState.connections.length,
@@ -563,7 +571,15 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
             id: `draft-${Date.now()}-${tab.id.slice(0, 8)}`,
             name: "Initial Draft",
             nodes,
-            connections,
+            connections: connections.map((c) => ({
+              id: c.id,
+              source_node: c.sourceNodeId,
+              target_node: c.targetNodeId,
+              config: {
+                source_handle: c.sourceHandle,
+                target_handle: c.targetHandle,
+              },
+            })),
             savedAt: new Date().toISOString(),
             nodeCount: nodes.length,
             connectionCount: connections.length,
@@ -608,6 +624,91 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
               }
             })(),
           );
+        }
+      }
+
+      // Auto-generate component records for source-table nodes from canvas config
+      const componentsStore = usePipelineComponentsStore.getState();
+      for (const tab of tabs) {
+        const canvasKey = tab.pipelineId || tab.id;
+        const canvasState = updatedCanvasMap[canvasKey];
+        if (!canvasState || !tab.pipelineId) continue;
+
+        for (const node of canvasState.nodes) {
+          if (node.type === "start") continue;
+
+          const isSourceNode = node.type === "source-table" || node.type === "source";
+
+          if (isSourceNode && node.config.configComplete) {
+            // Build the config that SourceNodeExecutor expects
+            const targetDb = (node.config.targetDatabase as string) ?? "";
+            const targetSch = (node.config.targetSchema as string) ?? "";
+            const targetTbl = (node.config.targetTable as string) ?? "";
+            const targetFqn = targetDb && targetSch && targetTbl
+              ? `${targetDb}.${targetSch}.${targetTbl}`
+              : targetTbl;
+
+            // Resolve source table name from config.table or selectedTables
+            let sourceTableName = (node.config.table as string) ?? "";
+            let sourceSchemaName = (node.config.schema as string) ?? "public";
+            if (!sourceTableName) {
+              // selectedTables format is ["schema.table_name"]
+              const selectedTables = (node.config.selectedTables as string[]) ?? [];
+              if (selectedTables.length > 0) {
+                const parts = selectedTables[0].split(".");
+                if (parts.length === 2) {
+                  sourceSchemaName = parts[0];
+                  sourceTableName = parts[1];
+                } else {
+                  sourceTableName = selectedTables[0];
+                }
+              }
+            }
+
+            const sourceConfig: Record<string, unknown> = {
+              connection_id: node.config.connectionId ?? "",
+              schema_name: sourceSchemaName,
+              table_name: sourceTableName,
+              target_table: targetFqn,
+              batch_size: 250000,
+              file_format: "parquet",
+              max_retries: 3,
+              // Pass column mappings for the load step
+              column_mappings: node.config.columnMappings ?? [],
+            };
+
+            componentsStore.setComponent(
+              node.id,
+              {
+                code: null,
+                language: "sql",
+                config: sourceConfig,
+                nodeTimeoutMs: null,
+              },
+              tab.pipelineId,
+            );
+          } else if (!isSourceNode && node.type !== "start") {
+            // For non-source nodes, generate SQL code if not already set
+            const existing = componentsStore.getActiveComponents()[node.id];
+            if (!existing || !existing.code) {
+              try {
+                const { generateCode } = await import("@/lib/pipeline-workspace/config-code-engine");
+                const result = generateCode(node, "sql");
+                componentsStore.setComponent(
+                  node.id,
+                  {
+                    code: result.code,
+                    language: "sql",
+                    config: node.config as Record<string, unknown>,
+                    nodeTimeoutMs: null,
+                  },
+                  tab.pipelineId,
+                );
+              } catch {
+                // Code generation failed — skip
+              }
+            }
+          }
         }
       }
 

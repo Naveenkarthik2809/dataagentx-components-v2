@@ -86,7 +86,7 @@ class SourceNodeExecutor:
         schema_name = node_config.get("schema_name", "public")
         table_name = node_config["table_name"]
         batch_size = node_config.get("batch_size", DEFAULT_BATCH_SIZE)
-        cursor_column = node_config.get("cursor_column", "id")
+        cursor_column = node_config.get("cursor_column") or None
         stage_name = node_config.get(
             "stage_name",
             DEFAULT_STAGE_NAME_TEMPLATE.format(pipeline_id=str(self.transfer_run.runner_id)[:8]),
@@ -276,7 +276,7 @@ class SourceNodeExecutor:
         schema_name: str,
         table_name: str,
         batch_size: int,
-        cursor_column: str,
+        cursor_column: Optional[str],
         cursor_state: Optional[dict],
         max_retries: int,
     ) -> Any:
@@ -317,7 +317,7 @@ class SourceNodeExecutor:
         config: dict,
         schema_name: str,
         table_name: str,
-        cursor_column: str,
+        cursor_column: Optional[str],
     ) -> tuple[list[dict], Optional[dict]]:
         """
         Fetch a batch with retry. On connection failure, reconnects
