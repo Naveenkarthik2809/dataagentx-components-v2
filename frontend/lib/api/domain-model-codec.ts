@@ -41,6 +41,7 @@ export interface BackendEntity {
 }
 
 export interface BackendCondition {
+  entity?: string | null;
   field: string;
   operator: string;
   value?: string | null;
@@ -132,9 +133,11 @@ function normalizeEntity(e: BackendEntity): Entity {
   };
 }
 
-function normalizeCondition(c: BackendCondition): Condition {
+function normalizeCondition(c: BackendCondition): Condition & { entity?: string } {
   return {
     id: mockId("cond"),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    entity: (c as any).entity ?? "",
     field: c.field,
     operator: (c.operator ?? "equals") as ConditionOperator,
     value: c.value ?? "",
@@ -291,6 +294,7 @@ export function buildEventsPayload(
     trigger_logic: {
       logical_operator: "AND",
       conditions: e.triggers.map((t) => ({
+        entity: t.entity || null,
         field: t.field,
         operator: t.operator.toLowerCase().replace(/\s+/g, "_"),
         value: t.value,

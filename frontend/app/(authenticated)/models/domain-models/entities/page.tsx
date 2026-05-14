@@ -29,6 +29,23 @@ function EventEditor({ event, fieldsByEntity, entityNames, onSave, saving }: { e
   const updateTrigger = useModelCreationStore((s) => s.updateTrigger);
   const removeTrigger = useModelCreationStore((s) => s.removeTrigger);
 
+  // Auto-resolve entity for trigger rows that were saved before entity was stored,
+  // or restored from edit mode without entity. Runs whenever fieldsByEntity is populated.
+  useEffect(() => {
+    if (Object.keys(fieldsByEntity).length === 0) return;
+    event.triggers.forEach((row) => {
+      if (row.entity || !row.field) return;
+      // Find the first entity whose columns include this field
+      const matchedEntity = Object.entries(fieldsByEntity).find(
+        ([, cols]) => cols.includes(row.field),
+      );
+      if (matchedEntity) {
+        updateTrigger(event.id, row.id, "entity", matchedEntity[0]);
+      }
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fieldsByEntity]);
+
   const actions = useModelCreationStore((s) => s.actions);
   const addAction = useModelCreationStore((s) => s.addAction);
   const removeAction = useModelCreationStore((s) => s.removeAction);
@@ -460,11 +477,26 @@ export default function EntitiesPage() {
   const modelName = isWizardMode ? storeModelName : "New Domain Model";
 
   const creationActive = useModelCreationStore((s) => s.active);
+  const creationMode = useModelCreationStore((s) => s.mode);
   useEffect(() => {
     if (isNewModel && !creationActive) {
       creationStore.startCreation();
     }
   }, [isNewModel, creationActive, creationStore]);
+
+  // In edit mode, load full semantic model metadata for all linked models
+  // so fieldsByEntity is populated without requiring re-selection.
+  const { loadModelForEdit: loadSemanticForEdit } = useSemanticModelStore.getState
+    ? { loadModelForEdit: useSemanticModelStore.getState().loadModelForEdit }
+    : { loadModelForEdit: null };
+  useEffect(() => {
+    if (!isEditModel || creationMode !== "edit") return;
+    const semanticIds = semanticModels.map((m) => m.id);
+    semanticIds.forEach((smId) => {
+      useSemanticModelStore.getState().loadModelForEdit(smId);
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEditModel, creationMode]);
 
   const activeModel = allModels[0] ?? null;
 
@@ -588,19 +620,39 @@ export default function EntitiesPage() {
     [events, selectedEventId],
   );
 
-  // Build fieldsByEntity map from real table data (table name → column names)
+  // Build fieldsByEntity map from real table data (table name → column names).
+  // In edit mode before a semantic model is re-selected, fall back to columns
+  // from the semantic model store (loaded via `fetch()` in loadForEdit).
+  const semanticModelTables_store = useSemanticModelStore((s) => s.modelTables);
   const fieldsByEntity = useMemo(() => {
     const map: Record<string, string[]> = {};
+    // Primary: from the currently-selected semantic model's tables (wizard)
     for (const table of semanticModelTables) {
       map[table.name] = table.columnNames;
     }
+    // Fallback in edit mode: columns from any loaded semantic model store tables
+    if (Object.keys(map).length === 0) {
+      for (const tables of Object.values(semanticModelTables_store)) {
+        for (const table of tables) {
+          if (!map[table.name]) {
+            map[table.name] = table.columns ?? [];
+          }
+        }
+      }
+    }
     return map;
-  }, [semanticModelTables]);
+  }, [semanticModelTables, semanticModelTables_store]);
 
-  // Entity names derived from semantic model tables (for trigger condition dropdowns)
+  // Entity names for trigger condition dropdowns:
+  // prefer semantic model tables (loaded when model is selected), fall back to
+  // the table names that were persisted when the model was created/loaded for edit.
+  const storeTableNames = useModelCreationStore((s) => s.selectedTableNames);
   const derivedEntityNames = useMemo(
-    () => semanticModelTables.map((t) => t.name),
-    [semanticModelTables],
+    () =>
+      semanticModelTables.length > 0
+        ? semanticModelTables.map((t) => t.name)
+        : storeTableNames,
+    [semanticModelTables, storeTableNames],
   );
 
   // Deploy state

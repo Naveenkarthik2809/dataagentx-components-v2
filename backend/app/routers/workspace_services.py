@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.pagination import PaginationParams, get_pagination
+from app.core.response import success_response
 from app.core.workspace import WorkspaceContext, get_workspace_context
 from app.models.workspace_service_configs import WorkspaceServiceConfig
 from app.schemas.workspace_service_configs import (
@@ -33,7 +34,7 @@ service = GenericCRUDService(WorkspaceServiceConfig)
 # ─── CRUD Endpoints ───────────────────────────────────────────────────────────
 
 
-@router.get("", response_model=list[WorkspaceServiceConfigResponse])
+@router.get("")
 async def list_workspace_services(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     pagination: PaginationParams = Depends(get_pagination),
@@ -42,20 +43,22 @@ async def list_workspace_services(
 ):
     """List all workspace service configs for the current workspace."""
     items, meta = service.list(db, ctx.workspace_id, pagination, include_deleted=include_deleted)
-    return items
+    data = [WorkspaceServiceConfigResponse.model_validate(item).model_dump(mode="json") for item in items]
+    return success_response(data=data, meta=meta.to_dict())
 
 
-@router.get("/{id}", response_model=WorkspaceServiceConfigResponse)
+@router.get("/{id}")
 async def get_workspace_service(
     id: str,
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
     """Get a workspace service config by ID. Credentials are excluded from response."""
-    return service.get(db, UUID(id), ctx.workspace_id)
+    item = service.get(db, UUID(id), ctx.workspace_id)
+    return success_response(data=WorkspaceServiceConfigResponse.model_validate(item).model_dump(mode="json"))
 
 
-@router.post("", response_model=WorkspaceServiceConfigResponse, status_code=201)
+@router.post("", status_code=201)
 async def create_workspace_service(
     body: WorkspaceServiceConfigCreate,
     ctx: WorkspaceContext = Depends(get_workspace_context),
@@ -63,10 +66,14 @@ async def create_workspace_service(
 ):
     """Create a new workspace service config (GitHub or Snowflake)."""
     data = body.model_dump(exclude_unset=True)
-    return service.create(db, ctx.workspace_id, ctx.user.user_id, data)
+    item = service.create(db, ctx.workspace_id, ctx.user.user_id, data)
+    return success_response(
+        data=WorkspaceServiceConfigResponse.model_validate(item).model_dump(mode="json"),
+        status_code=201,
+    )
 
 
-@router.put("/{id}", response_model=WorkspaceServiceConfigResponse)
+@router.put("/{id}")
 async def update_workspace_service(
     id: str,
     body: WorkspaceServiceConfigUpdate,
@@ -75,7 +82,8 @@ async def update_workspace_service(
 ):
     """Update a workspace service config."""
     data = body.model_dump(exclude_unset=True)
-    return service.update(db, UUID(id), ctx.workspace_id, ctx.user.user_id, data)
+    item = service.update(db, UUID(id), ctx.workspace_id, ctx.user.user_id, data)
+    return success_response(data=WorkspaceServiceConfigResponse.model_validate(item).model_dump(mode="json"))
 
 
 @router.delete("/{id}", status_code=204)
@@ -104,12 +112,12 @@ async def validate_workspace_service(
     """
     # Verify the service config exists and belongs to this workspace
     record = service.get(db, UUID(id), ctx.workspace_id)
-    return {
+    return success_response(data={
         "id": str(record.id),
         "service_type": record.service_type,
         "status": "valid",
         "message": f"Connection to {record.service_type} service '{record.name}' is valid.",
-    }
+    })
 
 
 # ─── OAuth Endpoints (Placeholders) ──────────────────────────────────────────
@@ -125,11 +133,10 @@ async def oauth_github_initiate(
     Placeholder implementation — actual OAuth flow will be implemented
     when GitHub integration is fully built out.
     """
-    return {
+    return success_response(data={
         "provider": "github",
         "redirect_url": None,
-        "message": "GitHub OAuth initiation is not yet implemented. Configure using a Personal Access Token (PAT) instead.",
-    }
+    }, message="GitHub OAuth initiation is not yet implemented. Configure using a Personal Access Token (PAT) instead.")
 
 
 @router.post("/oauth/github/callback")
@@ -142,11 +149,10 @@ async def oauth_github_callback(
     Placeholder implementation — actual OAuth callback will be implemented
     when GitHub integration is fully built out.
     """
-    return {
+    return success_response(data={
         "provider": "github",
         "status": "not_implemented",
-        "message": "GitHub OAuth callback is not yet implemented.",
-    }
+    }, message="GitHub OAuth callback is not yet implemented.")
 
 
 @router.post("/oauth/snowflake/initiate")
@@ -159,11 +165,10 @@ async def oauth_snowflake_initiate(
     Placeholder implementation — actual OAuth flow will be implemented
     when Snowflake integration is fully built out.
     """
-    return {
+    return success_response(data={
         "provider": "snowflake",
         "redirect_url": None,
-        "message": "Snowflake OAuth initiation is not yet implemented. Configure using manual credentials instead.",
-    }
+    }, message="Snowflake OAuth initiation is not yet implemented. Configure using manual credentials instead.")
 
 
 @router.post("/oauth/snowflake/callback")
@@ -176,8 +181,7 @@ async def oauth_snowflake_callback(
     Placeholder implementation — actual OAuth callback will be implemented
     when Snowflake integration is fully built out.
     """
-    return {
+    return success_response(data={
         "provider": "snowflake",
         "status": "not_implemented",
-        "message": "Snowflake OAuth callback is not yet implemented.",
-    }
+    }, message="Snowflake OAuth callback is not yet implemented.")

@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
+from app.core.response import success_response
 from app.models.node_config_schemas import NodeConfigSchema
 from app.models.node_type_definitions import NodeTypeDefinition
 from app.schemas.node_type_definitions import (
@@ -25,7 +26,7 @@ from app.schemas.node_type_definitions import (
 router = APIRouter(dependencies=[Depends(get_current_user)])
 
 
-@router.get("", response_model=list[NodeTypeDefinitionResponse])
+@router.get("")
 async def list_node_types(
     category: Optional[str] = Query(None, description="Filter by category"),
     base_type: Optional[str] = Query(None, description="Filter by base_type"),
@@ -54,12 +55,14 @@ async def list_node_types(
             NodeTypeDefinition.supported_pipeline_types.any(pipeline_type)
         )
 
-    return query.order_by(
+    items = query.order_by(
         NodeTypeDefinition.category, NodeTypeDefinition.sort_order
     ).all()
+    data = [NodeTypeDefinitionResponse.model_validate(item).model_dump(mode="json") for item in items]
+    return success_response(data=data)
 
 
-@router.get("/categories", response_model=list[str])
+@router.get("/categories")
 async def list_categories(
     db: Session = Depends(get_db),
 ):
@@ -70,10 +73,10 @@ async def list_categories(
         .order_by(NodeTypeDefinition.category)
         .all()
     )
-    return [row[0] for row in rows]
+    return success_response(data=[row[0] for row in rows])
 
 
-@router.get("/{node_type}/config-schema", response_model=NodeConfigSchemaResponse)
+@router.get("/{node_type}/config-schema")
 async def get_config_schema(
     node_type: str,
     db: Session = Depends(get_db),
@@ -94,4 +97,4 @@ async def get_config_schema(
             detail=f"Config schema not found for node type '{node_type}'",
         )
 
-    return schema
+    return success_response(data=NodeConfigSchemaResponse.model_validate(schema).model_dump(mode="json"))

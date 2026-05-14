@@ -224,6 +224,11 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
     },
 
     loadForEdit: (model: DomainModel) => {
+      // Extract table names from all entity source tables for entity dropdowns
+      const tableNames = model.entities.flatMap((e) =>
+        e.sourceTables.map((t) => t.name),
+      );
+
       const events: CreationEvent[] = model.events.map((e) => ({
         id: e.id,
         name: e.name,
@@ -231,7 +236,8 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
         description: e.description,
         triggers: e.triggerLogic.conditions.map((c) => ({
           id: c.id,
-          entity: "",
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          entity: (c as unknown as Record<string, any>).entity ?? "",
           field: c.field,
           operator: c.operator.toUpperCase().replace(/_/g, " "),
           value: c.value,
@@ -268,7 +274,8 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
         backendId: model.id,
         modelName: model.name,
         industry: model.industry,
-        selectedTableIds: new Set(),
+        selectedTableIds: new Set(tableNames.map((_, i) => `edit-table-${i}`)),
+        selectedTableNames: tableNames,
         events,
         selectedEventId: events[0]?.id ?? null,
         actions,
