@@ -103,24 +103,9 @@ class ExecutionOrchestrator:
             # 3. Resolve SystemRuntime for the pipeline
             runtime = self._resolve_runtime(db, pipeline_id, workspace_id)
 
-            # 4. Check if pipeline has source-table nodes (batch extraction)
-            has_source_nodes = self._pipeline_has_source_nodes(db, pipeline_id, workspace_id)
-
-            if has_source_nodes and not options.dry_run:
-                # Per-node execution mode: source nodes use batch extraction,
-                # subsequent nodes execute SQL sequentially.
-                result = await self._execute_per_node(
-                    db=db,
-                    pipeline_id=pipeline_id,
-                    workspace_id=workspace_id,
-                    runtime=runtime,
-                    transfer_run=transfer_run,
-                    options=options,
-                    start_time=start_time,
-                )
-                return result
-
-            # 4b. Standard code merge (SQL-only pipelines or dry_run)
+            # 4. Standard code merge (SQL-only pipelines or dry_run validation)
+            # Note: Non-dry-run execution with source nodes is handled by
+            # TemporalPipelineService directly from the router.
             merged_query = self.code_merger.merge(db, pipeline_id, workspace_id)
 
             # For dry_run: validate only, skip runtime dispatch
@@ -766,11 +751,12 @@ class ExecutionOrchestrator:
         """
         Execute pipeline nodes sequentially in topological order.
 
-        Source-table nodes trigger batch extraction via SourceNodeExecutor.
+        Source-table nodes trigger batch extraction via Temporal workflows.
         All other nodes execute their SQL code directly on the runtime.
         """
         from app.models.pipeline_components import PipelineComponent
         from app.services.pipelines.node_executors.source_executor import SourceNodeExecutor
+        from app.temporal.pipeline_service import TemporalPipelineService
 
         # Get pipeline and active draft
         pipeline = (
@@ -843,20 +829,61 @@ class ExecutionOrchestrator:
             )
 
             if is_source_node and component.config:
-                # ─── Source node: batch extraction ─────────────────────────
-                logger.info("Executing source node %s via batch extraction", node_id)
-                executor = SourceNodeExecutor(
-                    db=db,
-                    runtime_provider=provider,
-                    transfer_run=transfer_run,
-                    workspace_id=workspace_id,
+                # ─── Source node: Temporal workflow extraction ─────────────
+                logger.info("Executing source node %s via Temporal workflow", node_id)
+
+                # Resolve source connection for the config
+                temp_executor = SourceNodeExecutor(
+                    db=db, runtime_provider=provider,
+                    transfer_run=transfer_run, workspace_id=workspace_id,
                 )
+                source_config, connector_type = temp_executor._resolve_source(
+                    UUID(component.config["connection_id"])
+                )
+
+                # Enrich node config with resolved source info
+                enriched_config = {
+                    **component.config,
+                    "source_config": source_config,
+                    "connector_type": connector_type,
+                }
+
+                temporal_service = TemporalPipelineService()
                 try:
-                    result = await executor.execute(component.config)
-                    node_results[node_id] = result
+                    workflow_info = await temporal_service.start_extraction(
+                        db=db,
+                        pipeline_id=pipeline_id,
+                        workspace_id=workspace_id,
+                        node_id=node_id,
+                        node_config=enriched_config,
+                        runtime_type=runtime.runtime_type,
+                        runtime_config=runtime.config,
+                        transfer_run=transfer_run,
+                    )
+
+                    # Wait for workflow to complete
+                    workflow_id = workflow_info["workflow_id"]
+                    logger.info("Waiting for workflow %s to complete...", workflow_id)
+                    result = await temporal_service.wait_for_result(workflow_id)
+
+                    node_results[node_id] = {
+                        "status": result.status,
+                        "rows_extracted": result.rows_extracted,
+                        "batches_completed": result.batches_completed,
+                        "batches_failed": result.batches_failed,
+                        "target_table": result.target_table,
+                        "bytes_staged": result.bytes_staged,
+                        "workflow_id": workflow_id,
+                    }
+
+                    if result.status == "failed":
+                        raise RuntimeError(
+                            f"Extraction workflow failed: {result.error}"
+                        )
+
                     logger.info(
-                        "Source node %s complete: %d rows extracted",
-                        node_id, result.get("rows_extracted", 0),
+                        "Source node %s complete via Temporal: %d rows extracted",
+                        node_id, result.rows_extracted,
                     )
                 except Exception as e:
                     logger.error("Source node %s failed: %s", node_id, e)
@@ -869,7 +896,6 @@ class ExecutionOrchestrator:
                     try:
                         result = provider.execute_query(component.code)
                         node_query_ids = result if isinstance(result, dict) else {}
-                        # Store the query_id for this node
                         for qid_key, qid_val in node_query_ids.items():
                             query_ids[f"{node_id}_{qid_key}"] = qid_val
                         node_results[node_id] = {"status": "success", "query_ids": node_query_ids}
@@ -892,12 +918,16 @@ class ExecutionOrchestrator:
         transfer_run.status = "success"
         transfer_run.completed_at = datetime.now(timezone.utc)
         transfer_run.duration_ms = self._calculate_duration_ms(start_time)
-        transfer_run.metrics = {
-            "execution_mode": "per_node",
+
+        # Merge existing metrics (workflow_id, logs) with final results
+        existing_metrics = dict(transfer_run.metrics or {})
+        existing_metrics.update({
+            "execution_mode": "temporal",
             "node_results": node_results,
             "query_ids": query_ids,
             "execution_metrics": execution_metrics,
-        }
+        })
+        transfer_run.metrics = existing_metrics
         db.flush()
         return transfer_run
 

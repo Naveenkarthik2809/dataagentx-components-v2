@@ -21,10 +21,12 @@ from __future__ import annotations
 
 import logging
 import time
+from datetime import datetime, timezone
 from typing import Any, Optional
 from uuid import UUID
 
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.models.data import TransferRun
 from app.services.connectors.base import BaseConnector
@@ -58,6 +60,29 @@ class SourceNodeExecutor:
         self.workspace_id = workspace_id
         self.file_writer = BatchFileWriter()
         self.tracker = BatchTracker(db, transfer_run)
+
+    def _log_task(self, stage: str, message: str, status: str = "info", **extra) -> None:
+        """Persist a log entry to transfer_run.metrics['logs'] for streaming to the frontend."""
+        entry = {
+            "stage": stage,
+            "message": message,
+            "status": status,
+            "tag": status.upper(),
+            "state": stage,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+        # Store extra data but avoid polluting with large objects
+        for k, v in extra.items():
+            entry[k] = v
+
+        metrics = dict(self.transfer_run.metrics or {})
+        logs = list(metrics.get("logs", []))
+        logs.append(entry)
+        metrics["logs"] = logs
+        self.transfer_run.metrics = metrics
+        flag_modified(self.transfer_run, "metrics")
+        self.db.flush()
+        logger.info("[%s] %s", stage, message)
 
     async def execute(self, node_config: dict[str, Any]) -> dict[str, Any]:
         """
@@ -95,19 +120,30 @@ class SourceNodeExecutor:
         file_format = node_config.get("file_format", "parquet")
         max_retries = node_config.get("max_retries", DEFAULT_MAX_RETRIES)
 
+        self._log_task(
+            "config",
+            f"Starting extraction: {schema_name}.{table_name} → {target_table} "
+            f"(batch_size={batch_size}, cursor_column={cursor_column})",
+        )
+
         # ─── Resolve source connector ────────────────────────────────────
         source_config, connector_type = self._resolve_source(connection_id)
         connector = build_connector(connector_type)
+        self._log_task(
+            "connect",
+            f"Resolved source connector: type={connector_type}, connection_id={connection_id}",
+        )
 
         # ─── Ensure stage exists ──────────────────────────────────────────
         self._ensure_stage(stage_name)
+        self._log_task("stage_setup", f"Ensured runtime stage exists: @{stage_name}")
 
         # ─── Get resume point ─────────────────────────────────────────────
         resume_batch, cursor_state = self.tracker.get_resume_point()
         if resume_batch > 0:
-            logger.info(
-                "Resuming extraction from batch %d (cursor_state=%s)",
-                resume_batch, cursor_state,
+            self._log_task(
+                "resume",
+                f"Resuming extraction from batch {resume_batch} (cursor_state={cursor_state})",
             )
 
         # ─── Estimate total rows for progress ─────────────────────────────
@@ -115,12 +151,17 @@ class SourceNodeExecutor:
             estimated_rows = connector.estimate_row_count(
                 source_config, schema_name, table_name
             )
-            logger.info("Estimated %d rows in %s.%s", estimated_rows, schema_name, table_name)
+            self._log_task(
+                "estimate",
+                f"Estimated {estimated_rows:,} rows in {schema_name}.{table_name}",
+                row_estimate=estimated_rows,
+            )
         except (NotImplementedError, Exception) as e:
             estimated_rows = 0
-            logger.warning("Could not estimate row count: %s", e)
+            self._log_task("estimate", f"Could not estimate row count: {e}", status="warning")
 
         # ─── Open batch cursor ────────────────────────────────────────────
+        self._log_task("cursor_open", f"Opening batch cursor on {schema_name}.{table_name}...")
         cursor_handle = self._open_cursor_with_retry(
             connector=connector,
             config=source_config,
@@ -131,11 +172,13 @@ class SourceNodeExecutor:
             cursor_state=cursor_state,
             max_retries=max_retries,
         )
+        self._log_task("cursor_open", "Batch cursor opened successfully")
 
         # ─── Extraction loop ─────────────────────────────────────────────
         batch_num = resume_batch
         total_rows_extracted = 0
         batches_failed = 0
+        total_bytes_staged = 0
 
         try:
             while True:
@@ -154,14 +197,28 @@ class SourceNodeExecutor:
                 )
 
                 if not rows:
-                    logger.info("Extraction complete at batch %d", batch_num)
+                    self._log_task(
+                        "extract_done",
+                        f"Extraction complete. Total batches: {batch_num}, "
+                        f"rows extracted: {total_rows_extracted:,}",
+                        total_batches=batch_num,
+                        total_rows=total_rows_extracted,
+                    )
                     break
+
+                row_count = len(rows)
+                self._log_task(
+                    "fetch",
+                    f"Batch {batch_num}: fetched {row_count:,} rows from source",
+                    batch_num=batch_num,
+                    row_count=row_count,
+                )
 
                 # Track batch as started
                 self.tracker.add_batch(
                     batch_num,
                     status="extracted",
-                    row_count=len(rows),
+                    row_count=row_count,
                     cursor_state=new_cursor_state,
                 )
 
@@ -172,8 +229,21 @@ class SourceNodeExecutor:
                         batch_num=batch_num,
                         pipeline_id=str(self.transfer_run.runner_id)[:8],
                     )
+                    self._log_task(
+                        "write_file",
+                        f"Batch {batch_num}: wrote {file_info['size_bytes']:,} bytes "
+                        f"to {file_info['file_name']}",
+                        batch_num=batch_num,
+                        file_name=file_info["file_name"],
+                        size_bytes=file_info["size_bytes"],
+                    )
                 except Exception as e:
-                    logger.error("Failed to write batch %d to file: %s", batch_num, e)
+                    self._log_task(
+                        "write_file",
+                        f"Batch {batch_num}: FAILED to write file — {e}",
+                        status="error",
+                        batch_num=batch_num,
+                    )
                     self.tracker.mark_batch(batch_num, "failed", error=str(e))
                     batches_failed += 1
                     batch_num += 1
@@ -198,10 +268,24 @@ class SourceNodeExecutor:
                         file_name=file_info["file_name"],
                         size_bytes=file_info["size_bytes"],
                     )
-                    total_rows_extracted += len(rows)
+                    total_rows_extracted += row_count
+                    total_bytes_staged += file_info["size_bytes"]
+                    self._log_task(
+                        "stage_file",
+                        f"Batch {batch_num}: staged to @{stage_name}/{file_info['file_name']} "
+                        f"({file_info['size_bytes']:,} bytes)",
+                        batch_num=batch_num,
+                        stage_name=stage_name,
+                    )
                 else:
                     self.tracker.mark_batch(batch_num, "failed", error="staging failed after retries")
                     batches_failed += 1
+                    self._log_task(
+                        "stage_file",
+                        f"Batch {batch_num}: FAILED to stage after {max_retries} retries",
+                        status="error",
+                        batch_num=batch_num,
+                    )
 
                 batch_num += 1
 
@@ -213,14 +297,19 @@ class SourceNodeExecutor:
             # Always close the cursor
             try:
                 connector.close_batch_cursor(cursor_handle)
+                self._log_task("cursor_close", "Batch cursor closed")
             except Exception as e:
                 logger.warning("Error closing batch cursor: %s", e)
 
         # ─── Load from stage to target table ──────────────────────────────
         if total_rows_extracted > 0:
-            logger.info(
-                "Loading %d rows from stage %s into %s",
-                total_rows_extracted, stage_name, target_table,
+            self._log_task(
+                "load_start",
+                f"Loading {total_rows_extracted:,} rows ({total_bytes_staged:,} bytes) "
+                f"from @{stage_name} into {target_table}...",
+                rows=total_rows_extracted,
+                bytes_staged=total_bytes_staged,
+                target_table=target_table,
             )
             try:
                 load_result = self.runtime.load_from_stage(
@@ -230,16 +319,36 @@ class SourceNodeExecutor:
                     options={"on_error": "CONTINUE"},
                 )
                 self.tracker.mark_all_staged_as_loaded()
-                logger.info("Load complete: %s", load_result)
+                self._log_task(
+                    "load_complete",
+                    f"COPY INTO {target_table} complete: {load_result}",
+                    status="success",
+                    load_result=str(load_result),
+                )
             except Exception as e:
-                logger.error("COPY INTO failed: %s", e)
+                self._log_task(
+                    "load_failed",
+                    f"COPY INTO {target_table} FAILED: {e}",
+                    status="error",
+                )
                 raise
 
             # Cleanup stage
             try:
                 self.runtime.cleanup_stage(stage_name)
+                self._log_task("stage_cleanup", f"Stage @{stage_name} cleaned up")
             except Exception as e:
-                logger.warning("Stage cleanup failed (non-fatal): %s", e)
+                self._log_task(
+                    "stage_cleanup",
+                    f"Stage cleanup failed (non-fatal): {e}",
+                    status="warning",
+                )
+        else:
+            self._log_task(
+                "load_skip",
+                "No rows extracted — skipping COPY INTO",
+                status="warning",
+            )
 
         # ─── Final result ─────────────────────────────────────────────────
         progress = self.tracker.get_progress()
@@ -251,7 +360,20 @@ class SourceNodeExecutor:
             "batches_failed": batches_failed,
             "target_table": target_table,
             "stage_name": stage_name,
+            "bytes_staged": total_bytes_staged,
         }
+
+        self._log_task(
+            "complete",
+            f"Source extraction finished: {total_rows_extracted:,} rows, "
+            f"{progress['completed']} batches OK, {batches_failed} failed",
+            status="success" if batches_failed == 0 else "warning",
+            rows_extracted=total_rows_extracted,
+            batches_completed=progress["completed"],
+            batches_failed=batches_failed,
+            target_table=target_table,
+            bytes_staged=total_bytes_staged,
+        )
 
         self._update_progress_metrics(estimated_rows, total_rows_extracted)
         return result
@@ -403,7 +525,6 @@ class SourceNodeExecutor:
             "rows_extracted": rows_extracted,
         }
         self.transfer_run.metrics = metrics
-        from sqlalchemy.orm.attributes import flag_modified
         flag_modified(self.transfer_run, "metrics")
         self.db.flush()
 

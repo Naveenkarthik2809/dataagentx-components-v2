@@ -186,30 +186,51 @@ async def execute_pipeline(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
-    """Execute a pipeline with optional execution options."""
-    orchestrator = _build_execution_orchestrator()
-    options = OrchestratorExecutionOptions(
-        dry_run=body.dry_run,
-        retry_count=body.retry_count,
-        pipeline_timeout_ms=body.pipeline_timeout_ms,
-        force=body.force,
-    )
-    result = await orchestrator.execute(
-        db=db,
-        pipeline_id=UUID(id),
-        workspace_id=ctx.workspace_id,
-        actor_id=ctx.user.user_id,
-        options=options,
-    )
+    """Execute a pipeline — starts a Temporal workflow and returns immediately."""
+    from app.temporal.pipeline_service import TemporalPipelineService
 
-    # Serialize TransferRun to a JSON-safe response
-    if hasattr(result, "id"):
-        return success_response(data={
-            "run_id": str(result.id),
-            "status": getattr(result, "status", "running"),
-            "pipeline_id": str(getattr(result, "runner_id", id)),
-        })
-    # If result is already a dict
+    pipeline_id = UUID(id)
+
+    # For dry_run, use the old synchronous path
+    if body.dry_run:
+        orchestrator = _build_execution_orchestrator()
+        options = OrchestratorExecutionOptions(
+            dry_run=True,
+            retry_count=body.retry_count,
+            pipeline_timeout_ms=body.pipeline_timeout_ms,
+            force=body.force,
+        )
+        result = await orchestrator.execute(
+            db=db,
+            pipeline_id=pipeline_id,
+            workspace_id=ctx.workspace_id,
+            actor_id=ctx.user.user_id,
+            options=options,
+        )
+        db.commit()
+        if hasattr(result, "id"):
+            return success_response(data={
+                "run_id": str(result.id),
+                "status": getattr(result, "status", "running"),
+                "pipeline_id": str(getattr(result, "runner_id", id)),
+            })
+        return success_response(data=result)
+
+    # ─── Normal execution: start Temporal workflow, return immediately ─────
+    temporal_service = TemporalPipelineService()
+
+    try:
+        result = await temporal_service.start_pipeline_execution(
+            db=db,
+            pipeline_id=pipeline_id,
+            workspace_id=ctx.workspace_id,
+            actor_id=ctx.user.user_id,
+        )
+        db.commit()
+    except Exception:
+        db.commit()
+        raise
+
     return success_response(data=result)
 
 
@@ -960,6 +981,84 @@ async def stream_pipeline_run_logs(
 
     query_ids = (transfer_run.metrics or {}).get("query_ids", {})
     if not query_ids:
+        # Check if this is a Temporal-orchestrated execution
+        execution_mode = (transfer_run.metrics or {}).get("execution_mode")
+        workflow_id = (transfer_run.metrics or {}).get("workflow_id")
+
+        if execution_mode == "temporal" and workflow_id:
+            # Stream logs from Temporal workflow queries (real-time)
+            async def _stream_temporal_logs():
+                import asyncio
+                import json as _json3
+                from app.temporal.pipeline_service import TemporalPipelineService
+
+                service = TemporalPipelineService()
+                last_idx = 0
+
+                while True:
+                    # Check if client disconnected
+                    if await request.is_disconnected():
+                        break
+
+                    # Query workflow for logs
+                    logs = await service.get_workflow_logs(workflow_id)
+
+                    # Yield new log entries
+                    for log_entry in logs[last_idx:]:
+                        payload = {**log_entry, "_event": "log"}
+                        yield {
+                            "event": "log",
+                            "data": _json3.dumps(payload),
+                        }
+                    last_idx = len(logs)
+
+                    # Check if workflow is done
+                    status_info = await service.get_workflow_status(workflow_id)
+                    if not status_info.get("is_running", False):
+                        # Workflow completed — emit final event
+                        wf_status = status_info.get("status", "COMPLETED")
+                        event_type = "complete" if "COMPLETED" in wf_status else "error"
+                        yield {
+                            "event": event_type,
+                            "data": _json3.dumps({
+                                "_event": event_type,
+                                "message": f"Pipeline extraction {wf_status.lower()}",
+                                "status": wf_status,
+                                "workflow_id": workflow_id,
+                            }),
+                        }
+                        break
+
+                    await asyncio.sleep(1.5)
+
+            return EventSourceResponse(_stream_temporal_logs())
+
+        elif execution_mode in ("per_node", "temporal") or transfer_run.status in ("success", "failed"):
+            # Fallback: stream persisted logs from metrics
+            async def _stream_persisted_logs():
+                import json as _json3
+                logs = (transfer_run.metrics or {}).get("logs", [])
+                for log_entry in logs:
+                    payload = {**log_entry, "_event": "log"}
+                    yield {
+                        "event": "log",
+                        "data": _json3.dumps(payload),
+                    }
+                # Final event
+                status = transfer_run.status or "unknown"
+                event_type = "complete" if status == "success" else "error"
+                node_results = (transfer_run.metrics or {}).get("node_results", {})
+                yield {
+                    "event": event_type,
+                    "data": _json3.dumps({
+                        "_event": event_type,
+                        "message": f"Pipeline execution {status}",
+                        "status": status,
+                        "node_results": node_results,
+                    }),
+                }
+            return EventSourceResponse(_stream_persisted_logs())
+
         raise HTTPException(
             status_code=404,
             detail="No query IDs found for this run. The pipeline may not have been executed yet.",
@@ -999,9 +1098,28 @@ async def get_pipeline_run_logs(
     if transfer_run is None:
         raise HTTPException(status_code=404, detail="Transfer run not found")
 
-    tasks = transfer_run.tasks or []
+    # Collect logs from both tasks (batch tracker) and metrics["logs"] (execution logs)
     log_entries = []
+
+    # Execution logs from metrics (source node detailed logs)
+    execution_logs = (transfer_run.metrics or {}).get("logs", [])
+    for entry in execution_logs:
+        log_entries.append(
+            LogEntry(
+                query_id=None,
+                node_id=entry.get("stage", "source"),
+                timestamp=entry.get("timestamp", datetime.now(timezone.utc).isoformat()),
+                state=entry.get("stage", "UNKNOWN"),
+                message=entry.get("message"),
+            )
+        )
+
+    # Legacy task-based logs (from SSE streaming of runtime queries)
+    tasks = transfer_run.tasks or []
     for task in tasks:
+        # Skip batch tracker entries (they have batch_num but no message)
+        if "batch_num" in task and "message" not in task:
+            continue
         log_entries.append(
             LogEntry(
                 query_id=task.get("query_id"),

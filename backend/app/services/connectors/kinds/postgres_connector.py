@@ -344,8 +344,15 @@ class PostgresConnector(BaseConnector):
                 )
                 cursor.execute(query)
         else:
-            # No cursor column — simple sequential scan without ORDER BY
-            query = f"SELECT * FROM {qualified_table}"
+            # No cursor column — use OFFSET if provided, otherwise simple sequential scan
+            offset = 0
+            if cursor_state and cursor_state.get("offset") is not None:
+                offset = cursor_state["offset"]
+
+            if offset > 0:
+                query = f"SELECT * FROM {qualified_table} LIMIT {batch_size} OFFSET {offset}"
+            else:
+                query = f"SELECT * FROM {qualified_table}"
             cursor.execute(query)
 
         # Return a handle dict with everything needed for fetch/close
