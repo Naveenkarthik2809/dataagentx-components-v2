@@ -21,6 +21,7 @@ from app.models.tools import Tool  # noqa: F401
 from app.models.prompts import Prompt  # noqa: F401
 from app.models.ai_models import AiModel  # noqa: F401
 from app.models.semantic import SemanticModel, DomainModel  # noqa: F401
+from app.models.model_version import ModelVersion  # noqa: F401
 from app.models.rules import Policy  # noqa: F401
 from app.models.operations import Operation, Notification  # noqa: F401
 from app.models.reports import Report, Contract  # noqa: F401

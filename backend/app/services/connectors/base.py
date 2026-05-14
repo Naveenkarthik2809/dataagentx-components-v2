@@ -146,6 +146,10 @@ class BaseConnector(ABC):
         """
         raise NotImplementedError
 
+    def get_record_counts(self, config: dict[str, Any]) -> dict[str, int]:
+        """Return row counts keyed by 'schema.table'. Override for fast native queries."""
+        return {}
+
     @abstractmethod
     def read(
         self,

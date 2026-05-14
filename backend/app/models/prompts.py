@@ -23,6 +23,7 @@ class Prompt(Base, BaseModel):
     template: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     variables: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
     version: Mapped[Optional[str]] = mapped_column(Text, nullable=True, server_default="'1.0'")
+    variable_defaults: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
 
     __table_args__ = (
         Index("idx_prompts_workspace", "workspace_id", postgresql_where=text("deleted_at IS NULL")),

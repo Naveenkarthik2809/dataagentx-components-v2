@@ -23,12 +23,11 @@ import {
 
 // ── EventEditor ──────────────────────────────────────────────────────────────
 
-function EventEditor({ event, fieldsByEntity, onSave, saving }: { event: CreationEvent; fieldsByEntity: Record<string, string[]>; onSave: () => void; saving: boolean }) {
+function EventEditor({ event, fieldsByEntity, entityNames, onSave, saving }: { event: CreationEvent; fieldsByEntity: Record<string, string[]>; entityNames: string[]; onSave: () => void; saving: boolean }) {
   const updateEvent = useModelCreationStore((s) => s.updateEvent);
   const addTrigger = useModelCreationStore((s) => s.addTriggerToEvent);
   const updateTrigger = useModelCreationStore((s) => s.updateTrigger);
   const removeTrigger = useModelCreationStore((s) => s.removeTrigger);
-  const entityNames = useModelCreationStore((s) => s.selectedTableNames);
 
   const actions = useModelCreationStore((s) => s.actions);
   const addAction = useModelCreationStore((s) => s.addAction);
@@ -102,7 +101,7 @@ function EventEditor({ event, fieldsByEntity, onSave, saving }: { event: Creatio
         </div>
       </div>
 
-      <div className="flex items-center justify-center border-t border-b border-outline-variant/15 px-4">
+      <div className="flex items-center justify-end border-t border-b border-outline-variant/15 px-4">
         {(
           [
             { key: "visual" as const, label: "Visual Editor", icon: "tune" },
@@ -168,6 +167,9 @@ function EventEditor({ event, fieldsByEntity, onSave, saving }: { event: Creatio
                           className="w-full bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary py-1.5 px-2 font-body text-on-surface text-sm outline-none"
                         >
                           <option value="">Entity…</option>
+                          {row.entity && !entityNames.includes(row.entity) && (
+                            <option key={row.entity} value={row.entity}>{row.entity}</option>
+                          )}
                           {entityNames.map((name) => (
                             <option key={name} value={name}>{name}</option>
                           ))}
@@ -178,6 +180,9 @@ function EventEditor({ event, fieldsByEntity, onSave, saving }: { event: Creatio
                           className="w-full bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary py-1.5 px-2 font-body text-on-surface text-sm outline-none"
                         >
                           <option value="">Field…</option>
+                          {row.field && !(fieldsByEntity[row.entity] ?? []).includes(row.field) && (
+                            <option key={row.field} value={row.field}>{row.field}</option>
+                          )}
                           {(fieldsByEntity[row.entity] ?? []).map((f) => (
                             <option key={f} value={f}>{f}</option>
                           ))}
@@ -592,6 +597,12 @@ export default function EntitiesPage() {
     return map;
   }, [semanticModelTables]);
 
+  // Entity names derived from semantic model tables (for trigger condition dropdowns)
+  const derivedEntityNames = useMemo(
+    () => semanticModelTables.map((t) => t.name),
+    [semanticModelTables],
+  );
+
   // Deploy state
   const mode = useModelCreationStore((s) => s.mode);
   const modelId = useModelCreationStore((s) => s.modelId);
@@ -637,6 +648,36 @@ export default function EntitiesPage() {
       toast.error(result.message, { duration: 4000 });
       return;
     }
+
+    // Create a version record after successful deploy
+    const currentModelId = useModelCreationStore.getState().backendId;
+    if (currentModelId) {
+      const state = useModelCreationStore.getState();
+      const snapshot = {
+        entities: state.selectedTableNames.map((name) => ({ name })),
+        events: state.events.map((e) => ({
+          id: e.id,
+          name: e.name,
+          classification: e.classification,
+          description: e.description,
+          triggers: e.triggers,
+        })),
+        rules: [],
+      };
+
+      try {
+        await apiClient.post("/versions", {
+          model_id: currentModelId,
+          model_type: "domain",
+          version_number: version.trim(),
+          description: isEdit ? `Saved version ${version.trim()}` : `Deployed version ${version.trim()}`,
+          snapshot,
+        });
+      } catch {
+        // Version creation is non-blocking — deploy already succeeded
+      }
+    }
+
     setShowVersionPanel(false);
     toast.success(isEdit ? `Model saved as ${version}!` : `Model deployed as ${version}!`);
     router.push("/models/domain-models");
@@ -978,7 +1019,7 @@ export default function EntitiesPage() {
         <section className="flex-1 overflow-y-auto bg-[#FAFAFC]">
           <div className="w-full p-4 md:p-6 flex flex-col gap-6">
             {selectedEvent ? (
-              <EventEditor event={selectedEvent} fieldsByEntity={fieldsByEntity} onSave={handleSaveDraft} saving={creationStore.saving} />
+              <EventEditor event={selectedEvent} fieldsByEntity={fieldsByEntity} entityNames={derivedEntityNames} onSave={handleSaveDraft} saving={creationStore.saving} />
             ) : selectedSemanticModel ? (
               <>
                 <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-4">

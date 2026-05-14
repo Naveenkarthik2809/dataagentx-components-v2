@@ -20,14 +20,17 @@ export function SchemaDiscoveryStep() {
   const fullMetadataLoading = useConnectionIntrospectionStore((s) => s.fullMetadataLoading);
   const fullMetadataError = useConnectionIntrospectionStore((s) => s.fullMetadataError);
   const fetchFullMetadata = useConnectionIntrospectionStore((s) => s.fetchFullMetadata);
+  const recordCounts = useConnectionIntrospectionStore((s) => s.recordCounts);
+  const fetchRecordCounts = useConnectionIntrospectionStore((s) => s.fetchRecordCounts);
 
-  // Fetch full metadata on mount
+  // Fetch full metadata + record counts on mount
   useEffect(() => {
     if (!selectedConnector) return;
     const connectorType = selectedConnector.name.toLowerCase();
     const config = authConfig as Record<string, unknown>;
     fetchFullMetadata(connectorType, config);
-  }, [selectedConnector, authConfig, fetchFullMetadata]);
+    fetchRecordCounts(connectorType, config);
+  }, [selectedConnector, authConfig, fetchFullMetadata, fetchRecordCounts]);
 
   // Transform API response into SourceSchema[] format for SchemaTree
   const schemas: SourceSchema[] = useMemo(() => {
@@ -40,7 +43,7 @@ export function SchemaDiscoveryStep() {
         id: `${schema.schema_name}.${table.table_name}`,
         name: table.table_name,
         schema: schema.schema_name,
-        recordCount: 0, // Not available from introspection
+        recordCount: recordCounts[`${schema.schema_name}.${table.table_name}`] ?? null,
         columns: table.columns.map((col) => ({
           id: `${schema.schema_name}.${table.table_name}.${col.column_name}`,
           name: col.column_name,
@@ -50,7 +53,7 @@ export function SchemaDiscoveryStep() {
         })),
       })),
     }));
-  }, [fullMetadata]);
+  }, [fullMetadata, recordCounts]);
 
   const handleTableSelect = (tableId: string) => {
     toggleTableSelection(tableId);

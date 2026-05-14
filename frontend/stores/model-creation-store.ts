@@ -312,7 +312,7 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
           name: s.modelName || "New Domain Model",
           description: "Draft — in progress",
           industry: s.industry || "healthcare",
-          version: 1,
+          status: "draft",
           entities: buildEntitiesPayload(s.modelName, s.selectedTableNames),
           events: [],
           rules: [],
@@ -689,12 +689,12 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
       }
 
       // Update model and set the deploy version.
-      const versionNum = parseInt(s.deployVersion, 10) || 1;
       await apiClient.put(`/domain-models/${backendId}`, {
         name: s.modelName,
         description: s.modelName,
         industry: s.industry,
-        version: versionNum,
+        version: s.deployVersion.trim() || "1.0.0",
+        status: "active",
       });
 
       set({ deployed: true, saving: false, ...autoDraft() });

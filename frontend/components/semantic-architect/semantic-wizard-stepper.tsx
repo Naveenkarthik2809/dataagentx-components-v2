@@ -6,6 +6,7 @@ import { Icon } from "@/components/ui/icon";
 import { useSemanticModelStore } from "@/stores/semantic-model-store";
 import { useSemanticArchitectStore } from "@/lib/semantic-architect/store";
 import { validateVersionLabel } from "@/lib/semantic-architect/validators";
+import { apiClient } from "@/lib/api/client";
 import { toast } from "sonner";
 
 const STEPS = [
@@ -87,16 +88,50 @@ export function SemanticWizardStepper({ currentStep }: SemanticWizardStepperProp
 
   const handleConfirmDeploy = async () => {
     if (!validateVersionLabel(version)) return;
+
+    // Capture modelId and snapshot before deploy resets wizard state
+    const modelId = useSemanticModelStore.getState().wizardModelId;
+    const state = useSemanticModelStore.getState();
+    const snapshot = modelId
+      ? {
+          tables: state.modelTables[modelId] ?? [],
+          mappings: state.modelMappings[modelId] ?? [],
+          relations: state.modelRelations[modelId] ?? [],
+          validation_rules: state.modelRules[modelId] ?? [],
+          metrics: state.modelMetrics[modelId] ?? [],
+          security: {
+            rls: state.modelRls[modelId] ?? [],
+            masking: state.modelMasking[modelId] ?? [],
+          },
+        }
+      : null;
+
     const result = await deployWizard(version.trim(), wizardMode);
-    if (result.success) {
-      setShowVersionPanel(false);
-      toast.success(isEdit ? `Model saved as ${version}!` : `Model deployed as ${version}!`);
-      router.push("/models/semantic");
-    } else {
+    if (!result || !result.success) {
       setShowVersionPanel(false);
       const deployError = useSemanticModelStore.getState().wizardDeployError;
       toast.error(deployError || "Deployment failed");
+      return;
     }
+
+    // Create a version record after successful deploy (non-blocking)
+    if (modelId && snapshot) {
+      try {
+        await apiClient.post("/versions", {
+          model_id: modelId,
+          model_type: "semantic",
+          version_number: version.trim(),
+          description: isEdit ? `Saved version ${version.trim()}` : `Deployed version ${version.trim()}`,
+          snapshot,
+        });
+      } catch {
+        // Version creation is non-blocking — deploy already succeeded
+      }
+    }
+
+    setShowVersionPanel(false);
+    toast.success(isEdit ? `Model saved as ${version}!` : `Model deployed as ${version}!`);
+    router.push("/models/semantic");
   };
 
   return (
