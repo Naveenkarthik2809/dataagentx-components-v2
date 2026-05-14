@@ -1,20 +1,17 @@
 "use client";
 
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { Icon } from "@/components/ui/icon";
+import { useConnectorsStore } from "@/stores/connectors-store";
+import { useDataSourcesStore } from "@/stores/data-sources-store";
+import { useConnectionIntrospectionStore } from "@/stores/connection-introspection-store";
 import {
-  connectorAuthConfigs,
-  mapAuthFieldsToConfigFields,
-} from "@/lib/pipeline-workspace/mock/node-configs-mock";
-import {
-  TextField,
-  SelectField,
-  BooleanField,
-} from "@/components/pipeline-workspace/config-fields";
-import type { ConfigField } from "@/lib/pipeline-workspace/types";
+  DynamicFormRenderer,
+  type DynamicFormRendererHandle,
+} from "@/components/data/connection-wizard/dynamic-form-renderer";
 import type { AuthField } from "@/lib/mock/generators/connection-wizard";
 
-// ── Mock Schema Tree Data ───────────────────────────────────────────────────
+// ── Types ───────────────────────────────────────────────────────────────────
 
 interface SchemaColumn {
   id: string;
@@ -33,35 +30,11 @@ interface SchemaEntry {
   tables: SchemaTable[];
 }
 
+/** Database-level entry wrapping multiple schemas (used by create-table-wizard) */
 interface DatabaseEntry {
-  database: string;
+  name?: string;
   schemas: SchemaEntry[];
 }
-
-export const mockSchemaTree: DatabaseEntry[] = [
-  {
-    database: "analytics_db",
-    schemas: [
-      {
-        name: "public",
-        tables: [
-          { id: "t1", name: "users", columns: [{ id: "c1", name: "id", type: "INT" }, { id: "c2", name: "email", type: "VARCHAR" }, { id: "c3", name: "name", type: "VARCHAR" }, { id: "c4", name: "created_at", type: "TIMESTAMP" }] },
-          { id: "t2", name: "orders", columns: [{ id: "c5", name: "id", type: "INT" }, { id: "c6", name: "user_id", type: "INT" }, { id: "c7", name: "total", type: "DECIMAL" }, { id: "c8", name: "status", type: "VARCHAR" }, { id: "c9", name: "created_at", type: "TIMESTAMP" }] },
-          { id: "t3", name: "products", columns: [{ id: "c10", name: "id", type: "INT" }, { id: "c11", name: "name", type: "VARCHAR" }, { id: "c12", name: "price", type: "DECIMAL" }, { id: "c13", name: "category", type: "VARCHAR" }] },
-        ],
-      },
-      {
-        name: "staging",
-        tables: [
-          { id: "t4", name: "raw_events", columns: [{ id: "c14", name: "event_id", type: "UUID" }, { id: "c15", name: "event_type", type: "VARCHAR" }, { id: "c16", name: "payload", type: "JSONB" }, { id: "c17", name: "timestamp", type: "TIMESTAMP" }] },
-          { id: "t5", name: "raw_sessions", columns: [{ id: "c18", name: "session_id", type: "UUID" }, { id: "c19", name: "user_id", type: "INT" }, { id: "c20", name: "started_at", type: "TIMESTAMP" }, { id: "c21", name: "ended_at", type: "TIMESTAMP" }] },
-        ],
-      },
-    ],
-  },
-];
-
-// ── Types ───────────────────────────────────────────────────────────────────
 
 export interface SourceConfigWizardProps {
   nodeId: string;
@@ -84,644 +57,648 @@ const STAGES: WizardStage[] = [
   { id: 3, label: "Preview", icon: "preview" },
 ];
 
-// ── Fallback Auth Fields ────────────────────────────────────────────────────
-
-const FALLBACK_AUTH_FIELDS: AuthField[] = [
-  { name: "host", label: "Host", type: "text", required: true, placeholder: "hostname or IP address", validation: { minLength: 1 } },
-  { name: "port", label: "Port", type: "text", required: true, placeholder: "5432", validation: { pattern: "^[0-9]{1,5}$" } },
-  { name: "database", label: "Database", type: "text", required: true, placeholder: "database name", validation: { minLength: 1 } },
-  { name: "username", label: "Username", type: "text", required: true, placeholder: "username", validation: { minLength: 1 } },
-  { name: "password", label: "Password", type: "password", required: true, placeholder: "Enter password" },
-  { name: "ssl", label: "Use SSL", type: "toggle", required: false, defaultValue: true },
-];
-
-// ── Mock Existing Connections ───────────────────────────────────────────────
-
-const mockExistingConnections = [
-  { id: "conn-1", name: "Production PostgreSQL", connectorId: "postgresql", authConfig: { host: "prod-db.example.com", port: "5432", database: "analytics", username: "admin", ssl: true } },
-  { id: "conn-2", name: "Staging Snowflake", connectorId: "snowflake", authConfig: { account: "org-staging", warehouse: "COMPUTE_WH", username: "etl_user", role: "SYSADMIN" } },
-  { id: "conn-3", name: "BigQuery Analytics", connectorId: "bigquery", authConfig: { projectId: "analytics-prod", location: "US" } },
-  { id: "conn-4", name: "Dev MySQL", connectorId: "mysql", authConfig: { host: "localhost", port: "3306", database: "dev_db", username: "root" } },
-  { id: "conn-5", name: "Data Lake S3", connectorId: "amazon s3", authConfig: { bucket: "data-lake-prod", region: "us-east-1" } },
-];
+/** Backward-compatible export used by create-table-wizard */
+export const mockSchemaTree: DatabaseEntry[] = [];
 
 // ── Component ───────────────────────────────────────────────────────────────
 
-/**
- * SourceConfigWizard — 3-stage configuration wizard for source-table nodes.
- *
- * Replaces the flat ConnectionAuthSection with a guided flow:
- *   1. Configure Auth → 2. Discover Schemas → 3. Preview
- */
 export function SourceConfigWizard({
   nodeId,
   connectorId,
   currentConfig,
   onFieldChange,
 }: SourceConfigWizardProps) {
-  const [currentStage, setCurrentStage] = useState<1 | 2 | 3>(1);
-  const [authConfig, setAuthConfig] = useState<Record<string, unknown>>({});
-  const [selectedTables, setSelectedTables] = useState<string[]>([]);
-  const [selectedColumns, setSelectedColumns] = useState<Record<string, string[]>>({});
-  const [showExistingConnections, setShowExistingConnections] = useState(false);
-  const [selectedAuthMethodId, setSelectedAuthMethodId] = useState<string | null>(null);
-  const [expandedSchemas, setExpandedSchemas] = useState<string[]>([]);
-  const [expandedTables, setExpandedTables] = useState<string[]>([]);
+  // ── Stores ──────────────────────────────────────────────────────────────
+  const connectors = useConnectorsStore((s) => s.data);
+  const dataSources = useDataSourcesStore((s) => s.data);
+  const {
+    testConnection,
+    testResult,
+    testLoading,
+    testError,
+    fetchFullMetadata,
+    fullMetadata,
+    fullMetadataLoading,
+    fullMetadataError,
+    reset: resetIntrospection,
+  } = useConnectionIntrospectionStore();
 
-  // ── Derived data ──────────────────────────────────────────────────────────
+  // ── Local State ─────────────────────────────────────────────────────────
+  const [stage, setStage] = useState<1 | 2 | 3>(1);
+  const [authConfig, setAuthConfig] = useState<Record<string, unknown>>(
+    (currentConfig.authConfig as Record<string, unknown>) ?? {},
+  );
+  const [selectedMethodId, setSelectedMethodId] = useState<string>("");
+  const [selectedTables, setSelectedTables] = useState<string[]>(
+    (currentConfig.selectedTables as string[]) ?? [],
+  );
+  const [expandedSchemas, setExpandedSchemas] = useState<Set<string>>(new Set());
+  const [showExistingConnections, setShowExistingConnections] = useState(true);
+  const [schemaData, setSchemaData] = useState<SchemaEntry[]>([]);
 
-  const connectorConfig = useMemo(() => {
-    const found = connectorAuthConfigs.find((c) => c.connectorId === connectorId);
-    if (found) return found;
-    // Fallback generic config
+  const formRef = useRef<DynamicFormRendererHandle>(null);
+
+  // ── Connector Matching ──────────────────────────────────────────────────
+  const matchedConnector = useMemo(() => {
+    if (!connectorId) return null;
+    const slug = connectorId.toLowerCase();
+    return (
+      connectors.find(
+        (c) =>
+          (c as unknown as { slug?: string }).slug === slug ||
+          c.icon === slug ||
+          c.name.toLowerCase() === slug ||
+          c.icon === connectorId ||
+          c.name.toLowerCase() === connectorId.toLowerCase(),
+      ) ?? null
+    );
+  }, [connectorId, connectors]);
+
+  // Find auth methods from the connector catalog's capabilities (real API data)
+  const connectorAuth = useMemo(() => {
+    if (!matchedConnector) return null;
+    const capabilities = (matchedConnector as unknown as {
+      capabilities?: {
+        auth_methods?: Array<{
+          id: string;
+          name: string;
+          description: string;
+          fields: AuthField[];
+        }>;
+      };
+    }).capabilities;
+    if (!capabilities?.auth_methods || capabilities.auth_methods.length === 0) return null;
     return {
-      connectorId,
-      connectorName: connectorId.charAt(0).toUpperCase() + connectorId.slice(1),
-      authMethods: [{
-        id: "generic-auth",
-        name: "Standard Authentication",
-        description: "Connect using host, port, username, and password",
-        fields: FALLBACK_AUTH_FIELDS,
-      }],
+      connectorId: matchedConnector.icon ?? connectorId,
+      connectorName: matchedConnector.name,
+      authMethods: capabilities.auth_methods,
     };
-  }, [connectorId]);
+  }, [matchedConnector, connectorId]);
 
-  const authMethods = connectorConfig?.authMethods ?? [];
+  const authMethods = connectorAuth?.authMethods ?? [];
 
-  const activeAuthMethod = useMemo(() => {
-    if (!authMethods.length) return null;
-    if (selectedAuthMethodId) {
-      return authMethods.find((m) => m.id === selectedAuthMethodId) ?? authMethods[0];
+  // Auto-select first auth method if none selected
+  useEffect(() => {
+    if (authMethods.length > 0 && !selectedMethodId) {
+      setSelectedMethodId(authMethods[0].id);
     }
-    return authMethods[0];
-  }, [authMethods, selectedAuthMethodId]);
+  }, [authMethods, selectedMethodId]);
 
-  const configFields: ConfigField[] = useMemo(() => {
-    if (!activeAuthMethod) return [];
-    return mapAuthFieldsToConfigFields(activeAuthMethod.fields);
-  }, [activeAuthMethod]);
-
-  const matchingConnections = useMemo(
-    () => mockExistingConnections.filter((c) => c.connectorId === connectorId),
-    [connectorId]
+  const activeMethod = useMemo(
+    () => authMethods.find((m) => m.id === selectedMethodId) ?? null,
+    [authMethods, selectedMethodId],
   );
 
-  // ── Handlers ──────────────────────────────────────────────────────────────
-
-  const handleAuthFieldChange = useCallback(
-    (fieldName: string, value: unknown) => {
-      setAuthConfig((prev) => {
-        const next = { ...prev, [fieldName]: value };
-        onFieldChange("connectionAuth", next);
-        return next;
-      });
-    },
-    [onFieldChange]
-  );
-
-  const handleSelectExistingConnection = useCallback(
-    (connectionId: string) => {
-      const connection = mockExistingConnections.find((c) => c.id === connectionId);
-      if (!connection) return;
-
-      // Auto-fill auth fields from the existing connection
-      setAuthConfig(connection.authConfig);
-      onFieldChange("connectionAuth", connection.authConfig);
-      setShowExistingConnections(false);
-
-      // Auto-advance to Stage 2
-      setCurrentStage(2);
-    },
-    [onFieldChange]
-  );
-
-  const handleNextFromStage1 = useCallback(() => {
-    // Validate required fields
-    if (!activeAuthMethod) return;
-
-    const requiredFields = activeAuthMethod.fields.filter((f) => f.required);
-    const allFilled = requiredFields.every((f) => {
-      const val = authConfig[f.name];
-      if (f.type === "toggle") return true; // toggles always have a value
-      return val !== undefined && val !== null && val !== "";
+  // ── Matching Data Sources (existing connections) ────────────────────────
+  const matchingDataSources = useMemo(() => {
+    if (!connectorId) return [];
+    const slug = connectorId.toLowerCase();
+    return dataSources.filter((ds) => {
+      const dsType = ((ds as Record<string, unknown>).type as string) ?? "";
+      const dsConnectorType = ds.connectorType ?? "";
+      return (
+        dsType.toLowerCase() === slug ||
+        dsConnectorType.toLowerCase() === slug ||
+        dsConnectorType.toLowerCase().includes(slug) ||
+        slug.includes(dsType.toLowerCase())
+      );
     });
+  }, [connectorId, dataSources]);
 
-    if (!allFilled) {
-      // Mark fields as needing validation — for now just don't advance
-      return;
-    }
-
-    setCurrentStage(2);
-  }, [activeAuthMethod, authConfig]);
-
-  // ── Schema Tree Helpers ───────────────────────────────────────────────────
-
-  const allTables = useMemo(() => {
-    const tables: SchemaTable[] = [];
-    for (const db of mockSchemaTree) {
-      for (const schema of db.schemas) {
-        for (const table of schema.tables) {
-          tables.push(table);
-        }
-      }
-    }
-    return tables;
-  }, []);
-
-  const totalSelectedColumns = useMemo(() => {
-    return Object.values(selectedColumns).reduce((sum, cols) => sum + cols.length, 0);
-  }, [selectedColumns]);
-
-  const handleToggleSchema = useCallback((schemaKey: string) => {
-    setExpandedSchemas((prev) =>
-      prev.includes(schemaKey) ? prev.filter((s) => s !== schemaKey) : [...prev, schemaKey]
-    );
-  }, []);
-
-  const handleToggleTableExpand = useCallback((tableId: string) => {
-    setExpandedTables((prev) =>
-      prev.includes(tableId) ? prev.filter((t) => t !== tableId) : [...prev, tableId]
-    );
-  }, []);
-
-  const handleToggleTable = useCallback((table: SchemaTable) => {
-    const isSelected = selectedTables.includes(table.id);
-    if (isSelected) {
-      // Deselect table and all its columns
-      setSelectedTables((prev) => prev.filter((id) => id !== table.id));
-      setSelectedColumns((prev) => {
-        const next = { ...prev };
-        delete next[table.id];
-        return next;
-      });
-    } else {
-      // Select table and all its columns
-      setSelectedTables((prev) => [...prev, table.id]);
-      setSelectedColumns((prev) => ({
-        ...prev,
-        [table.id]: table.columns.map((c) => c.id),
+  // ── Stage 2: Convert full metadata to local schema tree ─────────────────
+  useEffect(() => {
+    if (fullMetadata?.schemas) {
+      const entries: SchemaEntry[] = fullMetadata.schemas.map((s) => ({
+        name: s.schema_name,
+        tables: s.tables.map((t) => ({
+          id: `${s.schema_name}.${t.table_name}`,
+          name: t.table_name,
+          columns: t.columns.map((c) => ({
+            id: `${s.schema_name}.${t.table_name}.${c.column_name}`,
+            name: c.column_name,
+            type: c.data_type,
+          })),
+        })),
       }));
+      setSchemaData(entries);
     }
-  }, [selectedTables]);
+  }, [fullMetadata]);
 
-  const handleToggleColumn = useCallback((tableId: string, columnId: string) => {
-    setSelectedColumns((prev) => {
-      const currentCols = prev[tableId] ?? [];
-      const isSelected = currentCols.includes(columnId);
-      let nextCols: string[];
+  // ── Handlers ────────────────────────────────────────────────────────────
+  const handleSelectExistingConnection = useCallback(
+    (ds: (typeof dataSources)[number]) => {
+      const dsAny = ds as Record<string, unknown>;
+      const existingAuth = (dsAny.auth_config as Record<string, unknown>) ?? {};
+      setAuthConfig(existingAuth);
+      onFieldChange("connectionId", ds.id);
+      onFieldChange("authConfig", existingAuth);
+      // Auto-advance to stage 2
+      setStage(2);
+    },
+    [onFieldChange],
+  );
 
-      if (isSelected) {
-        nextCols = currentCols.filter((id) => id !== columnId);
-      } else {
-        nextCols = [...currentCols, columnId];
-      }
+  const handleAuthFormChange = useCallback(
+    (values: Record<string, unknown>) => {
+      setAuthConfig(values);
+    },
+    [],
+  );
 
-      // If all columns are deselected, remove the table from selectedTables
-      if (nextCols.length === 0) {
-        setSelectedTables((prevTables) => prevTables.filter((id) => id !== tableId));
-        const next = { ...prev };
-        delete next[tableId];
+  const handleTestConnection = useCallback(async () => {
+    const slug = (matchedConnector as unknown as { slug?: string })?.slug
+      ?? connectorId.toLowerCase();
+    await testConnection(slug, authConfig);
+  }, [testConnection, connectorId, matchedConnector, authConfig]);
+
+  const handleFetchMetadata = useCallback(async () => {
+    resetIntrospection();
+    // Use the connector's slug for the introspection API
+    const slug = (matchedConnector as unknown as { slug?: string })?.slug
+      ?? connectorId.toLowerCase();
+    await fetchFullMetadata(slug, authConfig);
+  }, [fetchFullMetadata, resetIntrospection, connectorId, matchedConnector, authConfig]);
+
+  // Fetch metadata when entering stage 2
+  useEffect(() => {
+    if (stage === 2 && Object.keys(authConfig).length > 0) {
+      handleFetchMetadata();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stage]);
+
+  const handleToggleTable = useCallback(
+    (tableId: string) => {
+      setSelectedTables((prev) => {
+        const next = prev.includes(tableId)
+          ? prev.filter((id) => id !== tableId)
+          : [...prev, tableId];
+        onFieldChange("selectedTables", next);
         return next;
-      }
-
-      // If at least one column is selected, ensure table is in selectedTables
-      setSelectedTables((prevTables) => {
-        if (!prevTables.includes(tableId)) {
-          return [...prevTables, tableId];
-        }
-        return prevTables;
       });
+    },
+    [onFieldChange],
+  );
 
-      return { ...prev, [tableId]: nextCols };
+  const handleToggleSchema = useCallback((schemaName: string) => {
+    setExpandedSchemas((prev) => {
+      const next = new Set(prev);
+      if (next.has(schemaName)) {
+        next.delete(schemaName);
+      } else {
+        next.add(schemaName);
+      }
+      return next;
     });
   }, []);
 
-  const handleSelectAll = useCallback(() => {
-    const allTableIds = allTables.map((t) => t.id);
-    const allCols: Record<string, string[]> = {};
-    for (const table of allTables) {
-      allCols[table.id] = table.columns.map((c) => c.id);
-    }
-    setSelectedTables(allTableIds);
-    setSelectedColumns(allCols);
-  }, [allTables]);
-
-  const handleDeselectAll = useCallback(() => {
-    setSelectedTables([]);
-    setSelectedColumns({});
-  }, []);
-
-  // ── Render helpers ────────────────────────────────────────────────────────
-
-  const renderField = (field: ConfigField) => {
-    const value = authConfig[field.name] ?? field.defaultValue ?? (field.type === "boolean" ? false : "");
-
-    const handleChange = (newValue: unknown) => {
-      handleAuthFieldChange(field.name, newValue);
-    };
-
-    switch (field.type) {
-      case "select":
-        return <SelectField field={field} value={value} onChange={handleChange} />;
-      case "boolean":
-        return <BooleanField field={field} value={value} onChange={handleChange} />;
-      default:
-        return <TextField field={field} value={value} onChange={handleChange} />;
-    }
-  };
-
-  // ── Stage 1 Content ───────────────────────────────────────────────────────
-
-  const renderStage1 = () => {
-    return (
-      <div className="space-y-4">
-        {/* Select Existing Connection */}
-        <div>
-          <button
-            type="button"
-            onClick={() => setShowExistingConnections(!showExistingConnections)}
-            className="flex items-center gap-2 w-full px-3 py-2 text-sm font-medium text-blue-600 border border-blue-200 rounded hover:bg-blue-50 transition-colors"
-          >
-            <Icon name="link" size={16} />
-            <span>Select Existing Connection</span>
-            <Icon
-              name={showExistingConnections ? "expand_less" : "expand_more"}
-              size={16}
-              className="ml-auto"
-            />
-          </button>
-
-          {showExistingConnections && (
-            <div className="mt-2 border border-gray-200 rounded overflow-hidden">
-              {matchingConnections.length === 0 ? (
-                <div className="px-3 py-2 text-xs text-gray-400">
-                  No existing connections for this connector
-                </div>
-              ) : (
-                matchingConnections.map((conn) => (
-                  <button
-                    key={conn.id}
-                    type="button"
-                    onClick={() => handleSelectExistingConnection(conn.id)}
-                    className="flex items-center gap-2 w-full px-3 py-2 text-sm text-left text-gray-700 hover:bg-gray-50 border-b border-gray-100 last:border-b-0 transition-colors"
-                  >
-                    <Icon name="cloud_done" size={14} className="text-green-500" />
-                    <span>{conn.name}</span>
-                  </button>
-                ))
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Divider */}
-        <div className="flex items-center gap-3">
-          <div className="flex-1 border-t border-gray-200" />
-          <span className="text-xs text-gray-400">or configure new</span>
-          <div className="flex-1 border-t border-gray-200" />
-        </div>
-
-        {/* Auth Method Selector (if multiple methods) */}
-        {authMethods.length > 1 && (
-          <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">
-              Authentication Method
-            </label>
-            <select
-              value={activeAuthMethod?.id ?? ""}
-              onChange={(e) => {
-                setSelectedAuthMethodId(e.target.value);
-                // Reset auth config when switching methods
-                setAuthConfig({});
-                onFieldChange("connectionAuth", {});
-              }}
-              className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:border-blue-500 focus:ring-blue-500"
-            >
-              {authMethods.map((method) => (
-                <option key={method.id} value={method.id}>
-                  {method.name}
-                </option>
-              ))}
-            </select>
-            {activeAuthMethod?.description && (
-              <p className="text-xs text-gray-400 mt-1">{activeAuthMethod.description}</p>
-            )}
-          </div>
-        )}
-
-        {/* Dynamic Auth Fields */}
-        <div className="space-y-3">
-          {configFields.map((field) => (
-            <div key={field.name}>
-              <label className="block text-xs font-medium text-gray-600 mb-1">
-                {field.label}
-                {field.validation?.required && (
-                  <span className="text-red-400 ml-0.5">*</span>
-                )}
-              </label>
-              {renderField(field)}
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  };
-
-  // ── Stage 2 Content ───────────────────────────────────────────────────────
-
-  const renderStage2 = () => {
-    return (
-      <div className="space-y-3">
-        {/* Summary bar */}
-        <div className="flex items-center justify-between px-3 py-2 bg-gray-50 border border-gray-200 rounded">
-          <span className="text-xs font-medium text-gray-700">
-            {selectedTables.length} table{selectedTables.length !== 1 ? "s" : ""}, {totalSelectedColumns} column{totalSelectedColumns !== 1 ? "s" : ""} selected
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleSelectAll}
-              className="text-xs text-blue-600 hover:text-blue-700 font-medium"
-            >
-              Select All
-            </button>
-            <button
-              type="button"
-              onClick={handleDeselectAll}
-              className="text-xs text-gray-500 hover:text-gray-700 font-medium"
-            >
-              Deselect All
-            </button>
-          </div>
-        </div>
-
-        {/* Schema Tree */}
-        <div className="border border-gray-200 rounded overflow-hidden">
-          {mockSchemaTree.map((db) => (
-            <div key={db.database}>
-              {/* Database header */}
-              <div className="px-3 py-2 bg-gray-100 border-b border-gray-200">
-                <span className="text-xs font-semibold text-gray-700 uppercase tracking-wide">
-                  <Icon name="database" size={14} className="inline mr-1 text-gray-500" />
-                  {db.database}
-                </span>
-              </div>
-
-              {/* Schemas */}
-              {db.schemas.map((schema) => {
-                const schemaKey = `${db.database}.${schema.name}`;
-                const isSchemaExpanded = expandedSchemas.includes(schemaKey);
-
-                return (
-                  <div key={schemaKey}>
-                    {/* Schema row */}
-                    <button
-                      type="button"
-                      onClick={() => handleToggleSchema(schemaKey)}
-                      className="flex items-center gap-2 w-full px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 border-b border-gray-100 transition-colors"
-                    >
-                      <Icon
-                        name={isSchemaExpanded ? "expand_more" : "chevron_right"}
-                        size={16}
-                        className="text-gray-400"
-                      />
-                      <Icon name="folder" size={14} className="text-yellow-600" />
-                      <span className="font-medium">{schema.name}</span>
-                      <span className="text-xs text-gray-400 ml-auto">
-                        {schema.tables.length} table{schema.tables.length !== 1 ? "s" : ""}
-                      </span>
-                    </button>
-
-                    {/* Tables within schema */}
-                    {isSchemaExpanded && (
-                      <div className="pl-4">
-                        {schema.tables.map((table) => {
-                          const isTableSelected = selectedTables.includes(table.id);
-                          const isTableExpanded = expandedTables.includes(table.id);
-                          const tableColumns = selectedColumns[table.id] ?? [];
-
-                          return (
-                            <div key={table.id} className="border-b border-gray-50 last:border-b-0">
-                              {/* Table row */}
-                              <div className="flex items-center gap-2 px-3 py-1.5 hover:bg-gray-50 transition-colors">
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleTableExpand(table.id)}
-                                  className="flex-shrink-0"
-                                >
-                                  <Icon
-                                    name={isTableExpanded ? "expand_more" : "chevron_right"}
-                                    size={14}
-                                    className="text-gray-400"
-                                  />
-                                </button>
-                                <input
-                                  type="checkbox"
-                                  checked={isTableSelected}
-                                  onChange={() => handleToggleTable(table)}
-                                  className="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                                />
-                                <Icon name="table_chart" size={14} className="text-blue-500" />
-                                <span className="text-sm text-gray-700">{table.name}</span>
-                                <span className="text-xs text-gray-400 ml-auto">
-                                  {tableColumns.length}/{table.columns.length} cols
-                                </span>
-                              </div>
-
-                              {/* Columns within table */}
-                              {isTableExpanded && (
-                                <div className="pl-10 pb-1">
-                                  {table.columns.map((col) => {
-                                    const isColSelected = tableColumns.includes(col.id);
-
-                                    return (
-                                      <div
-                                        key={col.id}
-                                        className="flex items-center gap-2 px-3 py-1 hover:bg-gray-50 transition-colors"
-                                      >
-                                        <input
-                                          type="checkbox"
-                                          checked={isColSelected}
-                                          onChange={() => handleToggleColumn(table.id, col.id)}
-                                          className="h-3 w-3 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                                        />
-                                        <span className="text-xs text-gray-700">{col.name}</span>
-                                        <span className="text-xs text-gray-400 ml-auto font-mono">
-                                          {col.type}
-                                        </span>
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  };
-
-  // ── Stage 3 Content (Preview) ───────────────────────────────────────────────
-
-  const renderStage3Preview = () => {
-    const connectorName = connectorConfig?.connectorId ?? connectorId;
-    const authMethodName = activeAuthMethod?.name ?? "Default";
-
-    // Build table summary from selected tables
-    const selectedTableDetails = allTables
-      .filter((t) => selectedTables.includes(t.id))
-      .map((t) => {
-        const colCount = selectedColumns[t.id]?.length ?? 0;
-        return { name: t.name, columnCount: colCount };
-      });
-
-    const totalColumns = selectedTableDetails.reduce((sum, t) => sum + t.columnCount, 0);
-
-    return (
-      <div className="space-y-4">
-        {/* Header */}
-        <h3 className="text-sm font-semibold text-gray-800">Configuration Summary</h3>
-
-        {/* Connector Info */}
-        <div className="border border-gray-200 rounded p-3 space-y-2">
-          <div className="text-xs font-medium text-gray-500 uppercase tracking-wide">
-            Connection
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-gray-700">Connector</span>
-            <span className="text-sm font-medium text-gray-900 capitalize">{connectorName}</span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-gray-700">Auth Method</span>
-            <span className="text-sm font-medium text-gray-900">{authMethodName}</span>
-          </div>
-        </div>
-
-        {/* Selected Tables */}
-        <div className="border border-gray-200 rounded p-3 space-y-2">
-          <div className="text-xs font-medium text-gray-500 uppercase tracking-wide">
-            Selected Tables
-          </div>
-          {selectedTableDetails.length === 0 ? (
-            <div className="text-xs text-gray-400">No tables selected</div>
-          ) : (
-            <div className="space-y-1">
-              {selectedTableDetails.map((t) => (
-                <div key={t.name} className="flex items-center justify-between">
-                  <span className="text-sm text-gray-700 flex items-center gap-1.5">
-                    <Icon name="table_chart" size={14} className="text-blue-500" />
-                    {t.name}
-                  </span>
-                  <span className="text-xs text-gray-500">
-                    {t.columnCount} column{t.columnCount !== 1 ? "s" : ""}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Total Summary */}
-        <div className="flex items-center justify-between px-3 py-2 bg-blue-50 border border-blue-200 rounded">
-          <span className="text-xs font-medium text-blue-700">Source</span>
-          <span className="text-xs font-medium text-blue-900">
-            {selectedTableDetails.length} table{selectedTableDetails.length !== 1 ? "s" : ""}, {totalColumns} column{totalColumns !== 1 ? "s" : ""}
-          </span>
-        </div>
-      </div>
-    );
-  };
-
-  // ── Confirm Handler ─────────────────────────────────────────────────────────
-
-  const handleConfirm = useCallback(() => {
-    onFieldChange("connectionAuth", authConfig);
+  const handleSave = useCallback(() => {
+    onFieldChange("authConfig", authConfig);
     onFieldChange("selectedTables", selectedTables);
-    onFieldChange("selectedColumns", selectedColumns);
-    onFieldChange("wizardCompleted", true);
-  }, [onFieldChange, authConfig, selectedTables, selectedColumns]);
+    onFieldChange("configComplete", true);
+  }, [onFieldChange, authConfig, selectedTables]);
 
-  // ── Main Render ───────────────────────────────────────────────────────────
+  // ── Can Advance Logic ───────────────────────────────────────────────────
+  const canAdvance = useMemo(() => {
+    if (stage === 1) {
+      return Object.keys(authConfig).length > 0;
+    }
+    if (stage === 2) {
+      return selectedTables.length > 0;
+    }
+    return true;
+  }, [stage, authConfig, selectedTables]);
 
+  // ── Render ──────────────────────────────────────────────────────────────
   return (
     <div className="flex flex-col h-full">
-      {/* Stepper */}
-      <div className="flex items-center gap-1 px-4 py-3 border-b border-gray-200">
-        {STAGES.map((stage, index) => (
-          <div key={stage.id} className="flex items-center gap-1">
-            {index > 0 && (
-              <Icon name="chevron_right" size={14} className="text-gray-400" />
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                if (stage.id < currentStage) setCurrentStage(stage.id);
-              }}
-              disabled={stage.id > currentStage}
-              className={`flex items-center gap-1 px-2 py-1 text-xs font-medium rounded transition-colors ${
-                currentStage === stage.id
-                  ? "text-blue-600 bg-blue-50"
-                  : stage.id < currentStage
-                    ? "text-gray-600 hover:text-blue-600 cursor-pointer"
-                    : "text-gray-400 cursor-not-allowed"
-              }`}
-            >
-              <Icon name={stage.icon} size={14} />
-              <span>{stage.label}</span>
-            </button>
-          </div>
-        ))}
+      {/* Step Indicator */}
+      <div className="flex items-center gap-1 px-4 py-3 border-b border-outline-variant bg-surface-container-lowest">
+        {STAGES.map((s, idx) => {
+          const isActive = s.id === stage;
+          const isCompleted = s.id < stage;
+          return (
+            <div key={s.id} className="flex items-center gap-1">
+              {idx > 0 && (
+                <div
+                  className={`w-4 h-px ${
+                    isCompleted ? "bg-primary" : "bg-outline-variant"
+                  }`}
+                />
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  if (isCompleted) setStage(s.id);
+                }}
+                disabled={!isCompleted && !isActive}
+                className={`flex items-center gap-1.5 px-2 py-1 text-xs font-label transition-colors ${
+                  isActive
+                    ? "text-primary bg-primary-container"
+                    : isCompleted
+                      ? "text-primary cursor-pointer hover:bg-surface-container-high"
+                      : "text-on-surface-variant opacity-50"
+                }`}
+              >
+                <Icon
+                  name={isCompleted ? "check_circle" : s.icon}
+                  size={14}
+                  className={isCompleted ? "text-primary" : undefined}
+                />
+                <span>{s.label}</span>
+              </button>
+            </div>
+          );
+        })}
       </div>
 
       {/* Stage Content */}
-      <div className="flex-1 overflow-y-auto px-4 py-3">
-        {currentStage === 1 && renderStage1()}
-        {currentStage === 2 && renderStage2()}
-        {currentStage === 3 && renderStage3Preview()}
+      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-4">
+        {stage === 1 && renderStage1()}
+        {stage === 2 && renderStage2()}
+        {stage === 3 && renderStage3()}
       </div>
 
-      {/* Navigation */}
-      <div className="flex items-center justify-between px-4 py-3 border-t border-gray-200">
+      {/* Navigation Footer */}
+      <div className="flex items-center justify-between px-4 py-3 border-t border-outline-variant bg-surface-container-lowest">
         <button
           type="button"
-          onClick={() => setCurrentStage((s) => Math.max(1, s - 1) as 1 | 2 | 3)}
-          disabled={currentStage === 1}
-          className="px-3 py-1.5 text-sm text-gray-600 border border-gray-300 rounded hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
+          onClick={() => setStage((prev) => (prev > 1 ? ((prev - 1) as 1 | 2 | 3) : prev))}
+          disabled={stage === 1}
+          className="px-3 py-1.5 text-xs font-label text-on-surface-variant border border-outline-variant hover:bg-surface-container-high disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
         >
           Back
         </button>
-        {currentStage < 3 ? (
+        {stage < 3 ? (
           <button
             type="button"
-            onClick={() => {
-              if (currentStage === 1) {
-                handleNextFromStage1();
-              } else {
-                setCurrentStage((s) => Math.min(3, s + 1) as 1 | 2 | 3);
-              }
-            }}
-            className="px-3 py-1.5 text-sm text-white bg-blue-600 rounded hover:bg-blue-700"
+            onClick={() => setStage((prev) => (prev < 3 ? ((prev + 1) as 1 | 2 | 3) : prev))}
+            disabled={!canAdvance}
+            className="px-3 py-1.5 text-xs font-label text-on-primary bg-primary hover:bg-primary/90 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
           >
             Next
           </button>
         ) : (
           <button
             type="button"
-            onClick={handleConfirm}
-            className="px-3 py-1.5 text-sm text-white bg-green-600 rounded hover:bg-green-700"
+            onClick={handleSave}
+            className="px-3 py-1.5 text-xs font-label text-on-primary bg-primary hover:bg-primary/90 transition-colors"
           >
-            Confirm
+            Save
           </button>
         )}
       </div>
     </div>
   );
+
+  // ── Stage 1: Configure Auth ─────────────────────────────────────────────
+  function renderStage1() {
+    if (!connectorAuth || authMethods.length === 0) {
+      return (
+        <div className="flex flex-col items-center justify-center py-8 text-center">
+          <Icon name="info" size={24} className="text-on-surface-variant mb-2" />
+          <p className="text-sm text-on-surface-variant">
+            Configuration not available for this connector.
+          </p>
+        </div>
+      );
+    }
+
+    return (
+      <div className="space-y-4">
+        {/* Select Existing Connection */}
+        <div className="border border-outline-variant">
+          <button
+            type="button"
+            onClick={() => setShowExistingConnections((v) => !v)}
+            className="flex items-center justify-between w-full px-3 py-2 hover:bg-surface-container-high transition-colors"
+          >
+            <span className="text-xs font-label uppercase tracking-widest text-on-surface-variant">
+              Select Existing Connection
+            </span>
+            <Icon
+              name={showExistingConnections ? "expand_less" : "expand_more"}
+              size={16}
+              className="text-on-surface-variant"
+            />
+          </button>
+          {showExistingConnections && (
+            <div className="border-t border-outline-variant">
+              {matchingDataSources.length === 0 ? (
+                <p className="px-3 py-2 text-xs text-on-surface-variant">
+                  No existing connections found.
+                </p>
+              ) : (
+                <div className="max-h-32 overflow-y-auto">
+                  {matchingDataSources.map((ds) => (
+                    <button
+                      key={ds.id}
+                      type="button"
+                      onClick={() => handleSelectExistingConnection(ds)}
+                      className="flex items-center gap-2 w-full px-3 py-2 hover:bg-surface-container-high transition-colors text-left"
+                    >
+                      <Icon name="link" size={14} className="text-primary shrink-0" />
+                      <span className="text-sm text-on-surface truncate flex-1">
+                        {ds.name}
+                      </span>
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          ds.status === "healthy"
+                            ? "bg-green-500"
+                            : ds.status === "syncing"
+                              ? "bg-blue-500"
+                              : ds.status === "failed"
+                                ? "bg-red-500"
+                                : "bg-gray-400"
+                        }`}
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Divider */}
+        <div className="flex items-center gap-2">
+          <div className="flex-1 h-px bg-outline-variant" />
+          <span className="text-xs text-on-surface-variant font-label">or configure new</span>
+          <div className="flex-1 h-px bg-outline-variant" />
+        </div>
+
+        {/* Auth Method Selector */}
+        {authMethods.length > 1 && (
+          <div>
+            <label className="block text-xs font-label uppercase tracking-widest text-on-surface-variant mb-1">
+              Auth Method
+            </label>
+            <select
+              value={selectedMethodId}
+              onChange={(e) => {
+                setSelectedMethodId(e.target.value);
+                setAuthConfig({});
+              }}
+              className="w-full bg-surface-container-low border-b-2 border-outline px-3 py-2 text-sm text-on-surface focus:border-primary focus:outline-none"
+            >
+              {authMethods.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+            {activeMethod?.description && (
+              <p className="mt-1 text-xs text-on-surface-variant">
+                {activeMethod.description}
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Dynamic Auth Form */}
+        {activeMethod && (
+          <DynamicFormRenderer
+            key={`${connectorId}-${selectedMethodId}`}
+            ref={formRef}
+            fields={activeMethod.fields}
+            onSubmit={handleAuthFormChange}
+            defaultValues={authConfig}
+          />
+        )}
+
+        {/* Test Connection */}
+        <div className="pt-2 space-y-2">
+          <button
+            type="button"
+            onClick={handleTestConnection}
+            disabled={testLoading || Object.keys(authConfig).length === 0}
+            className="flex items-center gap-2 px-3 py-1.5 text-xs font-label border border-outline-variant text-on-surface hover:bg-surface-container-high disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          >
+            {testLoading ? (
+              <Icon name="sync" size={14} className="animate-spin" />
+            ) : (
+              <Icon name="cable" size={14} />
+            )}
+            <span>Test Connection</span>
+          </button>
+
+          {testResult && (
+            <div
+              className={`flex items-center gap-2 px-3 py-2 text-xs ${
+                testResult.success
+                  ? "bg-green-50 text-green-800 dark:bg-green-900/20 dark:text-green-300"
+                  : "bg-red-50 text-red-800 dark:bg-red-900/20 dark:text-red-300"
+              }`}
+            >
+              <Icon
+                name={testResult.success ? "check_circle" : "error"}
+                size={14}
+              />
+              <span>
+                {testResult.success
+                  ? `Connected (${testResult.latency_ms}ms)`
+                  : testResult.message}
+              </span>
+            </div>
+          )}
+
+          {testError && (
+            <div className="flex items-center gap-2 px-3 py-2 text-xs bg-red-50 text-red-800 dark:bg-red-900/20 dark:text-red-300">
+              <Icon name="error" size={14} />
+              <span>{testError}</span>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ── Stage 2: Discover Schemas ───────────────────────────────────────────
+  function renderStage2() {
+    // Loading
+    if (fullMetadataLoading) {
+      return (
+        <div className="flex flex-col items-center justify-center py-8">
+          <Icon name="sync" size={24} className="text-on-surface-variant animate-spin mb-2" />
+          <p className="text-sm text-on-surface-variant">Discovering schemas…</p>
+        </div>
+      );
+    }
+
+    // Error
+    if (fullMetadataError) {
+      return (
+        <div className="flex flex-col items-center justify-center py-8 text-center space-y-2">
+          <Icon name="error" size={24} className="text-error" />
+          <p className="text-sm text-error">Failed to discover schemas</p>
+          <p className="text-xs text-on-surface-variant">{fullMetadataError}</p>
+          <button
+            type="button"
+            onClick={handleFetchMetadata}
+            className="mt-2 px-3 py-1 text-xs font-label border border-outline-variant text-on-surface hover:bg-surface-container-high transition-colors"
+          >
+            Retry
+          </button>
+        </div>
+      );
+    }
+
+    // Empty
+    if (schemaData.length === 0) {
+      return (
+        <div className="flex flex-col items-center justify-center py-8 text-center">
+          <Icon name="folder_off" size={24} className="text-on-surface-variant mb-2" />
+          <p className="text-sm text-on-surface-variant">No schemas found.</p>
+        </div>
+      );
+    }
+
+    return (
+      <div className="space-y-2">
+        {/* Selected count */}
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-label uppercase tracking-widest text-on-surface-variant">
+            Schema Browser
+          </span>
+          <span className="text-xs text-primary font-label">
+            {selectedTables.length} table{selectedTables.length !== 1 ? "s" : ""} selected
+          </span>
+        </div>
+
+        {/* Schema Tree */}
+        <div className="border border-outline-variant max-h-[400px] overflow-y-auto">
+          {schemaData.map((schema) => (
+            <div key={schema.name}>
+              {/* Schema header */}
+              <button
+                type="button"
+                onClick={() => handleToggleSchema(schema.name)}
+                className="flex items-center gap-2 w-full px-3 py-2 hover:bg-surface-container-high transition-colors"
+              >
+                <Icon
+                  name={expandedSchemas.has(schema.name) ? "expand_more" : "chevron_right"}
+                  size={14}
+                  className="text-on-surface-variant"
+                />
+                <Icon name="folder" size={14} className="text-primary" />
+                <span className="text-sm text-on-surface font-medium">
+                  {schema.name}
+                </span>
+                <span className="text-xs text-on-surface-variant ml-auto">
+                  {schema.tables.length} table{schema.tables.length !== 1 ? "s" : ""}
+                </span>
+              </button>
+
+              {/* Tables */}
+              {expandedSchemas.has(schema.name) && (
+                <div className="pl-6">
+                  {schema.tables.map((table) => {
+                    const isChecked = selectedTables.includes(table.id);
+                    return (
+                      <label
+                        key={table.id}
+                        className="flex items-center gap-2 px-3 py-1.5 hover:bg-surface-container-high transition-colors cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => handleToggleTable(table.id)}
+                          className="w-3.5 h-3.5 accent-primary"
+                        />
+                        <Icon name="table_chart" size={14} className="text-on-surface-variant" />
+                        <span className="text-sm text-on-surface truncate">
+                          {table.name}
+                        </span>
+                        <span className="text-xs text-on-surface-variant ml-auto">
+                          {table.columns.length} col{table.columns.length !== 1 ? "s" : ""}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // ── Stage 3: Preview ────────────────────────────────────────────────────
+  function renderStage3() {
+    const selectedTableDetails: SchemaTable[] = [];
+    for (const schema of schemaData) {
+      for (const table of schema.tables) {
+        if (selectedTables.includes(table.id)) {
+          selectedTableDetails.push(table);
+        }
+      }
+    }
+
+    return (
+      <div className="space-y-4">
+        {/* Summary */}
+        <div className="space-y-2">
+          <h3 className="text-xs font-label uppercase tracking-widest text-on-surface-variant">
+            Configuration Summary
+          </h3>
+          <div className="border border-outline-variant divide-y divide-outline-variant">
+            <div className="flex items-center justify-between px-3 py-2">
+              <span className="text-xs text-on-surface-variant">Connector</span>
+              <span className="text-sm text-on-surface">
+                {matchedConnector?.name ?? connectorId}
+              </span>
+            </div>
+            <div className="flex items-center justify-between px-3 py-2">
+              <span className="text-xs text-on-surface-variant">Auth Method</span>
+              <span className="text-sm text-on-surface">
+                {activeMethod?.name ?? "Existing Connection"}
+              </span>
+            </div>
+            <div className="flex items-center justify-between px-3 py-2">
+              <span className="text-xs text-on-surface-variant">Selected Tables</span>
+              <span className="text-sm text-primary font-medium">
+                {selectedTables.length}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Selected Tables List */}
+        {selectedTableDetails.length > 0 && (
+          <div className="space-y-2">
+            <h3 className="text-xs font-label uppercase tracking-widest text-on-surface-variant">
+              Selected Tables
+            </h3>
+            <div className="border border-outline-variant max-h-[300px] overflow-y-auto divide-y divide-outline-variant">
+              {selectedTableDetails.map((table) => (
+                <div key={table.id} className="px-3 py-2">
+                  <div className="flex items-center gap-2 mb-1">
+                    <Icon name="table_chart" size={14} className="text-primary" />
+                    <span className="text-sm text-on-surface font-medium">
+                      {table.name}
+                    </span>
+                    <span className="text-xs text-on-surface-variant ml-auto">
+                      {table.columns.length} column{table.columns.length !== 1 ? "s" : ""}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1 pl-5">
+                    {table.columns.map((col) => (
+                      <span
+                        key={col.id}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 text-xs font-mono bg-surface-container-high text-on-surface-variant"
+                      >
+                        {col.name}
+                        <span className="text-on-surface-variant/60">{col.type}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
 }
