@@ -169,6 +169,7 @@ class TemporalPipelineService:
                 "file_format": component.config.get("file_format", "parquet"),
                 "max_retries": component.config.get("max_retries", 3),
                 "stage_name": stage_name,
+                "column_mappings": component.config.get("column_mappings", []),
             })
 
         # Collect SQL node code

@@ -267,8 +267,12 @@ async def load_to_target(params: dict[str, Any]) -> LoadResult:
     """
     Execute COPY INTO to load all staged files into the target table.
 
+    If column_mappings are provided, uses a SELECT with column aliases
+    to map source columns to target columns. Only mapped columns are loaded.
+
     Input: {"stage_name": str, "target_table": str, "file_format": str,
-            "runtime_type": str, "runtime_config": dict, "total_rows": int}
+            "runtime_type": str, "runtime_config": dict, "total_rows": int,
+            "column_mappings": list[dict] (optional)}
     Output: LoadResult
     """
     from app.services.runtimes.factory import get_runtime_provider
@@ -277,10 +281,11 @@ async def load_to_target(params: dict[str, Any]) -> LoadResult:
     target_table = params["target_table"]
     file_format = params.get("file_format", "parquet")
     total_rows = params.get("total_rows", 0)
+    column_mappings = params.get("column_mappings", [])
 
     activity.logger.info(
-        "Loading %d rows from @%s into %s",
-        total_rows, stage_name, target_table,
+        "Loading %d rows from @%s into %s (mappings: %d)",
+        total_rows, stage_name, target_table, len(column_mappings),
     )
     activity.heartbeat(f"COPY INTO {target_table}")
 
@@ -288,14 +293,57 @@ async def load_to_target(params: dict[str, Any]) -> LoadResult:
     provider.create_session(params["runtime_config"])
 
     try:
-        result = provider.load_from_stage(
-            stage_name=stage_name,
-            target_table=target_table,
-            file_format={
-                "type": file_format.upper() if isinstance(file_format, str) else "PARQUET"
-            },
-            options={"on_error": "CONTINUE"},
-        )
+        # Filter to only mapped columns
+        active_mappings = [m for m in column_mappings if m.get("mapped", True)]
+
+        if active_mappings:
+            # Use INSERT INTO ... SELECT with column mapping from stage
+            # Parquet columns are accessed as $1:column_name in Snowflake
+            if not stage_name.startswith("@"):
+                stage_ref = f"@{stage_name}"
+            else:
+                stage_ref = stage_name
+
+            target_cols = ", ".join(
+                f'"{m["destinationColumn"]}"' for m in active_mappings
+                if m.get("destinationColumn")
+            )
+            source_exprs = ", ".join(
+                f'$1:"{m["sourceColumn"]}"::VARCHAR' for m in active_mappings
+                if m.get("destinationColumn")
+            )
+
+            if target_cols and source_exprs:
+                sql = (
+                    f"COPY INTO {target_table} ({target_cols}) "
+                    f"FROM (SELECT {source_exprs} FROM {stage_ref}) "
+                    f"FILE_FORMAT=(TYPE='{file_format.upper()}') "
+                    f"ON_ERROR='CONTINUE'"
+                )
+            else:
+                # Fallback if no valid mappings
+                sql = (
+                    f"COPY INTO {target_table} FROM {stage_ref} "
+                    f"FILE_FORMAT=(TYPE='{file_format.upper()}') "
+                    f"MATCH_BY_COLUMN_NAME=CASE_INSENSITIVE "
+                    f"ON_ERROR='CONTINUE'"
+                )
+        else:
+            # No mappings — use MATCH_BY_COLUMN_NAME as fallback
+            if not stage_name.startswith("@"):
+                stage_ref = f"@{stage_name}"
+            else:
+                stage_ref = stage_name
+
+            sql = (
+                f"COPY INTO {target_table} FROM {stage_ref} "
+                f"FILE_FORMAT=(TYPE='{file_format.upper()}') "
+                f"MATCH_BY_COLUMN_NAME=CASE_INSENSITIVE "
+                f"ON_ERROR='CONTINUE'"
+            )
+
+        activity.logger.info("Executing: %s", sql)
+        result = provider._session.sql(sql).collect()
 
         activity.logger.info("COPY INTO complete: %s", result)
         return LoadResult(

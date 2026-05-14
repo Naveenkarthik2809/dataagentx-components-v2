@@ -290,6 +290,7 @@ class PipelineExtractionWorkflow:
                     "runtime_type": runtime_type,
                     "runtime_config": runtime_config,
                     "total_rows": total_rows,
+                    "column_mappings": source_cfg.get("column_mappings", []),
                 },
                 start_to_close_timeout=timedelta(minutes=30),
                 retry_policy=RetryPolicy(maximum_attempts=2),
