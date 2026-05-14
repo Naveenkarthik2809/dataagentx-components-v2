@@ -29,7 +29,7 @@ class SemanticModel(Base, BaseModel):
     __tablename__ = "semantic_models"
 
     name: Mapped[str] = mapped_column(Text, nullable=False)
-    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    version: Mapped[str] = mapped_column(Text, nullable=False, default="1.0")
     status: Mapped[str] = mapped_column(Text, nullable=False)
     team: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

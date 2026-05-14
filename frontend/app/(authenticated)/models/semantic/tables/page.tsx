@@ -29,6 +29,7 @@ export default function SemanticTablesPage() {
   const wizardSelectedSchema = useSemanticModelStore((s) => s.wizardSelectedSchema);
   const wizardFetchingSchemas = useSemanticModelStore((s) => s.wizardFetchingSchemas);
   const wizardFetchError = useSemanticModelStore((s) => s.wizardFetchError);
+  const wizardStepSaveError = useSemanticModelStore((s) => s.wizardStepSaveError);
 
   const setWizardConnection = useSemanticModelStore((s) => s.setWizardConnection);
   const setWizardModelName = useSemanticModelStore((s) => s.setWizardModelName);
@@ -80,6 +81,11 @@ export default function SemanticTablesPage() {
       columnCount: t.columns.length,
       rows: "—",
       columns: t.columns.map((c) => c.column_name),
+      columnData: t.columns.map((c) => ({
+        name: c.column_name,
+        data_type: c.data_type ?? "text",
+        is_primary_key: c.is_primary_key ?? false,
+      })),
     }));
 
     useSemanticModelStore.getState().setModelTables(modelId, semanticTables);
@@ -109,6 +115,21 @@ export default function SemanticTablesPage() {
       <div className="shrink-0">
         <SemanticWizardStepper currentStep={1} />
       </div>
+
+      {/* Save error banner */}
+      {wizardStepSaveError && (
+        <div className="px-8 py-2 bg-error/10 border-b border-error/20 flex items-center gap-2">
+          <Icon name="error_outline" size={16} className="text-error shrink-0" />
+          <p className="font-body text-sm text-error flex-1">{wizardStepSaveError}</p>
+          <button
+            type="button"
+            onClick={() => useSemanticModelStore.setState({ wizardStepSaveError: null })}
+            className="text-error/70 hover:text-error transition-colors"
+          >
+            <Icon name="close" size={14} />
+          </button>
+        </div>
+      )}
 
       {/* Model name header */}
       <div className="px-8 py-3 border-b border-outline-variant/15 bg-surface-container-lowest shrink-0">
@@ -151,7 +172,15 @@ export default function SemanticTablesPage() {
               const tableCount = Object.values((isActive ? wizardSchemaTables : {}) as Record<string, unknown[]>).reduce((n, arr) => n + arr.length, 0);
               return (
                 <button key={conn.id} type="button"
-                  onClick={() => { setWizardConnection(conn.id); }}
+                  onClick={() => {
+                    if (isEditMode && isActive) {
+                      // In edit mode, clicking the already-selected connection just
+                      // refreshes schema without resetting the pre-loaded table selections.
+                      useSemanticModelStore.getState().fetchWizardSchemas(conn.id);
+                    } else {
+                      setWizardConnection(conn.id);
+                    }
+                  }}
                   className={`w-full text-left bg-surface-container-lowest p-3 cursor-pointer transition-all relative ${
                     isActive
                       ? "border border-outline-variant/40 shadow-brutalist"

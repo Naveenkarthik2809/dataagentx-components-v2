@@ -284,15 +284,25 @@ class SemanticTable(BaseModel):
     name: str
     schema_name: Optional[str] = None
     database: Optional[str] = None
+    # Step 1: which data source this table came from
+    connection_id: Optional[str] = None
+    connection_name: Optional[str] = None
     columns: list[Column] = []
 
 
 class SemanticMapping(BaseModel):
-    """Single mapping entry in semantic_models.mappings[]."""
+    """Single attribute-definition entry in semantic_models.mappings[]."""
 
-    source: Optional[str] = None
-    target: Optional[str] = None
-    transform: Optional[str] = None
+    # Core mapping
+    source: Optional[str] = None          # "table.column"
+    target: Optional[str] = None          # business name
+    transform: Optional[str] = None       # SQL expression
+    # Step 2 attribute metadata
+    entity_type: Optional[str] = None     # "dimension" | "measure"
+    data_type: Optional[str] = None       # e.g. "string", "integer"
+    governance_tags: list[str] = []       # ["PII", "PHI", "Sensitive", "General"]
+    retention_policy: Optional[str] = None
+    access_level: Optional[str] = None
     description: Optional[str] = None
 
 
@@ -302,25 +312,33 @@ class SemanticRelation(BaseModel):
     name: Optional[str] = None
     source_entity: Optional[str] = None
     target_entity: Optional[str] = None
-    cardinality: Optional[str] = None
-    join_condition: Optional[str] = None
+    primary_key: Optional[str] = None     # source column used as join key
+    foreign_key: Optional[str] = None     # target column used as join key
+    cardinality: Optional[str] = None     # "1:1" | "1:N" | "N:1" | "N:M"
+    join_type: Optional[str] = None       # "inner" | "left" | "right"
+    join_condition: Optional[str] = None  # derived "{primaryKey} = {foreignKey}"
 
 
 class SemanticValidationRule(BaseModel):
     """Single validation rule in semantic_models.validation_rules[]."""
 
     name: str
-    expression: Optional[str] = None
-    severity: Optional[str] = None
     description: Optional[str] = None
+    target_entity: Optional[str] = None   # which entity this rule applies to
+    condition: Optional[str] = None       # visual-mode condition string
+    action: Optional[str] = None          # visual-mode action string
+    expression: Optional[str] = None      # SQL expression (takes precedence)
+    severity: Optional[str] = None        # "active" | "failing" | "disabled"
 
 
 class SemanticMetric(BaseModel):
     """Single metric in semantic_models.metrics[]."""
 
     name: str
-    expression: Optional[str] = None
     entity: Optional[str] = None
+    aggregation: Optional[str] = None     # "SUM" | "COUNT" | "AVG" | "MIN" | "MAX"
+    data_type: Optional[str] = None       # "currency" | "integer" | "decimal" | "percentage"
+    expression: Optional[str] = None      # SQL expression
     description: Optional[str] = None
 
 
@@ -339,8 +357,10 @@ class ColumnMasking(BaseModel):
 
     column: str
     entity: Optional[str] = None
+    data_type: Optional[str] = None
     pattern: Optional[str] = None
     exempt_roles: list[str] = []
+    enabled: bool = True
 
 
 class SemanticSecurity(BaseModel):

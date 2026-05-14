@@ -95,22 +95,6 @@ export default function DashboardPage() {
         />
       </div>
 
-      {/* ── AI Insight Banner ── */}
-      <div className="bg-primary text-on-primary p-6 shadow-brutalist mb-8">
-        <div className="flex items-start gap-3">
-          <Icon name="auto_awesome" size={24} />
-          <div className="flex flex-col gap-1">
-            <span className="font-headline text-[length:var(--text-title-md)]">
-              AI Insight
-            </span>
-            <p className="font-body text-[length:var(--text-body-md)] opacity-90">
-              Your Snowflake pipeline has shown a 15% increase in processing time over the last week.
-              Consider optimizing the transform step or scaling compute resources.
-            </p>
-          </div>
-        </div>
-      </div>
-
       {/* ── Chart + Recent Runs — two-column trust section ── */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 mb-8">
         {/* Weekly pipeline runs bar chart */}

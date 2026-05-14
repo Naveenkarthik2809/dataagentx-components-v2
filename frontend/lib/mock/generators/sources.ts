@@ -3,13 +3,18 @@ import { mockId, daysAgo } from "./helpers";
 export interface Source {
   id: string;
   name: string;
-  connectorType: string;
+  /** Backend field name for connector type */
+  type?: string;
+  /** Legacy frontend field — use `type` for real API data */
+  connectorType?: string;
   status: "healthy" | "syncing" | "failed" | "paused";
   lastSyncAt: string;
   createdAt: string;
   recordCount: number;
   transferRate: string;
   owner: string;
+  /** Tables/objects belonging to this data source (from backend) */
+  objects?: Array<{ name?: string; schema_name?: string; type?: string }>;
 }
 
 const connectors = ["PostgreSQL", "MySQL", "Snowflake", "Google BigQuery", "Amazon S3", "Apache Kafka", "MongoDB", "Amazon Redshift", "Salesforce", "HubSpot"];

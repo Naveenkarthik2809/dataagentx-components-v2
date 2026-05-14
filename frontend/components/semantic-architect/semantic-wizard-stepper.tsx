@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/icon";
 import { useSemanticModelStore } from "@/stores/semantic-model-store";
 import { useSemanticArchitectStore } from "@/lib/semantic-architect/store";
+import { validateVersionLabel } from "@/lib/semantic-architect/validators";
 import { toast } from "sonner";
 
 const STEPS = [
@@ -65,6 +66,12 @@ export function SemanticWizardStepper({ currentStep }: SemanticWizardStepperProp
     if (step > currentStep) {
       markStepComplete(currentStep as 1 | 2 | 3 | 4 | 5 | 6 | 7);
       await saveCurrentStep(currentStep);
+      // Check if save failed — if so, stay on current step and show error toast
+      const saveError = useSemanticModelStore.getState().wizardStepSaveError;
+      if (saveError) {
+        toast.error(saveError);
+        return;
+      }
       // Re-read modelId after ensureWizardModel may have updated it
       const updatedModelId = useSemanticModelStore.getState().wizardModelId;
       const updatedModeParam = isEdit ? `edit&id=${updatedModelId}` : "new";
@@ -78,17 +85,18 @@ export function SemanticWizardStepper({ currentStep }: SemanticWizardStepperProp
     }
   };
 
-  const handleConfirmDeploy = () => {
-    if (!version.trim()) return;
-    const modelId = useSemanticModelStore.getState().wizardModelId;
-    deployWizard();
-    // Patch the version onto the model after deploy creates/updates it
-    if (modelId) {
-      useSemanticModelStore.getState().update(modelId, { version: version.trim() });
+  const handleConfirmDeploy = async () => {
+    if (!validateVersionLabel(version)) return;
+    const result = await deployWizard(version.trim(), wizardMode);
+    if (result.success) {
+      setShowVersionPanel(false);
+      toast.success(isEdit ? `Model saved as ${version}!` : `Model deployed as ${version}!`);
+      router.push("/models/semantic");
+    } else {
+      setShowVersionPanel(false);
+      const deployError = useSemanticModelStore.getState().wizardDeployError;
+      toast.error(deployError || "Deployment failed");
     }
-    setShowVersionPanel(false);
-    toast.success(isEdit ? `Model saved as ${version}!` : `Model deployed as ${version}!`);
-    router.push("/models/semantic");
   };
 
   return (
@@ -192,7 +200,7 @@ export function SemanticWizardStepper({ currentStep }: SemanticWizardStepperProp
                     <button
                       type="button"
                       onClick={handleConfirmDeploy}
-                      disabled={!version.trim()}
+                      disabled={!validateVersionLabel(version)}
                       className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-primary text-on-primary font-label text-[10px] uppercase tracking-widest font-bold shadow-[2px_2px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-0.5 hover:translate-y-0.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed disabled:translate-x-0 disabled:translate-y-0"
                     >
                       <Icon name={isEdit ? "save" : "rocket_launch"} size={12} />

@@ -98,15 +98,6 @@ export default function ConnectionsPage() {
         </button>
       </div>
 
-      {/* AI Insight Banner */}
-      <div className="bg-primary text-on-primary p-5 shadow-brutalist mb-6">
-        <div className="flex items-start gap-3">
-          <Icon name="auto_awesome" size={20} />
-          <p className="font-body text-[length:var(--text-body-md)] opacity-90">
-            3 sources synced successfully in the last hour. 1 source requires attention due to schema drift.
-          </p>
-        </div>
-      </div>
 
       <SourcesSearchFilterBar />
 
@@ -130,11 +121,12 @@ export default function ConnectionsPage() {
                     : "border border-outline-variant shadow-sm"
                 }`}
               >
-                <div className="flex items-center justify-between">
-                  <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-                    {source.connectorType}
+                {/* Name + status + edit on the same row */}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-headline text-[length:var(--text-title-md)] text-on-surface leading-snug truncate">
+                    {source.name}
                   </span>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <StatusBadge status={source.status === "paused" ? "stopped" : source.status as StatusType} />
                     <button
                       type="button"
@@ -147,16 +139,20 @@ export default function ConnectionsPage() {
                   </div>
                 </div>
 
-                <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">
-                  {source.name}
+                {/* Connector type */}
+                <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant uppercase tracking-widest">
+                  {source.type ?? source.connectorType ?? "—"}
                 </span>
 
-                <div className="flex items-center justify-between text-on-surface-variant">
+                {/* Schema count */}
+                <div className="flex items-center justify-between text-on-surface-variant border-t border-outline-variant/15 pt-2 mt-auto">
                   <span className="font-label text-[length:var(--text-label-sm)]">
-                    {source.transferRate ?? "—"}
-                  </span>
-                  <span className="font-label text-[length:var(--text-label-sm)]">
-                    {source.recordCount?.toLocaleString() ?? "0"} records
+                    <Icon name="schema" size={12} className="inline mr-1" />
+                    {(() => {
+                      const objs = source.objects ?? [];
+                      const schemas = new Set(objs.map((o) => o.schema_name).filter(Boolean));
+                      return schemas.size > 0 ? schemas.size : objs.length;
+                    })()} schemas
                   </span>
                 </div>
               </div>

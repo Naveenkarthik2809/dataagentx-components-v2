@@ -8,6 +8,14 @@ import { create } from "zustand";
 import { apiClient } from "@/lib/api/client";
 import type { DataModel } from "@/lib/semantic-architect/types";
 import { useConnectorsStore } from "@/stores/connectors-store";
+import {
+  serializeTables,
+  serializeMappings,
+  serializeRelations,
+  serializeRules,
+  serializeMetrics,
+  serializeSecurity,
+} from "@/lib/semantic-architect/serializers";
 
 // Re-export all types from the dedicated types file
 export type {
@@ -34,9 +42,15 @@ export type {
 import type {
   SemanticTable,
   WizardTableMeta,
+  GovernanceTag,
   MappedEntity,
+  Cardinality,
+  JoinType,
   Relation,
+  RuleStatus,
   ValidationRule,
+  AggregationType,
+  MetricDataType,
   Metric,
   RlsRule,
   ColumnMasking,
@@ -54,6 +68,7 @@ const wizardDefaults = {
   wizardStep: 1,
   wizardStepSaving: false,
   wizardStepSaveError: null as string | null,
+  wizardDeployError: null as string | null,
   wizardSchemas: [] as string[],
   wizardSchemaTables: {} as Record<string, WizardTableMeta[]>,
   wizardSelectedSchema: null as string | null,
@@ -352,82 +367,44 @@ export const useSemanticModelStore = create<SemanticModelStore>((set, get) => ({
 
       switch (step) {
         case 1: {
-          // Map SemanticTable → backend SemanticTable shape
-          const tables = (s.modelTables[modelId] ?? []).map((t) => ({
-            name: t.name,
-            schema_name: t.schema,
-            columns: t.columns.map((c) => ({ name: c })),
-          }));
+          const tables = serializeTables(s.modelTables[modelId] ?? [], s.wizardConnectionId);
           await apiClient.put(`/semantic-models/${modelId}/tables`, tables);
+          // Keep entity_count in sync with the number of saved tables
+          await apiClient.put(`/semantic-models/${modelId}`, {
+            entity_count: tables.length,
+          });
           break;
         }
         case 2: {
-          const mappings = (s.modelMappings[modelId] ?? []).map((m) => ({
-            source: m.sourceColumn,
-            target: m.businessName,
-            transform: m.sqlExpression,
-            description: `${m.entityType} · ${m.dataType}`,
-          }));
-          const masking = (s.modelMasking[modelId] ?? []).map((m) => ({
-            column: m.column,
-            entity: m.entity,
-            pattern: m.pattern,
-            exempt_roles: [],
-          }));
+          const mappings = serializeMappings(s.modelMappings[modelId] ?? []);
           await apiClient.put(`/semantic-models/${modelId}/mappings`, mappings);
           // Save masking as part of security so it isn't lost
           const existingSecurity = await apiClient.get<{ security?: { rls_rules?: unknown[] } }>(`/semantic-models/${modelId}`);
           const rlsRules = (existingSecurity.data as Record<string, unknown>)?.security
             ? ((existingSecurity.data as Record<string, { rls_rules?: unknown[] }>).security?.rls_rules ?? [])
-            : (s.modelRls[modelId] ?? []).map((r) => ({ name: r.name, filter: r.condition, entity: r.entity, enabled: true }));
-          await apiClient.put(`/semantic-models/${modelId}/security`, { rls_rules: rlsRules, column_masking: masking });
+            : serializeSecurity(s.modelRls[modelId] ?? [], s.modelMasking[modelId] ?? []).rls_rules;
+          const columnMasking = serializeSecurity(s.modelRls[modelId] ?? [], s.modelMasking[modelId] ?? []).column_masking;
+          await apiClient.put(`/semantic-models/${modelId}/security`, { rls_rules: rlsRules, column_masking: columnMasking });
           break;
         }
         case 3: {
-          const relations = (s.modelRelations[modelId] ?? []).map((r) => ({
-            name: `${r.sourceEntity}_${r.targetEntity}`,
-            source_entity: r.sourceEntity,
-            target_entity: r.targetEntity,
-            cardinality: r.cardinality,
-            join_condition: `${r.primaryKey} = ${r.foreignKey}`,
-          }));
+          const relations = serializeRelations(s.modelRelations[modelId] ?? []);
           await apiClient.put(`/semantic-models/${modelId}/relations`, relations);
           break;
         }
         case 4: {
-          const rules = (s.modelRules[modelId] ?? []).map((r) => ({
-            name: r.name,
-            expression: r.sqlExpression || r.condition,
-            severity: r.status,
-            description: r.description,
-          }));
+          const rules = serializeRules(s.modelRules[modelId] ?? []);
           await apiClient.put(`/semantic-models/${modelId}/rules`, rules);
           break;
         }
         case 5: {
-          const metrics = (s.modelMetrics[modelId] ?? []).map((m) => ({
-            name: m.name,
-            expression: m.expression,
-            entity: m.entity,
-            description: `${m.aggregation} · ${m.dataType}`,
-          }));
+          const metrics = serializeMetrics(s.modelMetrics[modelId] ?? []);
           await apiClient.put(`/semantic-models/${modelId}/metrics`, metrics);
           break;
         }
         case 6: {
-          const rls = (s.modelRls[modelId] ?? []).map((r) => ({
-            name: r.name,
-            filter: r.condition,
-            entity: r.entity,
-            enabled: true,
-          }));
-          const masking = (s.modelMasking[modelId] ?? []).map((m) => ({
-            column: m.column,
-            entity: m.entity,
-            pattern: m.pattern,
-            exempt_roles: [],
-          }));
-          await apiClient.put(`/semantic-models/${modelId}/security`, { rls_rules: rls, column_masking: masking });
+          const security = serializeSecurity(s.modelRls[modelId] ?? [], s.modelMasking[modelId] ?? []);
+          await apiClient.put(`/semantic-models/${modelId}/security`, security);
           break;
         }
       }
@@ -444,6 +421,156 @@ export const useSemanticModelStore = create<SemanticModelStore>((set, get) => ({
     const tables = get().modelTables[model.id] ?? [];
     set({ ...wizardDefaults, wizardActive: true, wizardMode: "edit", wizardModelId: model.id, wizardModelName: model.name, wizardTableIds: new Set(tables.map((t) => t.id)), wizardConnectionId: null, wizardStep: 1 });
   },
+
+  loadModelForEdit: async (modelId: string) => {
+    set({ loading: true, error: null });
+    try {
+      // Always fetch fresh from backend to get all sub-resources
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const res = await apiClient.get<any>(`/semantic-models/${modelId}`);
+      if (!res.success || !res.data) {
+        set({ loading: false, error: res.message });
+        return;
+      }
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const raw = res.data as Record<string, any>;
+
+      // ── Step 1: Tables ─────────────────────────────────────────────────────
+      const tables: SemanticTable[] = (raw.tables ?? []).map(
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (t: Record<string, any>) => ({
+          id: `${t.schema_name ?? ""}.${t.name}`,
+          name: t.name as string,
+          schema: (t.schema_name ?? "") as string,
+          connectionName: (t.connection_name ?? "") as string,
+          columnCount: (t.columns ?? []).length,
+          rows: "—",
+          columns: (t.columns ?? []).map((c: Record<string, string>) => c.name),
+          columnData: (t.columns ?? []).map((c: Record<string, string | boolean>) => ({
+            name: c.name as string,
+            data_type: (c.data_type ?? "text") as string,
+            is_primary_key: (c.is_primary_key ?? false) as boolean,
+          })),
+        }),
+      );
+
+      // ── Step 2: Mappings ────────────────────────────────────────────────────
+      const mappings: MappedEntity[] = (raw.mappings ?? []).map(
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (m: Record<string, any>, i: number) => ({
+          id: `edit-mapping-${i}`,
+          businessName: (m.target ?? "") as string,
+          dataType: (m.data_type ?? "Decimal") as string,
+          sqlExpression: (m.transform ?? "") as string,
+          sourceColumn: (m.source ?? "") as string,
+          entityType: ((m.entity_type ?? "dimension") as "dimension" | "measure"),
+          governanceTags: (m.governance_tags ?? []) as GovernanceTag[],
+          retentionPolicy: (m.retention_policy ?? "Indefinite") as string,
+          accessLevel: (m.access_level ?? "Internal") as string,
+        }),
+      );
+
+      // ── Step 3: Relations ───────────────────────────────────────────────────
+      const relations: Relation[] = (raw.relations ?? []).map(
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (r: Record<string, any>, i: number) => ({
+          id: `edit-relation-${i}`,
+          sourceEntity: (r.source_entity ?? "") as string,
+          targetEntity: (r.target_entity ?? "") as string,
+          primaryKey: (r.primary_key ?? "") as string,
+          foreignKey: (r.foreign_key ?? "") as string,
+          cardinality: ((r.cardinality ?? "1:N") as Cardinality),
+          joinType: ((r.join_type ?? "inner") as JoinType),
+        }),
+      );
+
+      // ── Step 4: Rules ───────────────────────────────────────────────────────
+      const rules: ValidationRule[] = (raw.validation_rules ?? []).map(
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (r: Record<string, any>, i: number) => ({
+          id: `edit-rule-${i}`,
+          name: (r.name ?? "") as string,
+          description: (r.description ?? "") as string,
+          status: ((r.severity ?? "active") as RuleStatus),
+          targetEntity: (r.target_entity ?? "") as string,
+          condition: (r.condition ?? "") as string,
+          action: (r.action ?? "") as string,
+          sqlExpression: (r.expression ?? "") as string,
+        }),
+      );
+
+      // ── Step 5: Metrics ─────────────────────────────────────────────────────
+      const metrics: Metric[] = (raw.metrics ?? []).map(
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (m: Record<string, any>, i: number) => ({
+          id: `edit-metric-${i}`,
+          name: (m.name ?? "") as string,
+          entity: (m.entity ?? "") as string,
+          aggregation: ((m.aggregation ?? "SUM") as AggregationType),
+          dataType: ((m.data_type ?? "decimal") as MetricDataType),
+          expression: (m.expression ?? "") as string,
+        }),
+      );
+
+      // ── Step 6: Security ────────────────────────────────────────────────────
+      const security = raw.security ?? {};
+      const rlsRules: RlsRule[] = ((security.rls_rules ?? []) as Record<string, unknown>[]).map(
+        (r, i: number) => ({
+          id: `edit-rls-${i}`,
+          name: (r.name ?? "") as string,
+          entity: (r.entity ?? "") as string,
+          condition: (r.condition ?? "") as string,
+          roles: Array.isArray(r.roles) ? (r.roles as string[]).join(", ") : ((r.roles ?? "") as string),
+        }),
+      );
+      const masking: ColumnMasking[] = ((security.column_masking ?? []) as Record<string, unknown>[]).map(
+        (m, i: number) => ({
+          id: `edit-masking-${i}`,
+          column: (m.column ?? "") as string,
+          entity: (m.entity ?? "") as string,
+          dataType: (m.data_type ?? "") as string,
+          pattern: (m.pattern ?? "") as string,
+          exemptRoles: Array.isArray(m.exempt_roles) ? (m.exempt_roles as string[]).join(", ") : "",
+          enabled: (m.enabled ?? true) as boolean,
+        }),
+      );
+
+      // Extract connection_id from the first saved table so Step 1 auto-selects it.
+      // The tables page has a useEffect([wizardConnectionId]) → fetchWizardSchemas,
+      // so setting this here will trigger schema fetch + table pre-check on mount.
+      const savedConnectionId: string | null =
+        (raw.tables as Array<Record<string, unknown>>)?.[0]?.connection_id as string | null ?? null;
+
+      set((s) => ({
+        ...wizardDefaults,
+        // Restore non-wizard state
+        data: s.data,
+        selectedItem: s.selectedItem,
+        loading: false,
+        // Wizard setup
+        wizardActive: true,
+        wizardMode: "edit",
+        wizardModelId: modelId,
+        wizardModelName: (raw.name ?? "") as string,
+        // Pre-select the connection used when the model was created
+        wizardConnectionId: savedConnectionId,
+        // Pre-check the saved table IDs so they render with checkmarks
+        wizardTableIds: new Set(tables.map((t) => t.id)),
+        wizardStep: 1,
+        // Populate all per-model data slices
+        modelTables: { ...s.modelTables, [modelId]: tables },
+        modelMappings: { ...s.modelMappings, [modelId]: mappings },
+        modelRelations: { ...s.modelRelations, [modelId]: relations },
+        modelRules: { ...s.modelRules, [modelId]: rules },
+        modelMetrics: { ...s.modelMetrics, [modelId]: metrics },
+        modelRls: { ...s.modelRls, [modelId]: rlsRules },
+        modelMasking: { ...s.modelMasking, [modelId]: masking },
+      }));
+    } catch (e) {
+      set({ loading: false, error: (e as Error).message });
+    }
+  },
+
   resetWizard: () => set({ ...wizardDefaults, wizardTableIds: new Set(), wizardStep: 1 }),
   setWizardModelName: (name) => set({ wizardModelName: name }),
   setWizardConnection: (id) => set({
@@ -536,13 +663,52 @@ export const useSemanticModelStore = create<SemanticModelStore>((set, get) => ({
     const modelId = get().wizardModelId;
     if (modelId) await get().update(modelId, { name: get().wizardModelName });
   },
-  deployWizard: async () => {
+  deployWizard: async (versionLabel: string, mode?: "new" | "edit") => {
+    const STEP_NAMES = ["Entities", "Attribute Definition", "Relations", "Rules", "Metrics", "Security"];
+    set({ wizardStepSaving: true, wizardDeployError: null, wizardStepSaveError: null });
+
     // Save all steps in sequence before deploying
     for (let step = 1; step <= 6; step++) {
       await get().saveCurrentStep(step);
+      const error = get().wizardStepSaveError;
+      if (error) {
+        // Stop immediately and report which step failed
+        set({
+          wizardStepSaving: false,
+          wizardDeployError: `Step ${step} (${STEP_NAMES[step - 1]}) failed: ${error}`,
+        });
+        return { success: false, failedStep: step };
+      }
     }
+
     const modelId = get().wizardModelId;
-    if (modelId) await get().update(modelId, { status: "active" });
-    set({ ...wizardDefaults, wizardTableIds: new Set(), wizardStep: 1 });
+    if (!modelId) {
+      set({ wizardStepSaving: false, wizardDeployError: "No model ID available" });
+      return { success: false };
+    }
+
+    try {
+      // In edit mode, just bump version without changing status to "active"
+      const isEditMode = mode === "edit";
+      const updatePayload: Record<string, unknown> = {
+        version: versionLabel.trim(),
+      };
+      if (!isEditMode) {
+        updatePayload.status = "active";
+      }
+
+      const res = await apiClient.put(`/semantic-models/${modelId}`, updatePayload);
+      if (!res.success) {
+        set({ wizardStepSaving: false, wizardDeployError: res.message || "Failed to update model status" });
+        return { success: false };
+      }
+
+      // Success — reset wizard state
+      set({ ...wizardDefaults, wizardTableIds: new Set(), wizardStep: 1 });
+      return { success: true };
+    } catch (e) {
+      set({ wizardStepSaving: false, wizardDeployError: (e as Error).message });
+      return { success: false };
+    }
   },
 }));
