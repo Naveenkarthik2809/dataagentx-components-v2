@@ -27,7 +27,7 @@ class RealApiClient implements ApiClient {
     this.baseUrl =
       process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
     this.timeout =
-      Number(process.env.NEXT_PUBLIC_API_TIMEOUT_MS) || 30000;
+      Number(process.env.NEXT_PUBLIC_API_TIMEOUT_MS) || 60000;
   }
 
   // ── Public API (matches ApiClient interface) ────────────────────────────

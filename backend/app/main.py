@@ -50,6 +50,7 @@ from app.routers import (
     projects,
     prompts,
     reports,
+    schema_discovery,
     schema_lineage,
     semantic_models,
     snowflake,
@@ -70,6 +71,7 @@ ROUTER_REGISTRY = [
     {"router": workspace_services.router, "prefix": "/api/v1/workspace-services", "tags": ["Workspace Services"]},
     {"router": github.router, "prefix": "/api/v1/github", "tags": ["GitHub"]},
     {"router": snowflake.router, "prefix": "/api/v1/snowflake", "tags": ["Snowflake"]},
+    {"router": schema_discovery.router, "prefix": "/api/v1/schema-discovery", "tags": ["Schema Discovery"]},
     # ── Data Domain ──
     {"router": projects.router, "prefix": "/api/v1/projects", "tags": ["Projects"]},
     {"router": connectors.router, "prefix": "/api/v1/connectors", "tags": ["Connectors"]},

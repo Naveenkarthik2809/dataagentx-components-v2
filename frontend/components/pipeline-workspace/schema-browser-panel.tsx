@@ -1,14 +1,17 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
+import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
+import { useSystemRuntimesStore } from "@/stores/system-runtimes-store";
 import {
-  useSnowflakeSchemaStore,
-  type SnowflakeDatabaseNode,
-  type SnowflakeSchemaNode,
-  type SnowflakeColumn,
-} from "@/stores/snowflake-schema-store";
+  useSchemaDiscoveryStore,
+  type SchemaDatabaseNode,
+  type SchemaSchemaNode,
+  type SchemaColumn,
+  type SchemaDiscoveryContext,
+} from "@/stores/schema-discovery-store";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -21,30 +24,63 @@ function matchesSearch(text: string, query: string): boolean {
 export function SchemaBrowserPanel() {
   const runtimeEnvironment = useWorkspaceStore((s) => s.runtimeEnvironment);
 
-  // Snowflake schema store
-  const schemaTree = useSnowflakeSchemaStore((s) => s.schemaTree);
-  const columns = useSnowflakeSchemaStore((s) => s.columns);
-  const loading = useSnowflakeSchemaStore((s) => s.loading);
-  const error = useSnowflakeSchemaStore((s) => s.error);
-  const fetchSchemaTree = useSnowflakeSchemaStore((s) => s.fetchSchemaTree);
-  const fetchTableColumns = useSnowflakeSchemaStore((s) => s.fetchTableColumns);
+  // Resolve the pipeline's system runtime ID for dynamic discovery
+  const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
+  const pipelines = usePipelineBuilderStore((s) => s.pipelines);
+  const runtimes = useSystemRuntimesStore((s) => s.runtimes);
+
+  // Build the discovery context from the pipeline's locked runtime
+  const discoveryContext: SchemaDiscoveryContext = useMemo(() => {
+    const currentPipeline = pipelines.find((p) => p.id === currentPipelineId);
+    const systemRuntimeId = currentPipeline?.systemRuntimeId;
+    if (systemRuntimeId) {
+      return { runtimeId: systemRuntimeId };
+    }
+    // No explicit runtime — backend will use PIPELINE_EXECUTION_MODE fallback
+    return {};
+  }, [pipelines, currentPipelineId]);
+
+  // Resolve runtime label for display
+  const runtimeLabel = useMemo(() => {
+    const currentPipeline = pipelines.find((p) => p.id === currentPipelineId);
+    const systemRuntimeId = currentPipeline?.systemRuntimeId;
+    if (systemRuntimeId) {
+      const runtime = runtimes.find((r) => r.id === systemRuntimeId);
+      if (runtime) return runtime.name;
+    }
+    if (runtimeEnvironment === "snowflake") return "Snowflake";
+    if (runtimeEnvironment === "databricks") return "Databricks";
+    return "DataAgentX";
+  }, [pipelines, currentPipelineId, runtimes, runtimeEnvironment]);
+
+  // Generic schema discovery store
+  const schemaTree = useSchemaDiscoveryStore((s) => s.schemaTree);
+  const columns = useSchemaDiscoveryStore((s) => s.columns);
+  const loading = useSchemaDiscoveryStore((s) => s.loading);
+  const columnsLoading = useSchemaDiscoveryStore((s) => s.columnsLoading);
+  const error = useSchemaDiscoveryStore((s) => s.error);
+  const resolvedRuntimeType = useSchemaDiscoveryStore((s) => s.resolvedRuntimeType);
+  const fetchSchemaTree = useSchemaDiscoveryStore((s) => s.fetchSchemaTree);
+  const fetchTableColumns = useSchemaDiscoveryStore((s) => s.fetchTableColumns);
+  const setDiscoveryContext = useSchemaDiscoveryStore((s) => s.setDiscoveryContext);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [expandedDbs, setExpandedDbs] = useState<Set<string>>(new Set());
   const [expandedSchemas, setExpandedSchemas] = useState<Set<string>>(new Set());
   const [expandedTables, setExpandedTables] = useState<Set<string>>(new Set());
 
-  // Fetch schema tree on mount
+  // Fetch schema tree on mount and when discovery context changes
   useEffect(() => {
-    fetchSchemaTree();
-  }, [fetchSchemaTree]);
+    setDiscoveryContext(discoveryContext);
+    fetchSchemaTree(discoveryContext);
+  }, [fetchSchemaTree, setDiscoveryContext, discoveryContext]);
 
   // Reset expanded state when runtime changes
   useEffect(() => {
     setExpandedDbs(new Set());
     setExpandedSchemas(new Set());
     setExpandedTables(new Set());
-  }, [runtimeEnvironment]);
+  }, [runtimeEnvironment, discoveryContext]);
 
   // ── Toggle helpers ──────────────────────────────────────────────────────────
 
@@ -75,17 +111,19 @@ export function SchemaBrowserPanel() {
       } else {
         next.add(key);
         // Fetch columns from store when expanding a table
-        fetchTableColumns(dbName, schemaName, tableName);
+        fetchTableColumns(dbName, schemaName, tableName, discoveryContext);
       }
       return next;
     });
-  }, [fetchTableColumns]);
+  }, [fetchTableColumns, discoveryContext]);
+
+  const refetchSchemaTree = useSchemaDiscoveryStore((s) => s.refetchSchemaTree);
 
   // ── Refresh handler ─────────────────────────────────────────────────────────
 
   const handleRefresh = useCallback(() => {
-    fetchSchemaTree();
-  }, [fetchSchemaTree]);
+    refetchSchemaTree(discoveryContext);
+  }, [refetchSchemaTree, discoveryContext]);
 
   // ── Search filtering ────────────────────────────────────────────────────────
 
@@ -102,14 +140,14 @@ export function SchemaBrowserPanel() {
           }
           return null;
         })
-        .filter(Boolean) as SnowflakeSchemaNode[];
+        .filter(Boolean) as SchemaSchemaNode[];
 
       if (filteredSchemas.length > 0 || matchesSearch(db.name, searchQuery)) {
         return { ...db, schemas: filteredSchemas.length > 0 ? filteredSchemas : db.schemas };
       }
       return null;
     })
-    .filter(Boolean) as SnowflakeDatabaseNode[];
+    .filter(Boolean) as SchemaDatabaseNode[];
 
   // ── Render ──────────────────────────────────────────────────────────────────
 
@@ -120,7 +158,10 @@ export function SchemaBrowserPanel() {
         <div className="flex items-center gap-2 mb-2">
           <Icon name="dns" size={14} className="text-primary" />
           <span className="text-xs font-label uppercase tracking-widest text-on-surface-variant">
-            {runtimeEnvironment === "snowflake" ? "Snowflake" : runtimeEnvironment === "databricks" ? "Databricks" : "DataAgentX"}
+            {runtimeLabel}
+            {resolvedRuntimeType && resolvedRuntimeType !== runtimeLabel.toLowerCase() && (
+              <span className="ml-1 opacity-60">({resolvedRuntimeType})</span>
+            )}
           </span>
           <button
             type="button"
@@ -220,7 +261,7 @@ export function SchemaBrowserPanel() {
                           {schema.tables.map((table) => {
                             const tableKey = `${db.name}.${schema.name}.${table.name}`;
                             const tableExpanded = expandedTables.has(tableKey);
-                            const tableColumns: SnowflakeColumn[] = columns[tableKey] || [];
+                            const tableColumns: SchemaColumn[] = columns[tableKey] || [];
 
                             return (
                               <div key={tableKey}>
@@ -247,7 +288,7 @@ export function SchemaBrowserPanel() {
                                 {/* Columns (when table is expanded) */}
                                 {tableExpanded && (
                                   <div style={{ paddingLeft: "72px" }}>
-                                    {tableColumns.length === 0 && loading ? (
+                                    {tableColumns.length === 0 && (loading || columnsLoading) ? (
                                       <div className="flex items-center gap-2 py-2 text-xs text-on-surface-variant">
                                         <Icon name="hourglass_empty" size={12} className="animate-pulse" />
                                         <span>Loading columns...</span>
@@ -265,7 +306,7 @@ export function SchemaBrowserPanel() {
                                         >
                                           <Icon name="data_object" size={12} className="shrink-0" />
                                           <span className="font-mono text-on-surface">{col.name}</span>
-                                          <span className="font-mono text-on-surface-variant/70">{col.dataType}</span>
+                                          <span className="font-mono text-on-surface-variant/70">{col.data_type}</span>
                                           {col.nullable === false && (
                                             <span className="text-[9px] text-error/70 font-label">NOT NULL</span>
                                           )}

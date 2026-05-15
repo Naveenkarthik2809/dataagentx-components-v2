@@ -69,15 +69,15 @@ def upgrade() -> None:
             "name": "Databricks",
             "runtime_type": "databricks",
             "config": {"cluster_id": "", "workspace_url": ""},
-            "status": "active",
-            "is_active": True,
+            "status": "inactive",
+            "is_active": False,
         },
         {
             "name": "DataAgentX",
             "runtime_type": "dataagentx",
             "config": {},
-            "status": "active",
-            "is_active": True,
+            "status": "inactive",
+            "is_active": False,
         },
     ])
 

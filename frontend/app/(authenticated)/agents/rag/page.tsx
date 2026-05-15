@@ -11,7 +11,7 @@ import { DataTable } from "@/components/ui/data-table";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Icon } from "@/components/ui/icon";
 import { useUrlState } from "@/hooks/use-url-state";
-import { useAgentsStore } from "@/stores/agents-store";
+import { apiClient } from "@/lib/api/client";
 import type { RagContext } from "@/lib/mock/generators/agents";
 
 const urlSchema = z.object({
@@ -30,26 +30,18 @@ const sortOptions = [
 export default function RagPage() {
   const [urlState, setUrlState] = useUrlState(urlSchema);
   const [view, setView] = useState<ViewMode>("grid");
-  const agentsData = useAgentsStore((s) => s.data);
-  const fetchAgents = useAgentsStore((s) => s.fetch);
+  const [contexts, setContexts] = useState<RagContext[]>([]);
+  const [loading, setLoading] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<RagContext | null>(null);
 
-  // Fetch agents (which contain RAG contexts) from backend on mount
+  // Fetch RAG contexts directly from the API
   useEffect(() => {
-    fetchAgents();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Derive RAG contexts from agents data
-  const contexts: RagContext[] = useMemo(() =>
-    agentsData.flatMap((agent) =>
-      (agent.ragContexts ?? []).map((ctx) => ({
-        ...ctx,
-        id: ctx.id ?? `rag-${agent.id}`,
-        agentName: agent.name,
-      }))
-    ),
-    [agentsData],
-  );
+    setLoading(true);
+    apiClient.get<RagContext[]>("/agents/rag")
+      .then((res) => setContexts(Array.isArray(res.data) ? res.data : []))
+      .catch(() => setContexts([]))
+      .finally(() => setLoading(false));
+  }, []);
 
   const filteredAndSorted = useMemo(() => {
     let result = [...contexts];

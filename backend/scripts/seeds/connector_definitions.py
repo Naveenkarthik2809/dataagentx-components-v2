@@ -1,24 +1,9 @@
 """
-Seed script — populates connector_catalog table from frontend mock definitions.
+Connector catalog definitions — data for all available connector types.
 
-Usage:
-    python -m scripts.seed_connectors
-    # or from backend/ directory:
-    python scripts/seed_connectors.py
+This module contains the CONNECTOR_DEFS list used by the seed script.
+Each entry defines a connector's metadata, auth methods, and load types.
 """
-
-import sys
-import os
-
-# Allow running from the backend/ directory
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from sqlalchemy import create_engine, select
-from sqlalchemy.orm import Session
-
-from app.config.settings import settings
-from app.models import Base
-from app.models.data import ConnectorCatalog
 
 
 # ─── Load type definitions ────────────────────────────────────────────────────
@@ -805,53 +790,3 @@ CONNECTOR_DEFS = [
         "capabilities": {"auth_methods": [], "load_types": []},
     },
 ]
-
-
-# ─── Seed function ────────────────────────────────────────────────────────────
-
-
-def seed(db_url: str | None = None) -> None:
-    url = db_url or settings.database_url
-    engine = create_engine(url)
-
-    with Session(engine) as session:
-        upserted = 0
-        for connector in CONNECTOR_DEFS:
-            existing = session.scalars(
-                select(ConnectorCatalog).where(ConnectorCatalog.slug == connector["slug"])
-            ).first()
-
-            if existing:
-                # Update existing record with new capabilities
-                existing.name = connector["name"]
-                existing.icon = connector["icon"]
-                existing.category = connector["category"]
-                existing.version = connector["version"]
-                existing.status = connector["status"]
-                existing.description = connector["description"]
-                existing.capabilities = connector["capabilities"]
-                # Mark JSONB column as modified so SQLAlchemy detects the change
-                from sqlalchemy.orm.attributes import flag_modified
-                flag_modified(existing, "capabilities")
-                session.add(existing)
-            else:
-                session.add(
-                    ConnectorCatalog(
-                        slug=connector["slug"],
-                        name=connector["name"],
-                        icon=connector["icon"],
-                        category=connector["category"],
-                        version=connector["version"],
-                        status=connector["status"],
-                        description=connector["description"],
-                        capabilities=connector["capabilities"],
-                    )
-                )
-            upserted += 1
-
-        session.commit()
-        print(f"Seeded/updated {upserted} connector(s).")
-
-
-if __name__ == "__main__":
-    seed()

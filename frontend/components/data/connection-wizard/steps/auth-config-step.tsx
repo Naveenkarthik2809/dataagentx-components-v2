@@ -8,6 +8,7 @@ import {
   DynamicFormRenderer,
   type DynamicFormRendererHandle,
 } from "@/components/data/connection-wizard/dynamic-form-renderer";
+import type { AuthField } from "@/lib/mock/generators/connection-wizard";
 
 // ── AuthConfigStep ──────────────────────────────────────────────────────────
 
@@ -154,7 +155,7 @@ export function AuthConfigStep() {
         <DynamicFormRenderer
           key={formKey}
           ref={formRef}
-          fields={activeMethod.fields}
+          fields={activeMethod.fields as AuthField[]}
           onSubmit={handleFormSubmit}
           defaultValues={Object.keys(storedAuthConfig).length > 0 ? storedAuthConfig : undefined}
         />

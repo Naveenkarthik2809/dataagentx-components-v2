@@ -22,7 +22,7 @@ class ConcurrencyController:
     def __init__(
         self,
         max_concurrent_per_workspace: int = 5,
-        stale_threshold_ms: int = 3_600_000,
+        stale_threshold_ms: int = 300_000,  # 5 minutes
     ):
         self.max_concurrent_per_workspace = max_concurrent_per_workspace
         self.stale_threshold_ms = stale_threshold_ms

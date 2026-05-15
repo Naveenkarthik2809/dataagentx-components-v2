@@ -13,7 +13,7 @@
 
 import { create } from "zustand";
 import { apiClient } from "@/lib/api/client";
-import type { Pipeline, PipelineDraft } from "@/lib/pipeline-workspace/types";
+import type { Pipeline, PipelineDraft, CanvasNode } from "@/lib/pipeline-workspace/types";
 import type { BaseStoreState, BaseStoreActions } from "./types";
 
 export interface PipelinesStoreExtras {
@@ -46,6 +46,27 @@ const initialState: BaseStoreState<Pipeline> & { projectPipelines: Record<string
  * Maps a backend PipelineResponse to the frontend Pipeline interface.
  */
 function mapBackendToFrontend(raw: Record<string, unknown>): Pipeline {
+  // Map draft connections from backend snake_case to frontend camelCase
+  const rawDrafts = (raw.drafts as Array<Record<string, unknown>> | undefined) ?? [];
+  const mappedDrafts: PipelineDraft[] | undefined = rawDrafts.length > 0
+    ? rawDrafts.map((draft) => ({
+        id: String(draft.draft_id ?? draft.id ?? ""),
+        name: String(draft.name ?? ""),
+        nodes: (draft.nodes as CanvasNode[]) ?? [],
+        connections: ((draft.connections as Array<Record<string, unknown>>) ?? []).map((conn) => ({
+          id: String(conn.id ?? ""),
+          sourceNodeId: String(conn.source_node ?? conn.sourceNodeId ?? ""),
+          targetNodeId: String(conn.target_node ?? conn.targetNodeId ?? ""),
+          sourceHandle: (((conn.config as Record<string, unknown>)?.source_handle as string) ?? conn.sourceHandle ?? "right") as "left" | "right",
+          targetHandle: (((conn.config as Record<string, unknown>)?.target_handle as string) ?? conn.targetHandle ?? "left") as "left" | "right",
+        })),
+        savedAt: String(draft.saved_at ?? draft.savedAt ?? ""),
+        nodeCount: Number(draft.node_count ?? draft.nodeCount ?? 0),
+        connectionCount: Number(draft.connection_count ?? draft.connectionCount ?? 0),
+        status: (draft.status as "draft" | "published") ?? "draft",
+      }))
+    : undefined;
+
   return {
     id: String(raw.id ?? ""),
     name: String(raw.name ?? ""),
@@ -55,7 +76,7 @@ function mapBackendToFrontend(raw: Record<string, unknown>): Pipeline {
     pipelineType: (raw.pipeline_type as Pipeline["pipelineType"]) ?? "orchestration",
     pipelineProjectId: raw.pipeline_project_id ? String(raw.pipeline_project_id) : undefined,
     systemRuntimeId: raw.system_runtime_id ? String(raw.system_runtime_id) : undefined,
-    drafts: (raw.drafts as PipelineDraft[] | undefined) ?? undefined,
+    drafts: mappedDrafts,
     schedule: raw.schedule ? String(raw.schedule) : "Manual",
     lastRunAt: String(raw.updated_at ?? raw.created_at ?? new Date().toISOString()),
     createdAt: String(raw.created_at ?? new Date().toISOString()),

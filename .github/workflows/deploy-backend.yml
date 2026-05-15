@@ -92,9 +92,22 @@ jobs:
             -n ${{ env.NAMESPACE }} \
             --timeout=300s
 
+      - name: Restart Temporal Worker
+        run: |
+          kubectl set image deployment/temporal-worker-deployment \
+            temporal-worker=${{ env.IMAGE_SHA }} \
+            -n ${{ env.NAMESPACE }}
+
+          kubectl rollout status deployment/temporal-worker-deployment \
+            -n ${{ env.NAMESPACE }} \
+            --timeout=300s
+
       - name: Verify deployment
         run: |
           kubectl get pods -l app.kubernetes.io/name=fastapi \
+            -n ${{ env.NAMESPACE }} -o wide
+
+          kubectl get pods -l app.kubernetes.io/name=temporal-worker \
             -n ${{ env.NAMESPACE }} -o wide
 
       - name: Cleanup old images
