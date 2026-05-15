@@ -365,14 +365,57 @@ async def cancel_pipeline_run(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
-    """Cancel a running pipeline execution."""
-    orchestrator = _build_execution_orchestrator()
-    result = await orchestrator.cancel(
-        db=db,
-        run_id=UUID(run_id),
-        workspace_id=ctx.workspace_id,
+    """Cancel a running pipeline execution.
+
+    For Temporal-based runs, signals the workflow to stop after the current activity.
+    Updates the TransferRun status to 'cancelled'.
+    """
+    from app.temporal.pipeline_service import TemporalPipelineService
+
+    # Look up the TransferRun
+    transfer_run = (
+        db.query(TransferRun)
+        .filter(
+            TransferRun.id == UUID(run_id),
+            TransferRun.workspace_id == ctx.workspace_id,
+            TransferRun.runner_type == "pipeline",
+            TransferRun.runner_id == UUID(id),
+            TransferRun.deleted_at.is_(None),
+        )
+        .first()
     )
-    return success_response(data=result)
+
+    if transfer_run is None:
+        raise HTTPException(status_code=404, detail="Transfer run not found")
+
+    if transfer_run.status != "running":
+        raise HTTPException(status_code=422, detail=f"Cannot cancel run with status '{transfer_run.status}'")
+
+    # Check if this is a Temporal-based execution
+    workflow_id = (transfer_run.metrics or {}).get("workflow_id")
+
+    if workflow_id:
+        # Signal the Temporal workflow to cancel
+        temporal_service = TemporalPipelineService()
+        cancel_result = await temporal_service.cancel_workflow(workflow_id)
+
+        if cancel_result.get("status") == "cancel_failed":
+            # Workflow may have already completed — update DB status anyway
+            pass
+
+    # Update TransferRun status
+    transfer_run.status = "cancelled"
+    transfer_run.completed_at = datetime.now(timezone.utc)
+    if transfer_run.started_at:
+        duration = (transfer_run.completed_at - transfer_run.started_at).total_seconds()
+        transfer_run.duration_ms = int(duration * 1000)
+    db.commit()
+
+    return success_response(data={
+        "status": "cancelled",
+        "run_id": run_id,
+        "workflow_id": workflow_id,
+    })
 
 
 @router.post("/{id}/runs/{run_id}/retry")
@@ -382,14 +425,47 @@ async def retry_pipeline_run(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
-    """Retry a failed pipeline execution."""
-    orchestrator = _build_execution_orchestrator()
-    result = await orchestrator.retry(
+    """Retry a failed pipeline execution.
+
+    Creates a new TransferRun and starts a fresh Temporal workflow with the
+    same pipeline configuration. Returns the new run_id and workflow_id.
+    """
+    from app.temporal.pipeline_service import TemporalPipelineService
+
+    pipeline_id = UUID(id)
+
+    # Verify the original run exists and is in a retryable state
+    original_run = (
+        db.query(TransferRun)
+        .filter(
+            TransferRun.id == UUID(run_id),
+            TransferRun.workspace_id == ctx.workspace_id,
+            TransferRun.runner_type == "pipeline",
+            TransferRun.runner_id == pipeline_id,
+            TransferRun.deleted_at.is_(None),
+        )
+        .first()
+    )
+
+    if original_run is None:
+        raise HTTPException(status_code=404, detail="Transfer run not found")
+
+    if original_run.status not in ("failed", "cancelled"):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Cannot retry run with status '{original_run.status}'. Only failed or cancelled runs can be retried.",
+        )
+
+    # Start a fresh execution (new TransferRun + new Temporal workflow)
+    temporal_service = TemporalPipelineService()
+    result = await temporal_service.start_pipeline_execution(
         db=db,
-        run_id=UUID(run_id),
+        pipeline_id=pipeline_id,
         workspace_id=ctx.workspace_id,
         actor_id=ctx.user.user_id,
     )
+    db.commit()
+
     return success_response(data=result)
 
 

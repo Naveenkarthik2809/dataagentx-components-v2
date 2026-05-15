@@ -308,6 +308,10 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
     set({ loading: true, error: null, logs: [], executionMetrics: null, dataPreview: null });
 
     try {
+      // Save all progress (drafts + components) before retry to ensure
+      // the backend has the latest node config
+      await usePipelineBuilderStore.getState().saveAllProgress();
+
       const res = await apiClient.post<ExecuteResponse>(
         `/pipelines/${id}/runs/${runId}/retry`,
         {},
