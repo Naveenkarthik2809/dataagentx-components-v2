@@ -34,7 +34,7 @@ export function DomainModelCard({ model, onOpen, showRunTime }: DomainModelCardP
     ? "deployed"
     : model.tags.includes("DRAFT")
     ? "draft"
-    : model.status ?? "draft";
+    : "draft";
 
   return (
     <article className="bg-surface-container-lowest border border-outline-variant/30 shadow-sm p-3 flex flex-col">
