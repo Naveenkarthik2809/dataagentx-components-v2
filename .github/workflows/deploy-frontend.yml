@@ -37,16 +37,19 @@ jobs:
             echo "TAG=dev" >> $GITHUB_ENV
             echo "NEXT_PUBLIC_KEYCLOAK_URL=https://auth-dev.dataagentx.ai" >> $GITHUB_ENV
             echo "NEXT_PUBLIC_APP_URL=https://dev.dataagentx.ai" >> $GITHUB_ENV
+            echo "NEXT_PUBLIC_API_BASE_URL=https://api-dev.dataagentx.ai" >> $GITHUB_ENV
           elif [ "$BRANCH" = "stage" ]; then
             echo "NAMESPACE=dataagentx-stage" >> $GITHUB_ENV
             echo "TAG=stage" >> $GITHUB_ENV
             echo "NEXT_PUBLIC_KEYCLOAK_URL=https://auth-stage.dataagentx.ai" >> $GITHUB_ENV
             echo "NEXT_PUBLIC_APP_URL=https://stage.dataagentx.ai" >> $GITHUB_ENV
+            echo "NEXT_PUBLIC_API_BASE_URL=https://api-stage.dataagentx.ai" >> $GITHUB_ENV
           else
             echo "NAMESPACE=dataagentx" >> $GITHUB_ENV
             echo "TAG=prod" >> $GITHUB_ENV
             echo "NEXT_PUBLIC_KEYCLOAK_URL=https://auth.dataagentx.ai" >> $GITHUB_ENV
             echo "NEXT_PUBLIC_APP_URL=https://dataagentx.ai" >> $GITHUB_ENV
+            echo "NEXT_PUBLIC_API_BASE_URL=https://api.dataagentx.ai" >> $GITHUB_ENV
           fi
           # These are the same across all environments
           echo "NEXT_PUBLIC_KEYCLOAK_REALM=dataagentx" >> $GITHUB_ENV
@@ -65,6 +68,7 @@ jobs:
             --build-arg NEXT_PUBLIC_KEYCLOAK_REALM=${{ env.NEXT_PUBLIC_KEYCLOAK_REALM }} \
             --build-arg NEXT_PUBLIC_KEYCLOAK_CLIENT_ID=${{ env.NEXT_PUBLIC_KEYCLOAK_CLIENT_ID }} \
             --build-arg NEXT_PUBLIC_APP_URL=${{ env.NEXT_PUBLIC_APP_URL }} \
+            --build-arg NEXT_PUBLIC_API_BASE_URL=${{ env.NEXT_PUBLIC_API_BASE_URL }} \
             -t "$IMAGE_SHA" \
             -t "$IMAGE_TAG" \
             ./frontend
