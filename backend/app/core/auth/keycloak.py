@@ -65,6 +65,17 @@ class KeycloakAuthProvider:
                 }
             )
 
+        # Also accept the external Keycloak URL as issuer (tokens are issued
+        # with the public-facing hostname, but backend connects via internal URL)
+        import os
+        external_keycloak_url = os.environ.get("KEYCLOAK_EXTERNAL_URL", "")
+        if external_keycloak_url:
+            accepted_issuers.add(f"{external_keycloak_url.rstrip('/')}/realms/{self._realm}")
+        # Also accept common external patterns based on KC_HOSTNAME
+        kc_hostname = os.environ.get("KC_HOSTNAME", "")
+        if kc_hostname:
+            accepted_issuers.add(f"https://{kc_hostname}/realms/{self._realm}")
+
         token_issuer = payload.get("iss")
         if token_issuer not in accepted_issuers:
             raise jwt.InvalidIssuerError(f"Invalid issuer: {token_issuer}")
