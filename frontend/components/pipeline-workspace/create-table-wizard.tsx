@@ -114,7 +114,6 @@ export function CreateTableWizard({
         upstreamIds.includes(n.id) &&
         (n.type === "source-table" || n.type === "source") &&
         (n.config.wizardCompleted === true ||
-         n.config.configComplete === true ||
          (n.config.selectedTables as string[] | undefined)?.length),
     );
   }, [connections, nodes, nodeId]);

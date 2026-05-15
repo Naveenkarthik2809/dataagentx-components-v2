@@ -49,7 +49,7 @@ export function mapPipelineRuntimeToEnvironment(
 /**
  * Debounce utility — returns a debounced version of the given function.
  */
-function debounce<T extends (...args: unknown[]) => unknown>(
+function debounce<T extends (...args: never[]) => unknown>(
   fn: T,
   delayMs: number,
 ): (...args: Parameters<T>) => void {
@@ -170,11 +170,11 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         await pipelinesStore.create({
           name: data.name,
           description: `Pipeline for ${data.name.toLowerCase().replace(/_/g, " ")}`,
-          status: "draft",
+          status: "DRAFT",
           environment: data.environment ?? "DEV",
-          pipeline_type: data.pipelineType ?? "orchestration",
-          pipeline_project_id: data.pipelineProjectId ?? null,
-          system_runtime_id: data.systemRuntimeId ?? null,
+          pipelineType: data.pipelineType ?? "orchestration",
+          pipelineProjectId: data.pipelineProjectId ?? undefined,
+          systemRuntimeId: data.systemRuntimeId ?? undefined,
           drafts: [initialDraft],
           schedule: null,
         });
@@ -544,15 +544,7 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
             id: `draft-${Date.now()}-${tab.pipelineId.slice(0, 8)}`,
             name: "Auto-save",
             nodes: canvasState.nodes,
-            connections: canvasState.connections.map((c) => ({
-              id: c.id,
-              source_node: c.sourceNodeId,
-              target_node: c.targetNodeId,
-              config: {
-                source_handle: c.sourceHandle,
-                target_handle: c.targetHandle,
-              },
-            })),
+            connections: canvasState.connections,
             savedAt: new Date().toISOString(),
             nodeCount: canvasState.nodes.length,
             connectionCount: canvasState.connections.length,
@@ -571,15 +563,7 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
             id: `draft-${Date.now()}-${tab.id.slice(0, 8)}`,
             name: "Initial Draft",
             nodes,
-            connections: connections.map((c) => ({
-              id: c.id,
-              source_node: c.sourceNodeId,
-              target_node: c.targetNodeId,
-              config: {
-                source_handle: c.sourceHandle,
-                target_handle: c.targetHandle,
-              },
-            })),
+            connections,
             savedAt: new Date().toISOString(),
             nodeCount: nodes.length,
             connectionCount: connections.length,
@@ -592,11 +576,11 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
                 await pipelinesStore.create({
                   name: tab.label,
                   description: `Pipeline for ${tab.label.toLowerCase()}`,
-                  status: "draft",
+                  status: "DRAFT",
                   environment: "DEV",
-                  pipeline_type: tab.pipelineType,
-                  pipeline_project_id: projectId ?? null,
-                  system_runtime_id: null,
+                  pipelineType: tab.pipelineType,
+                  pipelineProjectId: projectId ?? undefined,
+                  systemRuntimeId: undefined,
                   drafts: [initialDraft],
                   schedule: null,
                 });
@@ -639,7 +623,7 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
 
           const isSourceNode = node.type === "source-table" || node.type === "source";
 
-          if (isSourceNode && node.config.configComplete) {
+          if (isSourceNode && node.config.wizardCompleted) {
             // Build the config that SourceNodeExecutor expects
             const targetDb = (node.config.targetDatabase as string) ?? "";
             const targetSch = (node.config.targetSchema as string) ?? "";

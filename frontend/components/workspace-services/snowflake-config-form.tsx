@@ -112,7 +112,8 @@ export function SnowflakeConfigForm({
     try {
       const { apiClient } = await import("@/lib/api/client");
       const res = await apiClient.post<{ redirect_url: string | null; message: string }>(
-        "/workspace-services/oauth/snowflake/initiate"
+        "/workspace-services/oauth/snowflake/initiate",
+        {}
       );
 
       if (res.success && res.data?.redirect_url) {

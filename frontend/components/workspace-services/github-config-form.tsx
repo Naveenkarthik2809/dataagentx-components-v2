@@ -102,7 +102,8 @@ export function GitHubConfigForm({
       // Call the OAuth initiate endpoint
       const { apiClient } = await import("@/lib/api/client");
       const res = await apiClient.post<{ redirect_url: string | null; message: string }>(
-        "/workspace-services/oauth/github/initiate"
+        "/workspace-services/oauth/github/initiate",
+        {}
       );
 
       if (res.success && res.data?.redirect_url) {

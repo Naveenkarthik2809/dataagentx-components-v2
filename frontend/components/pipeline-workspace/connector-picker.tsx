@@ -767,13 +767,13 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
                 />
               </div>
             )}
-            {model?.entity_count != null && (
+            {model?.entityCount != null && (
               <div className="flex items-center justify-between">
                 <span className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant">
                   Entities
                 </span>
                 <span className="font-body text-[length:var(--text-body-sm)] text-on-surface">
-                  {model.entity_count}
+                  {model.entityCount}
                 </span>
               </div>
             )}

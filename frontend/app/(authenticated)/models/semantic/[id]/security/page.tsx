@@ -112,7 +112,7 @@ export default function SemanticModelSecurityPage() {
     if (editingMaskingId) {
       updateMasking(id, editingMaskingId, { ...maskingForm });
     } else {
-      addMasking(id, { id: `sm-masking-${Date.now()}`, ...maskingForm });
+      addMasking(id, { id: `sm-masking-${Date.now()}`, enabled: true, ...maskingForm });
     }
     resetMaskingForm();
   }, [id, editingMaskingId, maskingForm, addMasking, updateMasking, resetMaskingForm]);

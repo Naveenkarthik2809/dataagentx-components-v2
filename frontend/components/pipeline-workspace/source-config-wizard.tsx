@@ -200,7 +200,7 @@ export function SourceConfigWizard({
     if (!connectorId) return [];
     const slug = connectorId.toLowerCase();
     return dataSources.filter((ds) => {
-      const dsType = ((ds as Record<string, unknown>).type as string) ?? "";
+      const dsType = ((ds as unknown as Record<string, unknown>).type as string) ?? "";
       const dsConnectorType = ds.connectorType ?? "";
       return (
         dsType.toLowerCase() === slug ||
@@ -279,7 +279,7 @@ export function SourceConfigWizard({
   // ── Handlers ────────────────────────────────────────────────────────────
   const handleSelectExistingConnection = useCallback(
     (ds: (typeof dataSources)[number]) => {
-      const dsAny = ds as Record<string, unknown>;
+      const dsAny = ds as unknown as Record<string, unknown>;
       const existingAuth = (dsAny.auth_config as Record<string, unknown>) ?? {};
       setAuthConfig(existingAuth);
       onFieldChange("connectionId", ds.id);

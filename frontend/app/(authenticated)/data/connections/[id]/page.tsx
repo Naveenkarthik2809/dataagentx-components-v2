@@ -90,18 +90,27 @@ export default function SourceDetailPage() {
     [setUrlState],
   );
 
+  if (!source) {
+    return (
+      <div className="p-[var(--content-padding)] flex items-center justify-center py-16 text-on-surface-variant">
+        <Icon name="hourglass_empty" size={24} className="opacity-40 mr-2" />
+        <span>Loading connection details…</span>
+      </div>
+    );
+  }
+
   return (
     <div className="p-[var(--content-padding)]">
       <div className="flex items-center gap-3 mb-8">
         <StatusBadge status={source.status === "paused" ? "stopped" : source.status as StatusType} />
         <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-          {source.connectorType}
+          {source.connectorType ?? source.type ?? "Unknown"}
         </span>
       </div>
 
       {/* Connection Info */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        <InfoCard label="Connector" value={source.connectorType} icon="database" />
+        <InfoCard label="Connector" value={source.connectorType ?? source.type ?? "Unknown"} icon="database" />
         <InfoCard label="Records" value={source.recordCount.toLocaleString()} icon="table_rows" />
         <InfoCard label="Transfer Rate" value={source.transferRate} icon="speed" />
         <InfoCard label="Last Sync" value={new Date(source.lastSyncAt).toLocaleDateString()} icon="schedule" />

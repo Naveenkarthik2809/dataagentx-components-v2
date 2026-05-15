@@ -56,6 +56,8 @@ export function SourceSelectorModal() {
       }
     >
       <DatabaseTreeBrowser
+        connectorType=""
+        authConfig={{}}
         selectedTable={selectedTable}
         onSelectTable={setSelectedTable}
         accentColor="primary"
