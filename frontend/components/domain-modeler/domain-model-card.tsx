@@ -31,7 +31,7 @@ export function DomainModelCard({ model, onOpen, showRunTime }: DomainModelCardP
   const iconName = industryIconMap[model.industry] ?? "account_tree";
 
   const statusLabel = model.tags.includes("DEPLOYED")
-    ? "deployed"
+    ? "active"
     : model.tags.includes("DRAFT")
     ? "draft"
     : "draft";

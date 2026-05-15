@@ -103,6 +103,7 @@ export interface BackendDomainModel {
   description?: string | null;
   industry: string;
   version: number;
+  status?: string | null;
   icon?: string | null;
   tags?: string[] | null;
   entities?: BackendEntity[];
@@ -208,6 +209,18 @@ function normalizeRule(r: BackendRule): DomainRule {
 
 /** Convert a raw backend API response to the frontend DomainModel shape. */
 export function normalizeDomainModel(raw: BackendDomainModel): DomainModel {
+  // Derive tags from the backend status field so the card displays correctly.
+  const status = (raw.status ?? "draft").toLowerCase();
+  const derivedTags: string[] = [...(raw.tags ?? [])];
+  if (status === "active" || status === "deployed") {
+    if (!derivedTags.includes("DEPLOYED")) derivedTags.push("DEPLOYED");
+    // Remove DRAFT tag if present
+    const draftIdx = derivedTags.indexOf("DRAFT");
+    if (draftIdx !== -1) derivedTags.splice(draftIdx, 1);
+  } else if (status === "draft") {
+    if (!derivedTags.includes("DRAFT")) derivedTags.push("DRAFT");
+  }
+
   return {
     id: String(raw.id),
     name: raw.name,
@@ -215,7 +228,7 @@ export function normalizeDomainModel(raw: BackendDomainModel): DomainModel {
     industry: (raw.industry ?? "healthcare") as IndustryCategory,
     version: String(raw.version ?? 1),
     icon: raw.icon ?? "account_tree",
-    tags: raw.tags ?? [],
+    tags: derivedTags,
     entities: (raw.entities ?? []).map(normalizeEntity),
     events: (raw.events ?? []).map(normalizeEvent),
     rules: (raw.rules ?? []).map(normalizeRule),

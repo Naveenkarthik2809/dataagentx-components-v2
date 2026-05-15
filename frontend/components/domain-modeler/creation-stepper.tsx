@@ -75,6 +75,7 @@ export function CreationStepper({ currentStep }: CreationStepperProps) {
 
   const handleConfirmDeploy = async () => {
     if (!version.trim()) return;
+    if (saving) return;
     setDeployVersion(version.trim());
     const result = await deploy();
     if (!result.valid) {
@@ -209,7 +210,7 @@ export function CreationStepper({ currentStep }: CreationStepperProps) {
                     <button
                       type="button"
                       onClick={handleConfirmDeploy}
-                      disabled={!version.trim()}
+                      disabled={!version.trim() || saving}
                       className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-primary text-on-primary font-label text-[10px] uppercase tracking-widest font-bold shadow-[2px_2px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-0.5 hover:translate-y-0.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed disabled:translate-x-0 disabled:translate-y-0"
                     >
                       <Icon name={isEdit ? "save" : "rocket_launch"} size={12} />

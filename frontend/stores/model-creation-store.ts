@@ -169,6 +169,8 @@ interface ModelCreationActions {
 // ── Module-level debounce timer ───────────────────────────────────────────────
 
 let _eventsDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+/** Module-level promise to prevent concurrent createInBackend calls. */
+let _createInBackendPromise: Promise<boolean> | null = null;
 
 const EVENTS_DEBOUNCE_MS = 800;
 
@@ -313,33 +315,50 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
 
     createInBackend: async () => {
       const s = get();
-      set({ saving: true, saveError: null });
-      try {
-        const payload = {
-          name: s.modelName || "New Domain Model",
-          description: "Draft — in progress",
-          industry: s.industry || "healthcare",
-          status: "draft",
-          entities: buildEntitiesPayload(s.modelName, s.selectedTableNames),
-          events: [],
-          rules: [],
-        };
-        const res = await apiClient.post<BackendDomainModel>("/domain-models", payload);
-        if (!res.success || !res.data) {
-          set({ saving: false, saveError: res.message ?? "Failed to create model" });
+      // Prevent duplicate creation if already created.
+      if (s.backendId) return true;
+      // If a creation is already in flight, wait for it instead of starting a new one.
+      if (_createInBackendPromise) return _createInBackendPromise;
+
+      const doCreate = async (): Promise<boolean> => {
+        // Re-check after awaiting — another caller may have resolved first.
+        if (get().backendId) return true;
+        set({ saving: true, saveError: null });
+        try {
+          const state = get();
+          const payload = {
+            name: state.modelName || "New Domain Model",
+            description: "Draft — in progress",
+            industry: state.industry || "healthcare",
+            status: "draft",
+            entities: buildEntitiesPayload(state.modelName, state.selectedTableNames),
+            events: [],
+            rules: [],
+          };
+          const res = await apiClient.post<BackendDomainModel>("/domain-models", payload);
+          if (!res.success || !res.data) {
+            set({ saving: false, saveError: res.message ?? "Failed to create model" });
+            return false;
+          }
+          const realId = String(res.data.id);
+          // Register the model in the listing store so the draft banner works.
+          const normalized = normalizeDomainModel(res.data);
+          useDomainModelerStore.setState((prev) => ({
+            data: [...prev.data.filter((d) => d.id !== normalized.id), normalized],
+          }));
+          set({ backendId: realId, saving: false, ...autoDraft() });
+          return true;
+        } catch (e) {
+          set({ saving: false, saveError: (e as Error).message });
           return false;
         }
-        const realId = String(res.data.id);
-        // Register the model in the listing store so the draft banner works.
-        const normalized = normalizeDomainModel(res.data);
-        useDomainModelerStore.setState((prev) => ({
-          data: [...prev.data.filter((d) => d.id !== normalized.id), normalized],
-        }));
-        set({ backendId: realId, saving: false, ...autoDraft() });
-        return true;
-      } catch (e) {
-        set({ saving: false, saveError: (e as Error).message });
-        return false;
+      };
+
+      _createInBackendPromise = doCreate();
+      try {
+        return await _createInBackendPromise;
+      } finally {
+        _createInBackendPromise = null;
       }
     },
 
@@ -597,16 +616,16 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
     // ── Save draft ──────────────────────────────────────────────────────────────
 
     saveDraft: async () => {
-      set({ saving: true, saveError: null });
-
-      // Ensure the backend record exists.
+      // Ensure the backend record exists BEFORE setting saving=true,
+      // because createInBackend() also uses the saving flag as a guard.
       if (!get().backendId) {
         const ok = await get().createInBackend();
         if (!ok) {
-          set({ saving: false });
           return;
         }
       }
+
+      set({ saving: true, saveError: null });
 
       const s = get();
       const backendId = s.backendId!;
@@ -640,21 +659,24 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
     // ── Deploy ──────────────────────────────────────────────────────────────────
 
     deploy: async () => {
+      // Prevent double-deploy if already in progress.
+      if (get().saving) return { valid: false, message: "Deploy already in progress" };
+
       for (const step of [1, 2] as CreationStep[]) {
         const result = get().validateStep(step);
         if (!result.valid) return result;
       }
 
-      set({ saving: true, saveError: null });
-
-      // Ensure the backend record exists (user could deploy without navigating to step 2).
+      // Ensure the backend record exists BEFORE setting saving=true,
+      // because createInBackend() also uses the saving flag as a guard.
       if (!get().backendId) {
         const ok = await get().createInBackend();
         if (!ok) {
-          set({ saving: false });
           return { valid: false, message: get().saveError ?? "Failed to save model" };
         }
       }
+
+      set({ saving: true, saveError: null });
 
       const s = get();
       const backendId = s.backendId!;
@@ -689,14 +711,8 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
         return { valid: false, message: evtRes.message ?? "Failed to save events" };
       }
 
-      // Normalise the backend response and push to the listing store.
-      if (evtRes.data) {
-        const finalModel = normalizeDomainModel(evtRes.data);
-        get()._pushToListing(finalModel);
-      }
-
       // Update model and set the deploy version.
-      await apiClient.put(`/domain-models/${backendId}`, {
+      await apiClient.put<BackendDomainModel>(`/domain-models/${backendId}`, {
         name: s.modelName,
         description: s.modelName,
         industry: s.industry,
@@ -705,7 +721,6 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
       });
 
       set({ deployed: true, saving: false, ...autoDraft() });
-      setTimeout(() => get().reset(), 0);
       return { valid: true, message: "Model deployed successfully!" };
     },
   }),

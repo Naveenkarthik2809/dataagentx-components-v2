@@ -582,14 +582,15 @@ export default function EntitiesPage() {
     setSelectedTableNames,
   ]);
 
-  // Create the domain model in the backend when a semantic model is selected (draft with empty events/rules)
+  // Create a draft domain model in the backend once tables are selected from a semantic model.
+  // This ensures the "Saved" timestamp works and the draft banner appears on the listing page.
   const backendId = useModelCreationStore((s) => s.backendId);
-  const createInBackend = useModelCreationStore((s) => s.createInBackend);
+  const selectedTableNamesForCreate = useModelCreationStore((s) => s.selectedTableNames);
   useEffect(() => {
-    if (!selectedSemanticModel || !isWizardMode) return;
-    if (backendId) return; // Already created
-    createInBackend();
-  }, [selectedSemanticModel, isWizardMode, backendId, createInBackend]);
+    if (!isWizardMode || backendId) return;
+    if (selectedTableNamesForCreate.length === 0) return;
+    useModelCreationStore.getState().createInBackend();
+  }, [isWizardMode, backendId, selectedTableNamesForCreate]);
 
   const toggleTable = useCallback(
     (id: string) => {
@@ -694,6 +695,8 @@ export default function EntitiesPage() {
 
   const handleConfirmDeploy = async () => {
     if (!version.trim()) return;
+    // Prevent double-click / duplicate deploy
+    if (useModelCreationStore.getState().saving) return;
     setDeployVersion(version.trim());
     const result = await deploy();
     if (!result.valid) {
@@ -893,7 +896,7 @@ export default function EntitiesPage() {
                     <button
                       type="button"
                       onClick={handleConfirmDeploy}
-                      disabled={!version.trim()}
+                      disabled={!version.trim() || creationStore.saving}
                       className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-primary text-on-primary font-label text-[10px] uppercase tracking-widest font-bold shadow-[2px_2px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-0.5 hover:translate-y-0.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed disabled:translate-x-0 disabled:translate-y-0"
                     >
                       <Icon name={isEdit ? "save" : "rocket_launch"} size={12} />
