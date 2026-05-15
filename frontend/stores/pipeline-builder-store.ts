@@ -49,7 +49,7 @@ export function mapPipelineRuntimeToEnvironment(
 /**
  * Debounce utility — returns a debounced version of the given function.
  */
-function debounce<T extends (...args: unknown[]) => unknown>(
+function debounce<T extends (...args: never[]) => unknown>(
   fn: T,
   delayMs: number,
 ): (...args: Parameters<T>) => void {
@@ -170,11 +170,11 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         await pipelinesStore.create({
           name: data.name,
           description: `Pipeline for ${data.name.toLowerCase().replace(/_/g, " ")}`,
-          status: "draft",
+          status: "DRAFT",
           environment: data.environment ?? "DEV",
-          pipeline_type: data.pipelineType ?? "orchestration",
-          pipeline_project_id: data.pipelineProjectId ?? null,
-          system_runtime_id: data.systemRuntimeId ?? null,
+          pipelineType: data.pipelineType ?? "orchestration",
+          pipelineProjectId: data.pipelineProjectId ?? undefined,
+          systemRuntimeId: data.systemRuntimeId ?? undefined,
           drafts: [initialDraft],
           schedule: null,
         });
@@ -576,11 +576,11 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
                 await pipelinesStore.create({
                   name: tab.label,
                   description: `Pipeline for ${tab.label.toLowerCase()}`,
-                  status: "draft",
+                  status: "DRAFT",
                   environment: "DEV",
-                  pipeline_type: tab.pipelineType,
-                  pipeline_project_id: projectId ?? null,
-                  system_runtime_id: null,
+                  pipelineType: tab.pipelineType,
+                  pipelineProjectId: projectId ?? undefined,
+                  systemRuntimeId: undefined,
                   drafts: [initialDraft],
                   schedule: null,
                 });
@@ -608,6 +608,92 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
               }
             })(),
           );
+        }
+      }
+
+      // Auto-generate component records for source-table nodes from canvas config
+      const componentsStore = usePipelineComponentsStore.getState();
+      for (const tab of tabs) {
+        const canvasKey = tab.pipelineId || tab.id;
+        const canvasState = updatedCanvasMap[canvasKey];
+        if (!canvasState || !tab.pipelineId) continue;
+
+        for (const node of canvasState.nodes) {
+          if (node.type === "start") continue;
+
+          const isSourceNode = node.type === "source-table" || node.type === "source";
+
+          if (isSourceNode && node.config.wizardCompleted) {
+            // Build the config that SourceNodeExecutor expects
+            const cfg = node.config as Record<string, unknown>;
+            const targetDb = (cfg.targetDatabase as string) ?? "";
+            const targetSch = (node.config.targetSchema as string) ?? "";
+            const targetTbl = (cfg.targetTable as string) ?? "";
+            const targetFqn = targetDb && targetSch && targetTbl
+              ? `${targetDb}.${targetSch}.${targetTbl}`
+              : targetTbl;
+
+            // Resolve source table name from config.table or selectedTables
+            let sourceTableName = (node.config.table as string) ?? "";
+            let sourceSchemaName = (node.config.schema as string) ?? "public";
+            if (!sourceTableName) {
+              // selectedTables format is ["schema.table_name"]
+              const selectedTables = (node.config.selectedTables as string[]) ?? [];
+              if (selectedTables.length > 0) {
+                const parts = selectedTables[0].split(".");
+                if (parts.length === 2) {
+                  sourceSchemaName = parts[0];
+                  sourceTableName = parts[1];
+                } else {
+                  sourceTableName = selectedTables[0];
+                }
+              }
+            }
+
+            const sourceConfig: Record<string, unknown> = {
+              connection_id: cfg.connectionId ?? "",
+              schema_name: sourceSchemaName,
+              table_name: sourceTableName,
+              target_table: targetFqn,
+              batch_size: 250000,
+              file_format: "parquet",
+              max_retries: 3,
+              // Pass column mappings for the load step
+              column_mappings: cfg.columnMappings ?? [],
+            };
+
+            componentsStore.setComponent(
+              node.id,
+              {
+                code: null,
+                language: "sql",
+                config: sourceConfig,
+                nodeTimeoutMs: null,
+              },
+              tab.pipelineId,
+            );
+          } else if (!isSourceNode) {
+            // For non-source nodes, generate SQL code if not already set
+            const existing = componentsStore.getActiveComponents()[node.id];
+            if (!existing || !existing.code) {
+              try {
+                const { generateCode } = await import("@/lib/pipeline-workspace/config-code-engine");
+                const result = generateCode(node, "sql");
+                componentsStore.setComponent(
+                  node.id,
+                  {
+                    code: result.code,
+                    language: "sql",
+                    config: node.config as Record<string, unknown>,
+                    nodeTimeoutMs: null,
+                  },
+                  tab.pipelineId,
+                );
+              } catch {
+                // Code generation failed — skip
+              }
+            }
+          }
         }
       }
 

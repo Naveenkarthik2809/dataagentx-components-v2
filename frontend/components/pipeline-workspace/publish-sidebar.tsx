@@ -166,7 +166,7 @@ export function PublishSidebar({ isOpen, onClose }: PublishSidebarProps) {
       if (finalStatus === "success") {
         // Update pipeline status to "active"
         if (currentPipelineId) {
-          await updatePipeline(currentPipelineId, { status: "active" });
+          await updatePipeline(currentPipelineId, { status: "ACTIVE" });
         }
 
         // Mark as no longer a draft in workspace

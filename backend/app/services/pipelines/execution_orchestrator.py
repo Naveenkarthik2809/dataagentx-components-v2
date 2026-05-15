@@ -103,7 +103,9 @@ class ExecutionOrchestrator:
             # 3. Resolve SystemRuntime for the pipeline
             runtime = self._resolve_runtime(db, pipeline_id, workspace_id)
 
-            # 4. Code merge
+            # 4. Standard code merge (SQL-only pipelines or dry_run validation)
+            # Note: Non-dry-run execution with source nodes is handled by
+            # TemporalPipelineService directly from the router.
             merged_query = self.code_merger.merge(db, pipeline_id, workspace_id)
 
             # For dry_run: validate only, skip runtime dispatch
@@ -428,15 +430,127 @@ class ExecutionOrchestrator:
     def _resolve_runtime(
         self, db: Session, pipeline_id: UUID, workspace_id: UUID
     ) -> SystemRuntime:
-        """Resolve the SystemRuntime associated with a pipeline.
+        """Resolve the runtime configuration for pipeline execution.
 
-        Looks for a system_runtime_id in the pipeline's active draft config,
-        then falls back to the first active runtime in the workspace.
+        Resolution is controlled by RUNTIME_RESOLVE_MODE env var:
+
+        - "system": Build runtime config directly from environment variables.
+          Reads SNOWFLAKE_*, DATABRICKS_* etc. from the process environment.
+          No DB lookup needed. Used for local dev, CI, single-tenant deployments.
+
+        - "user": Look up WorkspaceServiceConfig from the user's workspace.
+          The user configures their runtime credentials via the UI.
+          Used for multi-tenant production deployments.
+
+        In both cases, the runtime_type is determined from:
+        1. Pipeline.system_runtime_id → SystemRuntime.runtime_type
+        2. Fallback: first active SystemRuntime record's type
+        3. Final fallback: "snowflake" (default)
 
         Raises:
             HTTPException(404): If no runtime can be resolved.
         """
-        # Fetch the pipeline
+        import os
+        from app.models.workspace_service_configs import WorkspaceServiceConfig
+
+        resolve_mode = os.environ.get("RUNTIME_RESOLVE_MODE", "system").lower()
+
+        # Determine runtime_type from pipeline or system_runtimes table
+        runtime_type = self._determine_runtime_type(db, pipeline_id, workspace_id)
+
+        if resolve_mode == "system":
+            # Build config directly from environment variables
+            config = self._build_config_from_env(runtime_type)
+            if not config:
+                raise HTTPException(
+                    status_code=404,
+                    detail=(
+                        f"RUNTIME_RESOLVE_MODE=system but no env vars found for "
+                        f"runtime_type '{runtime_type}'. Set the appropriate env vars "
+                        f"(e.g., SNOWFLAKE_ACCOUNT, SNOWFLAKE_USER, etc.)."
+                    ),
+                )
+
+            # Create an in-memory SystemRuntime object (not persisted)
+            runtime = SystemRuntime(
+                name=f"{runtime_type}_from_env",
+                runtime_type=runtime_type,
+                config=config,
+                status="active",
+            )
+            # Assign a stable ID so session pool can cache by runtime_id
+            runtime.id = UUID("00000000-0000-0000-0000-000000000001")
+            logger.info(
+                "Resolved runtime from env: type=%s, account=%s",
+                runtime_type,
+                config.get("account", "N/A"),
+            )
+            return runtime
+
+        elif resolve_mode == "user":
+            # Look up from WorkspaceServiceConfig (user-managed)
+            workspace_config = (
+                db.query(WorkspaceServiceConfig)
+                .filter(
+                    WorkspaceServiceConfig.workspace_id == workspace_id,
+                    WorkspaceServiceConfig.service_type == runtime_type,
+                    WorkspaceServiceConfig.status == "active",
+                    WorkspaceServiceConfig.deleted_at.is_(None),
+                )
+                .first()
+            )
+
+            if workspace_config is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail=(
+                        f"RUNTIME_RESOLVE_MODE=user but no active WorkspaceServiceConfig "
+                        f"found for service_type='{runtime_type}' in this workspace. "
+                        f"Configure your runtime credentials in workspace settings."
+                    ),
+                )
+
+            # Merge credentials + config into a single runtime config
+            merged_config = {}
+            if workspace_config.config:
+                merged_config.update(workspace_config.config)
+            if workspace_config.credentials:
+                merged_config.update(workspace_config.credentials)
+
+            runtime = SystemRuntime(
+                name=workspace_config.name,
+                runtime_type=runtime_type,
+                config=merged_config,
+                status="active",
+            )
+            runtime.id = workspace_config.id
+            logger.info(
+                "Resolved runtime from workspace config: type=%s, name=%s",
+                runtime_type,
+                workspace_config.name,
+            )
+            return runtime
+
+        else:
+            raise HTTPException(
+                status_code=500,
+                detail=(
+                    f"Invalid RUNTIME_RESOLVE_MODE='{resolve_mode}'. "
+                    f"Must be 'system' or 'user'."
+                ),
+            )
+
+    def _determine_runtime_type(
+        self, db: Session, pipeline_id: UUID, workspace_id: UUID
+    ) -> str:
+        """Determine the runtime_type for a pipeline.
+
+        Resolution order:
+        1. Pipeline.system_runtime_id → SystemRuntime.runtime_type
+        2. Pipeline draft config → system_runtime_id → SystemRuntime.runtime_type
+        3. First active SystemRuntime in the system
+        4. Default: "snowflake"
+        """
         pipeline = (
             db.query(Pipeline)
             .filter(
@@ -450,47 +564,95 @@ class ExecutionOrchestrator:
         if pipeline is None:
             raise HTTPException(status_code=404, detail="Pipeline not found")
 
-        # Try to get system_runtime_id from the active draft config
-        drafts = pipeline.drafts or []
-        system_runtime_id = None
-
-        if drafts:
-            active_draft = drafts[-1]
-            # Check draft-level config for system_runtime_id
-            draft_config = active_draft.get("config", {})
-            system_runtime_id = draft_config.get("system_runtime_id")
-
-        if system_runtime_id:
+        # 1. Direct FK on pipeline
+        if pipeline.system_runtime_id:
             runtime = (
                 db.query(SystemRuntime)
-                .filter(
-                    SystemRuntime.id == system_runtime_id,
-                    SystemRuntime.workspace_id == workspace_id,
-                    SystemRuntime.deleted_at.is_(None),
-                )
+                .filter(SystemRuntime.id == pipeline.system_runtime_id)
                 .first()
             )
             if runtime:
-                return runtime
+                return runtime.runtime_type
 
-        # Fallback: get the first active runtime in the workspace
+        # 2. From draft config
+        drafts = pipeline.drafts or []
+        if drafts:
+            active_draft = drafts[-1]
+            draft_config = active_draft.get("config", {})
+            system_runtime_id = draft_config.get("system_runtime_id")
+            if system_runtime_id:
+                runtime = (
+                    db.query(SystemRuntime)
+                    .filter(SystemRuntime.id == system_runtime_id)
+                    .first()
+                )
+                if runtime:
+                    return runtime.runtime_type
+
+        # 3. First active system runtime
         runtime = (
             db.query(SystemRuntime)
-            .filter(
-                SystemRuntime.workspace_id == workspace_id,
-                SystemRuntime.status == "active",
-                SystemRuntime.deleted_at.is_(None),
-            )
+            .filter(SystemRuntime.status == "active")
             .first()
         )
+        if runtime:
+            return runtime.runtime_type
 
-        if runtime is None:
-            raise HTTPException(
-                status_code=404,
-                detail="No active system runtime found for this workspace. Configure a runtime before executing pipelines.",
-            )
+        # 4. Default
+        return "snowflake"
 
-        return runtime
+    def _build_config_from_env(self, runtime_type: str) -> dict:
+        """Build runtime config dict from environment variables.
+
+        Reads env vars prefixed with the runtime type:
+        - snowflake → SNOWFLAKE_ACCOUNT, SNOWFLAKE_USER, SNOWFLAKE_PAT_TOKEN, etc.
+        - databricks → DATABRICKS_HOST, DATABRICKS_TOKEN, etc.
+
+        Returns empty dict if no relevant env vars are found.
+        """
+        import os
+
+        if runtime_type == "snowflake":
+            account = os.environ.get("SNOWFLAKE_ACCOUNT")
+            if not account:
+                return {}
+            return {
+                "account": account,
+                "user": os.environ.get("SNOWFLAKE_USER", ""),
+                "auth_method": os.environ.get("SNOWFLAKE_AUTH_METHOD", "pat"),
+                "pat_token": os.environ.get("SNOWFLAKE_PAT_TOKEN", ""),
+                "password": os.environ.get("SNOWFLAKE_PASSWORD", ""),
+                "role": os.environ.get("SNOWFLAKE_ROLE", ""),
+                "warehouse": os.environ.get("SNOWFLAKE_WAREHOUSE", ""),
+                "database": os.environ.get("SNOWFLAKE_DATABASE", ""),
+                "schema": os.environ.get("SNOWFLAKE_SCHEMA", "PUBLIC"),
+            }
+
+        elif runtime_type == "databricks":
+            host = os.environ.get("DATABRICKS_HOST")
+            if not host:
+                return {}
+            return {
+                "host": host,
+                "token": os.environ.get("DATABRICKS_TOKEN", ""),
+                "http_path": os.environ.get("DATABRICKS_HTTP_PATH", ""),
+                "catalog": os.environ.get("DATABRICKS_CATALOG", ""),
+                "schema": os.environ.get("DATABRICKS_SCHEMA", "default"),
+            }
+
+        elif runtime_type == "dataagentx":
+            # Internal runtime — no external config needed
+            return {"runtime_type": "dataagentx"}
+
+        else:
+            # Unknown runtime type — try generic prefix
+            prefix = runtime_type.upper() + "_"
+            config = {}
+            for key, value in os.environ.items():
+                if key.startswith(prefix):
+                    config_key = key[len(prefix):].lower()
+                    config[config_key] = value
+            return config
 
     async def _execute_with_retry(
         self,
@@ -545,6 +707,229 @@ class ExecutionOrchestrator:
 
         # Should not reach here, but just in case
         raise last_error  # type: ignore[misc]
+
+    # ─── Per-Node Execution (source node batch extraction) ────────────────────
+
+    def _pipeline_has_source_nodes(
+        self, db: Session, pipeline_id: UUID, workspace_id: UUID
+    ) -> bool:
+        """Check if the pipeline's active draft contains source-table nodes."""
+        pipeline = (
+            db.query(Pipeline)
+            .filter(
+                Pipeline.id == pipeline_id,
+                Pipeline.workspace_id == workspace_id,
+                Pipeline.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if not pipeline or not pipeline.drafts:
+            return False
+
+        active_draft = pipeline.drafts[-1]
+        nodes = active_draft.get("nodes", [])
+
+        for node in nodes:
+            node_type = node.get("type", "")
+            base_type = node.get("base_type", "")
+            # Match source-table nodes
+            if node_type in ("source", "source-table") or base_type.startswith("source-table"):
+                return True
+
+        return False
+
+    async def _execute_per_node(
+        self,
+        db: Session,
+        pipeline_id: UUID,
+        workspace_id: UUID,
+        runtime: SystemRuntime,
+        transfer_run: TransferRun,
+        options: ExecutionOptions,
+        start_time: float,
+    ) -> TransferRun:
+        """
+        Execute pipeline nodes sequentially in topological order.
+
+        Source-table nodes trigger batch extraction via Temporal workflows.
+        All other nodes execute their SQL code directly on the runtime.
+        """
+        from app.models.pipeline_components import PipelineComponent
+        from app.services.pipelines.node_executors.source_executor import SourceNodeExecutor
+        from app.temporal.pipeline_service import TemporalPipelineService
+
+        # Get pipeline and active draft
+        pipeline = (
+            db.query(Pipeline)
+            .filter(
+                Pipeline.id == pipeline_id,
+                Pipeline.workspace_id == workspace_id,
+                Pipeline.deleted_at.is_(None),
+            )
+            .first()
+        )
+        active_draft = pipeline.drafts[-1]
+        nodes = active_draft.get("nodes", [])
+        connections = active_draft.get("connections", [])
+
+        # Topological sort (reuse CodeMergerService logic) — skip start nodes
+        node_ids = [node["id"] for node in nodes if node.get("type") != "start"]
+        edges = []
+        for conn in connections:
+            source = conn.get("source") or conn.get("source_node")
+            target = conn.get("target") or conn.get("target_node")
+            if source and target:
+                edges.append((source, target))
+
+        sorted_node_ids = self.code_merger._topological_sort(node_ids, edges)
+
+        # Build node lookup: id → node definition
+        node_map = {node["id"]: node for node in nodes}
+
+        # Fetch all components for this pipeline
+        components = (
+            db.query(PipelineComponent)
+            .filter(
+                PipelineComponent.pipeline_id == pipeline_id,
+                PipelineComponent.workspace_id == workspace_id,
+                PipelineComponent.deleted_at.is_(None),
+                PipelineComponent.node_id.in_(sorted_node_ids),
+            )
+            .all()
+        )
+        component_map = {comp.node_id: comp for comp in components}
+
+        # Get runtime provider with session
+        provider = get_runtime_provider(runtime.runtime_type, runtime.config)
+        self.session_pool.get_session(
+            workspace_id=workspace_id,
+            runtime_id=runtime.id,
+            provider=provider,
+            config=runtime.config,
+        )
+
+        # Execute nodes sequentially
+        node_results = {}
+        query_ids = {}
+
+        for node_id in sorted_node_ids:
+            node_def = node_map.get(node_id, {})
+            component = component_map.get(node_id)
+            node_type = node_def.get("type", "")
+            base_type = node_def.get("base_type", "")
+
+            if component is None:
+                logger.warning("Node %s has no component, skipping", node_id)
+                continue
+
+            is_source_node = (
+                node_type == "source"
+                or node_type == "source-table"
+                or base_type.startswith("source-table")
+            )
+
+            if is_source_node and component.config:
+                # ─── Source node: Temporal workflow extraction ─────────────
+                logger.info("Executing source node %s via Temporal workflow", node_id)
+
+                # Resolve source connection for the config
+                temp_executor = SourceNodeExecutor(
+                    db=db, runtime_provider=provider,
+                    transfer_run=transfer_run, workspace_id=workspace_id,
+                )
+                source_config, connector_type = temp_executor._resolve_source(
+                    UUID(component.config["connection_id"])
+                )
+
+                # Enrich node config with resolved source info
+                enriched_config = {
+                    **component.config,
+                    "source_config": source_config,
+                    "connector_type": connector_type,
+                }
+
+                temporal_service = TemporalPipelineService()
+                try:
+                    workflow_info = await temporal_service.start_extraction(
+                        db=db,
+                        pipeline_id=pipeline_id,
+                        workspace_id=workspace_id,
+                        node_id=node_id,
+                        node_config=enriched_config,
+                        runtime_type=runtime.runtime_type,
+                        runtime_config=runtime.config,
+                        transfer_run=transfer_run,
+                    )
+
+                    # Wait for workflow to complete
+                    workflow_id = workflow_info["workflow_id"]
+                    logger.info("Waiting for workflow %s to complete...", workflow_id)
+                    result = await temporal_service.wait_for_result(workflow_id)
+
+                    node_results[node_id] = {
+                        "status": result.status,
+                        "rows_extracted": result.rows_extracted,
+                        "batches_completed": result.batches_completed,
+                        "batches_failed": result.batches_failed,
+                        "target_table": result.target_table,
+                        "bytes_staged": result.bytes_staged,
+                        "workflow_id": workflow_id,
+                    }
+
+                    if result.status == "failed":
+                        raise RuntimeError(
+                            f"Extraction workflow failed: {result.error}"
+                        )
+
+                    logger.info(
+                        "Source node %s complete via Temporal: %d rows extracted",
+                        node_id, result.rows_extracted,
+                    )
+                except Exception as e:
+                    logger.error("Source node %s failed: %s", node_id, e)
+                    node_results[node_id] = {"status": "failed", "error": str(e)}
+                    raise
+            else:
+                # ─── SQL node: execute code on runtime ─────────────────────
+                if component.code:
+                    logger.info("Executing SQL node %s", node_id)
+                    try:
+                        result = provider.execute_query(component.code)
+                        node_query_ids = result if isinstance(result, dict) else {}
+                        for qid_key, qid_val in node_query_ids.items():
+                            query_ids[f"{node_id}_{qid_key}"] = qid_val
+                        node_results[node_id] = {"status": "success", "query_ids": node_query_ids}
+                    except Exception as e:
+                        logger.error("SQL node %s failed: %s", node_id, e)
+                        node_results[node_id] = {"status": "failed", "error": str(e)}
+                        raise
+
+        # Collect metrics for SQL nodes
+        execution_metrics = {}
+        for key, query_id in query_ids.items():
+            if query_id:
+                try:
+                    metrics = provider.get_execution_metrics(query_id)
+                    execution_metrics[key] = metrics
+                except Exception as e:
+                    execution_metrics[key] = {"error": str(e)}
+
+        # Update TransferRun with success
+        transfer_run.status = "success"
+        transfer_run.completed_at = datetime.now(timezone.utc)
+        transfer_run.duration_ms = self._calculate_duration_ms(start_time)
+
+        # Merge existing metrics (workflow_id, logs) with final results
+        existing_metrics = dict(transfer_run.metrics or {})
+        existing_metrics.update({
+            "execution_mode": "temporal",
+            "node_results": node_results,
+            "query_ids": query_ids,
+            "execution_metrics": execution_metrics,
+        })
+        transfer_run.metrics = existing_metrics
+        db.flush()
+        return transfer_run
 
     def _calculate_duration_ms(self, start_time: float) -> int:
         """Calculate elapsed duration in milliseconds from start_time."""

@@ -33,6 +33,8 @@ class PostgresConnector(BaseConnector):
             data_preview=True,
             incremental_sync=True,
             full_sync=True,
+            batch_extraction=True,
+            supported_pagination=["keyset", "cursor"],
             write_modes=["append", "overwrite", "upsert"],
             triggers=TriggerCapabilities(schedule=True, cdc=True),
         )
@@ -264,3 +266,148 @@ class PostgresConnector(BaseConnector):
     ) -> dict[str, Any]:
         # Stub: write to PostgreSQL table
         return {"rows_written": 0, "status": "stub"}
+
+    # ─── Batch Extraction Methods ─────────────────────────────────────────────
+
+    def estimate_row_count(
+        self,
+        config: dict[str, Any],
+        schema_name: str,
+        table_name: str,
+    ) -> int:
+        """Estimate row count using pg_class statistics (fast, no full scan)."""
+        conn = None
+        try:
+            conn = self._get_connection(config)
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT COALESCE(reltuples::BIGINT, 0) "
+                "FROM pg_class c "
+                "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "WHERE n.nspname = %s AND c.relname = %s",
+                (schema_name, table_name),
+            )
+            row = cursor.fetchone()
+            return int(row[0]) if row else 0
+        finally:
+            if conn:
+                conn.close()
+
+    def open_batch_cursor(
+        self,
+        config: dict[str, Any],
+        schema_name: str,
+        table_name: str,
+        batch_size: int,
+        *,
+        cursor_column: Optional[str] = None,
+        cursor_state: Optional[dict[str, Any]] = None,
+    ) -> Any:
+        """
+        Open a server-side named cursor for keyset-based batch extraction.
+
+        Uses keyset pagination (WHERE cursor_column > last_value) for O(1)
+        performance regardless of offset depth. The connection is kept open
+        and returned as part of the cursor handle.
+
+        If cursor_column is None, no ORDER BY is applied and keyset pagination
+        is disabled (simple sequential scan).
+        """
+        conn = self._get_connection(config)
+        # Use a named server-side cursor for memory efficiency
+        cursor_name = f"batch_extract_{id(conn)}"
+        cursor = conn.cursor(name=cursor_name)
+        cursor.itersize = batch_size
+
+        # Build the extraction query
+        qualified_table = f'"{schema_name}"."{table_name}"'
+
+        if cursor_column:
+            # Keyset pagination with ORDER BY
+            last_value = None
+            if cursor_state and cursor_state.get("last_value") is not None:
+                last_value = cursor_state["last_value"]
+
+            quoted_col = f'"{cursor_column}"'
+
+            if last_value is not None:
+                query = (
+                    f"SELECT * FROM {qualified_table} "
+                    f"WHERE {quoted_col} > %s "
+                    f"ORDER BY {quoted_col} ASC"
+                )
+                cursor.execute(query, (last_value,))
+            else:
+                query = (
+                    f"SELECT * FROM {qualified_table} "
+                    f"ORDER BY {quoted_col} ASC"
+                )
+                cursor.execute(query)
+        else:
+            # No cursor column — use OFFSET if provided, otherwise simple sequential scan
+            offset = 0
+            if cursor_state and cursor_state.get("offset") is not None:
+                offset = cursor_state["offset"]
+
+            if offset > 0:
+                query = f"SELECT * FROM {qualified_table} LIMIT {batch_size} OFFSET {offset}"
+            else:
+                query = f"SELECT * FROM {qualified_table}"
+            cursor.execute(query)
+
+        # Return a handle dict with everything needed for fetch/close
+        return {
+            "connection": conn,
+            "cursor": cursor,
+            "cursor_column": cursor_column,
+            "column_names": None,  # populated on first fetch
+        }
+
+    def fetch_batch(
+        self,
+        cursor_handle: Any,
+        batch_size: int,
+    ) -> tuple[list[dict[str, Any]], Optional[dict[str, Any]]]:
+        """
+        Fetch the next batch from the server-side cursor.
+
+        Returns (rows_as_dicts, cursor_state). Empty rows means done.
+        """
+        cursor = cursor_handle["cursor"]
+        cursor_column = cursor_handle["cursor_column"]
+
+        raw_rows = cursor.fetchmany(batch_size)
+        if not raw_rows:
+            return [], None
+
+        # Get column names from cursor description (cache after first fetch)
+        if cursor_handle["column_names"] is None:
+            cursor_handle["column_names"] = [
+                desc[0] for desc in cursor.description
+            ]
+
+        column_names = cursor_handle["column_names"]
+
+        # Convert tuples to dicts
+        rows = [dict(zip(column_names, row)) for row in raw_rows]
+
+        # Build cursor state from the last row's cursor column value
+        last_row = rows[-1]
+        cursor_state = {"last_value": last_row.get(cursor_column)}
+
+        return rows, cursor_state
+
+    def close_batch_cursor(self, cursor_handle: Any) -> None:
+        """Close the server-side cursor and connection."""
+        try:
+            cursor = cursor_handle.get("cursor")
+            if cursor:
+                cursor.close()
+        except Exception:
+            pass
+        try:
+            conn = cursor_handle.get("connection")
+            if conn:
+                conn.close()
+        except Exception:
+            pass

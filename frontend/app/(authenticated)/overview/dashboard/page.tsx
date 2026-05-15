@@ -36,11 +36,11 @@ export default function DashboardPage() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const totalSources = sourcesData.length ;
-  const activePipelines = pipelinesData.filter((p) => p.status === "active").length;
+  const activePipelines = pipelinesData.filter((p) => p.status === "ACTIVE").length;
   const totalAgentRuns = agentsData.reduce((sum, a) => sum + (a.totalRuns ?? 0), 0);
   const dataQuality = 94.7;
   const successRate = pipelinesData.length
-    ? Math.round(pipelinesData.reduce((s, p) => s + p.successRate, 0) / pipelinesData.length)
+    ? Math.round(pipelinesData.reduce((s, p) => s + (p.successRate ?? 0), 0) / pipelinesData.length)
     : 0;
 
   return (
@@ -136,15 +136,13 @@ export default function DashboardPage() {
                 </div>
                 <StatusBadge
                   status={
-                    pipeline.status === "active"
+                    pipeline.status === "ACTIVE"
                       ? "healthy"
-                      : pipeline.status === "failed"
+                      : pipeline.status === "DEPRECATED"
                         ? "failed"
-                        : pipeline.status === "paused"
-                          ? "stopped"
-                          : "pending"
+                        : "pending"
                   }
-                  label={pipeline.status}
+                  label={pipeline.status.toLowerCase()}
                 />
               </div>
             ))}

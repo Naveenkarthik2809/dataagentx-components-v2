@@ -89,25 +89,12 @@ const initialState: PipelineExecutionState = {
 
 // ── SSE Helper ──────────────────────────────────────────────────────────────
 
-/** Active EventSource reference for cleanup on cancel/reset. */
-let activeEventSource: EventSource | null = null;
-
-function getBaseUrl(): string {
-  return process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
-}
-
-function getAuthToken(): string {
-  if (typeof window !== "undefined") {
-    const match = document.cookie
-      .split("; ")
-      .find((c) => c.startsWith("access_token="));
-    return match ? decodeURIComponent(match.split("=")[1]) : "";
-  }
-  return "";
-}
+/** Active AbortController for cleanup on cancel/reset. */
+let activeStreamController: AbortController | null = null;
 
 /**
- * Starts an SSE connection to stream execution logs.
+ * Starts a streaming connection to receive execution logs.
+ * Uses fetch with the same auth headers as apiClient (Authorization + X-Workspace-Id).
  * Appends each log line to the store as it arrives.
  */
 function startLogStream(
@@ -116,92 +103,132 @@ function startLogStream(
   set: (partial: Partial<PipelineExecutionState> | ((state: PipelineExecutionState) => Partial<PipelineExecutionState>)) => void,
 ): void {
   // Close any existing stream
-  if (activeEventSource) {
-    activeEventSource.close();
-    activeEventSource = null;
+  if (activeStreamController) {
+    activeStreamController.abort();
+    activeStreamController = null;
   }
 
-  const baseUrl = getBaseUrl();
-  const token = getAuthToken();
-  const url = `${baseUrl}/api/v1/pipelines/${pipelineId}/runs/${runId}/logs/stream?token=${encodeURIComponent(token)}`;
+  const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
+  const url = `${baseUrl}/api/v1/pipelines/${pipelineId}/runs/${runId}/logs/stream`;
 
-  const eventSource = new EventSource(url);
-  activeEventSource = eventSource;
+  // Read token from cookie (same as apiClient)
+  let token = "";
+  if (typeof window !== "undefined") {
+    const match = document.cookie.split("; ").find((c) => c.startsWith("access_token="));
+    token = match ? decodeURIComponent(match.split("=")[1]) : "";
+  }
 
-  eventSource.onmessage = (event) => {
+  // Read workspace ID (same as apiClient)
+  let workspaceId = "";
+  if (typeof window !== "undefined") {
     try {
-      const logLine = JSON.parse(event.data) as LogLine;
-      set((state) => ({
-        logs: [...state.logs, logLine],
-      }));
-    } catch {
-      // Non-JSON message — treat as plain text log
-      const plainLog: LogLine = {
-        timestamp: new Date().toISOString(),
-        tag: "INFO",
-        message: event.data,
-        taskId: "",
-      };
-      set((state) => ({
-        logs: [...state.logs, plainLog],
-      }));
-    }
-  };
+      const { useWorkspaceSetupStore } = require("@/stores/workspace-store");
+      const state = useWorkspaceSetupStore.getState();
+      workspaceId = state.activeWorkspaceId || (state.workspaces.length > 0 ? state.workspaces[0].id : "");
+    } catch { /* */ }
+  }
 
-  eventSource.addEventListener("complete", (event) => {
-    try {
-      const data = JSON.parse((event as MessageEvent).data);
-      set({
-        currentExecution: {
-          id: runId,
-          phase: "completed",
-          mode: "run",
-          tasks: [],
-          startedAt: data.started_at ?? new Date().toISOString(),
-          completedAt: data.completed_at ?? new Date().toISOString(),
-        },
-      });
-    } catch {
+  const controller = new AbortController();
+  activeStreamController = controller;
+
+  fetch(url, {
+    method: "GET",
+    headers: {
+      "Authorization": `Bearer ${token}`,
+      "X-Workspace-Id": workspaceId,
+      "Accept": "text/event-stream",
+    },
+    signal: controller.signal,
+  })
+    .then(async (response) => {
+      if (!response.ok) {
+        const text = await response.text();
+        set({ error: `Log stream failed: ${text}` });
+        return;
+      }
+
+      const reader = response.body?.getReader();
+      if (!reader) return;
+
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+          const data = line.slice(6).trim();
+          if (!data) continue;
+
+          try {
+            const parsed = JSON.parse(data);
+
+            // Check for completion event
+            if (parsed._event === "complete") {
+              set((state) => ({
+                currentExecution: state.currentExecution
+                  ? { ...state.currentExecution, phase: "completed", completedAt: new Date().toISOString() }
+                  : null,
+              }));
+              reader.cancel();
+              activeStreamController = null;
+              return;
+            }
+
+            // Check for error event
+            if (parsed._event === "error") {
+              set({
+                error: parsed.message ?? "Execution failed",
+                currentExecution: {
+                  id: runId,
+                  phase: "failed",
+                  mode: "run",
+                  tasks: [],
+                  startedAt: new Date().toISOString(),
+                  error: parsed.message,
+                },
+              });
+              reader.cancel();
+              activeStreamController = null;
+              return;
+            }
+
+            // Regular log line
+            const logLine: LogLine = {
+              timestamp: parsed.timestamp ?? new Date().toISOString(),
+              tag: parsed.tag ?? parsed.state ?? "INFO",
+              message: parsed.message ?? parsed.state ?? JSON.stringify(parsed),
+              taskId: parsed.node_id ?? parsed.taskId ?? "",
+            };
+            set((state) => ({ logs: [...state.logs, logLine] }));
+          } catch {
+            // Non-JSON line
+            set((state) => ({
+              logs: [...state.logs, { timestamp: new Date().toISOString(), tag: "INFO" as const, message: data, taskId: "" }],
+            }));
+          }
+        }
+      }
+
+      // Stream ended normally
       set((state) => ({
         currentExecution: state.currentExecution
           ? { ...state.currentExecution, phase: "completed", completedAt: new Date().toISOString() }
           : null,
       }));
-    }
-    eventSource.close();
-    activeEventSource = null;
-  });
-
-  eventSource.addEventListener("error", (event) => {
-    // SSE "error" event can be a stream-level error or a connection close
-    const errorEvent = event as MessageEvent;
-    if (errorEvent.data) {
-      try {
-        const data = JSON.parse(errorEvent.data);
-        set({
-          error: data.message ?? "Execution failed",
-          currentExecution: {
-            id: runId,
-            phase: "failed",
-            mode: "run",
-            tasks: [],
-            startedAt: new Date().toISOString(),
-            error: data.message,
-          },
-        });
-      } catch {
-        set({ error: "Execution stream error" });
-      }
-    }
-    eventSource.close();
-    activeEventSource = null;
-  });
-
-  eventSource.onerror = () => {
-    // Connection error — the stream may have ended normally
-    eventSource.close();
-    activeEventSource = null;
-  };
+      activeStreamController = null;
+    })
+    .catch((err) => {
+      if (err.name === "AbortError") return; // Intentional cancel
+      set({ error: `Log stream error: ${err.message}` });
+      activeStreamController = null;
+    });
 }
 
 // ── Store ───────────────────────────────────────────────────────────────────
@@ -246,9 +273,9 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
     set({ loading: true, error: null });
 
     // Close the active SSE stream
-    if (activeEventSource) {
-      activeEventSource.close();
-      activeEventSource = null;
+    if (activeStreamController) {
+      activeStreamController.abort();
+      activeStreamController = null;
     }
 
     try {
@@ -379,10 +406,10 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
   },
 
   reset: () => {
-    // Close any active SSE stream
-    if (activeEventSource) {
-      activeEventSource.close();
-      activeEventSource = null;
+    // Close any active stream
+    if (activeStreamController) {
+      activeStreamController.abort();
+      activeStreamController = null;
     }
     set(initialState);
   },

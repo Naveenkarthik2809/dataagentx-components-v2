@@ -59,11 +59,11 @@ export default function SchedulingPage() {
     pipelinesData.map((p, i) => ({
       id: p.id,
       pipelineName: p.name,
-      cron: p.schedule,
+      cron: p.schedule ?? "0 * * * *",
       nextRun: new Date(Date.now() + (i + 1) * 3600000).toISOString(),
-      lastRun: p.lastRunAt,
-      status: (p.status === "active" ? "active" : p.status === "paused" ? "paused" : "disabled") as ScheduleEntry["status"],
-      runCount: Math.round(p.successRate),
+      lastRun: p.lastRunAt ?? new Date().toISOString(),
+      status: (p.status === "ACTIVE" ? "active" : p.status === "DRAFT" ? "paused" : "disabled") as ScheduleEntry["status"],
+      runCount: Math.round(p.successRate ?? 0),
     })),
     [pipelinesData],
   );

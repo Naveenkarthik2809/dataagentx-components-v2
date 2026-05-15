@@ -598,6 +598,147 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
             "session_active": self._session is not None,
         }
 
+    # ─── Staging Methods (for batch extraction) ───────────────────────────────
+
+    def stage_file(
+        self,
+        local_path: str,
+        stage_name: str,
+        overwrite: bool = True,
+    ) -> dict:
+        """Upload a local file to a Snowflake internal stage via PUT.
+
+        Args:
+            local_path: Absolute path to the local file.
+            stage_name: Stage reference (e.g., "@my_stage" or "my_stage").
+            overwrite: Whether to overwrite existing files.
+
+        Returns:
+            dict with status, stage, and file info.
+        """
+        self._ensure_session()
+
+        # Normalize stage name (ensure @ prefix)
+        if not stage_name.startswith("@"):
+            stage_name = f"@{stage_name}"
+
+        overwrite_clause = "OVERWRITE=TRUE" if overwrite else ""
+        put_sql = (
+            f"PUT file://{local_path} {stage_name} "
+            f"AUTO_COMPRESS=TRUE {overwrite_clause}"
+        ).strip()
+
+        try:
+            self._session.sql(put_sql).collect()
+            logger.info("Staged file %s to %s", local_path, stage_name)
+            return {
+                "status": "staged",
+                "stage": stage_name,
+                "file": local_path,
+            }
+        except Exception as e:
+            logger.error("Failed to stage file %s: %s", local_path, e)
+            raise
+
+    def load_from_stage(
+        self,
+        stage_name: str,
+        target_table: str,
+        file_format: dict,
+        options: dict | None = None,
+    ) -> dict:
+        """Load staged files into a Snowflake table via COPY INTO.
+
+        Snowflake handles parallel loading, file deduplication, and
+        retry internally. This is the high-performance bulk load path.
+
+        Args:
+            stage_name: Stage reference (e.g., "@my_stage").
+            target_table: Fully qualified table name (e.g., "RAW.customers").
+            file_format: Format spec, e.g. {"type": "PARQUET"}.
+            options: Additional COPY options.
+
+        Returns:
+            dict with status, target, and load details.
+        """
+        self._ensure_session()
+
+        if not stage_name.startswith("@"):
+            stage_name = f"@{stage_name}"
+
+        fmt_type = file_format.get("type", "PARQUET")
+        copy_sql = (
+            f"COPY INTO {target_table} FROM {stage_name} "
+            f"FILE_FORMAT=(TYPE='{fmt_type}') "
+            f"MATCH_BY_COLUMN_NAME=CASE_INSENSITIVE"
+        )
+
+        if options:
+            if options.get("on_error"):
+                copy_sql += f" ON_ERROR='{options['on_error']}'"
+            if options.get("force"):
+                copy_sql += " FORCE=TRUE"
+            if options.get("pattern"):
+                copy_sql += f" PATTERN='{options['pattern']}'"
+
+        try:
+            result = self._session.sql(copy_sql).collect()
+            logger.info(
+                "Loaded from %s into %s", stage_name, target_table
+            )
+            return {
+                "status": "loaded",
+                "target": target_table,
+                "stage": stage_name,
+                "result": [str(row) for row in result] if result else [],
+            }
+        except Exception as e:
+            logger.error(
+                "Failed to load from %s into %s: %s",
+                stage_name, target_table, e,
+            )
+            raise
+
+    def cleanup_stage(
+        self,
+        stage_name: str,
+        pattern: str = "*",
+    ) -> dict:
+        """Remove files from a Snowflake stage after successful load.
+
+        Args:
+            stage_name: Stage reference.
+            pattern: Glob pattern for files to remove.
+
+        Returns:
+            dict with status and stage info.
+        """
+        self._ensure_session()
+
+        if not stage_name.startswith("@"):
+            stage_name = f"@{stage_name}"
+
+        # Build REMOVE path
+        remove_path = stage_name
+        if pattern and pattern != "*":
+            remove_path = f"{stage_name}/{pattern}"
+
+        try:
+            self._session.sql(f"REMOVE {remove_path}").collect()
+            logger.info("Cleaned stage %s (pattern=%s)", stage_name, pattern)
+            return {
+                "status": "cleaned",
+                "stage": stage_name,
+                "pattern": pattern,
+            }
+        except Exception as e:
+            logger.warning("Failed to clean stage %s: %s", stage_name, e)
+            return {
+                "status": "cleanup_failed",
+                "stage": stage_name,
+                "error": str(e),
+            }
+
     # ─── Private Helper Methods ───────────────────────────────────────────
 
     def _ensure_session(self) -> None:
@@ -674,13 +815,14 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
 
         columns = []
         for row in rows:
+            row_dict = row.asDict()
             columns.append({
-                "name": row["name"],
-                "data_type": row["type"],
-                "nullable": row.get("null?", "Y") == "Y",
-                "primary_key": row.get("primary key", "N") == "Y",
-                "default": row.get("default"),
-                "comment": row.get("comment"),
+                "name": row_dict.get("name", ""),
+                "data_type": row_dict.get("type", ""),
+                "nullable": row_dict.get("null?", "Y") == "Y",
+                "primary_key": row_dict.get("primary key", "N") == "Y",
+                "default": row_dict.get("default"),
+                "comment": row_dict.get("comment"),
             })
 
         return {

@@ -192,8 +192,8 @@ function PipelineListTable() {
     return pipelines.filter(
       (p) =>
         p.name.toLowerCase().includes(q) ||
-        p.project.toLowerCase().includes(q) ||
-        p.type.toLowerCase().includes(q) ||
+        (p.project ?? "").toLowerCase().includes(q) ||
+        (p.type ?? "").toLowerCase().includes(q) ||
         p.environment.toLowerCase().includes(q) ||
         p.status.toLowerCase().includes(q),
     );

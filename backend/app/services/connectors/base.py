@@ -33,6 +33,8 @@ class ConnectorCapabilities:
     data_preview: bool = False
     incremental_sync: bool = False
     full_sync: bool = True
+    batch_extraction: bool = False
+    supported_pagination: list[str] = field(default_factory=list)
     write_modes: list[str] = field(default_factory=lambda: ["append"])
     triggers: TriggerCapabilities = field(default_factory=TriggerCapabilities)
 
@@ -193,3 +195,102 @@ class BaseConnector(ABC):
             dict with keys: rows_written (int), status (str)
         """
         raise NotImplementedError
+
+    # ─── Batch Extraction Methods (non-abstract, opt-in) ──────────────────────
+
+    def estimate_row_count(
+        self,
+        config: dict[str, Any],
+        schema_name: str,
+        table_name: str,
+    ) -> int:
+        """
+        Estimate total row count for progress tracking.
+
+        Uses fast stats-based estimation where available (e.g., pg_class.reltuples).
+        Returns 0 if estimation is not supported.
+
+        Args:
+            config: Connection configuration
+            schema_name: Schema containing the table
+            table_name: Name of the table
+
+        Returns:
+            Estimated row count (0 if unknown).
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not support batch extraction. "
+            "Implement estimate_row_count() to enable it."
+        )
+
+    def open_batch_cursor(
+        self,
+        config: dict[str, Any],
+        schema_name: str,
+        table_name: str,
+        batch_size: int,
+        *,
+        cursor_column: Optional[str] = None,
+        cursor_state: Optional[dict[str, Any]] = None,
+    ) -> Any:
+        """
+        Open a server-side cursor for batch reading.
+
+        Creates a resumable cursor positioned at cursor_state (if provided)
+        for incremental batch extraction. The cursor should be memory-efficient
+        and not load all rows into the application server.
+
+        Args:
+            config: Connection configuration
+            schema_name: Schema containing the table
+            table_name: Name of the table
+            batch_size: Number of rows per batch fetch
+            cursor_column: Column used for keyset pagination (must be indexed).
+                           If None, no ORDER BY is applied.
+            cursor_state: Resume state from a previous run, e.g. {"last_value": "uuid-xxx"}
+
+        Returns:
+            A cursor handle (opaque to the caller, passed to fetch_batch/close_batch_cursor).
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not support batch extraction. "
+            "Implement open_batch_cursor() to enable it."
+        )
+
+    def fetch_batch(
+        self,
+        cursor_handle: Any,
+        batch_size: int,
+    ) -> tuple[list[dict[str, Any]], Optional[dict[str, Any]]]:
+        """
+        Fetch the next batch of rows from an open cursor.
+
+        Args:
+            cursor_handle: The handle returned by open_batch_cursor()
+            batch_size: Number of rows to fetch in this batch
+
+        Returns:
+            A tuple of (rows, cursor_state):
+            - rows: List of row dicts. Empty list means extraction is complete.
+            - cursor_state: Serializable state for resume (e.g., {"last_value": ...}).
+              None if rows is empty (extraction done).
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not support batch extraction. "
+            "Implement fetch_batch() to enable it."
+        )
+
+    def close_batch_cursor(self, cursor_handle: Any) -> None:
+        """
+        Close the batch cursor and release all associated resources.
+
+        Must be called after extraction completes or on error to prevent
+        resource leaks (open connections, server-side cursors, etc.).
+
+        Args:
+            cursor_handle: The handle returned by open_batch_cursor()
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not support batch extraction. "
+            "Implement close_batch_cursor() to enable it."
+        )

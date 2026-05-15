@@ -71,8 +71,8 @@ class CodeMergerService:
                 detail="Pipeline draft has no nodes",
             )
 
-        # Extract node IDs from the draft nodes
-        node_ids = [node["id"] for node in nodes]
+        # Extract node IDs from the draft nodes (skip non-executable nodes like "start")
+        node_ids = [node["id"] for node in nodes if node.get("type") != "start"]
 
         # 2. Build adjacency graph from connections (source → target)
         edges: list[tuple[str, str]] = []

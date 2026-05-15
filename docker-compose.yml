@@ -48,10 +48,15 @@ services:
     ports:
       - "8000:8000"
     env_file: ./env/local.env
+    environment:
+      - TEMPORAL_HOST=temporal:7233
+      - TEMPORAL_NAMESPACE=default
     volumes:
       - ./backend:/app
     depends_on:
       keycloak:
+        condition: service_healthy
+      temporal:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:8000/health/live || exit 1"]
@@ -172,37 +177,65 @@ services:
   #   networks:
   #     - dataagentx-network
 
-  # temporal:
-  #   image: temporalio/auto-setup:1.24
-  #   ports:
-  #     - "7233:7233"
-  #   environment:
-  #     DB: postgresql
-  #     DB_PORT: "5432"
-  #     POSTGRES_USER: dataagentx
-  #     POSTGRES_PWD: dataagentx
-  #     POSTGRES_SEEDS: postgres
-  #   depends_on:
-  #     postgres:
-  #       condition: service_healthy
-  #   healthcheck:
-  #     test: ["CMD-SHELL", "tctl cluster health"]
-  #     interval: 15s
-  #     timeout: 5s
-  #     retries: 10
-  #   networks:
-  #     - dataagentx-network
+  # ──────────────────────────────────────────────
+  # Temporal (Pipeline Orchestration)
+  # ──────────────────────────────────────────────
 
-  # temporal-ui:
-  #   image: temporalio/ui:latest
-  #   ports:
-  #     - "8088:8088"
-  #   environment:
-  #     TEMPORAL_ADDRESS: temporal:7233
-  #   depends_on:
-  #     - temporal
-  #   networks:
-  #     - dataagentx-network
+  temporal:
+    image: temporalio/auto-setup:1.24
+    ports:
+      - "7233:7233"
+    environment:
+      DB: postgres12
+      DB_PORT: "5432"
+      POSTGRES_USER: dataagentx
+      POSTGRES_PWD: dataagentx
+      POSTGRES_SEEDS: postgres
+      DYNAMIC_CONFIG_FILE_PATH: config/dynamicconfig/development-sql.yaml
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "temporal workflow list --namespace default 2>&1 | head -1 || exit 0"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    networks:
+      - dataagentx-network
+    volumes:
+      - ./docker/temporal-config/dynamicconfig:/etc/temporal/config/dynamicconfig
+
+  temporal-ui:
+    image: temporalio/ui:latest
+    ports:
+      - "8088:8080"
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_CORS_ORIGINS: http://localhost:3000
+    depends_on:
+      - temporal
+    networks:
+      - dataagentx-network
+
+  temporal-worker:
+    build:
+      context: ./backend
+    entrypoint: ["python", "-m", "app.temporal.worker"]
+    environment:
+      - PYTHONUNBUFFERED=1
+      - TEMPORAL_HOST=temporal:7233
+      - TEMPORAL_NAMESPACE=default
+    env_file: ./env/local.env
+    depends_on:
+      temporal:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+    networks:
+      - dataagentx-network
 
   # prometheus:
   #   image: prom/prometheus:v2
