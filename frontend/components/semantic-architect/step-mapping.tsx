@@ -34,7 +34,6 @@ export function StepMapping() {
     addMappedEntity({
       businessName: newEntityName,
       dataType: "string",
-      entityType: "dimension",
       sqlExpression: `${firstTable}.*`,
       governanceTags: [],
       retentionPolicy: "1 year",

@@ -31,7 +31,6 @@ const emptyForm = {
   dataType: "Decimal",
   sqlExpression: "",
   sourceColumn: "",
-  entityType: "dimension" as "dimension" | "measure",
   governanceTags: [] as GovernanceTag[],
   retentionPolicy: "Indefinite",
   accessLevel: "Internal",
@@ -144,7 +143,6 @@ export default function SemanticWizardMappingPage() {
       dataType: mapping.dataType,
       sqlExpression: mapping.sqlExpression,
       sourceColumn: mapping.sourceColumn,
-      entityType: mapping.entityType,
       governanceTags: [...mapping.governanceTags],
       retentionPolicy: mapping.retentionPolicy,
       accessLevel: mapping.accessLevel,
@@ -159,7 +157,6 @@ export default function SemanticWizardMappingPage() {
       dataType: form.dataType,
       sqlExpression: form.sqlExpression,
       sourceColumn: form.sourceColumn,
-      entityType: form.entityType,
       governanceTags: form.governanceTags,
       retentionPolicy: form.retentionPolicy,
       accessLevel: form.accessLevel,
@@ -208,7 +205,6 @@ export default function SemanticWizardMappingPage() {
         dataType: existing.dataType,
         sqlExpression: existing.sqlExpression,
         sourceColumn: fullCol,
-        entityType: existing.entityType,
         governanceTags: [...(existing.governanceTags ?? [])],
         retentionPolicy: existing.retentionPolicy,
         accessLevel: existing.accessLevel,
@@ -216,9 +212,10 @@ export default function SemanticWizardMappingPage() {
     } else {
       setEditingId(null);
       setForm((prev) => ({
-        ...prev,
+        ...emptyForm,
         sourceColumn: fullCol,
-        businessName: prev.businessName || col.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
+        businessName: col.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
+        governanceTags: [],
       }));
     }
   };
@@ -240,7 +237,6 @@ export default function SemanticWizardMappingPage() {
       ...emptyForm,
       sourceColumn: `${targetTable}.${colName}`,
       businessName: "",
-      entityType: "measure",
     });
     setMappingEditorOpen(true);
   };
@@ -554,7 +550,6 @@ export default function SemanticWizardMappingPage() {
                         <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Source Column</th>
                         <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Business Name</th>
                         <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Data Type</th>
-                        <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Type</th>
                         <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Governance</th>
                         <th className="p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant text-right">Actions</th>
                       </tr>
@@ -571,7 +566,6 @@ export default function SemanticWizardMappingPage() {
                               dataType: m.dataType,
                               sqlExpression: m.sqlExpression,
                               sourceColumn: m.sourceColumn,
-                              entityType: m.entityType,
                               governanceTags: m.governanceTags,
                               retentionPolicy: m.retentionPolicy,
                               accessLevel: m.accessLevel,
@@ -582,11 +576,6 @@ export default function SemanticWizardMappingPage() {
                           <td className="p-3 font-mono text-xs text-primary">{m.sourceColumn}</td>
                           <td className="p-3 font-semibold text-sm text-on-surface">{m.businessName}</td>
                           <td className="p-3 font-body text-sm text-on-surface-variant">{m.dataType}</td>
-                          <td className="p-3">
-                            <span className={`px-2 py-0.5 font-label text-[9px] uppercase tracking-widest ${m.entityType === "dimension" ? "bg-blue-100 text-blue-700" : "bg-amber-100 text-amber-700"}`}>
-                              {m.entityType}
-                            </span>
-                          </td>
                           <td className="p-3">
                             <div className="flex gap-1 flex-wrap">
                               {(m.governanceTags ?? []).map((tag) => (
@@ -607,7 +596,6 @@ export default function SemanticWizardMappingPage() {
                                     dataType: m.dataType,
                                     sqlExpression: m.sqlExpression,
                                     sourceColumn: m.sourceColumn,
-                                    entityType: m.entityType,
                                     governanceTags: m.governanceTags,
                                     retentionPolicy: m.retentionPolicy,
                                     accessLevel: m.accessLevel,
@@ -805,82 +793,6 @@ export default function SemanticWizardMappingPage() {
                       )}
                     </div>
 
-                    {/* Entity Type toggle */}
-                    <div>
-                      <label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Entity Type</label>
-                      <div className="flex gap-3">
-                        {(["dimension", "measure"] as const).map((type) => (
-                          <button key={type} type="button"
-                            onClick={() => setForm((p) => ({ ...p, entityType: type }))}
-                            className={`px-4 py-2 font-label text-sm uppercase tracking-widest transition-colors ${
-                              form.entityType === type
-                                ? "bg-primary text-on-primary shadow-[2px_2px_0px_0px_rgba(25,28,29,1)]"
-                                : "border border-outline-variant/30 text-on-surface hover:bg-surface-container"
-                            }`}>
-                            {type}
-                          </button>
-                        ))}
-                      </div>
-                      {validationErrors.entityType && (
-                        <p className="mt-1 font-body text-xs text-error">{validationErrors.entityType}</p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="border-t border-surface-container-high pt-6">
-                    <div className="flex items-center gap-2 mb-4">
-                      <Icon name="settings_ethernet" size={18} className="text-primary" />
-                      <h3 className="font-label text-sm uppercase tracking-widest text-on-surface">Properties</h3>
-                    </div>
-                    <div className="flex flex-col gap-6">
-                    <div className="grid grid-cols-2 gap-6">
-                      <div>
-                        <label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Attribute Definition</label>
-                        <input type="text" value={form.businessName}
-                          onChange={(e) => setForm((p) => ({ ...p, businessName: e.target.value }))}
-                          className={`w-full bg-surface-container-low border-0 border-b-2 ${validationErrors.businessName ? "border-error" : "border-outline"} focus:border-primary px-3 py-2 font-headline text-lg font-bold outline-none transition-colors`} />
-                        {validationErrors.businessName && (
-                          <p className="mt-1 font-body text-xs text-error">{validationErrors.businessName}</p>
-                        )}
-                      </div>
-                      <div>
-                        <label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Data Type</label>
-                        <select value={form.dataType}
-                          onChange={(e) => setForm((p) => ({ ...p, dataType: e.target.value }))}
-                          className={`w-full bg-surface-container-low border-0 border-b-2 ${validationErrors.dataType ? "border-error" : "border-outline"} focus:border-primary px-3 py-2 font-body text-sm outline-none transition-colors appearance-none`}>
-                          {DATA_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-                        </select>
-                        {validationErrors.dataType && (
-                          <p className="mt-1 font-body text-xs text-error">{validationErrors.dataType}</p>
-                        )}
-                      </div>
-                    </div>
-                    <div>
-                      <label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Source Column</label>
-                      <div className="bg-surface-container-low border-b-2 border-outline px-3 py-2 font-mono text-sm text-on-surface-variant">
-                        {form.sourceColumn || "Select a column from the Raw Schema panel →"}
-                      </div>
-                    </div>
-                    <div>
-                      <label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Entity Type</label>
-                      <div className="flex gap-3">
-                        {(["dimension", "measure"] as const).map((type) => (
-                          <button key={type} type="button"
-                            onClick={() => setForm((p) => ({ ...p, entityType: type }))}
-                            className={`px-4 py-2 font-label text-sm uppercase tracking-widest transition-colors ${
-                              form.entityType === type
-                                ? "bg-primary text-on-primary shadow-[2px_2px_0px_0px_rgba(25,28,29,1)]"
-                                : "border border-outline-variant/30 text-on-surface hover:bg-surface-container"
-                            }`}>
-                            {type}
-                          </button>
-                        ))}
-                      </div>
-                      {validationErrors.entityType && (
-                        <p className="mt-1 font-body text-xs text-error">{validationErrors.entityType}</p>
-                      )}
-                    </div>
-                  </div>
                   </div>
 
                   <div className="border-t border-surface-container-high pt-6">
@@ -1157,26 +1069,16 @@ export default function SemanticWizardMappingPage() {
                 </h3>
                 <div className="flex flex-col gap-4">
                   {mappings.map((m) => {
-                    const isMeasure = m.entityType === "measure";
                     const isEditing = editingId === m.id;
                     return (
                       <div key={m.id}
-                        className={`flex items-center justify-between p-4 transition-colors group ${
-                          isMeasure
-                            ? "bg-surface-container-lowest border border-outline-variant/30 shadow-[2px_2px_0px_0px_rgba(196,197,216,0.4)]"
-                            : "bg-surface-container-low hover:bg-surface-container"
-                        }`}>
+                        className="flex items-center justify-between p-4 transition-colors group bg-surface-container-low hover:bg-surface-container">
                         <div className="flex items-center gap-4">
-                          <div className={`w-10 h-10 flex items-center justify-center border ${
-                            isMeasure
-                              ? "bg-primary-container/10 border-primary-container/30"
-                              : "bg-surface border-outline-variant/30"
-                          }`}>
-                            <Icon name={isMeasure ? "functions" : "calendar_month"} size={20}
-                              className={isMeasure ? "text-primary" : "text-outline"} />
+                          <div className="w-10 h-10 flex items-center justify-center border bg-surface border-outline-variant/30">
+                            <Icon name="calendar_month" size={20} className="text-outline" />
                           </div>
                           <div>
-                            <div className={`font-headline font-bold text-md ${isMeasure ? "text-primary" : "text-on-surface"}`}>
+                            <div className="font-headline font-bold text-md text-on-surface">
                               {m.businessName}
                             </div>
                             <div className="font-label text-xs uppercase tracking-widest text-outline">
@@ -1185,19 +1087,8 @@ export default function SemanticWizardMappingPage() {
                           </div>
                         </div>
                         <div className="flex items-center gap-6">
-                          <span className={`font-label text-xs uppercase tracking-widest px-2 py-1 ${
-                            isMeasure
-                              ? "bg-primary/10 text-primary"
-                              : "bg-surface-container-high"
-                          }`}>
-                            {m.entityType}
-                          </span>
                           <button type="button" onClick={() => handleEdit(m)}
-                            className={`transition-colors ${
-                              isMeasure
-                                ? "text-primary hover:text-primary-container"
-                                : "text-outline hover:text-primary opacity-0 group-hover:opacity-100"
-                            }`}>
+                            className="text-outline hover:text-primary opacity-0 group-hover:opacity-100 transition-colors">
                             <Icon name="edit" size={20} />
                           </button>
                           <button type="button" onClick={() => handleDelete(m.id)}

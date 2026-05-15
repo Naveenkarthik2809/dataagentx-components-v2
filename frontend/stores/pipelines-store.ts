@@ -43,6 +43,23 @@ const initialState: BaseStoreState<Pipeline> & { projectPipelines: Record<string
 };
 
 /**
+ * Converts a frontend Pipeline object to snake_case for the backend API.
+ */
+function mapFrontendToBackend(item: Record<string, unknown>): Record<string, unknown> {
+  const mapped: Record<string, unknown> = { ...item };
+  if ("pipelineType" in mapped) { mapped.pipeline_type = mapped.pipelineType; delete mapped.pipelineType; }
+  if ("pipelineProjectId" in mapped) { mapped.pipeline_project_id = mapped.pipelineProjectId; delete mapped.pipelineProjectId; }
+  if ("systemRuntimeId" in mapped) { mapped.system_runtime_id = mapped.systemRuntimeId; delete mapped.systemRuntimeId; }
+  if ("successRate" in mapped) { mapped.success_rate = mapped.successRate; delete mapped.successRate; }
+  if ("status" in mapped && typeof mapped.status === "string") { mapped.status = mapped.status.toLowerCase(); }
+  if ("avgDuration" in mapped) { delete mapped.avgDuration; }
+  if ("lastRunAt" in mapped) { delete mapped.lastRunAt; }
+  if ("createdAt" in mapped) { delete mapped.createdAt; }
+  if ("owner" in mapped) { delete mapped.owner; }
+  return mapped;
+}
+
+/**
  * Maps a backend PipelineResponse to the frontend Pipeline interface.
  */
 function mapBackendToFrontend(raw: Record<string, unknown>): Pipeline {
@@ -71,7 +88,7 @@ function mapBackendToFrontend(raw: Record<string, unknown>): Pipeline {
     id: String(raw.id ?? ""),
     name: String(raw.name ?? ""),
     description: String(raw.description ?? ""),
-    status: (raw.status as Pipeline["status"]) ?? "DRAFT",
+    status: (String(raw.status ?? "draft").toUpperCase() as Pipeline["status"]),
     environment: (raw.environment as Pipeline["environment"]) ?? "DEV",
     pipelineType: (raw.pipeline_type as Pipeline["pipelineType"]) ?? "orchestration",
     pipelineProjectId: raw.pipeline_project_id ? String(raw.pipeline_project_id) : undefined,
@@ -158,7 +175,7 @@ export const usePipelinesStore = create<PipelinesStore>((set, get) => ({
   create: async (item) => {
     set({ loading: true, error: null });
     try {
-      const res = await apiClient.post<unknown>("/pipelines", item);
+      const res = await apiClient.post<unknown>("/pipelines", mapFrontendToBackend(item as Record<string, unknown>));
       if (res.success && res.data) {
         const pipeline = mapBackendToFrontend(res.data as Record<string, unknown>);
         set((s) => {
@@ -181,7 +198,7 @@ export const usePipelinesStore = create<PipelinesStore>((set, get) => ({
   update: async (id, item) => {
     set({ loading: true, error: null });
     try {
-      const res = await apiClient.put<unknown>(`/pipelines/${id}`, item);
+      const res = await apiClient.put<unknown>(`/pipelines/${id}`, mapFrontendToBackend(item as Record<string, unknown>));
       if (res.success && res.data) {
         const pipeline = mapBackendToFrontend(res.data as Record<string, unknown>);
         set((s) => {

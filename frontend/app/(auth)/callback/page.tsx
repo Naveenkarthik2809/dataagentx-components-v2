@@ -79,7 +79,7 @@ function CallbackHandler() {
         state !== "/" &&
         !state.startsWith("/login") &&
         !state.startsWith("/callback");
-      window.location.href = isSafe ? state : "/overview/dashboard";
+      window.location.href = isSafe ? state : "/overview/welcome";
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Token exchange failed.",

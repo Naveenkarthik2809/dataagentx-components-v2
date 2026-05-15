@@ -1,12 +1,11 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useCallback } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
 import { Icon } from "@/components/ui/icon";
-import { GitHubIcon, GitLabIcon } from "@/components/ui/brand-icons";
 import { useWorkspaceSetupStore, type Workspace } from "@/stores/workspace-store";
 
 const workspaceSchema = z.object({
@@ -44,11 +43,7 @@ interface WorkspaceSetupFormProps {
 export function WorkspaceSetupForm({ editingWorkspace, onCancel }: WorkspaceSetupFormProps) {
   const addWorkspace = useWorkspaceSetupStore((s) => s.addWorkspace);
   const updateWorkspace = useWorkspaceSetupStore((s) => s.updateWorkspace);
-
-  const [sourceStorage, setSourceStorage] = useState<"github" | "gitlab" | null>(
-    editingWorkspace?.sourceStorage ?? null,
-  );
-  const [connecting, setConnecting] = useState<"github" | "gitlab" | null>(null);
+  const viewWorkspace = useWorkspaceSetupStore((s) => s.viewWorkspace);
 
   const {
     register,
@@ -65,18 +60,8 @@ export function WorkspaceSetupForm({ editingWorkspace, onCancel }: WorkspaceSetu
     },
   });
 
-  const handleConnect = useCallback((provider: "github" | "gitlab") => {
-    setConnecting(provider);
-    // Mock connection delay
-    setTimeout(() => {
-      setSourceStorage(provider);
-      setConnecting(null);
-    }, 1200);
-  }, []);
-
   const onSubmit = useCallback(
     async (data: FormData) => {
-      await new Promise((r) => setTimeout(r, 400));
       if (editingWorkspace) {
         updateWorkspace(editingWorkspace.id, {
           name: data.name,
@@ -84,20 +69,23 @@ export function WorkspaceSetupForm({ editingWorkspace, onCancel }: WorkspaceSetu
           description: data.description ?? "",
           region: data.region,
           timezone: data.timezone,
-        }, sourceStorage);
+        }, null);
         toast.success(`Workspace "${data.name}" updated successfully`);
       } else {
-        addWorkspace({
+        const workspace = await addWorkspace({
           name: data.name,
           slug: data.slug ?? "",
           description: data.description ?? "",
           region: data.region,
           timezone: data.timezone,
-        }, sourceStorage);
-        toast.success(`Workspace "${data.name}" setup complete`);
+        }, null);
+        if (workspace) {
+          toast.success(`Workspace "${data.name}" created successfully`);
+          viewWorkspace(workspace);
+        }
       }
     },
-    [editingWorkspace, addWorkspace, updateWorkspace, sourceStorage],
+    [editingWorkspace, addWorkspace, updateWorkspace, viewWorkspace],
   );
 
   return (
@@ -183,69 +171,35 @@ export function WorkspaceSetupForm({ editingWorkspace, onCancel }: WorkspaceSetu
           </select>
         </FieldGroup>
 
-        {/* Source Storage */}
+        {/* Source Storage — commented out until fully implemented
         <div className="flex flex-col gap-3">
           <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
             Source Storage
           </span>
           <div className="grid grid-cols-2 gap-4">
-            {/* GitHub */}
             <button
               type="button"
-              onClick={() => sourceStorage !== "github" && handleConnect("github")}
-              disabled={connecting !== null}
-              className={`flex flex-col items-center gap-3 p-6 border transition-all ${
-                sourceStorage === "github"
-                  ? "border-primary bg-primary/5 shadow-brutalist"
-                  : "border-outline-variant hover:border-primary hover:bg-surface-container-low"
-              } ${connecting === "github" ? "opacity-70" : ""}`}
+              onClick={() => handleConnect("github")}
+              className="flex flex-col items-center gap-3 p-6 border transition-all border-outline-variant hover:border-primary hover:bg-surface-container-low"
             >
-              <GitHubIcon size={36} className={sourceStorage === "github" ? "text-primary" : "text-on-surface-variant"} />
+              <GitHubIcon size={36} className="text-on-surface-variant" />
               <span className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface">
                 GitHub
               </span>
-              {connecting === "github" && (
-                <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant animate-pulse">
-                  Connecting…
-                </span>
-              )}
-              {sourceStorage === "github" && connecting !== "github" && (
-                <span className="flex items-center gap-1 font-label text-[length:var(--text-label-sm)] text-primary">
-                  <Icon name="check_circle" size={16} filled />
-                  Connected
-                </span>
-              )}
             </button>
-
-            {/* GitLab */}
             <button
               type="button"
-              onClick={() => sourceStorage !== "gitlab" && handleConnect("gitlab")}
-              disabled={connecting !== null}
-              className={`flex flex-col items-center gap-3 p-6 border transition-all ${
-                sourceStorage === "gitlab"
-                  ? "border-primary bg-primary/5 shadow-brutalist"
-                  : "border-outline-variant hover:border-primary hover:bg-surface-container-low"
-              } ${connecting === "gitlab" ? "opacity-70" : ""}`}
+              onClick={() => handleConnect("gitlab")}
+              className="flex flex-col items-center gap-3 p-6 border transition-all border-outline-variant hover:border-primary hover:bg-surface-container-low"
             >
-              <GitLabIcon size={36} className={sourceStorage === "gitlab" ? "text-[#E24329]" : "text-on-surface-variant"} />
+              <GitLabIcon size={36} className="text-on-surface-variant" />
               <span className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface">
                 GitLab
               </span>
-              {connecting === "gitlab" && (
-                <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant animate-pulse">
-                  Connecting…
-                </span>
-              )}
-              {sourceStorage === "gitlab" && connecting !== "gitlab" && (
-                <span className="flex items-center gap-1 font-label text-[length:var(--text-label-sm)] text-primary">
-                  <Icon name="check_circle" size={16} filled />
-                  Connected
-                </span>
-              )}
             </button>
           </div>
         </div>
+        */}
 
         {/* Actions */}
         <div className="flex items-center gap-3 pt-4">

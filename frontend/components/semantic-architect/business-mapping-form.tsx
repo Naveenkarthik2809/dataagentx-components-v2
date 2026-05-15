@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useSemanticArchitectStore } from "@/lib/semantic-architect/store";
 import { GovernanceTag } from "@/components/semantic-architect/governance-tag";
-import type { GovernanceTagType, MaskingPattern, EntityType } from "@/lib/semantic-architect/types";
+import type { GovernanceTagType, MaskingPattern } from "@/lib/semantic-architect/types";
 
 const GOVERNANCE_TAGS: GovernanceTagType[] = ["PII", "PHI", "Confidential", "Public", "Internal"];
 const MASKING_OPTIONS: MaskingPattern[] = ["none", "full", "partial", "hash", "redact"];
@@ -114,23 +114,6 @@ export function BusinessMappingForm() {
                 <option value="timestamp">Timestamp</option>
               </select>
             </label>
-
-            {/* Entity Type */}
-            <div className="flex flex-col gap-1">
-              <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">Entity Type</span>
-              <div className="flex gap-1">
-                {(["dimension", "measure"] as EntityType[]).map((val) => (
-                  <button
-                    key={val}
-                    type="button"
-                    onClick={() => updateMappedEntity(entity.id, { entityType: val })}
-                    className={`px-4 py-1.5 font-label text-[length:var(--text-label-sm)] capitalize transition-colors ${entity.entityType === val ? "bg-primary text-on-primary" : "bg-surface-container-low text-on-surface-variant"}`}
-                  >
-                    {val}
-                  </button>
-                ))}
-              </div>
-            </div>
 
             {/* Governance Tags */}
             <div className="flex flex-col gap-1.5">

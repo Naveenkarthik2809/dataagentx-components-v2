@@ -242,7 +242,7 @@ export const useSemanticArchitectStore = create<SemanticArchitectStore>((set, ge
         {
           id: `model-${Date.now()}`,
           name: name || "Deployed Model",
-          version: "v1.0.0",
+          version: "1.0.0",
           status: "active" as const,
           team: "Current Team",
           lastActivity: "Just now",

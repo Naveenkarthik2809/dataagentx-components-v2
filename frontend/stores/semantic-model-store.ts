@@ -463,7 +463,6 @@ export const useSemanticModelStore = create<SemanticModelStore>((set, get) => ({
           dataType: (m.data_type ?? "Decimal") as string,
           sqlExpression: (m.transform ?? "") as string,
           sourceColumn: (m.source ?? "") as string,
-          entityType: ((m.entity_type ?? "dimension") as "dimension" | "measure"),
           governanceTags: (m.governance_tags ?? []) as GovernanceTag[],
           retentionPolicy: (m.retention_policy ?? "Indefinite") as string,
           accessLevel: (m.access_level ?? "Internal") as string,

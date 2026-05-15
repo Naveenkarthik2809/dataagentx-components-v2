@@ -75,7 +75,7 @@ export default function WelcomePage() {
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder="Describe your data pipeline, agent, or workflow…"
-            className="flex-1 min-w-0 bg-transparent py-4 pl-4 pr-2 font-headline text-[length:var(--text-headline-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:outline-none"
+            className="flex-1 min-w-0 bg-transparent py-4 pl-4 pr-2 font-body text-[length:var(--text-body-lg)] text-on-surface placeholder:text-on-surface-variant/50 focus:outline-none"
           />
           <div className="flex items-center gap-2 pr-2 shrink-0">
             <button

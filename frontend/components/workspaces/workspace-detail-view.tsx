@@ -2,9 +2,14 @@
 
 import { useState, useCallback } from "react";
 import Link from "next/link";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
 import { Icon } from "@/components/ui/icon";
-import type { Workspace, WorkspaceResource } from "@/stores/workspace-store";
+import { useWorkspaceSetupStore, type Workspace, type WorkspaceResource } from "@/stores/workspace-store";
 import { IntegrationsSection } from "@/components/workspace-services/integrations-section";
+import { stripWorkspaceSuffix, displayWorkspaceName } from "@/lib/utils/workspace-name";
 
 interface WorkspaceDetailViewProps {
   workspace: Workspace;
@@ -89,6 +94,181 @@ function AvatarStack({ names, max = 3 }: { names: string[]; max?: number }) {
         </span>
       )}
     </div>
+  );
+}
+
+// ── Inline Edit Form ────────────────────────────────────────────────────────
+
+const editSchema = z.object({
+  name: z.string().min(1, "Workspace name is required").max(100, "Max 100 characters"),
+  slug: z.string().max(50, "Max 50 characters").regex(/^[a-z0-9-]*$/, "Only lowercase letters, numbers, and hyphens").optional().or(z.literal("")),
+  description: z.string().max(500, "Max 500 characters").optional().or(z.literal("")),
+  region: z.string().min(1, "Region is required"),
+  timezone: z.string().min(1, "Timezone is required"),
+});
+
+type EditFormData = z.infer<typeof editSchema>;
+
+const REGIONS = [
+  { label: "US East (N. Virginia)", value: "us-east-1" },
+  { label: "US West (Oregon)", value: "us-west-2" },
+  { label: "EU (Ireland)", value: "eu-west-1" },
+  { label: "EU (Frankfurt)", value: "eu-central-1" },
+  { label: "Asia Pacific (Tokyo)", value: "ap-northeast-1" },
+];
+
+const TIMEZONES = [
+  { label: "UTC", value: "UTC" },
+  { label: "US/Eastern", value: "America/New_York" },
+  { label: "US/Pacific", value: "America/Los_Angeles" },
+  { label: "Europe/London", value: "Europe/London" },
+  { label: "Europe/Berlin", value: "Europe/Berlin" },
+  { label: "Asia/Tokyo", value: "Asia/Tokyo" },
+];
+
+function InlineEditForm({
+  workspace,
+  onSave,
+  onCancel,
+}: {
+  workspace: Workspace;
+  onSave: (data: EditFormData) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<EditFormData>({
+    resolver: zodResolver(editSchema),
+    defaultValues: {
+      name: stripWorkspaceSuffix(workspace.name),
+      slug: workspace.slug,
+      description: workspace.description,
+      region: workspace.region,
+      timezone: workspace.timezone || "UTC",
+    },
+  });
+
+  return (
+    <form onSubmit={handleSubmit(onSave)} className="flex flex-col gap-5">
+      {/* Name */}
+      <div className="flex flex-col gap-1">
+        <label htmlFor="edit-name" className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+          Workspace Name *
+        </label>
+        <input
+          id="edit-name"
+          {...register("name")}
+          placeholder="My Workspace"
+          className="w-full bg-transparent border-b-2 border-outline py-2 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none transition-colors"
+        />
+        {errors.name && (
+          <span role="alert" className="font-label text-[length:var(--text-label-sm)] text-error">
+            {errors.name.message}
+          </span>
+        )}
+      </div>
+
+      {/* Slug */}
+      <div className="flex flex-col gap-1">
+        <label htmlFor="edit-slug" className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+          Slug
+        </label>
+        <input
+          id="edit-slug"
+          {...register("slug")}
+          placeholder="my-workspace (auto-generated if empty)"
+          className="w-full bg-transparent border-b-2 border-outline py-2 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none transition-colors"
+        />
+        {errors.slug && (
+          <span role="alert" className="font-label text-[length:var(--text-label-sm)] text-error">
+            {errors.slug.message}
+          </span>
+        )}
+      </div>
+
+      {/* Description */}
+      <div className="flex flex-col gap-1">
+        <label htmlFor="edit-description" className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+          Description
+        </label>
+        <textarea
+          id="edit-description"
+          {...register("description")}
+          rows={3}
+          placeholder="Optional workspace description…"
+          className="w-full bg-transparent border-b-2 border-outline py-2 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none transition-colors resize-none"
+        />
+        {errors.description && (
+          <span role="alert" className="font-label text-[length:var(--text-label-sm)] text-error">
+            {errors.description.message}
+          </span>
+        )}
+      </div>
+
+      {/* Region */}
+      <div className="flex flex-col gap-1">
+        <label htmlFor="edit-region" className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+          Region *
+        </label>
+        <select
+          id="edit-region"
+          {...register("region")}
+          className="w-full bg-transparent border-b-2 border-outline py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none transition-colors"
+        >
+          <option value="">Select region…</option>
+          {REGIONS.map((r) => (
+            <option key={r.value} value={r.value}>{r.label}</option>
+          ))}
+        </select>
+        {errors.region && (
+          <span role="alert" className="font-label text-[length:var(--text-label-sm)] text-error">
+            {errors.region.message}
+          </span>
+        )}
+      </div>
+
+      {/* Timezone */}
+      <div className="flex flex-col gap-1">
+        <label htmlFor="edit-timezone" className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+          Default Timezone *
+        </label>
+        <select
+          id="edit-timezone"
+          {...register("timezone")}
+          className="w-full bg-transparent border-b-2 border-outline py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none transition-colors"
+        >
+          {TIMEZONES.map((tz) => (
+            <option key={tz.value} value={tz.value}>{tz.label}</option>
+          ))}
+        </select>
+        {errors.timezone && (
+          <span role="alert" className="font-label text-[length:var(--text-label-sm)] text-error">
+            {errors.timezone.message}
+          </span>
+        )}
+      </div>
+
+      {/* Actions */}
+      <div className="flex items-center gap-3 pt-2">
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className="px-5 py-2 bg-primary text-on-primary font-label text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform disabled:opacity-50"
+        >
+          {isSubmitting ? "Saving…" : "Save"}
+        </button>
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={isSubmitting}
+          className="px-5 py-2 border border-outline text-on-surface font-label text-[length:var(--text-label-md)] uppercase tracking-widest hover:bg-surface-container-low transition-colors disabled:opacity-50"
+        >
+          Cancel
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -181,6 +361,8 @@ export function WorkspaceDetailView({ workspace, onBack }: WorkspaceDetailViewPr
   const [expanded, setExpanded] = useState<Set<SectionKey>>(
     new Set(RESOURCE_SECTIONS.map((s) => s.key)),
   );
+  const [isEditing, setIsEditing] = useState(false);
+  const update = useWorkspaceSetupStore((s) => s.update);
 
   const toggle = useCallback((key: SectionKey) => {
     setExpanded((prev) => {
@@ -190,6 +372,27 @@ export function WorkspaceDetailView({ workspace, onBack }: WorkspaceDetailViewPr
       return next;
     });
   }, []);
+
+  const handleSave = useCallback(
+    async (data: EditFormData) => {
+      await update(workspace.id, {
+        name: data.name,
+        slug: data.slug || "",
+        description: data.description || "",
+        region: data.region,
+        timezone: data.timezone,
+      });
+      // Check if the store recorded an error
+      const storeError = useWorkspaceSetupStore.getState().error;
+      if (storeError) {
+        toast.error(storeError || "Failed to update workspace");
+      } else {
+        toast.success("Workspace updated successfully");
+        setIsEditing(false);
+      }
+    },
+    [workspace.id, update],
+  );
 
   const totalResources =
     workspace.resources.pipelines.length +
@@ -210,26 +413,46 @@ export function WorkspaceDetailView({ workspace, onBack }: WorkspaceDetailViewPr
       </button>
 
       {/* Header card */}
-      <div className="bg-surface-container-lowest border border-outline-variant/30 shadow-brutalist p-6 sm:p-8 mb-8">
-        <h1 className="font-headline text-[length:var(--text-headline-lg)] text-on-surface tracking-tight leading-tight mb-2 break-words">
-          {workspace.name}
-        </h1>
-        {workspace.description && (
-          <p className="font-body text-[length:var(--text-body-md)] text-on-surface-variant mb-4 max-w-2xl">
-            {workspace.description}
-          </p>
+      <div className="bg-surface-container-lowest border border-outline-variant/30 shadow-brutalist p-6 sm:p-8 mb-8 relative">
+        {isEditing ? (
+          <InlineEditForm
+            workspace={workspace}
+            onSave={handleSave}
+            onCancel={() => setIsEditing(false)}
+          />
+        ) : (
+          <>
+            {/* Edit button top-right */}
+            <button
+              type="button"
+              onClick={() => setIsEditing(true)}
+              className="absolute top-4 right-4 p-2 text-on-surface-variant hover:text-primary hover:bg-primary/5 transition-colors"
+              aria-label="Edit workspace"
+            >
+              <Icon name="edit" size={20} />
+            </button>
+
+            <h1 className="font-headline text-[length:var(--text-headline-lg)] text-on-surface tracking-tight leading-tight mb-2 break-words pr-10">
+              {displayWorkspaceName(workspace.name)}
+            </h1>
+            {workspace.description && (
+              <p className="font-body text-[length:var(--text-body-md)] text-on-surface-variant mb-4 max-w-2xl">
+                {workspace.description}
+              </p>
+            )}
+            <div className="flex items-center gap-3 flex-wrap font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+              <span className="px-2 py-0.5 bg-surface-container-high">{workspace.region}</span>
+              <span className="px-2 py-0.5 bg-surface-container-high">{workspace.timezone}</span>
+              {workspace.sourceStorage && (
+                <span className="flex items-center gap-1 px-2 py-0.5 bg-primary/10 text-primary">
+                  <Icon name="check_circle" size={12} filled />
+                  {workspace.sourceStorage === "github" ? "GitHub" : "GitLab"}
+                </span>
+              )}
+              <span className="px-2 py-0.5 bg-surface-container-high">{totalResources} resources</span>
+            </div>
+          </>
         )}
-        <div className="flex items-center gap-3 flex-wrap font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-          <span className="px-2 py-0.5 bg-surface-container-high">{workspace.region}</span>
-          <span className="px-2 py-0.5 bg-surface-container-high">{workspace.timezone}</span>
-          {workspace.sourceStorage && (
-            <span className="flex items-center gap-1 px-2 py-0.5 bg-primary/10 text-primary">
-              <Icon name="check_circle" size={12} filled />
-              {workspace.sourceStorage === "github" ? "GitHub" : "GitLab"}
-            </span>
-          )}
-          <span className="px-2 py-0.5 bg-surface-container-high">{totalResources} resources</span>
-        </div>
       </div>
 
       {/* Resource sections — stacked list */}

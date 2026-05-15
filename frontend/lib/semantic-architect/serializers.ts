@@ -37,7 +37,6 @@ export interface SerializedMapping {
   source: string;
   target: string;
   transform: string;
-  entity_type: string;
   data_type: string;
   governance_tags: string[];
   retention_policy: string;
@@ -147,14 +146,13 @@ export function serializeMappings(mappings: MappedEntity[]): SerializedMapping[]
     source: m.sourceColumn,
     target: m.businessName,
     transform: m.sqlExpression,
-    entity_type: m.entityType,
     data_type: m.dataType,
     governance_tags: m.governanceTags ?? [],
     retention_policy: m.retentionPolicy ?? "",
     access_level: m.accessLevel ?? "",
     description: m.sqlExpression
-      ? `${m.entityType} · ${m.dataType} — ${m.sqlExpression}`
-      : `${m.entityType} · ${m.dataType}`,
+      ? `${m.dataType} — ${m.sqlExpression}`
+      : m.dataType,
   }));
 }
 

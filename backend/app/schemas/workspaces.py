@@ -29,6 +29,8 @@ class WorkspaceCreate(SchemaBase):
     name: str
     slug: str
     description: Optional[str] = None
+    region: Optional[str] = None
+    timezone: Optional[str] = None
     settings: WorkspaceSettings = WorkspaceSettings()
 
 
@@ -38,6 +40,8 @@ class WorkspaceUpdate(SchemaBase):
     name: Optional[str] = None
     slug: Optional[str] = None
     description: Optional[str] = None
+    region: Optional[str] = None
+    timezone: Optional[str] = None
     settings: Optional[WorkspaceSettings] = None
 
 

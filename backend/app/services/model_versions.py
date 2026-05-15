@@ -85,20 +85,16 @@ class ModelVersionService:
         # Build snapshot from parent model's current JSONB fields
         snapshot = self._build_snapshot(parent, data.model_type)
 
-        # Check if this is the first version for the model
-        existing_count = (
-            db.query(ModelVersion)
-            .filter(
-                ModelVersion.model_id == data.model_id,
-                ModelVersion.model_type == data.model_type,
-                ModelVersion.workspace_id == workspace_id,
-                ModelVersion.deleted_at.is_(None),
-            )
-            .count()
-        )
-        is_first_version = existing_count == 0
+        # Unset is_default on all existing versions for this model so the new
+        # version becomes the default automatically
+        db.query(ModelVersion).filter(
+            ModelVersion.model_id == data.model_id,
+            ModelVersion.model_type == data.model_type,
+            ModelVersion.workspace_id == workspace_id,
+            ModelVersion.deleted_at.is_(None),
+        ).update({"is_default": False}, synchronize_session="fetch")
 
-        # Create the version record
+        # Create the version record — always the new default
         version = ModelVersion(
             workspace_id=workspace_id,
             model_id=data.model_id,
@@ -106,7 +102,7 @@ class ModelVersionService:
             version_number=data.version_number,
             description=data.description,
             snapshot=snapshot,
-            is_default=is_first_version,
+            is_default=True,
             created_by=user_id,
             updated_by=user_id,
         )

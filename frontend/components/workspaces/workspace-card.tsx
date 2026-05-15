@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Icon } from "@/components/ui/icon";
 import type { Workspace } from "@/stores/workspace-store";
+import { displayWorkspaceName } from "@/lib/utils/workspace-name";
 
 const regionLabelMap: Record<string, string> = {
   "us-east-1": "US East",
@@ -32,7 +33,7 @@ export function WorkspaceCard({ workspace, isActive }: WorkspaceCardProps) {
         {/* Title row: name + view link on the same line */}
         <div className="flex items-start justify-between gap-2 mb-1">
           <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface tracking-tight truncate leading-snug">
-            {workspace.name}
+            {displayWorkspaceName(workspace.name)}
           </h3>
           <Link href={`/projects/${workspace.id}`} className="text-on-surface-variant hover:text-primary p-0.5 shrink-0 transition-colors" aria-label="View">
             <Icon name="open_in_new" size={14} />

@@ -10,7 +10,7 @@ import { useAuth } from "@/components/providers/auth-provider";
  */
 function resolveReturnUrl(raw: string | null): string {
   if (!raw) {
-    return "/overview/dashboard";
+    return "/overview/welcome";
   }
 
   try {
@@ -28,7 +28,7 @@ function resolveReturnUrl(raw: string | null): string {
     // Ignore malformed returnUrl values and fall back to dashboard
   }
 
-  return "/overview/dashboard";
+  return "/overview/welcome";
 }
 
 function hasAccessTokenCookie(): boolean {
