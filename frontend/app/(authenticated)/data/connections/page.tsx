@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Icon } from "@/components/ui/icon";
 import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
 import { Pagination } from "@/components/ui/pagination";
@@ -12,6 +13,7 @@ import { useConnectionWizardStore } from "@/stores/connection-wizard-store";
 import type { Source } from "@/lib/mock/generators";
 
 export default function ConnectionsPage() {
+  const searchParams = useSearchParams();
   const data = useDataSourcesStore((s) => s.data);
   const searchQuery = useDataSourcesStore((s) => s.searchQuery);
   const filters = useDataSourcesStore((s) => s.filters);
@@ -22,15 +24,42 @@ export default function ConnectionsPage() {
   const setPageSize = useDataSourcesStore((s) => s.setPageSize);
   const fetchSources = useDataSourcesStore((s) => s.fetch);
 
+  const isOpen = useConnectionWizardStore((s) => s.isOpen);
+  const editMode = useConnectionWizardStore((s) => s.editMode);
+  const editingConnectionId = useConnectionWizardStore((s) => s.editingConnectionId);
+  const openWizard = useConnectionWizardStore((s) => s.openWizard);
+  const openWizardForEdit = useConnectionWizardStore((s) => s.openWizardForEdit);
+  const closeWizard = useConnectionWizardStore((s) => s.closeWizard);
+
   // Fetch data sources from backend on mount
   useEffect(() => {
     fetchSources();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const isOpen = useConnectionWizardStore((s) => s.isOpen);
-  const openWizard = useConnectionWizardStore((s) => s.openWizard);
-  const openWizardForEdit = useConnectionWizardStore((s) => s.openWizardForEdit);
-  const closeWizard = useConnectionWizardStore((s) => s.closeWizard);
+  // Auto-open wizard when ?open={id} query param is present (e.g. from Project Navigator)
+  useEffect(() => {
+    const openId = searchParams.get("open");
+    if (openId && data.length > 0 && !isOpen) {
+      openWizardForEdit(openId);
+    }
+  }, [searchParams, data, isOpen, openWizardForEdit]);
+
+  // Sync URL with wizard state — new → /new, edit → /{id}, closed → base
+  useEffect(() => {
+    if (isOpen && editMode && editingConnectionId) {
+      window.history.pushState(null, "", `/data/connections/${editingConnectionId}`);
+    } else if (isOpen) {
+      window.history.pushState(null, "", "/data/connections/new");
+    } else {
+      window.history.replaceState(null, "", "/data/connections");
+    }
+  }, [isOpen, editMode, editingConnectionId]);
+
+  const handleOpenWizard = () => openWizard();
+
+  const handleOpenForEdit = (id: string) => openWizardForEdit(id);
+
+  const handleCloseWizard = () => closeWizard();
 
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewSource, setPreviewSource] = useState<Source | null>(null);
@@ -90,7 +119,7 @@ export default function ConnectionsPage() {
       <div className="flex justify-end mb-6">
         <button
           type="button"
-          onClick={openWizard}
+          onClick={handleOpenWizard}
           className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2.5 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
         >
           <Icon name="add" size={20} />
@@ -130,9 +159,9 @@ export default function ConnectionsPage() {
                     <StatusBadge status={source.status === "paused" ? "stopped" : source.status as StatusType} />
                     <button
                       type="button"
-                      onClick={() => openWizardForEdit(source.id)}
+                      onClick={() => handleOpenForEdit(source.id)}
                       className="p-1 text-on-surface-variant hover:text-primary hover:bg-primary/5 transition-colors border border-outline-variant/30"
-                      aria-label={`Edit ${source.name}`}
+                      aria-label={`Open ${source.name}`}
                     >
                       <Icon name="open_in_new" size={14} />
                     </button>
@@ -176,7 +205,7 @@ export default function ConnectionsPage() {
         filterKey={previewSource?.connectorType ?? ""}
       />
 
-      <ConnectionWizardPanel open={isOpen} onClose={closeWizard} />
+      <ConnectionWizardPanel open={isOpen} onClose={handleCloseWizard} />
     </div>
   );
 }

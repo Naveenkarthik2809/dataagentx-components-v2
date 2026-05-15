@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { Icon } from "@/components/ui/icon";
 import { useSemanticModelStore } from "@/stores/semantic-model-store";
+import { VersionHistoryPanel } from "@/components/models/version-history-panel";
 
 const statusColorMap: Record<string, string> = {
   active: "bg-tertiary text-on-primary",
@@ -21,7 +22,12 @@ export default function SemanticModelDetailPage() {
   const selectedItem = useSemanticModelStore((s) => s.selectedItem);
   const setSelected = useSemanticModelStore((s) => s.setSelected);
   const remove = useSemanticModelStore((s) => s.remove);
+  const fetch = useSemanticModelStore((s) => s.fetch);
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const handleRestoreComplete = useCallback(() => {
+    fetch();
+  }, [fetch]);
 
   const handleDelete = async () => {
     await remove(id);
@@ -170,51 +176,11 @@ export default function SemanticModelDetailPage() {
         </div>
 
         {/* Version History Panel */}
-        <div className="xl:col-span-4 bg-surface-container-lowest border border-outline-variant/15 shadow-brutalist">
-          <div className="p-6 border-b border-outline-variant/15 bg-surface-container-low flex justify-between items-center">
-            <h2 className="font-headline font-bold text-lg text-on-surface tracking-tight">Version History</h2>
-            <button type="button" className="text-primary font-label text-[length:var(--text-label-sm)] font-bold uppercase tracking-widest hover:text-primary/70 transition-colors">
-              View All
-            </button>
-          </div>
-          <div className="p-6 flex flex-col gap-6">
-            {model.version ? (
-              <div className="relative pl-6 border-l-2 border-primary">
-                <div className="absolute w-3 h-3 -left-[7px] top-1 bg-primary" />
-                <div className="flex justify-between items-start mb-1">
-                  <span className="font-label text-sm font-bold text-on-surface">
-                    v{model.version} (Current)
-                  </span>
-                  <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
-                    {lastActivity}
-                  </span>
-                </div>
-                <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant">
-                  {model.description || "Latest deployed version"}
-                </p>
-                {team && team !== "—" && (
-                  <div className="mt-2 flex items-center gap-2">
-                    <div className="w-5 h-5 bg-surface-container-highest flex items-center justify-center font-label text-[10px] font-bold">
-                      {team.charAt(0).toUpperCase()}
-                    </div>
-                    <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
-                      {team}
-                    </span>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant text-center py-4">
-                No version history yet
-              </p>
-            )}
-          </div>
-          <div className="p-4 border-t border-outline-variant/15">
-            <button type="button" className="w-full bg-surface text-on-surface border border-outline-variant/30 py-3 px-4 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-surface-container-low transition-colors">
-              Compare Versions
-            </button>
-          </div>
-        </div>
+        <VersionHistoryPanel
+          modelId={model.id}
+          modelType="semantic"
+          onRestoreComplete={handleRestoreComplete}
+        />
       </div>
     </div>
   );

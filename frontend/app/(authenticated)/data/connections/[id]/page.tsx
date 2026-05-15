@@ -59,8 +59,9 @@ export default function SourceDetailPage() {
     setSelected(source);
   }, [sourceId, sources, setSelected]);
 
-  const source = selectedItem;
+  const loading = useDataSourcesStore((s) => s.loading);
 
+  // All hooks must be called unconditionally before any early returns
   const syncColumns: ColumnDef<SyncRecord, unknown>[] = useMemo(
     () => [
       { accessorKey: "startedAt", header: "Started", cell: ({ getValue }) => new Date(getValue() as string).toLocaleString() },
@@ -90,30 +91,46 @@ export default function SourceDetailPage() {
     [setUrlState],
   );
 
-  if (!source) {
+  // Conditional returns after all hooks
+  if (loading && !selectedItem) {
     return (
-      <div className="p-[var(--content-padding)] flex items-center justify-center py-16 text-on-surface-variant">
-        <Icon name="hourglass_empty" size={24} className="opacity-40 mr-2" />
-        <span>Loading connection details…</span>
+      <div className="p-[var(--content-padding)] flex items-center gap-3 text-on-surface-variant">
+        <Icon name="sync" size={20} className="animate-spin" />
+        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest">Loading connection…</span>
       </div>
     );
   }
 
+  if (!selectedItem) {
+    return (
+      <div className="p-[var(--content-padding)]">
+        <p className="font-body text-on-surface-variant">Connection not found.</p>
+      </div>
+    );
+  }
+
+  const source = selectedItem;
+
   return (
     <div className="p-[var(--content-padding)]">
       <div className="flex items-center gap-3 mb-8">
-        <StatusBadge status={source.status === "paused" ? "stopped" : source.status as StatusType} />
+        <StatusBadge status={(source.status === "paused" ? "stopped" : source.status ?? "pending") as StatusType} />
         <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-          {source.connectorType ?? source.type ?? "Unknown"}
+          {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+          {(source as any).connector_type ?? source.connectorType ?? "—"}
         </span>
       </div>
 
       {/* Connection Info */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        <InfoCard label="Connector" value={source.connectorType ?? source.type ?? "Unknown"} icon="database" />
-        <InfoCard label="Records" value={source.recordCount.toLocaleString()} icon="table_rows" />
-        <InfoCard label="Transfer Rate" value={source.transferRate} icon="speed" />
-        <InfoCard label="Last Sync" value={new Date(source.lastSyncAt).toLocaleDateString()} icon="schedule" />
+        {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+        <InfoCard label="Connector" value={(source as any).connector_type ?? source.connectorType ?? "—"} icon="database" />
+        {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+        <InfoCard label="Records" value={((source as any).record_count ?? source.recordCount ?? 0).toLocaleString()} icon="table_rows" />
+        {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+        <InfoCard label="Transfer Rate" value={(source as any).transfer_rate ?? source.transferRate ?? "—"} icon="speed" />
+        {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+        <InfoCard label="Last Sync" value={source.lastSyncAt || (source as any).last_sync_at ? new Date((source as any).last_sync_at ?? source.lastSyncAt).toLocaleDateString() : "—"} icon="schedule" />
       </div>
 
       {/* Schema Browser */}

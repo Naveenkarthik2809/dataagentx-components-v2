@@ -240,6 +240,72 @@ class PostgresConnector(BaseConnector):
             if conn:
                 conn.close()
 
+    def get_record_counts(self, config: dict[str, Any]) -> dict[str, int]:
+        """Return row counts keyed by 'schema.table'.
+
+        Strategy (fastest → most accurate):
+        1. JOIN pg_class.reltuples + pg_stat_user_tables.n_live_tup — picks
+           whichever is > 0, covers post-ANALYZE and post-VACUUM states.
+        2. For any table still at 0 (freshly created, never analyzed/vacuumed),
+           run a real COUNT(*) — but cap at 50 tables to prevent timeouts.
+        """
+        conn = None
+        try:
+            conn = self._get_connection(config)
+            cursor = conn.cursor()
+
+            # Step 1: fast catalog estimates
+            cursor.execute(
+                """
+                SELECT
+                    n.nspname                                AS schema_name,
+                    c.relname                                AS table_name,
+                    GREATEST(
+                        COALESCE(s.n_live_tup, 0),
+                        CASE WHEN c.reltuples > 0
+                             THEN c.reltuples::bigint
+                             ELSE 0
+                        END
+                    )                                        AS est_count
+                FROM pg_class c
+                JOIN pg_namespace n ON n.oid = c.relnamespace
+                LEFT JOIN pg_stat_user_tables s
+                       ON s.schemaname = n.nspname
+                      AND s.relname    = c.relname
+                WHERE c.relkind = 'r'
+                  AND n.nspname NOT IN (
+                        'pg_catalog', 'information_schema',
+                        'pg_toast', 'pg_temp_1'
+                      )
+                  AND n.nspname NOT LIKE 'pg_temp_%'
+                ORDER BY n.nspname, c.relname
+                """
+            )
+            counts: dict[str, int] = {
+                f"{row[0]}.{row[1]}": int(row[2])
+                for row in cursor.fetchall()
+            }
+
+            # Step 2: real COUNT(*) only for tables the catalog thinks are empty
+            # (new tables that haven't been analyzed or vacuumed yet)
+            zero_keys = [k for k, v in counts.items() if v == 0]
+            for key in zero_keys[:50]:
+                schema, table = key.split(".", 1)
+                try:
+                    cursor.execute(
+                        f'SELECT COUNT(*) FROM "{schema}"."{table}"'
+                    )
+                    row = cursor.fetchone()
+                    if row:
+                        counts[key] = int(row[0])
+                except Exception:
+                    pass  # leave as 0 — non-blocking
+
+            return counts
+        finally:
+            if conn:
+                conn.close()
+
     def discover_schema(self, config: dict[str, Any]) -> list[dict[str, Any]]:
         # Stub: discover tables and columns
         return []

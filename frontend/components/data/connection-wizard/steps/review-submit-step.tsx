@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { Icon } from "@/components/ui/icon";
 import { ConnectorIcon } from "@/components/ui/connector-icon";
 import { useConnectionWizardStore } from "@/stores/connection-wizard-store";
+import { useConnectionIntrospectionStore } from "@/stores/connection-introspection-store";
 import { connectorAuthConfigs } from "@/lib/mock/generators/connection-wizard";
 
 // ── ReviewSubmitStep ────────────────────────────────────────────────────────
@@ -17,8 +18,9 @@ export function ReviewSubmitStep() {
   );
   const authConfig = useConnectionWizardStore((s) => s.authConfig);
   const selectedTables = useConnectionWizardStore((s) => s.selectedTables);
-  const sourceSchemas = useConnectionWizardStore((s) => s.sourceSchemas);
   const submitting = useConnectionWizardStore((s) => s.submitting);
+  // Use introspection store (populated in step 2) to resolve table names
+  const fullMetadata = useConnectionIntrospectionStore((s) => s.fullMetadata);
   const submitError = useConnectionWizardStore((s) => s.submitError);
   const connectionName = useConnectionWizardStore((s) => s.connectionName);
   const setConnectionName = useConnectionWizardStore((s) => s.setConnectionName);
@@ -36,18 +38,21 @@ export function ReviewSubmitStep() {
     return method?.name ?? selectedAuthMethod;
   }, [selectedConnector, selectedAuthMethod]);
 
-  // Resolve selected table names from sourceSchemas
+  // Resolve selected table names from introspection full metadata
   const selectedTableNames = useMemo(() => {
+    if (!fullMetadata?.schemas) return selectedTables; // fallback to raw IDs
     const names: string[] = [];
-    for (const schema of sourceSchemas) {
+    for (const schema of fullMetadata.schemas) {
       for (const table of schema.tables) {
-        if (selectedTables.includes(table.id)) {
-          names.push(`${schema.name}.${table.name}`);
+        const tableId = `${schema.schema_name}.${table.table_name}`;
+        if (selectedTables.includes(tableId)) {
+          names.push(tableId);
         }
       }
     }
-    return names;
-  }, [sourceSchemas, selectedTables]);
+    // If nothing matched (e.g. edit mode with pre-existing IDs), fall back to raw IDs
+    return names.length > 0 ? names : selectedTables;
+  }, [fullMetadata, selectedTables]);
 
   // Resolve auth config display values (mask passwords)
   const authConfigDisplay = useMemo(() => {
@@ -154,8 +159,8 @@ export function ReviewSubmitStep() {
           </div>
         </SummarySection>
 
-        {/* Source Tables */}
-        <SummarySection icon="table_chart" label="Source Tables">
+        {/* Tables */}
+        <SummarySection icon="table_chart" label="Tables">
           <div>
             <span className="font-label text-[length:var(--text-label-lg)] text-on-surface">
               {selectedTableNames.length} table

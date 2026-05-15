@@ -6,9 +6,7 @@ All responses follow the format:
     "success": true/false,
     "data": <payload | null>,
     "message": "<description>",
-    "meta": <PaginationMeta dict | null>,
-    "requestId": "<injected by middleware>",
-    "timestamp": "<injected by middleware>"
+    "meta": <PaginationMeta dict | null>
 }
 
 Usage:

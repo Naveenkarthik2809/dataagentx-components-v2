@@ -19,7 +19,8 @@ export interface SchemaTreeProps {
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
-function formatRecordCount(count: number): string {
+function formatRecordCount(count: number | null | undefined): string {
+  if (count == null) return "—";
   return count.toLocaleString();
 }
 

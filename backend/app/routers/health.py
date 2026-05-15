@@ -1,22 +1,15 @@
 from fastapi import APIRouter
-from fastapi.responses import JSONResponse
 
 from app.config.settings import settings
 from app.core.auth.keycloak import KeycloakAuthProvider
+from app.core.response import success_response, error_response
 
 router = APIRouter(tags=["health"])
 
 
 @router.get("/health/live")
 def health_live():
-    return JSONResponse(
-        content={
-            "success": True,
-            "data": {"status": "alive"},
-            "message": "Service is running",
-            "metadata": None,
-        }
-    )
+    return success_response(data={"status": "alive"}, message="Service is running")
 
 
 @router.get("/health/ready")
@@ -38,13 +31,14 @@ def health_ready():
         provider_health["auth"] = False
         all_healthy = False
 
-    status_code = 200 if all_healthy else 503
-    return JSONResponse(
-        status_code=status_code,
-        content={
-            "success": all_healthy,
-            "data": {"providers": provider_health},
-            "message": "All providers healthy" if all_healthy else "Some providers unhealthy",
-            "metadata": None,
-        },
-    )
+    if all_healthy:
+        return success_response(
+            data={"providers": provider_health},
+            message="All providers healthy",
+        )
+    else:
+        return error_response(
+            data={"providers": provider_health},
+            message="Some providers unhealthy",
+            status_code=503,
+        )

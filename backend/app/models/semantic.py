@@ -29,7 +29,7 @@ class SemanticModel(Base, BaseModel):
     __tablename__ = "semantic_models"
 
     name: Mapped[str] = mapped_column(Text, nullable=False)
-    version: Mapped[str] = mapped_column(Text, nullable=False, default="1.0")
+    version: Mapped[str] = mapped_column(Text, nullable=False, default="1.0.0")
     status: Mapped[str] = mapped_column(Text, nullable=False)
     team: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
@@ -59,7 +59,8 @@ class DomainModel(Base, BaseModel):
     name: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     industry: Mapped[str] = mapped_column(Text, nullable=False)
-    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    version: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="draft")
     icon: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     tags: Mapped[Optional[list]] = mapped_column(ARRAY(Text), default=list)
     vcs: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
@@ -73,6 +74,7 @@ class DomainModel(Base, BaseModel):
             "industry IN ('healthcare','insurance','manufacturing','retail','finance','logistics','energy','telecommunications')",
             name="ck_domain_models_industry",
         ),
+        CheckConstraint("status IN ('active', 'draft', 'deprecated')", name="ck_domain_models_status"),
         Index("idx_domain_models_workspace", "workspace_id", postgresql_where=text("deleted_at IS NULL")),
         Index("idx_domain_models_industry", "workspace_id", "industry", postgresql_where=text("deleted_at IS NULL")),
     )

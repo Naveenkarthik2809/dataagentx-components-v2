@@ -16,6 +16,7 @@ class PromptCreate(SchemaBase):
     template: Optional[str] = None
     variables: list[str] = []
     version: Optional[str] = "1.0"
+    variable_defaults: dict[str, str] = {}
 
 
 class PromptUpdate(SchemaBase):
@@ -25,6 +26,7 @@ class PromptUpdate(SchemaBase):
     template: Optional[str] = None
     variables: Optional[list[str]] = None
     version: Optional[str] = None
+    variable_defaults: Optional[dict[str, str]] = None
 
 
 class PromptResponse(SchemaBase):
@@ -36,6 +38,7 @@ class PromptResponse(SchemaBase):
     template: Optional[str] = None
     variables: list[str] = []
     version: Optional[str] = None
+    variable_defaults: dict[str, str] = {}
     created_at: datetime
     updated_at: datetime
     created_by: Optional[uuid.UUID] = None

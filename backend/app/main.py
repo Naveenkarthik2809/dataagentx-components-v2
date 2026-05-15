@@ -15,7 +15,6 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config.settings import settings
 from app.core.exceptions import register_exception_handlers
-from app.core.middleware import EnvelopeMiddleware
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +40,7 @@ from app.routers import (
     domain_models,
     github,
     health,
+    model_versions,
     node_types,
     notifications,
     operations,
@@ -90,6 +90,7 @@ ROUTER_REGISTRY = [
     {"router": ai_models.router, "prefix": "/api/v1/ai-models", "tags": ["AI Models"]},
     {"router": semantic_models.router, "prefix": "/api/v1/semantic-models", "tags": ["Semantic Models"]},
     {"router": domain_models.router, "prefix": "/api/v1/domain-models", "tags": ["Domain Models"]},
+    {"router": model_versions.router, "prefix": "/api/v1/versions", "tags": ["Model Versions"]},
     {"router": policies.router, "prefix": "/api/v1/policies", "tags": ["Policies"]},
     {"router": operations.router, "prefix": "/api/v1/operations", "tags": ["Operations"]},
     {"router": notifications.router, "prefix": "/api/v1/notifications", "tags": ["Notifications"]},
@@ -111,10 +112,7 @@ def create_app() -> FastAPI:
         openapi_url="/api/schema",
     )
 
-    # ── Envelope Middleware (adds requestId + timestamp) ──
-    app.add_middleware(EnvelopeMiddleware)
-
-    # ── CORS Middleware (must be added AFTER envelope so it runs FIRST) ──
+    # ── CORS Middleware ──
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"] if settings.cors_allow_all_origins else settings.cors_allowed_origins,

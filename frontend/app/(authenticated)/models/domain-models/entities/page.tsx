@@ -23,12 +23,28 @@ import {
 
 // ── EventEditor ──────────────────────────────────────────────────────────────
 
-function EventEditor({ event, fieldsByEntity, onSave, saving }: { event: CreationEvent; fieldsByEntity: Record<string, string[]>; onSave: () => void; saving: boolean }) {
+function EventEditor({ event, fieldsByEntity, entityNames, onSave, saving }: { event: CreationEvent; fieldsByEntity: Record<string, string[]>; entityNames: string[]; onSave: () => void; saving: boolean }) {
   const updateEvent = useModelCreationStore((s) => s.updateEvent);
   const addTrigger = useModelCreationStore((s) => s.addTriggerToEvent);
   const updateTrigger = useModelCreationStore((s) => s.updateTrigger);
   const removeTrigger = useModelCreationStore((s) => s.removeTrigger);
-  const entityNames = useModelCreationStore((s) => s.selectedTableNames);
+
+  // Auto-resolve entity for trigger rows that were saved before entity was stored,
+  // or restored from edit mode without entity. Runs whenever fieldsByEntity is populated.
+  useEffect(() => {
+    if (Object.keys(fieldsByEntity).length === 0) return;
+    event.triggers.forEach((row) => {
+      if (row.entity || !row.field) return;
+      // Find the first entity whose columns include this field
+      const matchedEntity = Object.entries(fieldsByEntity).find(
+        ([, cols]) => cols.includes(row.field),
+      );
+      if (matchedEntity) {
+        updateTrigger(event.id, row.id, "entity", matchedEntity[0]);
+      }
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fieldsByEntity]);
 
   const actions = useModelCreationStore((s) => s.actions);
   const addAction = useModelCreationStore((s) => s.addAction);
@@ -102,7 +118,7 @@ function EventEditor({ event, fieldsByEntity, onSave, saving }: { event: Creatio
         </div>
       </div>
 
-      <div className="flex items-center justify-center border-t border-b border-outline-variant/15 px-4">
+      <div className="flex items-center justify-end border-t border-b border-outline-variant/15 px-4">
         {(
           [
             { key: "visual" as const, label: "Visual Editor", icon: "tune" },
@@ -168,6 +184,9 @@ function EventEditor({ event, fieldsByEntity, onSave, saving }: { event: Creatio
                           className="w-full bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary py-1.5 px-2 font-body text-on-surface text-sm outline-none"
                         >
                           <option value="">Entity…</option>
+                          {row.entity && !entityNames.includes(row.entity) && (
+                            <option key={row.entity} value={row.entity}>{row.entity}</option>
+                          )}
                           {entityNames.map((name) => (
                             <option key={name} value={name}>{name}</option>
                           ))}
@@ -178,6 +197,9 @@ function EventEditor({ event, fieldsByEntity, onSave, saving }: { event: Creatio
                           className="w-full bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary py-1.5 px-2 font-body text-on-surface text-sm outline-none"
                         >
                           <option value="">Field…</option>
+                          {row.field && !(fieldsByEntity[row.entity] ?? []).includes(row.field) && (
+                            <option key={row.field} value={row.field}>{row.field}</option>
+                          )}
                           {(fieldsByEntity[row.entity] ?? []).map((f) => (
                             <option key={f} value={f}>{f}</option>
                           ))}
@@ -455,11 +477,26 @@ export default function EntitiesPage() {
   const modelName = isWizardMode ? storeModelName : "New Domain Model";
 
   const creationActive = useModelCreationStore((s) => s.active);
+  const creationMode = useModelCreationStore((s) => s.mode);
   useEffect(() => {
     if (isNewModel && !creationActive) {
       creationStore.startCreation();
     }
   }, [isNewModel, creationActive, creationStore]);
+
+  // In edit mode, load full semantic model metadata for all linked models
+  // so fieldsByEntity is populated without requiring re-selection.
+  const { loadModelForEdit: loadSemanticForEdit } = useSemanticModelStore.getState
+    ? { loadModelForEdit: useSemanticModelStore.getState().loadModelForEdit }
+    : { loadModelForEdit: null };
+  useEffect(() => {
+    if (!isEditModel || creationMode !== "edit") return;
+    const semanticIds = semanticModels.map((m) => m.id);
+    semanticIds.forEach((smId) => {
+      useSemanticModelStore.getState().loadModelForEdit(smId);
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEditModel, creationMode]);
 
   const activeModel = allModels[0] ?? null;
 
@@ -583,14 +620,40 @@ export default function EntitiesPage() {
     [events, selectedEventId],
   );
 
-  // Build fieldsByEntity map from real table data (table name → column names)
+  // Build fieldsByEntity map from real table data (table name → column names).
+  // In edit mode before a semantic model is re-selected, fall back to columns
+  // from the semantic model store (loaded via `fetch()` in loadForEdit).
+  const semanticModelTables_store = useSemanticModelStore((s) => s.modelTables);
   const fieldsByEntity = useMemo(() => {
     const map: Record<string, string[]> = {};
+    // Primary: from the currently-selected semantic model's tables (wizard)
     for (const table of semanticModelTables) {
       map[table.name] = table.columnNames;
     }
+    // Fallback in edit mode: columns from any loaded semantic model store tables
+    if (Object.keys(map).length === 0) {
+      for (const tables of Object.values(semanticModelTables_store)) {
+        for (const table of tables) {
+          if (!map[table.name]) {
+            map[table.name] = table.columns ?? [];
+          }
+        }
+      }
+    }
     return map;
-  }, [semanticModelTables]);
+  }, [semanticModelTables, semanticModelTables_store]);
+
+  // Entity names for trigger condition dropdowns:
+  // prefer semantic model tables (loaded when model is selected), fall back to
+  // the table names that were persisted when the model was created/loaded for edit.
+  const storeTableNames = useModelCreationStore((s) => s.selectedTableNames);
+  const derivedEntityNames = useMemo(
+    () =>
+      semanticModelTables.length > 0
+        ? semanticModelTables.map((t) => t.name)
+        : storeTableNames,
+    [semanticModelTables, storeTableNames],
+  );
 
   // Deploy state
   const mode = useModelCreationStore((s) => s.mode);
@@ -637,6 +700,36 @@ export default function EntitiesPage() {
       toast.error(result.message, { duration: 4000 });
       return;
     }
+
+    // Create a version record after successful deploy
+    const currentModelId = useModelCreationStore.getState().backendId;
+    if (currentModelId) {
+      const state = useModelCreationStore.getState();
+      const snapshot = {
+        entities: state.selectedTableNames.map((name) => ({ name })),
+        events: state.events.map((e) => ({
+          id: e.id,
+          name: e.name,
+          classification: e.classification,
+          description: e.description,
+          triggers: e.triggers,
+        })),
+        rules: [],
+      };
+
+      try {
+        await apiClient.post("/versions", {
+          model_id: currentModelId,
+          model_type: "domain",
+          version_number: version.trim(),
+          description: isEdit ? `Saved version ${version.trim()}` : `Deployed version ${version.trim()}`,
+          snapshot,
+        });
+      } catch {
+        // Version creation is non-blocking — deploy already succeeded
+      }
+    }
+
     setShowVersionPanel(false);
     toast.success(isEdit ? `Model saved as ${version}!` : `Model deployed as ${version}!`);
     router.push("/models/domain-models");
@@ -978,7 +1071,7 @@ export default function EntitiesPage() {
         <section className="flex-1 overflow-y-auto bg-[#FAFAFC]">
           <div className="w-full p-4 md:p-6 flex flex-col gap-6">
             {selectedEvent ? (
-              <EventEditor event={selectedEvent} fieldsByEntity={fieldsByEntity} onSave={handleSaveDraft} saving={creationStore.saving} />
+              <EventEditor event={selectedEvent} fieldsByEntity={fieldsByEntity} entityNames={derivedEntityNames} onSave={handleSaveDraft} saving={creationStore.saving} />
             ) : selectedSemanticModel ? (
               <>
                 <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-4">

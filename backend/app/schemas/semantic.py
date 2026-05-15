@@ -31,7 +31,7 @@ class SemanticModelCreate(SchemaBase):
     """Schema for creating a semantic model."""
 
     name: str
-    version: str = "1.0"
+    version: str = "1.0.0"
     status: str = "draft"
     team: Optional[str] = None
     description: Optional[str] = None
@@ -108,7 +108,8 @@ class DomainModelCreate(SchemaBase):
     name: str
     description: Optional[str] = None
     industry: str
-    version: int = 1
+    version: Optional[str] = None
+    status: str = "draft"
     icon: Optional[str] = None
     tags: Optional[list[str]] = None
     vcs: Optional[VcsInfo] = None
@@ -124,7 +125,8 @@ class DomainModelUpdate(SchemaBase):
     name: Optional[str] = None
     description: Optional[str] = None
     industry: Optional[str] = None
-    version: Optional[int] = None
+    version: Optional[str] = None
+    status: Optional[str] = None
     icon: Optional[str] = None
     tags: Optional[list[str]] = None
     vcs: Optional[VcsInfo] = None
@@ -142,7 +144,8 @@ class DomainModelResponse(SchemaBase):
     name: str
     description: Optional[str] = None
     industry: str
-    version: int
+    version: Optional[str] = None
+    status: str
     icon: Optional[str] = None
     tags: Optional[list[str]] = None
     vcs: Optional[VcsInfo] = None

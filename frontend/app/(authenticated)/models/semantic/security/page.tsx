@@ -14,12 +14,10 @@ const emptyRlsForm = { name: "", entity: "", condition: "", roles: "" };
 export default function SemanticWizardSecurityPage() {
   const wizardModelId = useSemanticModelStore((s) => s.wizardModelId);
   const wizardActive = useSemanticModelStore((s) => s.wizardActive);
-  const wizardModelName = useSemanticModelStore((s) => s.wizardModelName);
   const wizardStepSaving = useSemanticModelStore((s) => s.wizardStepSaving);
   const wizardStepSaveError = useSemanticModelStore((s) => s.wizardStepSaveError);
   const id = wizardModelId ?? "";
 
-  const data = useSemanticModelStore((s) => s.data);
   const setSelected = useSemanticModelStore((s) => s.setSelected);
   const selectedItem = useSemanticModelStore((s) => s.selectedItem);
   const ensureWizardModel = useSemanticModelStore((s) => s.ensureWizardModel);
@@ -28,10 +26,12 @@ export default function SemanticWizardSecurityPage() {
   const addRls = useSemanticModelStore((s) => s.addRls);
   const updateRls = useSemanticModelStore((s) => s.updateRls);
   const removeRls = useSemanticModelStore((s) => s.removeRls);
+
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [rlsForm, setRlsForm] = useState(emptyRlsForm);
-  const [editingRlsId, setEditingRlsId] = useState<string | null>(null);
-  const [showRlsForm, setShowRlsForm] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"visual" | "sql" | "ai">("visual");
+  const [search, setSearch] = useState("");
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -45,25 +45,32 @@ export default function SemanticWizardSecurityPage() {
   const rlsRules: RlsRule[] = modelRls[id] ?? [];
   const tables = modelTables[id] ?? [];
   const entityNames = tables.map((t) => t.name);
+  const filtered = rlsRules.filter((r) =>
+    r.name.toLowerCase().includes(search.toLowerCase()),
+  );
 
-  /* ── RLS handlers ── */
-  const resetRlsForm = useCallback(() => {
+  const resetForm = useCallback(() => {
     setRlsForm(emptyRlsForm);
-    setEditingRlsId(null);
-    setShowRlsForm(false);
+    setSelectedId(null);
+    setEditorOpen(false);
     setFormErrors({});
   }, []);
 
-  const handleEditRls = useCallback((rule: RlsRule) => {
-    setEditingRlsId(rule.id);
+  const handleSelect = useCallback((rule: RlsRule) => {
+    setSelectedId(rule.id);
+    setEditorOpen(true);
     setRlsForm({ name: rule.name, entity: rule.entity, condition: rule.condition, roles: rule.roles });
-    setShowRlsForm(true);
   }, []);
 
-  const handleSaveRls = useCallback(() => {
-    const ruleToValidate: RlsRule = { id: editingRlsId ?? `sm-rls-${Date.now()}`, ...rlsForm };
+  const handleAdd = useCallback(() => {
+    resetForm();
+    setEditorOpen(true);
+  }, [resetForm]);
+
+  const handleSave = useCallback(() => {
+    const ruleToValidate: RlsRule = { id: selectedId ?? `sm-rls-${Date.now()}`, ...rlsForm };
     const existingNames = rlsRules
-      .filter((r) => r.id !== editingRlsId)
+      .filter((r) => r.id !== selectedId)
       .map((r) => r.name);
     const result = validateRlsRule(ruleToValidate, existingNames);
     if (!result.valid) {
@@ -71,22 +78,21 @@ export default function SemanticWizardSecurityPage() {
       return;
     }
     setFormErrors({});
-    if (editingRlsId) {
-      updateRls(id, editingRlsId, { ...rlsForm });
+    if (selectedId) {
+      updateRls(id, selectedId, { ...rlsForm });
     } else {
       addRls(id, ruleToValidate);
     }
-    resetRlsForm();
-  }, [id, editingRlsId, rlsForm, rlsRules, addRls, updateRls, resetRlsForm]);
+    resetForm();
+  }, [id, selectedId, rlsForm, rlsRules, addRls, updateRls, resetForm]);
 
-  const handleDeleteRls = useCallback(
+  const handleDelete = useCallback(
     (ruleId: string) => {
       removeRls(id, ruleId);
-      if (editingRlsId === ruleId) resetRlsForm();
+      if (selectedId === ruleId) resetForm();
     },
-    [id, editingRlsId, removeRls, resetRlsForm],
+    [id, selectedId, removeRls, resetForm],
   );
-
 
   if (!model) return <div className="p-8 text-on-surface-variant">Loading...</div>;
 
@@ -111,30 +117,84 @@ export default function SemanticWizardSecurityPage() {
         </div>
       )}
 
-      {/* Saving overlay */}
-      {wizardStepSaving && (
-        <div className="px-8 py-2 bg-primary/5 border-b border-primary/20 flex items-center gap-2">
-          <Icon name="sync" size={16} className="text-primary animate-spin shrink-0" />
-          <p className="font-label text-sm text-primary">Saving security configuration…</p>
-        </div>
-      )}
+      <div className="flex-1 flex overflow-hidden relative">
+        {/* Saving overlay */}
+        {wizardStepSaving && (
+          <div className="absolute inset-0 bg-surface/50 z-20 flex items-center justify-center">
+            <div className="flex items-center gap-2 px-4 py-2 bg-surface-container-lowest border border-outline-variant/30 shadow-brutalist">
+              <Icon name="sync" size={16} className="text-primary animate-spin" />
+              <span className="font-label text-xs uppercase tracking-widest text-on-surface">Saving security…</span>
+            </div>
+          </div>
+        )}
 
-      <div className="flex-1 flex overflow-hidden">
+        {/* ── Left Sidebar ── */}
         <aside className="w-64 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
           <div className="px-4 pt-2 pb-3 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
-            <h2 className="font-headline text-base font-bold mb-3 text-on-surface">Security</h2>
+            <h2 className="font-headline text-base font-bold mb-3 text-on-surface">RLS Rules</h2>
             <button
               type="button"
-              onClick={() => { resetRlsForm(); setShowRlsForm(true); }}
+              onClick={handleAdd}
               className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-xs uppercase tracking-wider"
             >
               <Icon name="add" size={16} /> Add RLS Rule
             </button>
           </div>
+          <div className="p-4">
+            <div className="relative mb-4">
+              <Icon name="search" size={16} className="absolute left-2 top-1/2 -translate-y-1/2 text-on-surface-variant" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Filter rules..."
+                className="w-full bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm pl-8 pr-2 py-2 outline-none transition-colors"
+              />
+            </div>
+            <div className="flex flex-col gap-2 max-h-[calc(100vh-340px)] overflow-y-auto">
+              {filtered.map((rule) => (
+                <div
+                  key={rule.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => handleSelect(rule)}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") handleSelect(rule); }}
+                  className={`w-full text-left p-3 transition-colors group cursor-pointer ${
+                    selectedId === rule.id
+                      ? "border-l-4 border-primary bg-surface-container-high"
+                      : "border border-outline-variant/15 border-l-4 border-l-transparent hover:bg-surface-container-low"
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-label font-bold text-sm text-on-surface block truncate flex-1">{rule.name}</span>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); handleDelete(rule.id); }}
+                      className="opacity-0 group-hover:opacity-100 p-0.5 text-on-surface-variant hover:text-error transition-all"
+                    >
+                      <Icon name="delete" size={14} />
+                    </button>
+                  </div>
+                  <span className="font-label text-xs uppercase tracking-widest text-on-surface-variant">
+                    {rule.entity}{rule.roles ? ` · ${rule.roles}` : ""}
+                  </span>
+                </div>
+              ))}
+              {filtered.length === 0 && (
+                <div className="p-6 text-center">
+                  <Icon name="shield" size={32} className="text-on-surface-variant/40 mb-2 mx-auto" />
+                  <p className="font-body text-xs text-on-surface-variant">
+                    {search ? "No matching rules" : "No RLS rules defined"}
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
         </aside>
 
+        {/* ── Main Content ── */}
         <div className="flex-1 overflow-y-auto">
-          {!showRlsForm ? (
+          {!editorOpen ? (
             <div className="flex items-center justify-center h-full">
               <div className="text-center max-w-sm px-6">
                 <div className="w-16 h-16 bg-surface-container-low border border-outline-variant/15 flex items-center justify-center mx-auto mb-5">
@@ -157,7 +217,7 @@ export default function SemanticWizardSecurityPage() {
                 )}
                 <button
                   type="button"
-                  onClick={() => { resetRlsForm(); setShowRlsForm(true); }}
+                  onClick={handleAdd}
                   className="px-6 py-3 bg-primary text-on-primary font-label text-sm uppercase tracking-wider shadow-[3px_3px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-0.5 hover:translate-y-0.5 transition-all"
                 >
                   + Add RLS Rule
@@ -165,195 +225,137 @@ export default function SemanticWizardSecurityPage() {
               </div>
             </div>
           ) : (
-          <div className="p-[5px] w-full flex flex-col gap-3">
-            {/* RLS Editor Card */}
-            <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
+            <div className="p-[5px] w-full flex flex-col gap-3">
+              {/* RLS Editor Card */}
+              <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
 
-              {/* Tab bar — top right */}
-              <div className="flex items-center border-b border-outline-variant/15 px-4">
-                <div className="flex items-center gap-2 flex-1 py-3">
-                  <Icon name="filter_alt" size={18} className="text-primary" />
-                  <h3 className="font-label text-sm uppercase tracking-widest font-bold text-on-surface">Row-Level Security</h3>
+                {/* Tab bar */}
+                <div className="flex items-center border-b border-outline-variant/15 px-4">
+                  <div className="flex items-center gap-2 flex-1 py-3">
+                    <Icon name="filter_alt" size={18} className="text-primary" />
+                    <h3 className="font-label text-sm uppercase tracking-widest font-bold text-on-surface">
+                      {selectedId ? "Edit RLS Rule" : "New RLS Rule"}
+                    </h3>
+                  </div>
+                  {([
+                    { key: "visual" as const, label: "Visual Picker", icon: "tune" },
+                    { key: "sql" as const, label: "SQL Editor", icon: "code" },
+                    { key: "ai" as const, label: "AI Assistant", icon: "auto_awesome" },
+                  ]).map((tab) => (
+                    <button key={tab.key} type="button" onClick={() => setActiveTab(tab.key)}
+                      className={`flex items-center gap-1.5 px-4 py-3 font-label text-[10px] uppercase tracking-widest border-b-2 -mb-px transition-colors ${
+                        activeTab === tab.key ? "border-primary text-primary" : "border-transparent text-on-surface-variant hover:text-on-surface"
+                      }`}>
+                      <Icon name={tab.icon} size={14} /> {tab.label}
+                    </button>
+                  ))}
                 </div>
-                {([
-                  { key: "visual" as const, label: "Visual Picker", icon: "tune" },
-                  { key: "sql" as const, label: "SQL Editor", icon: "code" },
-                  { key: "ai" as const, label: "AI Assistant", icon: "auto_awesome" },
-                ]).map((tab) => (
-                  <button key={tab.key} type="button" onClick={() => setActiveTab(tab.key)}
-                    className={`flex items-center gap-1.5 px-4 py-3 font-label text-[10px] uppercase tracking-widest border-b-2 -mb-px transition-colors ${
-                      activeTab === tab.key ? "border-primary text-primary" : "border-transparent text-on-surface-variant hover:text-on-surface"
-                    }`}>
-                    <Icon name={tab.icon} size={14} /> {tab.label}
+
+                {/* Rule name row — always visible */}
+                <div className="flex items-center gap-4 px-6 pt-5 pb-4 border-b border-outline-variant/15">
+                  <div className="w-10 h-10 flex items-center justify-center bg-primary/10 text-primary shrink-0">
+                    <Icon name="filter_alt" size={22} />
+                  </div>
+                  <div className="flex-1">
+                    <input
+                      type="text"
+                      value={rlsForm.name}
+                      onChange={(e) => { setRlsForm((p) => ({ ...p, name: e.target.value })); setFormErrors((prev) => { const { name, ...rest } = prev; return rest; }); }}
+                      placeholder="Rule Name"
+                      className={`bg-transparent border-0 border-b-2 ${formErrors.name ? "border-error" : "border-outline focus:border-primary"} text-on-surface font-headline text-2xl font-bold p-1 outline-none transition-colors w-full`}
+                    />
+                    {formErrors.name && <p className="font-body text-xs text-error mt-1">{formErrors.name}</p>}
+                  </div>
+                  {rlsForm.entity && (
+                    <span className="bg-surface-container-high px-2 py-1 font-label text-[10px] uppercase tracking-widest text-on-surface-variant shrink-0">{rlsForm.entity}</span>
+                  )}
+                </div>
+
+                {/* Visual tab */}
+                {activeTab === "visual" && (
+                  <div className="px-6 py-5">
+                    <div className="flex items-start gap-4 bg-surface p-3 mb-4">
+                      <div className="flex-1">
+                        <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Entity</label>
+                        <select value={rlsForm.entity}
+                          onChange={(e) => { setRlsForm((p) => ({ ...p, entity: e.target.value })); setFormErrors((prev) => { const { entity, ...rest } = prev; return rest; }); }}
+                          className={`w-full appearance-none bg-surface-container-low border-b-2 ${formErrors.entity ? "border-error" : "border-outline focus:border-primary"} text-on-surface font-body text-sm p-2 outline-none transition-colors`}>
+                          <option value="">Select entity...</option>
+                          {entityNames.map((e) => <option key={e} value={e}>{e}</option>)}
+                        </select>
+                        {formErrors.entity && <p className="font-body text-xs text-error mt-1">{formErrors.entity}</p>}
+                      </div>
+                      <div className="flex-1">
+                        <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Roles (comma-separated)</label>
+                        <input type="text" value={rlsForm.roles}
+                          onChange={(e) => { setRlsForm((p) => ({ ...p, roles: e.target.value })); setFormErrors((prev) => { const { roles, ...rest } = prev; return rest; }); }}
+                          className={`w-full appearance-none bg-surface-container-low border-b-2 ${formErrors.roles ? "border-error" : "border-outline focus:border-primary"} text-on-surface font-body text-sm p-2 outline-none transition-colors`}
+                          placeholder="e.g. Analyst, Viewer" />
+                        {formErrors.roles && <p className="font-body text-xs text-error mt-1">{formErrors.roles}</p>}
+                      </div>
+                    </div>
+                    <div>
+                      <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">SQL Condition</label>
+                      <textarea value={rlsForm.condition}
+                        onChange={(e) => { setRlsForm((p) => ({ ...p, condition: e.target.value })); setFormErrors((prev) => { const { condition, ...rest } = prev; return rest; }); }}
+                        className={`w-full bg-surface-container-low font-mono text-sm p-3 border-b-2 ${formErrors.condition ? "border-error" : "border-outline focus:border-primary"} text-on-surface outline-none transition-colors min-h-[80px] resize-none`}
+                        placeholder="e.g. region = CURRENT_USER_REGION()" />
+                      {formErrors.condition && <p className="font-body text-xs text-error mt-1">{formErrors.condition}</p>}
+                    </div>
+                  </div>
+                )}
+
+                {/* SQL tab */}
+                {activeTab === "sql" && (
+                  <div className="relative">
+                    <div className="flex">
+                      <div className="bg-[#252526] text-[#858585] text-right select-none py-4 px-3 font-mono text-sm leading-6 shrink-0">
+                        {[1,2,3,4,5,6,7,8,9,10].map((n) => <div key={n}>{n}</div>)}
+                      </div>
+                      <textarea value={rlsForm.condition}
+                        onChange={(e) => { setRlsForm((p) => ({ ...p, condition: e.target.value })); setFormErrors((prev) => { const { condition, ...rest } = prev; return rest; }); }}
+                        placeholder={"-- e.g.\nregion = CURRENT_USER_REGION()\n-- OR\nuser_id = SESSION_USER_ID()"}
+                        className={`flex-1 bg-[#1E1E1E] text-[#cdd6f4] font-mono text-sm p-4 outline-none min-h-[380px] border-0 resize-none leading-6 ${formErrors.condition ? "ring-1 ring-error" : ""}`}
+                        spellCheck={false} />
+                    </div>
+                    {formErrors.condition && <p className="font-body text-xs text-error px-4 py-1 bg-error/5">{formErrors.condition}</p>}
+                  </div>
+                )}
+
+                {/* AI tab */}
+                {activeTab === "ai" && (
+                  <div className="p-6">
+                    <div className="bg-surface-container-low border border-outline-variant/15 p-6 flex flex-col gap-4">
+                      <div className="flex items-center gap-2">
+                        <Icon name="auto_awesome" size={18} className="text-primary" />
+                        <h4 className="font-label text-sm uppercase tracking-widest text-on-surface">AI Assistant</h4>
+                      </div>
+                      <p className="font-body text-sm text-on-surface-variant">Describe the security rule in plain English and let AI generate the SQL condition.</p>
+                      <textarea placeholder="e.g. Only show rows where the region matches the current user's region..."
+                        className="w-full bg-surface-container-lowest border-b-2 border-outline focus:border-primary font-body text-sm p-3 outline-none min-h-[120px] resize-none transition-colors" />
+                      <button type="button" className="self-start flex items-center gap-2 px-4 py-2 bg-primary text-on-primary font-label text-xs uppercase tracking-wider">
+                        <Icon name="auto_awesome" size={14} /> Generate
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Bottom actions */}
+                <div className="flex justify-end gap-4 px-6 py-4 border-t border-outline-variant/15">
+                  <button type="button" onClick={resetForm}
+                    className="px-6 py-2 border border-outline-variant bg-transparent text-on-surface font-label text-sm uppercase tracking-wider hover:bg-surface-container-low transition-colors">
+                    Cancel
                   </button>
-                ))}
-              </div>
-
-              <div className="p-4 flex flex-col gap-3">
-                {showRlsForm && (
-                  <div className="border border-outline-variant/15">
-                    <div className="px-4 py-2 bg-surface-container-low border-b border-outline-variant/15">
-                      <span className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
-                        {editingRlsId ? "Edit RLS Rule" : "New RLS Rule"}
-                      </span>
-                    </div>
-
-                    {/* Visual tab content */}
-                    {activeTab === "visual" && (
-                      <div className="p-4">
-                        <div className="grid grid-cols-2 gap-3 mb-3">
-                          <div>
-                            <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Rule Name</label>
-                            <input type="text" value={rlsForm.name}
-                              onChange={(e) => setRlsForm((p) => ({ ...p, name: e.target.value }))}
-                              className={`w-full appearance-none bg-surface-container-lowest border-b-2 ${formErrors.name ? "border-error" : "border-outline"} focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors`}
-                              placeholder="e.g. Region Filter" />
-                            {formErrors.name && (
-                              <p className="text-error font-body text-xs mt-1">{formErrors.name}</p>
-                            )}
-                          </div>
-                          <div>
-                            <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Entity</label>
-                            <select value={rlsForm.entity}
-                              onChange={(e) => setRlsForm((p) => ({ ...p, entity: e.target.value }))}
-                              className={`w-full appearance-none bg-surface-container-lowest border-b-2 ${formErrors.entity ? "border-error" : "border-outline"} focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors`}>
-                              <option value="">Select entity...</option>
-                              {entityNames.map((e) => <option key={e} value={e}>{e}</option>)}
-                            </select>
-                            {formErrors.entity && (
-                              <p className="text-error font-body text-xs mt-1">{formErrors.entity}</p>
-                            )}
-                          </div>
-                        </div>
-                        <div className="mb-3">
-                          <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">SQL Condition</label>
-                          <textarea value={rlsForm.condition}
-                            onChange={(e) => setRlsForm((p) => ({ ...p, condition: e.target.value }))}
-                            className={`w-full bg-surface-container-lowest font-mono text-sm p-2 border-b-2 ${formErrors.condition ? "border-error" : "border-outline"} focus:border-primary text-on-surface outline-none transition-colors min-h-[60px]`}
-                            placeholder="e.g. region = CURRENT_USER_REGION()" />
-                          {formErrors.condition && (
-                            <p className="text-error font-body text-xs mt-1">{formErrors.condition}</p>
-                          )}
-                        </div>
-                        <div className="mb-4">
-                          <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Roles (comma-separated)</label>
-                          <input type="text" value={rlsForm.roles}
-                            onChange={(e) => setRlsForm((p) => ({ ...p, roles: e.target.value }))}
-                            className={`w-full appearance-none bg-surface-container-lowest border-b-2 ${formErrors.roles ? "border-error" : "border-outline"} focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors`}
-                            placeholder="e.g. Analyst, Viewer" />
-                          {formErrors.roles && (
-                            <p className="text-error font-body text-xs mt-1">{formErrors.roles}</p>
-                          )}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* SQL tab: full-size condition editor */}
-                    {activeTab === "sql" && (
-                      <div className="p-4">
-                        <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-2">SQL Condition</label>
-                        <div className="flex">
-                          <div className="bg-[#252526] text-[#858585] text-right select-none py-3 px-3 font-mono text-sm leading-6 shrink-0">
-                            {[1,2,3,4,5,6,7,8].map((n) => <div key={n}>{n}</div>)}
-                          </div>
-                          <textarea value={rlsForm.condition}
-                            onChange={(e) => setRlsForm((p) => ({ ...p, condition: e.target.value }))}
-                            placeholder={"-- e.g.\nregion = CURRENT_USER_REGION()\n-- OR\nuser_id = SESSION_USER_ID()"}
-                            className="flex-1 bg-[#1E1E1E] text-[#cdd6f4] font-mono text-sm p-3 outline-none min-h-[200px] border-0 resize-none leading-6"
-                            spellCheck={false} />
-                        </div>
-                      </div>
-                    )}
-
-                    {/* AI tab */}
-                    {activeTab === "ai" && (
-                      <div className="p-4">
-                        <div className="flex flex-col gap-4">
-                          <div className="flex items-center gap-2">
-                            <Icon name="auto_awesome" size={16} className="text-primary" />
-                            <span className="font-label text-sm uppercase tracking-widest text-on-surface">AI Assistant</span>
-                          </div>
-                          <p className="font-body text-sm text-on-surface-variant">Describe the security rule in plain English and let AI generate the SQL condition.</p>
-                          <textarea placeholder="e.g. Only show rows where the region matches the current user's region..."
-                            className="w-full bg-surface-container-lowest border-b-2 border-outline focus:border-primary font-body text-sm p-3 outline-none min-h-[100px] resize-none transition-colors" />
-                          <button type="button" className="self-start flex items-center gap-2 px-4 py-2 bg-primary text-on-primary font-label text-xs uppercase tracking-wider">
-                            <Icon name="auto_awesome" size={14} /> Generate
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="flex gap-2 px-4 pb-4">
-                      <button type="button" onClick={handleSaveRls} className="bg-primary text-on-primary font-label text-sm uppercase tracking-widest font-bold px-5 py-2 shadow-[2px_2px_0px_0px_rgba(196,197,216,0.3)]">
-                        {editingRlsId ? "Update" : "Save"} Rule
-                      </button>
-                      <button type="button" onClick={resetRlsForm} className="border border-outline-variant/15 text-on-surface font-label text-sm uppercase tracking-widest px-4 py-2 hover:bg-surface-container-low transition-colors">
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* RLS rule cards */}
-                {rlsRules.map((rule) => (
-                  <div key={rule.id} className="p-4 border border-outline-variant/15 bg-surface-container-lowest hover:border-outline-variant/40 transition-colors">
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center gap-3">
-                        <span className="bg-surface-container-high px-2 py-0.5 font-label text-[10px] uppercase tracking-widest font-bold text-on-surface">
-                          {rule.name}
-                        </span>
-                        <span className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
-                          Applied to: {rule.entity}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <button type="button" onClick={() => handleEditRls(rule)} className="text-on-surface-variant hover:text-primary p-1 transition-colors">
-                          <Icon name="edit" size={16} />
-                        </button>
-                        <button type="button" onClick={() => handleDeleteRls(rule.id)} className="text-on-surface-variant hover:text-error p-1 transition-colors">
-                          <Icon name="delete" size={16} />
-                        </button>
-                      </div>
-                    </div>
-                    <div className="bg-surface-container-low border-l-2 border-primary p-3 mb-2">
-                      <code className="font-mono text-xs text-on-surface">{rule.condition}</code>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <Icon name="group" size={14} className="text-on-surface-variant" />
-                      <span className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
-                        {rule.roles}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-                {rlsRules.length === 0 && !showRlsForm && (
-                  <div className="border-2 border-dashed border-outline-variant/30 p-8 text-center">
-                    <Icon name="filter_alt" size={32} className="text-on-surface-variant/40 mb-2 mx-auto" />
-                    <p className="font-body text-xs text-on-surface-variant">No RLS rules defined</p>
-                  </div>
-                )}
+                  <button type="button" onClick={handleSave}
+                    className="px-8 py-2 bg-primary text-on-primary font-label text-sm uppercase tracking-wider shadow-[4px_4px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-1 hover:translate-y-1 active:translate-x-1 active:translate-y-1 transition-all">
+                    {selectedId ? "Update Rule" : "Save Rule"}
+                  </button>
+                </div>
               </div>
             </div>
-
-            <div className="flex justify-end gap-4 pt-6 border-t border-outline-variant/15">
-              <button
-                type="button"
-                className="px-6 py-2 border border-outline-variant bg-transparent text-on-surface font-label text-sm uppercase tracking-wider hover:bg-surface-container-low transition-colors"
-              >
-                Discard Changes
-              </button>
-              <button
-                type="button"
-                className="px-8 py-2 bg-primary text-on-primary font-label text-sm uppercase tracking-wider shadow-[4px_4px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-1 hover:translate-y-1 active:translate-x-1 active:translate-y-1 transition-all"
-              >
-                Save &amp; Apply
-              </button>
-            </div>
-          </div>
           )}
         </div>
       </div>
     </div>
-    
   );
 }

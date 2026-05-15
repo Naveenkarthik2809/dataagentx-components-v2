@@ -194,6 +194,24 @@ async def get_full_metadata(
         return error_response(message=str(e), status_code=400)
 
 
+@router.post("/record-counts")
+async def get_record_counts(
+    body: IntrospectionRequest,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    """Return approximate row counts for all tables using native fast queries."""
+    try:
+        connector = build_connector(body.connector_type)
+    except ValueError as e:
+        return error_response(message=str(e), status_code=400)
+
+    try:
+        result = connector.get_record_counts(body.config)
+        return success_response(data=result)
+    except Exception as e:
+        return error_response(message=str(e), status_code=400)
+
+
 @router.post("/full-metadata/table")
 async def get_full_metadata_table(
     body: TableIntrospectionRequest,

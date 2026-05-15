@@ -17,7 +17,6 @@ and proxy requests to the GitHub API using those credentials.
 🔑 SECURITY: GitHub credentials are resolved from workspace service config (never exposed)
 """
 
-from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -25,6 +24,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.response import success_response
 from app.core.workspace import WorkspaceContext, get_workspace_context
 from app.models.workspace_service_configs import WorkspaceServiceConfig
 
@@ -90,18 +90,17 @@ def resolve_github_config(
 async def list_repositories(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
-) -> dict[str, Any]:
+):
     """List repositories accessible by the workspace's GitHub integration.
 
     Placeholder implementation — actual GitHub API integration will be added later.
     """
     config = resolve_github_config(db, ctx.workspace_id)
-    return {
+    return success_response(data={
         "repositories": [],
         "total_count": 0,
-        "message": "Placeholder: GitHub repository listing not yet implemented.",
         "service_config_id": str(config.id),
-    }
+    }, message="Placeholder: GitHub repository listing not yet implemented.")
 
 
 @router.get("/repos/{owner}/{repo}/branches")
@@ -110,20 +109,19 @@ async def list_branches(
     repo: str,
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
-) -> dict[str, Any]:
+):
     """List branches for a repository.
 
     Placeholder implementation — actual GitHub API integration will be added later.
     """
     config = resolve_github_config(db, ctx.workspace_id)
-    return {
+    return success_response(data={
         "owner": owner,
         "repo": repo,
         "branches": [],
         "default_branch": "main",
-        "message": "Placeholder: GitHub branch listing not yet implemented.",
         "service_config_id": str(config.id),
-    }
+    }, message="Placeholder: GitHub branch listing not yet implemented.")
 
 
 @router.get("/repos/{owner}/{repo}/tree/{branch}")
@@ -133,21 +131,20 @@ async def get_file_tree(
     branch: str,
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
-) -> dict[str, Any]:
+):
     """Get the file tree for a branch.
 
     Placeholder implementation — actual GitHub API integration will be added later.
     """
     config = resolve_github_config(db, ctx.workspace_id)
-    return {
+    return success_response(data={
         "owner": owner,
         "repo": repo,
         "branch": branch,
         "tree": [],
         "truncated": False,
-        "message": "Placeholder: GitHub file tree not yet implemented.",
         "service_config_id": str(config.id),
-    }
+    }, message="Placeholder: GitHub file tree not yet implemented.")
 
 
 @router.get("/repos/{owner}/{repo}/contents/{path:path}")
@@ -158,13 +155,13 @@ async def get_file_content(
     branch: str = "main",
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
-) -> dict[str, Any]:
+):
     """Get file content from a repository.
 
     Placeholder implementation — actual GitHub API integration will be added later.
     """
     config = resolve_github_config(db, ctx.workspace_id)
-    return {
+    return success_response(data={
         "owner": owner,
         "repo": repo,
         "path": path,
@@ -172,9 +169,8 @@ async def get_file_content(
         "content": None,
         "encoding": "base64",
         "size": 0,
-        "message": "Placeholder: GitHub file content retrieval not yet implemented.",
         "service_config_id": str(config.id),
-    }
+    }, message="Placeholder: GitHub file content retrieval not yet implemented.")
 
 
 @router.post("/repos/{owner}/{repo}/commits")
@@ -184,13 +180,13 @@ async def create_commit(
     body: CreateCommitRequest,
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
-) -> dict[str, Any]:
+):
     """Create a commit with file changes.
 
     Placeholder implementation — actual GitHub API integration will be added later.
     """
     config = resolve_github_config(db, ctx.workspace_id)
-    return {
+    return success_response(data={
         "owner": owner,
         "repo": repo,
         "branch": body.branch,
@@ -198,9 +194,8 @@ async def create_commit(
         "commit_message": body.message,
         "files_changed": len(body.files),
         "status": "not_implemented",
-        "message": "Placeholder: GitHub commit creation not yet implemented.",
         "service_config_id": str(config.id),
-    }
+    }, message="Placeholder: GitHub commit creation not yet implemented.")
 
 
 @router.post("/repos/{owner}/{repo}/push")
@@ -210,17 +205,16 @@ async def push_to_remote(
     body: PushRequest,
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
-) -> dict[str, Any]:
+):
     """Push commits to remote.
 
     Placeholder implementation — actual GitHub API integration will be added later.
     """
     config = resolve_github_config(db, ctx.workspace_id)
-    return {
+    return success_response(data={
         "owner": owner,
         "repo": repo,
         "branch": body.branch,
         "status": "not_implemented",
-        "message": "Placeholder: GitHub push not yet implemented.",
         "service_config_id": str(config.id),
-    }
+    }, message="Placeholder: GitHub push not yet implemented.")

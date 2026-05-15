@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.response import success_response
 from app.core.workspace import WorkspaceContext, get_workspace_context
 
 router = APIRouter()
@@ -182,7 +183,7 @@ class QueryResponse(BaseModel):
 # ─── Endpoints ────────────────────────────────────────────────────────────────
 
 
-@router.get("/schemas", response_model=SchemaTreeResponse)
+@router.get("/schemas")
 async def list_schemas(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
@@ -199,14 +200,14 @@ async def list_schemas(
     connection_info = _resolve_snowflake_connection(db, ctx.workspace_id)
 
     # Placeholder: actual implementation will query Snowflake INFORMATION_SCHEMA
-    return SchemaTreeResponse(
+    return success_response(data=SchemaTreeResponse(
         databases=[],
         execution_mode=connection_info["mode"],
         message=f"Schema discovery placeholder. {connection_info['message']}",
-    )
+    ).model_dump(mode="json"))
 
 
-@router.get("/schemas/{database}/{schema}/{table}", response_model=ColumnListResponse)
+@router.get("/schemas/{database}/{schema}/{table}")
 async def get_table_columns(
     database: str,
     schema: str,
@@ -225,16 +226,16 @@ async def get_table_columns(
     connection_info = _resolve_snowflake_connection(db, ctx.workspace_id)
 
     # Placeholder: actual implementation will query Snowflake INFORMATION_SCHEMA.COLUMNS
-    return ColumnListResponse(
+    return success_response(data=ColumnListResponse(
         database=database,
         schema=schema,
         table=table,
         columns=[],
         execution_mode=connection_info["mode"],
-    )
+    ).model_dump(mode="json", by_alias=True))
 
 
-@router.get("/schemas/{database}/{schema}/{table}/preview", response_model=TablePreviewResponse)
+@router.get("/schemas/{database}/{schema}/{table}/preview")
 async def preview_table_data(
     database: str,
     schema: str,
@@ -254,7 +255,7 @@ async def preview_table_data(
     connection_info = _resolve_snowflake_connection(db, ctx.workspace_id)
 
     # Placeholder: actual implementation will execute SELECT * ... LIMIT N
-    return TablePreviewResponse(
+    return success_response(data=TablePreviewResponse(
         database=database,
         schema=schema,
         table=table,
@@ -262,10 +263,10 @@ async def preview_table_data(
         rows=[],
         row_count=0,
         execution_mode=connection_info["mode"],
-    )
+    ).model_dump(mode="json", by_alias=True))
 
 
-@router.post("/query", response_model=QueryResponse)
+@router.post("/query")
 async def execute_query(
     body: QueryRequest,
     ctx: WorkspaceContext = Depends(get_workspace_context),
@@ -282,10 +283,10 @@ async def execute_query(
     connection_info = _resolve_snowflake_connection(db, ctx.workspace_id)
 
     # Placeholder: actual implementation will execute the SQL query via Snowflake connector
-    return QueryResponse(
+    return success_response(data=QueryResponse(
         columns=[],
         rows=[],
         row_count=0,
         execution_mode=connection_info["mode"],
         message=f"Query execution placeholder. {connection_info['message']}",
-    )
+    ).model_dump(mode="json"))

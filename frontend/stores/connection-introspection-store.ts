@@ -49,6 +49,8 @@ export interface FullMetadataResult {
   schemas: SchemaWithTables[];
 }
 
+export type RecordCounts = Record<string, number>; // "schema.table" -> count
+
 // ── State ───────────────────────────────────────────────────────────────────
 
 export interface ConnectionIntrospectionState {
@@ -76,6 +78,10 @@ export interface ConnectionIntrospectionState {
   fullMetadata: FullMetadataResult | null;
   fullMetadataLoading: boolean;
   fullMetadataError: string | null;
+
+  // Record counts
+  recordCounts: RecordCounts;
+  recordCountsLoading: boolean;
 }
 
 // ── Actions ─────────────────────────────────────────────────────────────────
@@ -87,6 +93,7 @@ export interface ConnectionIntrospectionActions {
   fetchTableMetadata: (connectorType: string, config: Record<string, unknown>, schemaName: string, tableName: string) => Promise<void>;
   fetchFullMetadata: (connectorType: string, config: Record<string, unknown>) => Promise<void>;
   fetchFullMetadataForTable: (connectorType: string, config: Record<string, unknown>, schemaName: string, tableName: string) => Promise<void>;
+  fetchRecordCounts: (connectorType: string, config: Record<string, unknown>) => Promise<void>;
   reset: () => void;
 }
 
@@ -112,6 +119,9 @@ const initialState: ConnectionIntrospectionState = {
   fullMetadata: null,
   fullMetadataLoading: false,
   fullMetadataError: null,
+
+  recordCounts: {},
+  recordCountsLoading: false,
 };
 
 // ── Store ───────────────────────────────────────────────────────────────────
@@ -220,6 +230,23 @@ export const useConnectionIntrospectionStore = create<
       }
     } catch (e) {
       set({ metadataError: (e as Error).message, metadataLoading: false });
+    }
+  },
+
+  fetchRecordCounts: async (connectorType, config) => {
+    set({ recordCountsLoading: true });
+    try {
+      const res = await apiClient.post<RecordCounts>(
+        "/data-sources/record-counts",
+        { connector_type: connectorType, config }
+      );
+      if (res.success) {
+        set({ recordCounts: res.data ?? {}, recordCountsLoading: false });
+      } else {
+        set({ recordCountsLoading: false });
+      }
+    } catch {
+      set({ recordCountsLoading: false });
     }
   },
 
