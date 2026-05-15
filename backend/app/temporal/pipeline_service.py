@@ -113,18 +113,9 @@ class TemporalPipelineService:
         nodes = active_draft.get("nodes", [])
         connections = active_draft.get("connections", [])
 
-        # Find source nodes and their components
-        source_nodes = []
-        sql_nodes = []
-        for node in nodes:
-            node_type = node.get("type", "")
-            base_type = node.get("base_type", "")
-            if node_type in ("source", "source-table") or base_type.startswith("source-table"):
-                source_nodes.append(node)
-            elif node_type != "start":
-                sql_nodes.append(node)
+        print(f"[EXEC DEBUG] Pipeline {str(pipeline_id)[:8]}: drafts count={len(pipeline.drafts or [])}, nodes={len(nodes)}, node_types={[(n.get('id','?')[:8], n.get('type','?')) for n in nodes]}")
 
-        # Fetch components
+        # Fetch ALL components for this pipeline (source of truth for execution)
         all_node_ids = [n["id"] for n in nodes if n.get("type") != "start"]
         components = (
             db.query(PipelineComponent)
@@ -132,11 +123,50 @@ class TemporalPipelineService:
                 PipelineComponent.pipeline_id == pipeline_id,
                 PipelineComponent.workspace_id == workspace_id,
                 PipelineComponent.deleted_at.is_(None),
-                PipelineComponent.node_id.in_(all_node_ids),
             )
             .all()
         )
         component_map = {comp.node_id: comp for comp in components}
+
+        print(f"[EXEC DEBUG] Pipeline {str(pipeline_id)[:8]}: components={len(components)}, comp_node_ids={[c.node_id for c in components]}")
+
+        # Find source nodes: a node is a source if its component has connection_id
+        # This is more reliable than checking draft node type (which may be stale)
+        source_nodes = []
+        sql_nodes = []
+
+        # First: check components directly (most reliable)
+        source_node_ids = set()
+        for comp in components:
+            if comp.config and (comp.config.get("connection_id") or comp.config.get("connectionId")):
+                source_node_ids.add(comp.node_id)
+
+        for node in nodes:
+            node_type = node.get("type", "")
+            if node_type == "start":
+                continue
+            node_id = node.get("id", "")
+            if node_id in source_node_ids:
+                source_nodes.append(node)
+            elif node_type in ("source", "source-table") or node.get("base_type", "").startswith("source-table"):
+                source_nodes.append(node)
+                source_node_ids.add(node_id)
+            else:
+                # Check draft node config as fallback
+                node_config = node.get("config", {})
+                if node_config.get("connectionId") or node_config.get("connection_id") or node_config.get("connector"):
+                    source_nodes.append(node)
+                    source_node_ids.add(node_id)
+                else:
+                    sql_nodes.append(node)
+
+        # If draft has no nodes but components exist, create synthetic nodes from components
+        if not source_nodes and source_node_ids:
+            for comp in components:
+                if comp.node_id in source_node_ids:
+                    source_nodes.append({"id": comp.node_id, "type": "source-table", "config": comp.config or {}})
+
+        print(f"[EXEC DEBUG] Pipeline {str(pipeline_id)[:8]}: FINAL source_nodes={len(source_nodes)}, sql_nodes={len(sql_nodes)}, source_ids={list(source_node_ids)}")
 
         # ─── 4. Build workflow params ─────────────────────────────────────
         # Resolve source connections for source nodes

@@ -613,10 +613,17 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
 
       // Auto-generate component records for source-table nodes from canvas config
       const componentsStore = usePipelineComponentsStore.getState();
+
+      // Collect all pipeline IDs to process (tabs + current pipeline)
+      const pipelineIdsToProcess = new Set<string>();
       for (const tab of tabs) {
-        const canvasKey = tab.pipelineId || tab.id;
-        const canvasState = updatedCanvasMap[canvasKey];
-        if (!canvasState || !tab.pipelineId) continue;
+        if (tab.pipelineId) pipelineIdsToProcess.add(tab.pipelineId);
+      }
+      if (currentPipelineId) pipelineIdsToProcess.add(currentPipelineId);
+
+      for (const pipelineId of pipelineIdsToProcess) {
+        const canvasState = updatedCanvasMap[pipelineId];
+        if (!canvasState) continue;
 
         for (const node of canvasState.nodes) {
           if (node.type === "start") continue;
@@ -670,7 +677,7 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
                 config: sourceConfig,
                 nodeTimeoutMs: null,
               },
-              tab.pipelineId,
+              pipelineId,
             );
           } else if (!isSourceNode) {
             // For non-source nodes, generate SQL code if not already set
@@ -687,7 +694,7 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
                     config: node.config as Record<string, unknown>,
                     nodeTimeoutMs: null,
                   },
-                  tab.pipelineId,
+                  pipelineId,
                 );
               } catch {
                 // Code generation failed — skip
@@ -699,10 +706,17 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
 
       // Save all components — force sync for the current pipeline
       const componentsStoreForSync = usePipelineComponentsStore.getState();
+      const allPipelineIds = new Set<string>();
       for (const tab of tabs) {
-        if (tab.pipelineId && componentsStoreForSync.componentsMap[tab.pipelineId]) {
+        if (tab.pipelineId) allPipelineIds.add(tab.pipelineId);
+      }
+      // Also include the current pipeline (may not be in tabs)
+      if (currentPipelineId) allPipelineIds.add(currentPipelineId);
+
+      for (const pipelineId of allPipelineIds) {
+        if (componentsStoreForSync.componentsMap[pipelineId]) {
           savePromises.push(
-            componentsStoreForSync.syncToBackend(tab.pipelineId),
+            componentsStoreForSync.syncToBackend(pipelineId),
           );
         }
       }

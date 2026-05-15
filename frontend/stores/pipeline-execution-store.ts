@@ -247,6 +247,58 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
       // the backend has the latest node config (target table, mappings, etc.)
       await usePipelineBuilderStore.getState().saveAllProgress();
 
+      // Force sync components for this specific pipeline
+      const { usePipelineComponentsStore } = await import("@/stores/pipeline-components-store");
+      const compStore = usePipelineComponentsStore.getState();
+
+      // If components store is empty for this pipeline, build from current canvas nodes
+      if (!compStore.componentsMap[id] || Object.keys(compStore.componentsMap[id]).length === 0) {
+        const { useWorkspaceStore } = await import("@/lib/pipeline-workspace/workspace-store");
+        const ws = useWorkspaceStore.getState();
+        for (const node of ws.nodes) {
+          if (node.type === "start") continue;
+          const cfg = node.config as Record<string, unknown>;
+          const connectionId = cfg.connectionId || cfg.connection_id;
+          if (connectionId) {
+            // Source node — build component config
+            const targetDb = (cfg.targetDatabase as string) ?? "";
+            const targetSch = (cfg.targetSchema as string) ?? "";
+            const targetTbl = (cfg.targetTable as string) ?? "";
+            const targetFqn = targetDb && targetSch && targetTbl
+              ? `${targetDb}.${targetSch}.${targetTbl}` : targetTbl;
+            let tableName = (cfg.table as string) ?? "";
+            let schemaName = (cfg.schema as string) ?? "public";
+            if (!tableName) {
+              const selected = (cfg.selectedTables as string[]) ?? [];
+              if (selected.length > 0) {
+                const parts = selected[0].split(".");
+                if (parts.length === 2) { schemaName = parts[0]; tableName = parts[1]; }
+                else { tableName = selected[0]; }
+              }
+            }
+            compStore.setComponent(node.id, {
+              code: null, language: "sql", nodeTimeoutMs: null,
+              config: {
+                connection_id: connectionId,
+                schema_name: schemaName,
+                table_name: tableName,
+                target_table: targetFqn,
+                batch_size: 250000,
+                file_format: "parquet",
+                max_retries: 3,
+                column_mappings: cfg.columnMappings ?? [],
+              },
+            }, id);
+          }
+        }
+      }
+
+      // Now sync to backend
+      const updatedCompStore = usePipelineComponentsStore.getState();
+      if (updatedCompStore.componentsMap[id] && Object.keys(updatedCompStore.componentsMap[id]).length > 0) {
+        await updatedCompStore.syncToBackend(id);
+      }
+
       const res = await apiClient.post<ExecuteResponse>(
         `/pipelines/${id}/execute`,
         { dry_run: options.dry_run ?? false },
