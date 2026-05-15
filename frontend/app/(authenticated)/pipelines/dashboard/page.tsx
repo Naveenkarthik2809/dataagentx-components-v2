@@ -97,7 +97,7 @@ export default function PipelinesDashboardPage() {
     const { currentPipelineId } = usePipelineBuilderStore.getState();
 
     if (currentPipelineId) {
-      router.push("/pipelines/builder?mode=canvas");
+      router.push(`/pipelines/builder?id=${currentPipelineId}`);
     } else {
       // No pipelines in this project — go to onboarding to create one
       router.push(`/pipelines/builder?mode=onboarding&projectId=${project.id}`);

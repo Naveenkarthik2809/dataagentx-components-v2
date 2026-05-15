@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceSetupStore } from "@/stores/workspace-store";
+import { displayWorkspaceName } from "@/lib/utils/workspace-name";
 
 interface WorkspaceSwitcherProps {
   className?: string;
@@ -44,7 +45,7 @@ export function WorkspaceSwitcher({ className = "" }: WorkspaceSwitcherProps) {
         aria-expanded={open}
       >
         <span className="truncate max-w-[180px]">
-          {displayedWorkspace.name}
+          {displayWorkspaceName(displayedWorkspace.name)}
         </span>
         <Icon
           name={open ? "expand_less" : "expand_more"}
@@ -72,7 +73,7 @@ export function WorkspaceSwitcher({ className = "" }: WorkspaceSwitcherProps) {
                   }`}
                 >
                   <Icon name="workspaces" size={18} className="shrink-0" />
-                  <span className="truncate flex-1 text-left">{ws.name}</span>
+                  <span className="truncate flex-1 text-left">{displayWorkspaceName(ws.name)}</span>
                   {isSelected && (
                     <Icon name="check" size={16} className="text-primary shrink-0" />
                   )}

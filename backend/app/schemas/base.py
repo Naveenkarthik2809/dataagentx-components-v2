@@ -310,7 +310,6 @@ class SemanticMapping(BaseModel):
     target: Optional[str] = None          # business name
     transform: Optional[str] = None       # SQL expression
     # Step 2 attribute metadata
-    entity_type: Optional[str] = None     # "dimension" | "measure"
     data_type: Optional[str] = None       # e.g. "string", "integer"
     governance_tags: list[str] = []       # ["PII", "PHI", "Sensitive", "General"]
     retention_policy: Optional[str] = None

@@ -239,7 +239,10 @@ export function ConnectionWizardPanel({ open, onClose }: ConnectionWizardPanelPr
           <button
             ref={closeBtnRef}
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              onClose();
+              useConnectionWizardStore.getState().resetWizard();
+            }}
             className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/5 transition-colors border border-outline-variant/30"
             aria-label="Close wizard"
           >

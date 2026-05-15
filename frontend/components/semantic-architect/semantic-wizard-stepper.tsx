@@ -42,7 +42,7 @@ export function SemanticWizardStepper({ currentStep }: SemanticWizardStepperProp
   const isFirst = currentStep === 1;
 
   const [showVersionPanel, setShowVersionPanel] = useState(false);
-  const [version, setVersion] = useState("V1.0.0");
+  const [version, setVersion] = useState("1.0.0");
   const panelRef = useRef<HTMLDivElement>(null);
   const versionInputRef = useRef<HTMLInputElement>(null);
 
@@ -226,7 +226,7 @@ export function SemanticWizardStepper({ currentStep }: SemanticWizardStepperProp
                       value={version}
                       onChange={(e) => setVersion(e.target.value)}
                       onKeyDown={(e) => { if (e.key === "Enter") handleConfirmDeploy(); if (e.key === "Escape") setShowVersionPanel(false); }}
-                      placeholder="e.g. V1.0.0"
+                      placeholder="e.g. 1.0.0"
                       className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary text-on-surface font-mono text-sm px-2 py-1.5 outline-none transition-colors"
                     />
                   </div>

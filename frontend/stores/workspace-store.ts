@@ -7,6 +7,7 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { toast } from "sonner";
 import { apiClient } from "@/lib/api/client";
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -71,7 +72,7 @@ interface WorkspaceActions {
   // Legacy actions (preserved for backward compatibility)
   fetchWorkspaces: () => Promise<void>;
   provisionWorkspace: (userName: string) => Promise<Workspace | null>;
-  addWorkspace: (data: WorkspaceFormData, sourceStorage: "github" | "gitlab" | null) => Workspace;
+  addWorkspace: (data: WorkspaceFormData, sourceStorage: "github" | "gitlab" | null) => Promise<Workspace | null>;
   updateWorkspace: (id: string, data: WorkspaceFormData, sourceStorage: "github" | "gitlab" | null) => void;
   removeWorkspace: (id: string) => void;
   startEdit: (workspace: Workspace) => void;
@@ -100,8 +101,8 @@ function mapApiWorkspace(raw: Record<string, unknown>): Workspace {
     name: String(raw.name ?? ""),
     slug: String(raw.slug ?? ""),
     description: String(raw.description ?? ""),
-    region: "",
-    timezone: "",
+    region: String(raw.region ?? ""),
+    timezone: String(raw.timezone ?? ""),
     sourceStorage: null,
     resources: EMPTY_RESOURCES,
     createdAt: String(raw.created_at ?? raw.createdAt ?? ""),
@@ -269,26 +270,37 @@ export const useWorkspaceSetupStore = create<WorkspaceState & WorkspaceActions>(
         return null;
       },
 
-      addWorkspace: (data, sourceStorage) => {
-        const now = new Date().toISOString();
-        const ws: Workspace = {
-          id: crypto.randomUUID(),
-          name: data.name,
-          slug: data.slug || data.name.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, ""),
-          description: data.description,
-          region: data.region,
-          timezone: data.timezone,
-          sourceStorage,
-          resources: { ...EMPTY_RESOURCES },
-          createdAt: now,
-          updatedAt: now,
-        };
-        set((s) => ({
-          workspaces: [...s.workspaces, ws],
-          setupComplete: true,
-          showSetupForm: false,
-        }));
-        return ws;
+      addWorkspace: async (data, sourceStorage) => {
+        set({ loading: true, error: null });
+        try {
+          const res = await apiClient.post<Record<string, unknown>>("/workspaces", {
+            name: data.name,
+            slug: data.slug || data.name.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, ""),
+            description: data.description || null,
+            region: data.region || null,
+            timezone: data.timezone || null,
+          });
+          if (res.success && res.data) {
+            const workspace = mapApiWorkspace(res.data);
+            set((s) => ({
+              workspaces: [...s.workspaces, workspace],
+              activeWorkspaceId: workspace.id,
+              setupComplete: true,
+              showSetupForm: false,
+              loading: false,
+            }));
+            return workspace;
+          } else {
+            set({ error: res.message, loading: false });
+            toast.error(res.message || "Failed to create workspace");
+            return null;
+          }
+        } catch (e) {
+          const msg = (e as Error).message;
+          set({ error: msg, loading: false });
+          toast.error(msg);
+          return null;
+        }
       },
 
       updateWorkspace: (id, data, sourceStorage) => {

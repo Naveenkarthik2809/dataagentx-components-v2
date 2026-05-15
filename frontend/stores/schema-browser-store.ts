@@ -4,7 +4,10 @@
  */
 
 import { create } from "zustand";
+import { persist, createJSONStorage } from "zustand/middleware";
 import type { SchemaTreeNode, SchemaColumn } from "@/lib/pipeline-workspace/types";
+
+const STORAGE_KEY = "dataagentx-schema-browser-v1";
 
 // ── Interfaces ──────────────────────────────────────────────────────────────
 
@@ -67,7 +70,9 @@ function isDuplicateName(tablesFolder: SchemaTreeNode, name: string): boolean {
 
 // ── Store ───────────────────────────────────────────────────────────────────
 
-export const useSchemaBrowserStore = create<SchemaBrowserState & SchemaBrowserActions>((set, get) => ({
+export const useSchemaBrowserStore = create<SchemaBrowserState & SchemaBrowserActions>()(
+  persist(
+    (set, get) => ({
   // State
   schemaTree: [],
   expandedNodes: new Set<string>(),
@@ -201,4 +206,20 @@ export const useSchemaBrowserStore = create<SchemaBrowserState & SchemaBrowserAc
       creationStep: "name",
     });
   },
-}));
+    }),
+    {
+      name: STORAGE_KEY,
+      partialize: (state) => ({
+        expandedNodes: Array.from(state.expandedNodes),
+        searchQuery: state.searchQuery,
+      }),
+      merge: (persisted, current) => ({
+        ...current,
+        ...(persisted as Partial<SchemaBrowserState>),
+        expandedNodes: new Set(
+          (persisted as { expandedNodes?: string[] })?.expandedNodes ?? []
+        ),
+      }),
+    }
+  )
+);

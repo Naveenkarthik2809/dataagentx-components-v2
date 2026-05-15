@@ -79,6 +79,7 @@ export function SourceTargetPicker() {
   const dataSourcesLoading = useDataSourcesStore((s) => s.loading);
   const dataSourcesError = useDataSourcesStore((s) => s.error);
   const fetchDataSources = useDataSourcesStore((s) => s.fetch);
+  const fetchIfStale = useDataSourcesStore((s) => s.fetchIfStale);
 
   // Connectors Store
   const connectors = useConnectorsStore((s) => s.data);
@@ -105,11 +106,9 @@ export function SourceTargetPicker() {
   const wizardConnectionName = useConnectionWizardStore((s) => s.connectionName);
   const wizardCanProceed = wizardCanProceedFn();
 
-  // Fetch data sources on mount when store data is empty
+  // Fetch data sources on mount (uses stale-cache with API fallback)
   useEffect(() => {
-    if (dataSources.length === 0 && !dataSourcesLoading && !dataSourcesError) {
-      fetchDataSources();
-    }
+    fetchIfStale();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fetch connectors on mount if not yet initialized

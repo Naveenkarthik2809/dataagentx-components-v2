@@ -36,6 +36,8 @@ def _workspace_to_dict(w: Workspace) -> dict:
         "name": w.name,
         "slug": w.slug,
         "description": w.description,
+        "region": w.region,
+        "timezone": w.timezone,
         "owner_id": str(w.owner_id) if w.owner_id else None,
         "created_at": w.created_at.isoformat() if w.created_at else None,
         "updated_at": w.updated_at.isoformat() if w.updated_at else None,

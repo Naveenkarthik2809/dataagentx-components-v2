@@ -29,6 +29,7 @@ export default function SemanticTablesPage() {
   const wizardSchemaTables = useSemanticModelStore((s) => s.wizardSchemaTables);
   const wizardSelectedSchema = useSemanticModelStore((s) => s.wizardSelectedSchema);
   const wizardFetchingSchemas = useSemanticModelStore((s) => s.wizardFetchingSchemas);
+  const wizardRevalidatingSchemas = useSemanticModelStore((s) => s.wizardRevalidatingSchemas);
   const wizardFetchError = useSemanticModelStore((s) => s.wizardFetchError);
   const wizardStepSaveError = useSemanticModelStore((s) => s.wizardStepSaveError);
 
@@ -255,9 +256,17 @@ export default function SemanticTablesPage() {
                       Select tables to include in the semantic model
                     </p>
                   </div>
-                  <span className="px-3 py-1.5 bg-primary/10 font-label text-[length:var(--text-label-sm)] text-primary font-bold">
-                    {wizardTableIds.size} selected
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {wizardRevalidatingSchemas && (
+                      <div className="flex items-center gap-1.5 px-2 py-1 bg-surface-container-low border border-outline-variant/30 text-on-surface-variant">
+                        <Icon name="sync" size={12} className="animate-spin text-primary" />
+                        <span className="font-label text-[10px] uppercase tracking-widest">Refreshing</span>
+                      </div>
+                    )}
+                    <span className="px-3 py-1.5 bg-primary/10 font-label text-[length:var(--text-label-sm)] text-primary font-bold">
+                      {wizardTableIds.size} selected
+                    </span>
+                  </div>
                 </div>
 
                 {/* Schema tabs */}

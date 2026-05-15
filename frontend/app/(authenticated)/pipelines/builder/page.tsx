@@ -7,6 +7,7 @@ import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import { useAgentChatStore, llmModels } from "@/stores/agent-chat-store";
 import { useSidebarCollapseStore } from "@/stores/sidebar-collapse-store";
+import { useSchemaDiscoveryStore } from "@/stores/schema-discovery-store";
 import { WorkspaceTopBar } from "@/components/pipeline-workspace/workspace-topbar";
 import { PipelineTabBar } from "@/components/pipeline-workspace/pipeline-tab-bar";
 import { AddNodeSidebar } from "@/components/pipeline-workspace/add-node-sidebar";
@@ -43,23 +44,25 @@ export default function PipelineBuilderPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
+  const openPipeline = usePipelineBuilderStore((s) => s.openPipeline);
   const setCollapsed = useSidebarCollapseStore((s) => s.setCollapsed);
 
+  const idParam = searchParams.get("id");
   const mode = searchParams.get("mode");
 
-  // Determine effective mode: explicit query param takes priority
-  // If mode=canvas is set explicitly (e.g., from dashboard navigation), trust it
-  // Only infer from state when no explicit mode is provided
-  const effectiveMode = mode === "canvas" || mode === "onboarding"
-    ? mode
-    : currentPipelineId ? "canvas" : "onboarding";
-
-  // Only redirect if there's no explicit mode param and we need to set one
+  // If ?id= is present, load that pipeline and treat as canvas mode
   useEffect(() => {
-    if (!mode && effectiveMode !== mode) {
-      router.replace(`/pipelines/builder?mode=${effectiveMode}`, { scroll: false });
+    if (idParam && idParam !== currentPipelineId) {
+      openPipeline(idParam);
     }
-  }, [mode, effectiveMode, router]);
+  }, [idParam, currentPipelineId, openPipeline]);
+
+  // Determine effective mode: ?id= means canvas, explicit ?mode= is next, else infer from state
+  const effectiveMode = idParam
+    ? "canvas"
+    : mode === "canvas" || mode === "onboarding"
+      ? mode
+      : currentPipelineId ? "canvas" : "onboarding";
 
   // Auto-collapse the pipeline sidebar when entering the builder
   useEffect(() => {
@@ -83,6 +86,18 @@ function PipelineWorkspacePage() {
   const { viewMode, inspectorOpen, sidebarOpen, contextMenu, configSidebarOpen, panelSizes, setPanelSize, publishSidebarOpen, setPublishSidebarOpen } = useWorkspaceStore();
   const agentChatOpen = useAgentChatStore((s) => s.isOpen);
   const [saveIndicator, setSaveIndicator] = useState(false);
+
+  // Eager schema fetch: pre-warm schema discovery cache when a pipeline is opened
+  const fetchSchemaTree = useSchemaDiscoveryStore((s) => s.fetchSchemaTree);
+  const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
+  const pipelines = usePipelineBuilderStore((s) => s.pipelines);
+  const currentPipeline = pipelines.find((p) => p.id === currentPipelineId);
+
+  useEffect(() => {
+    if (currentPipeline?.systemRuntimeId) {
+      fetchSchemaTree({ runtimeId: currentPipeline.systemRuntimeId });
+    }
+  }, [currentPipeline?.systemRuntimeId, fetchSchemaTree]);
 
   // Initialize file sync store and forward sync at page level (not just in FileTreeView)
   useEffect(() => {
@@ -166,7 +181,7 @@ function PipelineWorkspacePage() {
   return (
     <ReactFlowProvider>
       <div
-        className="relative flex flex-col overflow-hidden h-screen"
+        className="relative flex flex-col overflow-hidden h-full"
       >
         <WorkspaceTopBar />
         {saveIndicator && (
@@ -193,7 +208,7 @@ function PipelineWorkspacePage() {
           )}
 
           {/* Canvas area — fills remaining center space */}
-          <div className="flex-1 flex flex-col overflow-hidden min-w-[400px] relative">
+          <div className="flex-1 flex flex-col overflow-hidden min-w-0 relative">
             {viewMode === "canvas" ? (
               <ReactFlowCanvas />
             ) : (

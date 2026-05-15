@@ -35,7 +35,6 @@ export interface MappedEntity {
   dataType: string;
   sqlExpression: string;
   sourceColumn: string;
-  entityType: "dimension" | "measure";
   governanceTags: GovernanceTag[];
   retentionPolicy: string;
   accessLevel: string;
@@ -145,6 +144,7 @@ export interface SemanticModelState {
   wizardSchemaTables: Record<string, WizardTableMeta[]>;
   wizardSelectedSchema: string | null;
   wizardFetchingSchemas: boolean;
+  wizardRevalidatingSchemas: boolean;
   wizardFetchError: string | null;
 }
 

@@ -15,7 +15,7 @@ describe("addMappedEntity", () => {
     const newEntity: Omit<MappedEntity, "id"> = {
       businessName: "Test Entity",
       dataType: "string",
-      entityType: "dimension",
+
       sqlExpression: "",
       governanceTags: [],
       retentionPolicy: "",
@@ -39,7 +39,7 @@ describe("addMappedEntity", () => {
     const newEntity: Omit<MappedEntity, "id"> = {
       businessName: "Disabled Entity",
       dataType: "integer",
-      entityType: "measure",
+
       sqlExpression: "SELECT 1",
       governanceTags: [],
       retentionPolicy: "",

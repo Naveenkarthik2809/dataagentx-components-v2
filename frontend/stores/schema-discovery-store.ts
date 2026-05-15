@@ -16,6 +16,7 @@
  */
 
 import { create } from "zustand";
+import { persist } from "zustand/middleware";
 import { apiClient } from "@/lib/api/client";
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -74,6 +75,8 @@ export interface SchemaDiscoveryState {
   loaded: boolean;
   /** Loading state */
   loading: boolean;
+  /** Whether a background re-fetch is in progress (stale-while-revalidate) */
+  backgroundLoading: boolean;
   /** Loading state for columns (separate from tree loading) */
   columnsLoading: boolean;
   /** Error message */
@@ -129,6 +132,7 @@ const initialState: SchemaDiscoveryState = {
   discoveryContext: {},
   loaded: false,
   loading: false,
+  backgroundLoading: false,
   columnsLoading: false,
   error: null,
 };
@@ -149,11 +153,17 @@ function buildRequestBody(
   return body;
 }
 
+// ── Storage Key ─────────────────────────────────────────────────────────────
+
+const STORAGE_KEY = "dataagentx-schema-discovery-v1";
+
 // ── Store ───────────────────────────────────────────────────────────────────
 
 export const useSchemaDiscoveryStore = create<
   SchemaDiscoveryState & SchemaDiscoveryActions
->((set, get) => ({
+>()(
+  persist(
+    (set, get) => ({
   ...initialState,
 
   setDiscoveryContext: (ctx) => {
@@ -198,7 +208,8 @@ export const useSchemaDiscoveryStore = create<
 
   refetchSchemaTree: async (ctx) => {
     const context = ctx ?? get().discoveryContext;
-    set({ loading: true, error: null, loaded: false });
+    // Do NOT clear schemaTree or loaded — stale-while-revalidate
+    set({ backgroundLoading: true, error: null });
 
     try {
       const body = buildRequestBody(context);
@@ -214,17 +225,17 @@ export const useSchemaDiscoveryStore = create<
           schemaTree: res.data.databases ?? [],
           resolvedRuntimeType: res.data.runtime_type,
           resolutionMode: res.data.resolution_mode,
-          loading: false,
+          backgroundLoading: false,
           loaded: true,
         });
       } else {
         set({
           error: res.message || "Failed to fetch schema tree",
-          loading: false,
+          backgroundLoading: false,
         });
       }
     } catch (e) {
-      set({ error: (e as Error).message, loading: false });
+      set({ error: (e as Error).message, backgroundLoading: false });
     }
   },
 
@@ -331,4 +342,17 @@ export const useSchemaDiscoveryStore = create<
   },
 
   reset: () => set(initialState),
-}));
+    }),
+    {
+      name: STORAGE_KEY,
+      partialize: (state) => ({
+        schemaTree: state.schemaTree,
+        columns: state.columns,
+        resolvedRuntimeType: state.resolvedRuntimeType,
+        resolutionMode: state.resolutionMode,
+        discoveryContext: state.discoveryContext,
+        loaded: state.loaded,
+      }),
+    }
+  )
+);

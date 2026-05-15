@@ -22,13 +22,12 @@ export const navigationItems: NavItem[] = [
   {
     label: "Overview",
     icon: "dashboard",
-    href: "/overview/dashboard",
+    href: "/overview/welcome",
     section: "overview",
     resource: "overview.*",
     children: [
       { label: "Welcome", href: "/overview/welcome", resource: "overview.welcome" },
       { label: "Dashboard", href: "/overview/dashboard", resource: "overview.dashboard" },
-      { label: "Integrations", href: "/overview/integrations", resource: "overview.integrations" },
     ],
   },
   {

@@ -149,8 +149,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {!isCanvasMode && <TopBar />}
           <main
             id="main-content"
-            className={`fixed bottom-0 overflow-y-auto bg-surface transition-[left,right] duration-200 ${
-              isCanvasMode ? "top-0" : "top-[var(--topbar-height)] px-[var(--content-padding)] pb-[var(--content-padding)]"
+            className={`fixed bottom-0 bg-surface transition-[left,right] duration-200 ${
+              isCanvasMode
+                ? "top-0 overflow-hidden"
+                : "top-[var(--topbar-height)] overflow-y-auto px-[var(--content-padding)] pb-[var(--content-padding)]"
             }`}
             style={{ left: leftOffset, right: rightOffset }}
           >

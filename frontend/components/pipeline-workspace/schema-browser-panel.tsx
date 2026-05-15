@@ -119,6 +119,11 @@ export function SchemaBrowserPanel() {
 
   const refetchSchemaTree = useSchemaDiscoveryStore((s) => s.refetchSchemaTree);
 
+  // Background re-fetch on panel open to ensure fresh data (stale-while-revalidate)
+  useEffect(() => {
+    refetchSchemaTree();
+  }, [refetchSchemaTree]);
+
   // ── Refresh handler ─────────────────────────────────────────────────────────
 
   const handleRefresh = useCallback(() => {

@@ -11,6 +11,7 @@ from typing import Sequence, Union
 
 import sqlalchemy as sa
 from alembic import op
+from sqlalchemy import inspect
 from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
@@ -21,15 +22,10 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    # Use if_not_exists to handle race condition with Base.metadata.create_all()
-    # running on app startup in parallel pods
-    from sqlalchemy import inspect as sa_inspect
-    conn = op.get_bind()
-    inspector = sa_inspect(conn)
-    if "model_versions" in inspector.get_table_names():
-        return
-
-    op.create_table(
+    bind = op.get_bind()
+    existing_tables = inspect(bind).get_table_names()
+    if "model_versions" not in existing_tables:
+        op.create_table(
         "model_versions",
         sa.Column(
             "id",
@@ -104,32 +100,24 @@ def upgrade() -> None:
             "model_type IN ('semantic', 'domain')",
             name="ck_model_versions_model_type",
         ),
-    )
+        )
 
-    # Index for efficient lookup by workspace + model + type (excluding soft-deleted)
-    op.create_index(
-        "idx_model_versions_model_lookup",
-        "model_versions",
-        ["workspace_id", "model_id", "model_type"],
-        postgresql_where=sa.text("deleted_at IS NULL"),
-    )
-
-    # Index for efficient chronological listing (excluding soft-deleted)
-    op.create_index(
-        "idx_model_versions_created_at",
-        "model_versions",
-        ["workspace_id", "model_id", "created_at"],
-        postgresql_where=sa.text("deleted_at IS NULL"),
-    )
-
-    # Partial unique index ensuring only one default version per model
-    op.create_index(
-        "idx_model_versions_default",
-        "model_versions",
-        ["model_id"],
-        unique=True,
-        postgresql_where=sa.text("is_default = TRUE AND deleted_at IS NULL"),
-    )
+    # Create indexes idempotently via raw SQL
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_model_versions_model_lookup
+        ON model_versions (workspace_id, model_id, model_type)
+        WHERE deleted_at IS NULL
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_model_versions_created_at
+        ON model_versions (workspace_id, model_id, created_at)
+        WHERE deleted_at IS NULL
+    """)
+    op.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_model_versions_default
+        ON model_versions (model_id)
+        WHERE is_default = TRUE AND deleted_at IS NULL
+    """)
 
 
 def downgrade() -> None:

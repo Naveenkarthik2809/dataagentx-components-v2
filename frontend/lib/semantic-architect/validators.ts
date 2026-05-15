@@ -31,7 +31,6 @@ export interface ValidationResult {
  * - businessName: non-empty, 1-128 chars
  * - dataType: non-empty
  * - sqlExpression: non-empty, 1-1024 chars
- * - entityType: must be "dimension" or "measure"
  * - governanceTags: at least one tag
  * - retentionPolicy: non-empty
  * - accessLevel: non-empty
@@ -58,11 +57,6 @@ export function validateMapping(entity: MappedEntity): ValidationResult {
     errors.sqlExpression = "SQL expression is required";
   } else if (entity.sqlExpression.length > 1024) {
     errors.sqlExpression = "SQL expression must be at most 1024 characters";
-  }
-
-  // entityType: must be "dimension" or "measure"
-  if (entity.entityType !== "dimension" && entity.entityType !== "measure") {
-    errors.entityType = 'Entity type must be "dimension" or "measure"';
   }
 
   // governanceTags: at least one

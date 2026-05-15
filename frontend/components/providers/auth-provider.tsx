@@ -15,6 +15,8 @@ import { keycloakConfig } from "@/lib/auth/keycloak-config";
 import { checkPermission } from "@/lib/rbac/check-permission";
 import { useWorkspaceSetupStore } from "@/stores/workspace-store";
 import { useConnectorsStore } from "@/stores/connectors-store";
+import { usePipelineNodeTypesStore } from "@/stores/pipeline-node-types-store";
+import { useSystemRuntimesStore } from "@/stores/system-runtimes-store";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -273,6 +275,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await fetchConnectors();
       }
     })();
+
+    // Pre-load pipeline node types (non-blocking)
+    usePipelineNodeTypesStore.getState().fetchNodeTypes().catch(() => {
+      // Swallow error — non-critical pre-load
+    });
+
+    // Pre-load system runtimes (non-blocking)
+    useSystemRuntimesStore.getState().fetchRuntimes().catch(() => {
+      // Swallow error — non-critical pre-load
+    });
   }, [user, isLoading]);
 
   // ---- public API ----

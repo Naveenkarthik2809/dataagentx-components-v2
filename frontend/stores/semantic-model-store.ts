@@ -73,8 +73,16 @@ const wizardDefaults = {
   wizardSchemaTables: {} as Record<string, WizardTableMeta[]>,
   wizardSelectedSchema: null as string | null,
   wizardFetchingSchemas: false,
+  wizardRevalidatingSchemas: false, // background refresh — non-blocking
   wizardFetchError: null as string | null,
 };
+
+// Schema cache persists outside wizardDefaults so resetWizard() doesn't wipe it.
+// Key: connectionId → { schemas, schemaTables }
+const wizardSchemaCache: Record<string, {
+  schemas: string[];
+  schemaTables: Record<string, WizardTableMeta[]>;
+}> = {};
 
 const initialState: SemanticModelState = {
   data: [],
@@ -463,7 +471,6 @@ export const useSemanticModelStore = create<SemanticModelStore>((set, get) => ({
           dataType: (m.data_type ?? "Decimal") as string,
           sqlExpression: (m.transform ?? "") as string,
           sourceColumn: (m.source ?? "") as string,
-          entityType: ((m.entity_type ?? "dimension") as "dimension" | "measure"),
           governanceTags: (m.governance_tags ?? []) as GovernanceTag[],
           retentionPolicy: (m.retention_policy ?? "Indefinite") as string,
           accessLevel: (m.access_level ?? "Internal") as string,
@@ -584,23 +591,44 @@ export const useSemanticModelStore = create<SemanticModelStore>((set, get) => ({
   toggleWizardTable: (id) => { const next = new Set(get().wizardTableIds); if (next.has(id)) next.delete(id); else next.add(id); set({ wizardTableIds: next }); },
   setWizardStep: (step) => set({ wizardStep: step }),
   fetchWizardSchemas: async (connectionId) => {
-    set({ wizardFetchingSchemas: true, wizardFetchError: null, wizardSchemas: [], wizardSchemaTables: {}, wizardSelectedSchema: null });
+    const cached = wizardSchemaCache[connectionId];
+
+    if (cached) {
+      // Cache hit — serve immediately, no loading flash
+      set({
+        wizardSchemas: cached.schemas,
+        wizardSchemaTables: cached.schemaTables,
+        wizardSelectedSchema: cached.schemas[0] ?? null,
+        wizardFetchingSchemas: false,
+        wizardRevalidatingSchemas: true,
+        wizardFetchError: null,
+      });
+    } else {
+      // Cache miss — show full loading spinner
+      set({
+        wizardFetchingSchemas: true,
+        wizardRevalidatingSchemas: false,
+        wizardFetchError: null,
+        wizardSchemas: [],
+        wizardSchemaTables: {},
+        wizardSelectedSchema: null,
+      });
+    }
+
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const dsRes = await apiClient.get<any>(`/data-sources/${connectionId}`);
       if (!dsRes.success) {
-        set({ wizardFetchError: dsRes.message, wizardFetchingSchemas: false });
+        set({ wizardFetchError: dsRes.message, wizardFetchingSchemas: false, wizardRevalidatingSchemas: false });
         return;
       }
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const ds = dsRes.data as any;
-      // Prefer ds.type; fall back to connector catalog slug via connection_id
       let connectorType = ((ds.type || ds.connector_type || "") as string).toLowerCase();
       if (!connectorType && ds.connection_id) {
         const connectors = useConnectorsStore.getState().data;
         const matched = connectors.find((c) => (c as unknown as Record<string, unknown>).id === ds.connection_id);
         if (matched) {
-          // API returns 'slug' (e.g. "postgres") even though the frontend type only declares 'name'
           connectorType = (((matched as unknown as Record<string, unknown>).slug as string) ?? "").toLowerCase();
         }
       }
@@ -611,18 +639,16 @@ export const useSemanticModelStore = create<SemanticModelStore>((set, get) => ({
         { connector_type: connectorType, config: authConfig },
       );
       if (!metaRes.success) {
-        set({ wizardFetchError: metaRes.message, wizardFetchingSchemas: false });
+        set({ wizardFetchError: metaRes.message, wizardFetchingSchemas: false, wizardRevalidatingSchemas: false });
         return;
       }
       const rawSchemas = metaRes.data?.schemas ?? [];
 
-      // Build an allowed-set from the tables selected during connection creation.
-      // ds.objects = [{ name: "public.employees", type: "table" }, ...]
       const rawObjects = (ds.objects as Array<{ name?: string }>) ?? [];
       const allowedIds: Set<string> | null =
         rawObjects.length > 0
           ? new Set(rawObjects.map((o) => o.name ?? "").filter(Boolean))
-          : null; // null → no filter (connection has no object selection yet)
+          : null;
 
       const schemaTables: Record<string, WizardTableMeta[]> = {};
       for (const s of rawSchemas) {
@@ -639,20 +665,24 @@ export const useSemanticModelStore = create<SemanticModelStore>((set, get) => ({
               is_primary_key: c.is_primary_key,
             })),
           }));
-        // Only store schemas that have at least one allowed table
         if (tables.length > 0) {
           schemaTables[s.schema_name] = tables;
         }
       }
       const schemaNames = Object.keys(schemaTables);
+
+      // Update cache
+      wizardSchemaCache[connectionId] = { schemas: schemaNames, schemaTables };
+
       set({
         wizardSchemas: schemaNames,
         wizardSchemaTables: schemaTables,
         wizardSelectedSchema: schemaNames[0] ?? null,
         wizardFetchingSchemas: false,
+        wizardRevalidatingSchemas: false,
       });
     } catch (e) {
-      set({ wizardFetchError: (e as Error).message, wizardFetchingSchemas: false });
+      set({ wizardFetchError: (e as Error).message, wizardFetchingSchemas: false, wizardRevalidatingSchemas: false });
     }
   },
 

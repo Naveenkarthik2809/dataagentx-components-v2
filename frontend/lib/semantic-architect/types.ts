@@ -53,13 +53,10 @@ export interface RawSchemaTable {
 
 export type GovernanceTagType = "PII" | "PHI" | "Confidential" | "Public" | "Internal";
 
-export type EntityType = "dimension" | "measure";
-
 export interface MappedEntity {
   id: string;
   businessName: string;
   dataType: string;
-  entityType: EntityType;
   sqlExpression: string;
   governanceTags: GovernanceTagType[];
   retentionPolicy: string;
