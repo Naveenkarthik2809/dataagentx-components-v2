@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: temporal-postgres
+  namespace: dataagentx
+  labels:
+    app.kubernetes.io/name: temporal-postgres
+    app.kubernetes.io/part-of: dataagentx
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: temporal-postgres
+  ports:
+    - port: 5432
+      targetPort: 5432
