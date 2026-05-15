@@ -393,11 +393,32 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
 
   fetchMetrics: async (pipelineId, runId) => {
     try {
-      const res = await apiClient.get<ExecutionMetrics>(
+      const res = await apiClient.get<Record<string, unknown>>(
         `/pipelines/${pipelineId}/runs/${runId}/metrics`,
       );
       if (res.success && res.data) {
-        set({ executionMetrics: res.data });
+        // Transform API response to the ExecutionMetrics shape the UI expects
+        const raw = res.data as Record<string, unknown>;
+        const aggregate = (raw.aggregate as Record<string, unknown>) ?? {};
+        const nodes = (raw.nodes as Array<Record<string, unknown>>) ?? [];
+
+        const totalRows = (aggregate.total_rows_produced as number) ?? 0;
+        const totalDurationMs = (aggregate.total_duration_ms as number) ?? 0;
+
+        // Build step durations from per-node data
+        const stepDurations = nodes.map((n) => ({
+          step: (n.node_id as string) ?? "unknown",
+          durationMs: (n.duration_ms as number) ?? 0,
+        }));
+
+        const metrics: ExecutionMetrics = {
+          rowsExtracted: totalRows,
+          rowsTransformed: totalRows,
+          rowsLoaded: totalRows,
+          stepDurations,
+        };
+
+        set({ executionMetrics: metrics });
       }
     } catch {
       // Metrics fetch failure is non-critical — don't set error state

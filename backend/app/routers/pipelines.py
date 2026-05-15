@@ -662,15 +662,60 @@ async def get_pipeline_run_preview(
     last_node_id = _get_last_node_id(db, UUID(id), ctx.workspace_id)
 
     query_id = query_ids.get(last_node_id)
-    if not query_id:
-        raise HTTPException(
-            status_code=404,
-            detail=f"No execution data available for node '{last_node_id}'",
-        )
 
     runtime = _resolve_runtime_for_run(db, transfer_run, ctx.workspace_id)
     provider = get_runtime_provider(runtime.runtime_type, runtime.config)
-    result = provider.preview_results(query_id=query_id, node_id=last_node_id, limit=limit)
+
+    if query_id:
+        # SQL-node pipeline: preview via query_id
+        result = provider.preview_results(query_id=query_id, node_id=last_node_id, limit=limit)
+    else:
+        # Extraction pipeline: preview by querying the target table directly
+        node_results = (transfer_run.metrics or {}).get("node_results", {})
+        # Find the target table from node_results or the last node's result
+        target_table = None
+        for nid, nr in node_results.items():
+            if nr.get("target_table"):
+                target_table = nr["target_table"]
+                break
+
+        if not target_table:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No execution data available for node '{last_node_id}'",
+            )
+
+        # Quote each part to preserve case
+        quoted_parts = ".".join(f'"{p}"' if not p.startswith('"') else p for p in target_table.split("."))
+        preview_sql = f"SELECT * FROM {quoted_parts} LIMIT {limit}"
+
+        try:
+            provider.create_session(runtime.config)
+            rows_raw = provider._session.sql(preview_sql).collect()
+
+            if rows_raw:
+                # Extract columns from first row
+                first_row = rows_raw[0]
+                if hasattr(first_row, "asDict"):
+                    columns = list(first_row.asDict().keys())
+                else:
+                    columns = list(first_row.__dict__.keys())
+
+                rows = []
+                for row in rows_raw:
+                    row_dict = row.asDict() if hasattr(row, "asDict") else row.__dict__
+                    rows.append(list(row_dict.values()))
+
+                result = {"columns": columns, "column_types": [], "rows": rows}
+            else:
+                result = {"columns": [], "column_types": [], "rows": []}
+        except Exception as e:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Failed to preview target table '{target_table}': {str(e)}",
+            )
+        finally:
+            provider.close_session()
 
     rows = result.get("rows", [])
     truncated_rows = _truncate_string_values(rows)
@@ -839,6 +884,47 @@ async def get_execution_metrics(
 
     # Return cached metrics (default path or fallback after failed refresh)
     execution_metrics = metrics_data.get("execution_metrics", {})
+
+    # For Temporal extraction pipelines, build metrics from node_results if
+    # execution_metrics is empty (extraction pipelines don't use query_ids)
+    if not execution_metrics.get("nodes") and metrics_data.get("node_results"):
+        node_results = metrics_data["node_results"]
+        node_metrics_list = []
+        total_rows_extracted = 0
+        total_rows_loaded = 0
+        total_bytes = 0
+
+        for node_id, result in node_results.items():
+            rows_extracted = result.get("rows_extracted", 0)
+            rows_loaded = result.get("rows_extracted", 0)  # For source nodes, loaded = extracted on success
+            bytes_staged = result.get("bytes_staged", 0)
+            node_status = result.get("status", "unknown")
+
+            total_rows_extracted += rows_extracted
+            total_rows_loaded += rows_loaded if node_status == "success" else 0
+            total_bytes += bytes_staged
+
+            node_metrics_list.append({
+                "node_id": node_id,
+                "rows_produced": rows_extracted,
+                "bytes_scanned": bytes_staged,
+                "duration_ms": transfer_run.duration_ms,
+                "state": "SUCCESS" if node_status == "success" else "FAILED",
+            })
+
+        execution_metrics = {
+            "nodes": node_metrics_list,
+            "aggregate": {
+                "total_rows_produced": total_rows_extracted or None,
+                "total_bytes_scanned": total_bytes or None,
+                "total_duration_ms": transfer_run.duration_ms,
+                "total_credits_consumed": None,
+                "node_count": len(node_metrics_list),
+                "nodes_succeeded": sum(1 for n in node_metrics_list if n.get("state") == "SUCCESS"),
+                "nodes_failed": sum(1 for n in node_metrics_list if n.get("state") == "FAILED"),
+            },
+        }
+
     return success_response(data=_build_metrics_response(
         run_id=transfer_run.id,
         pipeline_id=pipeline_id,
