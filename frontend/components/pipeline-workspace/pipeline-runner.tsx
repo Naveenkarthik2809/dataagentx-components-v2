@@ -548,7 +548,7 @@ export function PipelineRunner() {
                           <tbody>
                             {executionDataPreview.rows.map((row, idx) => (
                               <tr key={idx} className="border-b border-outline-variant/50 last:border-b-0 hover:bg-surface-container-high/50">
-                                <td className="px-3 py-1.5 font-mono text-xs text-on-surface-variant">{idx + 1}</td>
+                                <td className="px-3 py-1.5 font-mono text-xs text-on-surface-variant">{(executionDataPreview.offset ?? 0) + idx + 1}</td>
                                 {executionDataPreview.columns.map((col) => (
                                   <td key={col} className="px-3 py-1.5 font-mono text-xs text-on-surface whitespace-nowrap">
                                     {row[col] === null || row[col] === undefined
@@ -563,13 +563,49 @@ export function PipelineRunner() {
                           </tbody>
                         </table>
                       </div>
+                      {/* Pagination footer */}
                       <div className="px-3 py-2 bg-surface-container-low border-t border-outline-variant flex items-center justify-between">
                         <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
-                          {executionDataPreview.rows.length} rows returned
+                          Showing {(executionDataPreview.offset ?? 0) + 1}–{(executionDataPreview.offset ?? 0) + executionDataPreview.rows.length} of {executionDataPreview.totalCount ?? executionDataPreview.rows.length} rows
+                          {" · "}{executionDataPreview.columns.length} columns
                         </span>
-                        <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
-                          {executionDataPreview.columns.length} columns
-                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={!executionDataPreview.offset || executionDataPreview.offset === 0}
+                            onClick={() => {
+                              if (currentPipelineId && currentExecution) {
+                                const newOffset = Math.max(0, (executionDataPreview.offset ?? 0) - (executionDataPreview.limit ?? 50));
+                                usePipelineExecutionStore.getState().fetchPreviewPage(
+                                  currentPipelineId, currentExecution.id, newOffset, executionDataPreview.limit ?? 50
+                                );
+                              }
+                            }}
+                            className="p-1 text-on-surface-variant hover:text-on-surface disabled:text-on-surface-variant/30 disabled:cursor-not-allowed transition-colors"
+                            aria-label="Previous page"
+                          >
+                            <Icon name="chevron_left" size={16} />
+                          </button>
+                          <span className="font-mono text-[length:var(--text-label-sm)] text-on-surface-variant px-2">
+                            Page {Math.floor((executionDataPreview.offset ?? 0) / (executionDataPreview.limit ?? 50)) + 1} of {Math.ceil((executionDataPreview.totalCount ?? 1) / (executionDataPreview.limit ?? 50))}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={!executionDataPreview.hasMore}
+                            onClick={() => {
+                              if (currentPipelineId && currentExecution) {
+                                const newOffset = (executionDataPreview.offset ?? 0) + (executionDataPreview.limit ?? 50);
+                                usePipelineExecutionStore.getState().fetchPreviewPage(
+                                  currentPipelineId, currentExecution.id, newOffset, executionDataPreview.limit ?? 50
+                                );
+                              }
+                            }}
+                            className="p-1 text-on-surface-variant hover:text-on-surface disabled:text-on-surface-variant/30 disabled:cursor-not-allowed transition-colors"
+                            aria-label="Next page"
+                          >
+                            <Icon name="chevron_right" size={16} />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ) : (

@@ -49,7 +49,7 @@ interface PipelineExecutionState {
   currentExecution: PipelineExecution | null;
   logs: LogLine[];
   executionMetrics: ExecutionMetrics | null;
-  dataPreview: { columns: string[]; rows: Record<string, unknown>[] } | null;
+  dataPreview: { columns: string[]; rows: Record<string, unknown>[]; totalCount: number; offset: number; limit: number; hasMore: boolean } | null;
   nodeRunResult: NodeRunResult | null;
   loading: boolean;
   error: string | null;
@@ -68,6 +68,8 @@ interface PipelineExecutionActions {
   fetchMetrics: (pipelineId: string, runId: string) => Promise<void>;
   /** Fetch data preview for a completed run. */
   fetchPreview: (pipelineId: string, runId: string) => Promise<void>;
+  /** Fetch a specific page of data preview. */
+  fetchPreviewPage: (pipelineId: string, runId: string, offset: number, limit: number) => Promise<void>;
   /** Clear execution state (logs, metrics, results). */
   reset: () => void;
   /** Clear only node run result. */
@@ -427,14 +429,82 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
 
   fetchPreview: async (pipelineId, runId) => {
     try {
-      const res = await apiClient.get<{ columns: string[]; rows: Record<string, unknown>[] }>(
+      const res = await apiClient.get<{
+        columns: string[];
+        rows: unknown[][];
+        row_count: number;
+        total_count: number;
+        offset: number;
+        limit: number;
+        has_more: boolean;
+      }>(
         `/pipelines/${pipelineId}/runs/${runId}/preview`,
       );
       if (res.success && res.data) {
-        set({ dataPreview: res.data });
+        const { columns, rows, total_count, offset, limit, has_more } = res.data;
+
+        // Transform array rows into objects keyed by column name
+        const objectRows = rows.map((row) => {
+          const obj: Record<string, unknown> = {};
+          columns.forEach((col, idx) => {
+            obj[col] = (row as unknown[])[idx] ?? null;
+          });
+          return obj;
+        });
+
+        set({
+          dataPreview: {
+            columns,
+            rows: objectRows,
+            totalCount: total_count,
+            offset,
+            limit,
+            hasMore: has_more,
+          },
+        });
       }
     } catch {
       // Preview fetch failure is non-critical — don't set error state
+    }
+  },
+
+  fetchPreviewPage: async (pipelineId, runId, offset, limit) => {
+    try {
+      const res = await apiClient.get<{
+        columns: string[];
+        rows: unknown[][];
+        row_count: number;
+        total_count: number;
+        offset: number;
+        limit: number;
+        has_more: boolean;
+      }>(
+        `/pipelines/${pipelineId}/runs/${runId}/preview?offset=${offset}&limit=${limit}`,
+      );
+      if (res.success && res.data) {
+        const { columns, rows, total_count, has_more } = res.data;
+
+        const objectRows = rows.map((row) => {
+          const obj: Record<string, unknown> = {};
+          columns.forEach((col, idx) => {
+            obj[col] = (row as unknown[])[idx] ?? null;
+          });
+          return obj;
+        });
+
+        set({
+          dataPreview: {
+            columns,
+            rows: objectRows,
+            totalCount: total_count,
+            offset,
+            limit,
+            hasMore: has_more,
+          },
+        });
+      }
+    } catch {
+      // Page fetch failure is non-critical
     }
   },
 

@@ -606,7 +606,8 @@ def _get_last_node_id(db: Session, pipeline_id: UUID, workspace_id: UUID) -> str
 async def get_pipeline_run_preview(
     id: str,
     run_id: str,
-    limit: int = Query(100, ge=1, le=10000, description="Maximum number of rows to return"),
+    limit: int = Query(50, ge=1, le=10000, description="Maximum number of rows to return per page"),
+    offset: int = Query(0, ge=0, description="Number of rows to skip for pagination"),
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
@@ -655,10 +656,19 @@ async def get_pipeline_run_preview(
 
         # Quote each part to preserve case
         quoted_parts = ".".join(f'"{p}"' if not p.startswith('"') else p for p in target_table.split("."))
-        preview_sql = f"SELECT * FROM {quoted_parts} LIMIT {limit}"
+        preview_sql = f"SELECT * FROM {quoted_parts} LIMIT {limit} OFFSET {offset}"
+        count_sql = f"SELECT COUNT(*) AS cnt FROM {quoted_parts}"
 
         try:
             provider.create_session(runtime.config)
+
+            # Get total row count
+            count_rows = provider._session.sql(count_sql).collect()
+            total_count = 0
+            if count_rows:
+                row_dict = count_rows[0].asDict() if hasattr(count_rows[0], "asDict") else count_rows[0].__dict__
+                total_count = list(row_dict.values())[0] or 0
+
             rows_raw = provider._session.sql(preview_sql).collect()
 
             if rows_raw:
@@ -674,9 +684,9 @@ async def get_pipeline_run_preview(
                     row_dict = row.asDict() if hasattr(row, "asDict") else row.__dict__
                     rows.append(list(row_dict.values()))
 
-                result = {"columns": columns, "column_types": [], "rows": rows}
+                result = {"columns": columns, "column_types": [], "rows": rows, "total_count": int(total_count)}
             else:
-                result = {"columns": [], "column_types": [], "rows": []}
+                result = {"columns": [], "column_types": [], "rows": [], "total_count": int(total_count)}
         except Exception as e:
             raise HTTPException(
                 status_code=422,
@@ -687,19 +697,24 @@ async def get_pipeline_run_preview(
 
     rows = result.get("rows", [])
     truncated_rows = _truncate_string_values(rows)
+    total_count = result.get("total_count", len(truncated_rows))
 
-    return success_response(data=DataPreviewResponse(
-        columns=result.get("columns", []),
-        column_types=result.get("column_types", []),
-        rows=truncated_rows,
-        row_count=len(truncated_rows),
-        truncated=any(
+    return success_response(data={
+        "columns": result.get("columns", []),
+        "column_types": result.get("column_types", []),
+        "rows": truncated_rows,
+        "row_count": len(truncated_rows),
+        "total_count": total_count,
+        "offset": offset,
+        "limit": limit,
+        "has_more": (offset + len(truncated_rows)) < total_count,
+        "truncated": any(
             isinstance(v, str) and len(v) > 1000
             for row in rows
             for v in row
         ),
-        node_id=last_node_id,
-    ).model_dump(mode="json"))
+        "node_id": last_node_id,
+    })
 
 
 @router.get("/{id}/runs/{run_id}/nodes/{node_id}/preview")
