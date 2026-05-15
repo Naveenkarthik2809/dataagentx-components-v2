@@ -222,7 +222,8 @@ export const useWorkspaceServicesStore = create<
     set({ validating: true, error: null });
     try {
       const res = await apiClient.post<ValidationResult>(
-        `/workspace-services/${id}/validate`
+        `/workspace-services/${id}/validate`,
+        {}
       );
       if (res.success && res.data) {
         // Update the service's status and last_validated_at based on validation result

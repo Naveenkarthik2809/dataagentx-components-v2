@@ -651,7 +651,7 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
             }
 
             const sourceConfig: Record<string, unknown> = {
-              connection_id: node.config.connectionId ?? "",
+              connection_id: cfg.connectionId ?? "",
               schema_name: sourceSchemaName,
               table_name: sourceTableName,
               target_table: targetFqn,
@@ -659,7 +659,7 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
               file_format: "parquet",
               max_retries: 3,
               // Pass column mappings for the load step
-              column_mappings: node.config.columnMappings ?? [],
+              column_mappings: cfg.columnMappings ?? [],
             };
 
             componentsStore.setComponent(
@@ -672,7 +672,7 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
               },
               tab.pipelineId,
             );
-          } else if (!isSourceNode && node.type !== "start") {
+          } else if (!isSourceNode) {
             // For non-source nodes, generate SQL code if not already set
             const existing = componentsStore.getActiveComponents()[node.id];
             if (!existing || !existing.code) {
