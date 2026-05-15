@@ -623,7 +623,7 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
 
           const isSourceNode = node.type === "source-table" || node.type === "source";
 
-          if (isSourceNode && (node.config.wizardCompleted || node.config.configComplete)) {
+          if (isSourceNode && (node.config.wizardCompleted || node.config.configComplete || node.config.connectionId)) {
             // Build the config that SourceNodeExecutor expects
             const cfg = node.config as Record<string, unknown>;
             const targetDb = (cfg.targetDatabase as string) ?? "";
@@ -697,10 +697,15 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         }
       }
 
-      // Save all components
-      savePromises.push(
-        usePipelineComponentsStore.getState().saveAll(),
-      );
+      // Save all components — force sync for the current pipeline
+      const componentsStoreForSync = usePipelineComponentsStore.getState();
+      for (const tab of tabs) {
+        if (tab.pipelineId && componentsStoreForSync.componentsMap[tab.pipelineId]) {
+          savePromises.push(
+            componentsStoreForSync.syncToBackend(tab.pipelineId),
+          );
+        }
+      }
 
       await Promise.allSettled(savePromises);
     },

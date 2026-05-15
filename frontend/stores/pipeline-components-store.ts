@@ -161,18 +161,10 @@ export const usePipelineComponentsStore = create<PipelineComponentsStore>((set, 
   },
 
   syncToBackend: async (pipelineId) => {
-    const { componentsMap, dirtyPipelines } = get();
+    const { componentsMap } = get();
     const components = componentsMap[pipelineId];
 
-    // Skip sync if this pipeline has no dirty changes
-    if (!dirtyPipelines.has(pipelineId)) return;
     if (!components || Object.keys(components).length === 0) {
-      // Mark as clean even if empty
-      set((state) => {
-        const newDirty = new Set(state.dirtyPipelines);
-        newDirty.delete(pipelineId);
-        return { dirtyPipelines: newDirty };
-      });
       return;
     }
 
