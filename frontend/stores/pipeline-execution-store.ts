@@ -10,6 +10,7 @@
 
 import { create } from "zustand";
 import { apiClient } from "@/lib/api/client";
+import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import type {
   PipelineExecution,
   LogLine,
@@ -240,6 +241,10 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
     set({ loading: true, error: null, logs: [], executionMetrics: null, dataPreview: null });
 
     try {
+      // Save all progress (drafts + components) before execution to ensure
+      // the backend has the latest node config (target table, mappings, etc.)
+      await usePipelineBuilderStore.getState().saveAllProgress();
+
       const res = await apiClient.post<ExecuteResponse>(
         `/pipelines/${id}/execute`,
         { dry_run: options.dry_run ?? false },
@@ -336,6 +341,9 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
     set({ loading: true, error: null, nodeRunResult: null });
 
     try {
+      // Save all progress (drafts + components) before node execution
+      await usePipelineBuilderStore.getState().saveAllProgress();
+
       const res = await apiClient.post<NodeExecuteResponse>(
         `/pipelines/${pipelineId}/nodes/${nodeId}/execute`,
         options.params ?? {},

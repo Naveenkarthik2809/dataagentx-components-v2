@@ -75,6 +75,38 @@ jobs:
         with:
           version: v1.29.0
 
+      - name: Run database migrations
+        run: |
+          # Run alembic migrations using a temporary Job with the new image
+          # This ensures migrations complete before any pods start with the new code
+          cat <<EOF | kubectl apply -f -
+          apiVersion: batch/v1
+          kind: Job
+          metadata:
+            name: alembic-migrate-${{ github.sha }}
+            namespace: ${{ env.NAMESPACE }}
+          spec:
+            ttlSecondsAfterFinished: 300
+            backoffLimit: 1
+            template:
+              spec:
+                imagePullSecrets:
+                  - name: dataagentx-do-registry-secret
+                restartPolicy: Never
+                containers:
+                  - name: migrate
+                    image: ${{ env.IMAGE_SHA }}
+                    command: ["alembic", "upgrade", "head"]
+                    envFrom:
+                      - secretRef:
+                          name: dataagentx-secret
+          EOF
+
+          kubectl wait --for=condition=complete \
+            job/alembic-migrate-${{ github.sha }} \
+            -n ${{ env.NAMESPACE }} \
+            --timeout=120s
+
       - name: Deploy to Kubernetes
         run: |
           kubectl set image deployment/fastapi-deployment \

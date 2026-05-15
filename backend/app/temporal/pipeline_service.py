@@ -143,33 +143,72 @@ class TemporalPipelineService:
         source_node_configs = []
         for node in source_nodes:
             component = component_map.get(node["id"])
-            if not component or not component.config:
+
+            # Merge config: draft node config (latest from UI) takes priority
+            # over the persisted component config
+            draft_node_cfg = node.get("config") or {}
+            component_cfg = component.config if (component and component.config) else {}
+            cfg = {**component_cfg, **draft_node_cfg}
+
+            if not cfg:
+                continue
+
+            # Support both camelCase (frontend) and snake_case keys
+            connection_id = cfg.get("connection_id") or cfg.get("connectionId")
+            if not connection_id:
                 continue
 
             # Resolve source credentials
             source_config, connector_type = self._resolve_source(
-                db, UUID(component.config["connection_id"]), workspace_id
+                db, UUID(connection_id), workspace_id
             )
 
-            stage_name = component.config.get(
+            stage_name = cfg.get(
                 "stage_name",
                 STAGE_NAME_TEMPLATE.format(pipeline_id=str(pipeline_id)[:8]),
             )
 
+            # Resolve target table: prefer explicit target_table, fall back to
+            # building from targetDatabase.targetSchema.targetTable (frontend format)
+            target_table = cfg.get("target_table") or cfg.get("targetTable", "")
+            target_database = cfg.get("target_database") or cfg.get("targetDatabase", "")
+            target_schema = cfg.get("target_schema") or cfg.get("targetSchema", "")
+            if target_database and target_schema and target_table and "." not in target_table:
+                target_table = f"{target_database}.{target_schema}.{target_table}"
+
+            # Resolve table_name from selectedTables if not directly set
+            table_name = cfg.get("table_name")
+            if not table_name:
+                selected_tables = cfg.get("selectedTables") or cfg.get("selected_tables") or []
+                if selected_tables:
+                    # selectedTables is like ["public.departments"] — extract table part
+                    table_name = selected_tables[0] if isinstance(selected_tables[0], str) else ""
+                else:
+                    table_name = ""
+
+            # Parse schema_name from table_name if it contains a dot (e.g. "public.departments")
+            schema_name = cfg.get("schema_name") or cfg.get("schemaName", "public")
+            if table_name and "." in table_name:
+                parts = table_name.split(".", 1)
+                schema_name = parts[0]
+                table_name = parts[1]
+
+            column_mappings = cfg.get("column_mappings") or cfg.get("columnMappings") or []
+
             source_node_configs.append({
                 "node_id": node["id"],
-                "connection_id": component.config["connection_id"],
+                "connection_id": connection_id,
                 "connector_type": connector_type,
                 "source_config": source_config,
-                "schema_name": component.config.get("schema_name", "public"),
-                "table_name": component.config["table_name"],
-                "target_table": component.config["target_table"],
-                "batch_size": component.config.get("batch_size", 250_000),
-                "cursor_column": component.config.get("cursor_column") or None,
-                "file_format": component.config.get("file_format", "parquet"),
-                "max_retries": component.config.get("max_retries", 3),
+                "schema_name": schema_name,
+                "table_name": table_name,
+                "target_table": target_table,
+                "batch_size": cfg.get("batch_size") or cfg.get("batchSize") or 250_000,
+                "cursor_column": cfg.get("cursor_column") or cfg.get("cursorColumn") or None,
+                "file_format": cfg.get("file_format") or cfg.get("fileFormat") or "parquet",
+                "max_retries": cfg.get("max_retries") or cfg.get("maxRetries") or 3,
                 "stage_name": stage_name,
-                "column_mappings": component.config.get("column_mappings", []),
+                "column_mappings": column_mappings,
             })
 
         # Collect SQL node code

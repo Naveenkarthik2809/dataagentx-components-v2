@@ -55,7 +55,13 @@ class BatchResult:
 
 @dataclass
 class LoadResult:
-    """Output from the load_to_target activity."""
+    """Output from the load_to_target activity.
+
+    status can be:
+      - "success": all rows loaded successfully
+      - "partial": some rows loaded, some failed (type mismatch, etc.)
+      - "failed": zero rows loaded or exception during COPY INTO
+    """
 
     status: str = "success"
     target_table: str = ""

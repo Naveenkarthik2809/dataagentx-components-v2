@@ -832,13 +832,16 @@ class ExecutionOrchestrator:
                 # ─── Source node: Temporal workflow extraction ─────────────
                 logger.info("Executing source node %s via Temporal workflow", node_id)
 
+                cfg = component.config
+                connection_id = cfg.get("connection_id") or cfg.get("connectionId")
+
                 # Resolve source connection for the config
                 temp_executor = SourceNodeExecutor(
                     db=db, runtime_provider=provider,
                     transfer_run=transfer_run, workspace_id=workspace_id,
                 )
                 source_config, connector_type = temp_executor._resolve_source(
-                    UUID(component.config["connection_id"])
+                    UUID(connection_id)
                 )
 
                 # Enrich node config with resolved source info

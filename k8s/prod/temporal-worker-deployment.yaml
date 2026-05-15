@@ -23,7 +23,7 @@ spec:
         - name: temporal-worker
           image: registry.digitalocean.com/msquare-container-registry/dataagentx-backend:prod
           imagePullPolicy: Always
-          command: ["python", "-m", "temporal.worker"]
+          command: ["python", "-m", "app.temporal.worker"]
           ports:
             - containerPort: 8000
           envFrom:
