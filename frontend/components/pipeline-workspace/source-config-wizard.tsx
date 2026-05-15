@@ -75,6 +75,8 @@ export function SourceConfigWizard({
   // ── Stores ──────────────────────────────────────────────────────────────
   const connectors = useConnectorsStore((s) => s.data);
   const dataSources = useDataSourcesStore((s) => s.data);
+  const dataSourcesLoading = useDataSourcesStore((s) => s.loading);
+  const fetchIfStale = useDataSourcesStore((s) => s.fetchIfStale);
   const {
     testConnection,
     testResult,
@@ -189,6 +191,11 @@ export function SourceConfigWizard({
       setSelectedMethodId(authMethods[0].id);
     }
   }, [authMethods, selectedMethodId]);
+
+  // Fetch data sources if cache is empty or stale (triggers connection API)
+  useEffect(() => {
+    fetchIfStale();
+  }, [fetchIfStale]);
 
   const activeMethod = useMemo(
     () => authMethods.find((m) => m.id === selectedMethodId) ?? null,
@@ -467,36 +474,60 @@ export function SourceConfigWizard({
   }, [stage, authConfig, selectedTables]);
 
   // ── Render ──────────────────────────────────────────────────────────────
+  const [hoveredStage, setHoveredStage] = useState<number | null>(null);
+
   return (
     <div className="flex flex-col h-full">
-      {/* Step Indicator */}
-      <div className="flex items-center gap-1 px-4 py-3 border-b border-outline-variant bg-surface-container-lowest">
-        {STAGES.map((s, idx) => {
-          const isActive = s.id === stage;
-          const isCompleted = s.id < stage;
-          return (
-            <div key={s.id} className="flex items-center gap-1">
-              {idx > 0 && (
-                <div className={`w-4 h-px ${isCompleted ? "bg-primary" : "bg-outline-variant"}`} />
-              )}
-              <button
-                type="button"
-                onClick={() => { if (isCompleted) setStage(s.id); }}
-                disabled={!isCompleted && !isActive}
-                className={`flex items-center gap-1.5 px-2 py-1 text-xs font-label transition-colors ${
-                  isActive
-                    ? "text-primary bg-primary-container"
-                    : isCompleted
-                      ? "text-primary cursor-pointer hover:bg-surface-container-high"
-                      : "text-on-surface-variant opacity-50"
-                }`}
-              >
-                <Icon name={isCompleted ? "check_circle" : s.icon} size={14} className={isCompleted ? "text-primary" : undefined} />
-                <span>{s.label}</span>
-              </button>
-            </div>
-          );
-        })}
+      {/* Step Indicator — numbers only with hover tooltips + close icon */}
+      <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant bg-surface-container-lowest">
+        <div className="flex items-center gap-1">
+          {STAGES.map((s, idx) => {
+            const isActive = s.id === stage;
+            const isCompleted = s.id < stage;
+            return (
+              <div key={s.id} className="flex items-center gap-1 relative">
+                {idx > 0 && (
+                  <div className={`w-4 h-px ${isCompleted ? "bg-primary" : "bg-outline-variant"}`} />
+                )}
+                <button
+                  type="button"
+                  onClick={() => { if (isCompleted) setStage(s.id); }}
+                  disabled={!isCompleted && !isActive}
+                  onMouseEnter={() => setHoveredStage(s.id)}
+                  onMouseLeave={() => setHoveredStage(null)}
+                  className={`w-6 h-6 flex items-center justify-center text-xs font-headline font-bold transition-colors ${
+                    isActive
+                      ? "bg-primary text-on-primary"
+                      : isCompleted
+                        ? "bg-tertiary text-on-primary cursor-pointer"
+                        : "bg-surface-container-high text-on-surface-variant opacity-50"
+                  }`}
+                  aria-label={s.label}
+                >
+                  {isCompleted ? "✓" : s.id}
+                </button>
+                {/* Tooltip */}
+                {hoveredStage === s.id && (
+                  <div
+                    role="tooltip"
+                    aria-label={s.label}
+                    className="absolute top-full left-1/2 -translate-x-1/2 mt-1 px-2 py-1 bg-inverse-surface text-inverse-on-surface text-[10px] font-label whitespace-nowrap z-50 shadow-md"
+                  >
+                    {s.label}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          onClick={() => useWorkspaceStore.getState().deselectAll()}
+          className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/5 transition-colors border border-outline-variant/30"
+          aria-label="Close wizard"
+        >
+          <Icon name="close" size={18} />
+        </button>
       </div>
 
       {/* Stage Content */}
@@ -556,11 +587,21 @@ export function SourceConfigWizard({
         <div className="border border-outline-variant">
           <button type="button" onClick={() => setShowExistingConnections((v) => !v)} className="flex items-center justify-between w-full px-3 py-2 hover:bg-surface-container-high transition-colors">
             <span className="text-xs font-label uppercase tracking-widest text-on-surface-variant">Select Existing Connection</span>
-            <Icon name={showExistingConnections ? "expand_less" : "expand_more"} size={16} className="text-on-surface-variant" />
+            <div className="flex items-center gap-2">
+              {dataSourcesLoading && (
+                <Icon name="sync" size={14} className="text-on-surface-variant animate-spin" />
+              )}
+              <Icon name={showExistingConnections ? "expand_less" : "expand_more"} size={16} className="text-on-surface-variant" />
+            </div>
           </button>
           {showExistingConnections && (
             <div className="border-t border-outline-variant">
-              {matchingDataSources.length === 0 ? (
+              {dataSourcesLoading && matchingDataSources.length === 0 ? (
+                <div className="flex items-center gap-2 px-3 py-2 justify-center">
+                  <Icon name="sync" size={14} className="text-on-surface-variant animate-spin" />
+                  <span className="text-xs text-on-surface-variant">Loading connections…</span>
+                </div>
+              ) : matchingDataSources.length === 0 ? (
                 <p className="px-3 py-2 text-xs text-on-surface-variant">No existing connections found.</p>
               ) : (
                 <div className="max-h-32 overflow-y-auto">

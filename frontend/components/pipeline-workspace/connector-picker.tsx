@@ -120,9 +120,7 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
   }, [semanticModelStore]);
 
   useEffect(() => {
-    if (dataSourcesStore.data.length === 0 && !dataSourcesStore.loading) {
-      dataSourcesStore.fetch();
-    }
+    dataSourcesStore.fetchIfStale();
   }, [dataSourcesStore]);
 
   // ── Derived: Connector definitions ──────────────────────────────────────
@@ -553,7 +551,7 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
     return (
       <div className="p-4 space-y-4">
         {/* Existing connections collapsible */}
-        {matchingDataSources.length > 0 && (
+        {(matchingDataSources.length > 0 || dataSourcesStore.loading) && (
           <div className="border border-outline-variant">
             <button
               type="button"
@@ -563,14 +561,35 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
               <span className="font-label text-[length:var(--text-label-sm)] text-on-surface">
                 Select Existing Connection
               </span>
-              <Icon
-                name={existingConnectionsExpanded ? "expand_less" : "expand_more"}
-                size={18}
-                className="text-on-surface-variant"
-              />
+              <div className="flex items-center gap-2">
+                {dataSourcesStore.loading && (
+                  <Icon name="sync" size={14} className="text-on-surface-variant animate-spin" />
+                )}
+                <Icon
+                  name={existingConnectionsExpanded ? "expand_less" : "expand_more"}
+                  size={18}
+                  className="text-on-surface-variant"
+                />
+              </div>
             </button>
             {existingConnectionsExpanded && (
               <div className="border-t border-outline-variant px-3 py-2 space-y-1.5">
+                {dataSourcesStore.loading && matchingDataSources.length === 0 && (
+                  <div className="flex items-center gap-2 py-2 justify-center">
+                    <Icon name="sync" size={16} className="text-on-surface-variant animate-spin" />
+                    <span className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant">
+                      Loading connections…
+                    </span>
+                  </div>
+                )}
+                {dataSourcesStore.error && (
+                  <div className="flex items-center gap-2 px-2 py-1.5 bg-error-container text-on-error-container">
+                    <Icon name="error" size={14} className="text-error shrink-0" />
+                    <span className="font-body text-[length:var(--text-body-sm)]">
+                      Failed to load connections. Data may be outdated.
+                    </span>
+                  </div>
+                )}
                 {matchingDataSources.map((ds) => (
                   <button
                     key={ds.id}
@@ -597,7 +616,7 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
         )}
 
         {/* Divider */}
-        {matchingDataSources.length > 0 && (
+        {(matchingDataSources.length > 0 || dataSourcesStore.loading) && (
           <div className="flex items-center gap-3">
             <div className="flex-1 h-px bg-outline-variant" />
             <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">

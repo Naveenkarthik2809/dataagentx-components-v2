@@ -8,6 +8,10 @@ import { apiClient } from "@/lib/api/client";
 import type { Source } from "@/lib/mock/generators";
 import type { BaseStoreState, BaseStoreActions } from "./types";
 
+// ── Constants ───────────────────────────────────────────────────────────────
+
+export const STALE_THRESHOLD_MS = 5 * 60 * 1000; // 5 minutes
+
 // ── Interfaces ──────────────────────────────────────────────────────────────
 
 export interface DataSourcesState extends BaseStoreState<Source> {
@@ -20,6 +24,7 @@ export interface DataSourcesState extends BaseStoreState<Source> {
   sortBy: "newest" | "nameAsc" | "nameDesc" | "mostRecords";
   page: number;
   pageSize: number;
+  lastFetchedAt: number | null;
 }
 
 export interface DataSourcesActions extends BaseStoreActions<Source> {
@@ -28,6 +33,8 @@ export interface DataSourcesActions extends BaseStoreActions<Source> {
   setSortBy: (sort: DataSourcesState["sortBy"]) => void;
   setPage: (page: number) => void;
   setPageSize: (size: number) => void;
+  /** Fetch connections only if cache is empty or stale */
+  fetchIfStale: () => Promise<void>;
 }
 
 // ── Initial State ───────────────────────────────────────────────────────────
@@ -47,6 +54,7 @@ const initialState: DataSourcesState = {
   sortBy: "newest",
   page: 1,
   pageSize: 10,
+  lastFetchedAt: null,
 };
 
 // ── Store ───────────────────────────────────────────────────────────────────
@@ -63,7 +71,7 @@ export const useDataSourcesStore = create<DataSourcesState & DataSourcesActions>
         const res = await apiClient.get<Source[]>("/data-sources", {
           ...params,
         });
-        set({ data: Array.isArray(res.data) ? res.data : [], meta: res.meta ?? null, loading: false });
+        set({ data: Array.isArray(res.data) ? res.data : [], meta: res.meta ?? null, loading: false, lastFetchedAt: Date.now() });
       } catch (e) {
         set({ error: (e as Error).message, loading: false });
       }
@@ -133,5 +141,30 @@ export const useDataSourcesStore = create<DataSourcesState & DataSourcesActions>
     setPage: (page) => set({ page }),
 
     setPageSize: (size) => set({ pageSize: size, page: 1 }),
+
+    // ── Stale Cache with API Fallback ────────────────────────────────────
+
+    fetchIfStale: async () => {
+      const { data, lastFetchedAt } = get();
+      const now = Date.now();
+      const isStale = !lastFetchedAt || (now - lastFetchedAt) > STALE_THRESHOLD_MS;
+      const isEmpty = data.length === 0;
+
+      if (!isEmpty && !isStale) return; // Use cached data
+
+      set({ loading: true, error: null });
+      try {
+        const res = await apiClient.get<Source[]>("/data-sources");
+        set({
+          data: Array.isArray(res.data) ? res.data : [],
+          meta: res.meta ?? null,
+          loading: false,
+          lastFetchedAt: Date.now(),
+        });
+      } catch (e) {
+        // On failure, keep stale data but set error
+        set({ error: (e as Error).message, loading: false });
+      }
+    },
   })
 );

@@ -144,6 +144,7 @@ export interface SemanticModelState {
   wizardSchemaTables: Record<string, WizardTableMeta[]>;
   wizardSelectedSchema: string | null;
   wizardFetchingSchemas: boolean;
+  wizardRevalidatingSchemas: boolean;
   wizardFetchError: string | null;
 }
 

@@ -18,12 +18,14 @@ export function SchemaDiscoveryStep() {
   // Introspection store state
   const fullMetadata = useConnectionIntrospectionStore((s) => s.fullMetadata);
   const fullMetadataLoading = useConnectionIntrospectionStore((s) => s.fullMetadataLoading);
+  const fullMetadataRevalidating = useConnectionIntrospectionStore((s) => s.fullMetadataRevalidating);
   const fullMetadataError = useConnectionIntrospectionStore((s) => s.fullMetadataError);
   const fetchFullMetadata = useConnectionIntrospectionStore((s) => s.fetchFullMetadata);
   const recordCounts = useConnectionIntrospectionStore((s) => s.recordCounts);
   const fetchRecordCounts = useConnectionIntrospectionStore((s) => s.fetchRecordCounts);
 
-  // Fetch full metadata + record counts on mount
+  // On mount (or when connection changes): check cache first, then revalidate in background.
+  // fetchFullMetadata internally handles stale-while-revalidate logic.
   useEffect(() => {
     if (!selectedConnector) return;
     const connectorType = selectedConnector.name.toLowerCase();
@@ -55,23 +57,28 @@ export function SchemaDiscoveryStep() {
     }));
   }, [fullMetadata, recordCounts]);
 
-  const handleTableSelect = (tableId: string) => {
-    toggleTableSelection(tableId);
-  };
-
-  const handleTableDeselect = (tableId: string) => {
-    toggleTableSelection(tableId);
-  };
+  const handleTableSelect = (tableId: string) => toggleTableSelection(tableId);
+  const handleTableDeselect = (tableId: string) => toggleTableSelection(tableId);
 
   return (
     <div className="p-6">
-      <div className="mb-4">
-        <h3 className="font-headline text-[length:var(--text-headline-sm)] font-bold text-on-surface">
-          Discover Source Schema
-        </h3>
-        <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant mt-1">
-          Browse available schemas and select the tables you want to connect.
-        </p>
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <div>
+          <h3 className="font-headline text-[length:var(--text-headline-sm)] font-bold text-on-surface">
+            Discover Source Schema
+          </h3>
+          <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant mt-1">
+            Browse available schemas and select the tables you want to connect.
+          </p>
+        </div>
+
+        {/* Subtle background-refresh indicator — only shown when serving cached data */}
+        {fullMetadataRevalidating && (
+          <div className="flex items-center gap-1.5 shrink-0 px-2 py-1 bg-surface-container-low border border-outline-variant/30 text-on-surface-variant">
+            <Icon name="sync" size={13} className="animate-spin text-primary" />
+            <span className="font-label text-[10px] uppercase tracking-widest">Refreshing</span>
+          </div>
+        )}
       </div>
 
       {/* Selection summary */}
@@ -81,7 +88,7 @@ export function SchemaDiscoveryStep() {
         </div>
       )}
 
-      {/* Loading state */}
+      {/* Full loading state — only on cache miss (first time for this connection) */}
       {fullMetadataLoading && (
         <div className="flex flex-col items-center justify-center py-12 text-center">
           <div className="animate-spin mb-3">
@@ -115,14 +122,14 @@ export function SchemaDiscoveryStep() {
                 authConfig as Record<string, unknown>
               );
             }}
-            className="mt-4 px-4 py-2 text-sm font-medium rounded-md border border-gray-300 hover:bg-gray-50"
+            className="mt-4 px-4 py-2 text-sm font-medium border border-outline-variant hover:bg-surface-container transition-colors"
           >
             Retry
           </button>
         </div>
       )}
 
-      {/* Schema tree — only show when not loading and no error */}
+      {/* Schema tree — shown immediately when cached data is available, even during background refresh */}
       {!fullMetadataLoading && !fullMetadataError && (
         <SchemaTree
           schemas={schemas}

@@ -4,6 +4,10 @@
  *
  * Uses the introspection POST endpoints on the data-sources router which
  * accept raw connection config (no saved record needed).
+ *
+ * Full metadata and record counts implement stale-while-revalidate:
+ *   1. Cache hit  → serve cached data immediately, refresh in background
+ *   2. Cache miss → show loading, fetch, store in cache, serve
  */
 
 import { create } from "zustand";
@@ -51,6 +55,26 @@ export interface FullMetadataResult {
 
 export type RecordCounts = Record<string, number>; // "schema.table" -> count
 
+interface MetadataCacheEntry {
+  data: FullMetadataResult;
+  cachedAt: number;
+}
+
+interface RecordCountsCacheEntry {
+  data: RecordCounts;
+  cachedAt: number;
+}
+
+// ── Cache key helper ────────────────────────────────────────────────────────
+
+function buildCacheKey(connectorType: string, config: Record<string, unknown>): string {
+  // Sort keys so order differences don't produce different keys
+  const sorted = Object.keys(config)
+    .sort()
+    .reduce<Record<string, unknown>>((acc, k) => { acc[k] = config[k]; return acc; }, {});
+  return `${connectorType}::${JSON.stringify(sorted)}`;
+}
+
 // ── State ───────────────────────────────────────────────────────────────────
 
 export interface ConnectionIntrospectionState {
@@ -76,12 +100,18 @@ export interface ConnectionIntrospectionState {
 
   // Full metadata
   fullMetadata: FullMetadataResult | null;
-  fullMetadataLoading: boolean;
+  fullMetadataLoading: boolean;       // true only on cache miss (blocks UI)
+  fullMetadataRevalidating: boolean;  // true on background refresh (non-blocking)
   fullMetadataError: string | null;
 
   // Record counts
   recordCounts: RecordCounts;
   recordCountsLoading: boolean;
+  recordCountsRevalidating: boolean;
+
+  // Persistent caches — survive component unmount/remount
+  metadataCache: Record<string, MetadataCacheEntry>;
+  recordCountsCache: Record<string, RecordCountsCacheEntry>;
 }
 
 // ── Actions ─────────────────────────────────────────────────────────────────
@@ -118,17 +148,23 @@ const initialState: ConnectionIntrospectionState = {
 
   fullMetadata: null,
   fullMetadataLoading: false,
+  fullMetadataRevalidating: false,
   fullMetadataError: null,
 
   recordCounts: {},
   recordCountsLoading: false,
+  recordCountsRevalidating: false,
+
+  // Caches persist across resets so re-selecting the same connection is instant
+  metadataCache: {},
+  recordCountsCache: {},
 };
 
 // ── Store ───────────────────────────────────────────────────────────────────
 
 export const useConnectionIntrospectionStore = create<
   ConnectionIntrospectionState & ConnectionIntrospectionActions
->((set) => ({
+>((set, get) => ({
   ...initialState,
 
   testConnection: async (connectorType, config) => {
@@ -199,20 +235,75 @@ export const useConnectionIntrospectionStore = create<
     }
   },
 
+  /**
+   * Stale-while-revalidate fetch for full metadata.
+   *
+   * Cache hit:  Serve cached data instantly → refresh in background silently.
+   * Cache miss: Show loading spinner → fetch → cache → serve.
+   */
   fetchFullMetadata: async (connectorType, config) => {
-    set({ fullMetadataLoading: true, fullMetadataError: null, fullMetadata: null });
-    try {
-      const res = await apiClient.post<FullMetadataResult>(
-        "/data-sources/full-metadata",
-        { connector_type: connectorType, config }
-      );
-      if (res.success) {
-        set({ fullMetadata: res.data, fullMetadataLoading: false });
-      } else {
-        set({ fullMetadataError: res.message, fullMetadataLoading: false });
+    const cacheKey = buildCacheKey(connectorType, config);
+    const cached = get().metadataCache[cacheKey];
+
+    if (cached) {
+      // Serve stale data immediately — no loading flash
+      set({
+        fullMetadata: cached.data,
+        fullMetadataLoading: false,
+        fullMetadataError: null,
+        fullMetadataRevalidating: true,
+      });
+
+      // Background revalidation — silently update cache and active data
+      try {
+        const res = await apiClient.post<FullMetadataResult>(
+          "/data-sources/full-metadata",
+          { connector_type: connectorType, config }
+        );
+        if (res.success && res.data) {
+          set((s) => ({
+            fullMetadata: res.data,
+            fullMetadataRevalidating: false,
+            metadataCache: {
+              ...s.metadataCache,
+              [cacheKey]: { data: res.data!, cachedAt: Date.now() },
+            },
+          }));
+        } else {
+          // Background refresh failed — keep showing cached data, clear spinner
+          set({ fullMetadataRevalidating: false });
+        }
+      } catch {
+        set({ fullMetadataRevalidating: false });
       }
-    } catch (e) {
-      set({ fullMetadataError: (e as Error).message, fullMetadataLoading: false });
+    } else {
+      // Cache miss — block UI with loading spinner until first fetch completes
+      set({
+        fullMetadataLoading: true,
+        fullMetadataError: null,
+        fullMetadata: null,
+        fullMetadataRevalidating: false,
+      });
+      try {
+        const res = await apiClient.post<FullMetadataResult>(
+          "/data-sources/full-metadata",
+          { connector_type: connectorType, config }
+        );
+        if (res.success && res.data) {
+          set((s) => ({
+            fullMetadata: res.data,
+            fullMetadataLoading: false,
+            metadataCache: {
+              ...s.metadataCache,
+              [cacheKey]: { data: res.data!, cachedAt: Date.now() },
+            },
+          }));
+        } else {
+          set({ fullMetadataError: res.message, fullMetadataLoading: false });
+        }
+      } catch (e) {
+        set({ fullMetadataError: (e as Error).message, fullMetadataLoading: false });
+      }
     }
   },
 
@@ -233,22 +324,72 @@ export const useConnectionIntrospectionStore = create<
     }
   },
 
+  /**
+   * Stale-while-revalidate fetch for record counts.
+   *
+   * Same strategy as fetchFullMetadata — serve cache instantly, refresh silently.
+   */
   fetchRecordCounts: async (connectorType, config) => {
-    set({ recordCountsLoading: true });
-    try {
-      const res = await apiClient.post<RecordCounts>(
-        "/data-sources/record-counts",
-        { connector_type: connectorType, config }
-      );
-      if (res.success) {
-        set({ recordCounts: res.data ?? {}, recordCountsLoading: false });
-      } else {
+    const cacheKey = buildCacheKey(connectorType, config);
+    const cached = get().recordCountsCache[cacheKey];
+
+    if (cached) {
+      set({
+        recordCounts: cached.data,
+        recordCountsLoading: false,
+        recordCountsRevalidating: true,
+      });
+
+      try {
+        const res = await apiClient.post<RecordCounts>(
+          "/data-sources/record-counts",
+          { connector_type: connectorType, config }
+        );
+        if (res.success && res.data) {
+          set((s) => ({
+            recordCounts: res.data ?? {},
+            recordCountsRevalidating: false,
+            recordCountsCache: {
+              ...s.recordCountsCache,
+              [cacheKey]: { data: res.data ?? {}, cachedAt: Date.now() },
+            },
+          }));
+        } else {
+          set({ recordCountsRevalidating: false });
+        }
+      } catch {
+        set({ recordCountsRevalidating: false });
+      }
+    } else {
+      set({ recordCountsLoading: true, recordCountsRevalidating: false });
+      try {
+        const res = await apiClient.post<RecordCounts>(
+          "/data-sources/record-counts",
+          { connector_type: connectorType, config }
+        );
+        if (res.success && res.data) {
+          set((s) => ({
+            recordCounts: res.data ?? {},
+            recordCountsLoading: false,
+            recordCountsCache: {
+              ...s.recordCountsCache,
+              [cacheKey]: { data: res.data ?? {}, cachedAt: Date.now() },
+            },
+          }));
+        } else {
+          set({ recordCountsLoading: false });
+        }
+      } catch {
         set({ recordCountsLoading: false });
       }
-    } catch {
-      set({ recordCountsLoading: false });
     }
   },
 
-  reset: () => set({ ...initialState }),
+  reset: () =>
+    set((s) => ({
+      ...initialState,
+      // Preserve caches across wizard resets so re-opening the same connection is instant
+      metadataCache: s.metadataCache,
+      recordCountsCache: s.recordCountsCache,
+    })),
 }));
