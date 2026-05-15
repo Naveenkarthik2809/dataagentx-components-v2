@@ -21,6 +21,14 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    # Use if_not_exists to handle race condition with Base.metadata.create_all()
+    # running on app startup in parallel pods
+    from sqlalchemy import inspect as sa_inspect
+    conn = op.get_bind()
+    inspector = sa_inspect(conn)
+    if "model_versions" in inspector.get_table_names():
+        return
+
     op.create_table(
         "model_versions",
         sa.Column(
