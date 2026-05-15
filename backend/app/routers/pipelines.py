@@ -365,14 +365,57 @@ async def cancel_pipeline_run(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
-    """Cancel a running pipeline execution."""
-    orchestrator = _build_execution_orchestrator()
-    result = await orchestrator.cancel(
-        db=db,
-        run_id=UUID(run_id),
-        workspace_id=ctx.workspace_id,
+    """Cancel a running pipeline execution.
+
+    For Temporal-based runs, signals the workflow to stop after the current activity.
+    Updates the TransferRun status to 'cancelled'.
+    """
+    from app.temporal.pipeline_service import TemporalPipelineService
+
+    # Look up the TransferRun
+    transfer_run = (
+        db.query(TransferRun)
+        .filter(
+            TransferRun.id == UUID(run_id),
+            TransferRun.workspace_id == ctx.workspace_id,
+            TransferRun.runner_type == "pipeline",
+            TransferRun.runner_id == UUID(id),
+            TransferRun.deleted_at.is_(None),
+        )
+        .first()
     )
-    return success_response(data=result)
+
+    if transfer_run is None:
+        raise HTTPException(status_code=404, detail="Transfer run not found")
+
+    if transfer_run.status != "running":
+        raise HTTPException(status_code=422, detail=f"Cannot cancel run with status '{transfer_run.status}'")
+
+    # Check if this is a Temporal-based execution
+    workflow_id = (transfer_run.metrics or {}).get("workflow_id")
+
+    if workflow_id:
+        # Signal the Temporal workflow to cancel
+        temporal_service = TemporalPipelineService()
+        cancel_result = await temporal_service.cancel_workflow(workflow_id)
+
+        if cancel_result.get("status") == "cancel_failed":
+            # Workflow may have already completed — update DB status anyway
+            pass
+
+    # Update TransferRun status
+    transfer_run.status = "cancelled"
+    transfer_run.completed_at = datetime.now(timezone.utc)
+    if transfer_run.started_at:
+        duration = (transfer_run.completed_at - transfer_run.started_at).total_seconds()
+        transfer_run.duration_ms = int(duration * 1000)
+    db.commit()
+
+    return success_response(data={
+        "status": "cancelled",
+        "run_id": run_id,
+        "workflow_id": workflow_id,
+    })
 
 
 @router.post("/{id}/runs/{run_id}/retry")
@@ -382,14 +425,47 @@ async def retry_pipeline_run(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
-    """Retry a failed pipeline execution."""
-    orchestrator = _build_execution_orchestrator()
-    result = await orchestrator.retry(
+    """Retry a failed pipeline execution.
+
+    Creates a new TransferRun and starts a fresh Temporal workflow with the
+    same pipeline configuration. Returns the new run_id and workflow_id.
+    """
+    from app.temporal.pipeline_service import TemporalPipelineService
+
+    pipeline_id = UUID(id)
+
+    # Verify the original run exists and is in a retryable state
+    original_run = (
+        db.query(TransferRun)
+        .filter(
+            TransferRun.id == UUID(run_id),
+            TransferRun.workspace_id == ctx.workspace_id,
+            TransferRun.runner_type == "pipeline",
+            TransferRun.runner_id == pipeline_id,
+            TransferRun.deleted_at.is_(None),
+        )
+        .first()
+    )
+
+    if original_run is None:
+        raise HTTPException(status_code=404, detail="Transfer run not found")
+
+    if original_run.status not in ("failed", "cancelled"):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Cannot retry run with status '{original_run.status}'. Only failed or cancelled runs can be retried.",
+        )
+
+    # Start a fresh execution (new TransferRun + new Temporal workflow)
+    temporal_service = TemporalPipelineService()
+    result = await temporal_service.start_pipeline_execution(
         db=db,
-        run_id=UUID(run_id),
+        pipeline_id=pipeline_id,
         workspace_id=ctx.workspace_id,
         actor_id=ctx.user.user_id,
     )
+    db.commit()
+
     return success_response(data=result)
 
 
@@ -464,7 +540,11 @@ def _truncate_string_values(rows: list[list[Any]], max_length: int = 1000) -> li
 def _resolve_runtime_for_run(
     db: Session, transfer_run: TransferRun, workspace_id: UUID
 ) -> SystemRuntime:
-    """Resolve the SystemRuntime for a given transfer run's pipeline."""
+    """Resolve the SystemRuntime for a given transfer run's pipeline.
+
+    Uses the same ExecutionOrchestrator._resolve_runtime() logic that the
+    pipeline execution uses, ensuring consistency.
+    """
     pipeline_id = transfer_run.runner_id
 
     pipeline = (
@@ -480,44 +560,8 @@ def _resolve_runtime_for_run(
     if pipeline is None:
         raise HTTPException(status_code=404, detail="Pipeline not found")
 
-    drafts = pipeline.drafts or []
-    system_runtime_id = None
-
-    if drafts:
-        active_draft = drafts[-1]
-        draft_config = active_draft.get("config", {})
-        system_runtime_id = draft_config.get("system_runtime_id")
-
-    if system_runtime_id:
-        runtime = (
-            db.query(SystemRuntime)
-            .filter(
-                SystemRuntime.id == system_runtime_id,
-                SystemRuntime.workspace_id == workspace_id,
-                SystemRuntime.deleted_at.is_(None),
-            )
-            .first()
-        )
-        if runtime:
-            return runtime
-
-    runtime = (
-        db.query(SystemRuntime)
-        .filter(
-            SystemRuntime.workspace_id == workspace_id,
-            SystemRuntime.status == "active",
-            SystemRuntime.deleted_at.is_(None),
-        )
-        .first()
-    )
-
-    if runtime is None:
-        raise HTTPException(
-            status_code=404,
-            detail="No active system runtime found for this workspace.",
-        )
-
-    return runtime
+    orchestrator = _build_execution_orchestrator()
+    return orchestrator._resolve_runtime(db, pipeline_id, workspace_id)
 
 
 def _get_last_node_id(db: Session, pipeline_id: UUID, workspace_id: UUID) -> str:
@@ -562,7 +606,8 @@ def _get_last_node_id(db: Session, pipeline_id: UUID, workspace_id: UUID) -> str
 async def get_pipeline_run_preview(
     id: str,
     run_id: str,
-    limit: int = Query(100, ge=1, le=10000, description="Maximum number of rows to return"),
+    limit: int = Query(50, ge=1, le=10000, description="Maximum number of rows to return per page"),
+    offset: int = Query(0, ge=0, description="Number of rows to skip for pagination"),
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
@@ -586,31 +631,90 @@ async def get_pipeline_run_preview(
     last_node_id = _get_last_node_id(db, UUID(id), ctx.workspace_id)
 
     query_id = query_ids.get(last_node_id)
-    if not query_id:
-        raise HTTPException(
-            status_code=404,
-            detail=f"No execution data available for node '{last_node_id}'",
-        )
 
     runtime = _resolve_runtime_for_run(db, transfer_run, ctx.workspace_id)
     provider = get_runtime_provider(runtime.runtime_type, runtime.config)
-    result = provider.preview_results(query_id=query_id, node_id=last_node_id, limit=limit)
+
+    if query_id:
+        # SQL-node pipeline: preview via query_id
+        result = provider.preview_results(query_id=query_id, node_id=last_node_id, limit=limit)
+    else:
+        # Extraction pipeline: preview by querying the target table directly
+        node_results = (transfer_run.metrics or {}).get("node_results", {})
+        # Find the target table from node_results or the last node's result
+        target_table = None
+        for nid, nr in node_results.items():
+            if nr.get("target_table"):
+                target_table = nr["target_table"]
+                break
+
+        if not target_table:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No execution data available for node '{last_node_id}'",
+            )
+
+        # Quote each part to preserve case
+        quoted_parts = ".".join(f'"{p}"' if not p.startswith('"') else p for p in target_table.split("."))
+        preview_sql = f"SELECT * FROM {quoted_parts} LIMIT {limit} OFFSET {offset}"
+        count_sql = f"SELECT COUNT(*) AS cnt FROM {quoted_parts}"
+
+        try:
+            provider.create_session(runtime.config)
+
+            # Get total row count
+            count_rows = provider._session.sql(count_sql).collect()
+            total_count = 0
+            if count_rows:
+                row_dict = count_rows[0].asDict() if hasattr(count_rows[0], "asDict") else count_rows[0].__dict__
+                total_count = list(row_dict.values())[0] or 0
+
+            rows_raw = provider._session.sql(preview_sql).collect()
+
+            if rows_raw:
+                # Extract columns from first row
+                first_row = rows_raw[0]
+                if hasattr(first_row, "asDict"):
+                    columns = list(first_row.asDict().keys())
+                else:
+                    columns = list(first_row.__dict__.keys())
+
+                rows = []
+                for row in rows_raw:
+                    row_dict = row.asDict() if hasattr(row, "asDict") else row.__dict__
+                    rows.append(list(row_dict.values()))
+
+                result = {"columns": columns, "column_types": [], "rows": rows, "total_count": int(total_count)}
+            else:
+                result = {"columns": [], "column_types": [], "rows": [], "total_count": int(total_count)}
+        except Exception as e:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Failed to preview target table '{target_table}': {str(e)}",
+            )
+        finally:
+            provider.close_session()
 
     rows = result.get("rows", [])
     truncated_rows = _truncate_string_values(rows)
+    total_count = result.get("total_count", len(truncated_rows))
 
-    return success_response(data=DataPreviewResponse(
-        columns=result.get("columns", []),
-        column_types=result.get("column_types", []),
-        rows=truncated_rows,
-        row_count=len(truncated_rows),
-        truncated=any(
+    return success_response(data={
+        "columns": result.get("columns", []),
+        "column_types": result.get("column_types", []),
+        "rows": truncated_rows,
+        "row_count": len(truncated_rows),
+        "total_count": total_count,
+        "offset": offset,
+        "limit": limit,
+        "has_more": (offset + len(truncated_rows)) < total_count,
+        "truncated": any(
             isinstance(v, str) and len(v) > 1000
             for row in rows
             for v in row
         ),
-        node_id=last_node_id,
-    ).model_dump(mode="json"))
+        "node_id": last_node_id,
+    })
 
 
 @router.get("/{id}/runs/{run_id}/nodes/{node_id}/preview")
@@ -763,6 +867,47 @@ async def get_execution_metrics(
 
     # Return cached metrics (default path or fallback after failed refresh)
     execution_metrics = metrics_data.get("execution_metrics", {})
+
+    # For Temporal extraction pipelines, build metrics from node_results if
+    # execution_metrics is empty (extraction pipelines don't use query_ids)
+    if not execution_metrics.get("nodes") and metrics_data.get("node_results"):
+        node_results = metrics_data["node_results"]
+        node_metrics_list = []
+        total_rows_extracted = 0
+        total_rows_loaded = 0
+        total_bytes = 0
+
+        for node_id, result in node_results.items():
+            rows_extracted = result.get("rows_extracted", 0)
+            rows_loaded = result.get("rows_extracted", 0)  # For source nodes, loaded = extracted on success
+            bytes_staged = result.get("bytes_staged", 0)
+            node_status = result.get("status", "unknown")
+
+            total_rows_extracted += rows_extracted
+            total_rows_loaded += rows_loaded if node_status == "success" else 0
+            total_bytes += bytes_staged
+
+            node_metrics_list.append({
+                "node_id": node_id,
+                "rows_produced": rows_extracted,
+                "bytes_scanned": bytes_staged,
+                "duration_ms": transfer_run.duration_ms,
+                "state": "SUCCESS" if node_status == "success" else "FAILED",
+            })
+
+        execution_metrics = {
+            "nodes": node_metrics_list,
+            "aggregate": {
+                "total_rows_produced": total_rows_extracted or None,
+                "total_bytes_scanned": total_bytes or None,
+                "total_duration_ms": transfer_run.duration_ms,
+                "total_credits_consumed": None,
+                "node_count": len(node_metrics_list),
+                "nodes_succeeded": sum(1 for n in node_metrics_list if n.get("state") == "SUCCESS"),
+                "nodes_failed": sum(1 for n in node_metrics_list if n.get("state") == "FAILED"),
+            },
+        }
+
     return success_response(data=_build_metrics_response(
         run_id=transfer_run.id,
         pipeline_id=pipeline_id,
