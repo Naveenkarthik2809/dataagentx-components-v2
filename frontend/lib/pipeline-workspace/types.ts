@@ -143,6 +143,7 @@ export interface NodeConfig {
   selectedTables?: string[];
   selectedColumns?: Record<string, string[]>;
   wizardCompleted?: boolean;
+  configComplete?: boolean;
   connectionAuth?: Record<string, unknown>;
   // Create Table Wizard
   createTableMode?: "select-existing" | "create-new";
