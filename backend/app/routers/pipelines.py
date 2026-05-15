@@ -540,7 +540,11 @@ def _truncate_string_values(rows: list[list[Any]], max_length: int = 1000) -> li
 def _resolve_runtime_for_run(
     db: Session, transfer_run: TransferRun, workspace_id: UUID
 ) -> SystemRuntime:
-    """Resolve the SystemRuntime for a given transfer run's pipeline."""
+    """Resolve the SystemRuntime for a given transfer run's pipeline.
+
+    Uses the same ExecutionOrchestrator._resolve_runtime() logic that the
+    pipeline execution uses, ensuring consistency.
+    """
     pipeline_id = transfer_run.runner_id
 
     pipeline = (
@@ -556,44 +560,8 @@ def _resolve_runtime_for_run(
     if pipeline is None:
         raise HTTPException(status_code=404, detail="Pipeline not found")
 
-    drafts = pipeline.drafts or []
-    system_runtime_id = None
-
-    if drafts:
-        active_draft = drafts[-1]
-        draft_config = active_draft.get("config", {})
-        system_runtime_id = draft_config.get("system_runtime_id")
-
-    if system_runtime_id:
-        runtime = (
-            db.query(SystemRuntime)
-            .filter(
-                SystemRuntime.id == system_runtime_id,
-                SystemRuntime.workspace_id == workspace_id,
-                SystemRuntime.deleted_at.is_(None),
-            )
-            .first()
-        )
-        if runtime:
-            return runtime
-
-    runtime = (
-        db.query(SystemRuntime)
-        .filter(
-            SystemRuntime.workspace_id == workspace_id,
-            SystemRuntime.status == "active",
-            SystemRuntime.deleted_at.is_(None),
-        )
-        .first()
-    )
-
-    if runtime is None:
-        raise HTTPException(
-            status_code=404,
-            detail="No active system runtime found for this workspace.",
-        )
-
-    return runtime
+    orchestrator = _build_execution_orchestrator()
+    return orchestrator._resolve_runtime(db, pipeline_id, workspace_id)
 
 
 def _get_last_node_id(db: Session, pipeline_id: UUID, workspace_id: UUID) -> str:
