@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/icon";
 import { useSemanticModelStore } from "@/stores/semantic-model-store";
 import { useSemanticArchitectStore } from "@/lib/semantic-architect/store";
+import { validateVersionLabel } from "@/lib/semantic-architect/validators";
+import { apiClient } from "@/lib/api/client";
 import { toast } from "sonner";
 
 const STEPS = [
@@ -30,6 +32,9 @@ export function SemanticWizardStepper({ currentStep }: SemanticWizardStepperProp
   const resetWizard = useSemanticModelStore((s) => s.resetWizard);
   const markStepComplete = useSemanticArchitectStore((s) => s.markStepComplete);
   const setArchitectStep = useSemanticArchitectStore((s) => s.setStep);
+
+  const wizardStepSaving = useSemanticModelStore((s) => s.wizardStepSaving);
+  const saveCurrentStep = useSemanticModelStore((s) => s.saveCurrentStep);
 
   const isEdit = wizardMode === "edit";
   const modeParam = isEdit ? `edit&id=${wizardModelId}` : "new";
@@ -58,23 +63,72 @@ export function SemanticWizardStepper({ currentStep }: SemanticWizardStepperProp
     if (showVersionPanel) setTimeout(() => versionInputRef.current?.select(), 50);
   }, [showVersionPanel]);
 
-  const goToStep = (step: number) => {
+  const goToStep = async (step: number) => {
     if (step > currentStep) {
       markStepComplete(currentStep as 1 | 2 | 3 | 4 | 5 | 6 | 7);
+      await saveCurrentStep(currentStep);
+      // Check if save failed — if so, stay on current step and show error toast
+      const saveError = useSemanticModelStore.getState().wizardStepSaveError;
+      if (saveError) {
+        toast.error(saveError);
+        return;
+      }
+      // Re-read modelId after ensureWizardModel may have updated it
+      const updatedModelId = useSemanticModelStore.getState().wizardModelId;
+      const updatedModeParam = isEdit ? `edit&id=${updatedModelId}` : "new";
+      setWizardStep(step);
+      setArchitectStep(step as 1 | 2 | 3 | 4 | 5 | 6 | 7);
+      router.push(`/models/semantic/${STEPS[step - 1].path}?mode=${updatedModeParam}`);
+    } else {
+      setWizardStep(step);
+      setArchitectStep(step as 1 | 2 | 3 | 4 | 5 | 6 | 7);
+      router.push(`/models/semantic/${STEPS[step - 1].path}?mode=${modeParam}`);
     }
-    setWizardStep(step);
-    setArchitectStep(step as 1 | 2 | 3 | 4 | 5 | 6 | 7);
-    router.push(`/models/semantic/${STEPS[step - 1].path}?mode=${modeParam}`);
   };
 
-  const handleConfirmDeploy = () => {
-    if (!version.trim()) return;
+  const handleConfirmDeploy = async () => {
+    if (!validateVersionLabel(version)) return;
+
+    // Capture modelId and snapshot before deploy resets wizard state
     const modelId = useSemanticModelStore.getState().wizardModelId;
-    deployWizard();
-    // Patch the version onto the model after deploy creates/updates it
-    if (modelId) {
-      useSemanticModelStore.getState().update(modelId, { version: version.trim() });
+    const state = useSemanticModelStore.getState();
+    const snapshot = modelId
+      ? {
+          tables: state.modelTables[modelId] ?? [],
+          mappings: state.modelMappings[modelId] ?? [],
+          relations: state.modelRelations[modelId] ?? [],
+          validation_rules: state.modelRules[modelId] ?? [],
+          metrics: state.modelMetrics[modelId] ?? [],
+          security: {
+            rls: state.modelRls[modelId] ?? [],
+            masking: state.modelMasking[modelId] ?? [],
+          },
+        }
+      : null;
+
+    const result = await deployWizard(version.trim(), wizardMode);
+    if (!result || !result.success) {
+      setShowVersionPanel(false);
+      const deployError = useSemanticModelStore.getState().wizardDeployError;
+      toast.error(deployError || "Deployment failed");
+      return;
     }
+
+    // Create a version record after successful deploy (non-blocking)
+    if (modelId && snapshot) {
+      try {
+        await apiClient.post("/versions", {
+          model_id: modelId,
+          model_type: "semantic",
+          version_number: version.trim(),
+          description: isEdit ? `Saved version ${version.trim()}` : `Deployed version ${version.trim()}`,
+          snapshot,
+        });
+      } catch {
+        // Version creation is non-blocking — deploy already succeeded
+      }
+    }
+
     setShowVersionPanel(false);
     toast.success(isEdit ? `Model saved as ${version}!` : `Model deployed as ${version}!`);
     router.push("/models/semantic");
@@ -122,8 +176,11 @@ export function SemanticWizardStepper({ currentStep }: SemanticWizardStepperProp
         )}
         {!isLast ? (
           <button type="button" onClick={() => goToStep(currentStep + 1)}
-            className="px-3 py-1.5 bg-primary text-on-primary font-label font-bold text-[10px] uppercase tracking-widest shadow-brutalist flex items-center gap-1">
-            Next <Icon name="arrow_forward" size={12} />
+            disabled={wizardStepSaving}
+            className="px-3 py-1.5 bg-primary text-on-primary font-label font-bold text-[10px] uppercase tracking-widest shadow-brutalist flex items-center gap-1 disabled:opacity-60 disabled:cursor-wait">
+            {wizardStepSaving
+              ? <><Icon name="sync" size={12} className="animate-spin" /> Saving…</>
+              : <>Next <Icon name="arrow_forward" size={12} /></>}
           </button>
         ) : (
           /* Deploy button + version panel */
@@ -178,7 +235,7 @@ export function SemanticWizardStepper({ currentStep }: SemanticWizardStepperProp
                     <button
                       type="button"
                       onClick={handleConfirmDeploy}
-                      disabled={!version.trim()}
+                      disabled={!validateVersionLabel(version)}
                       className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-primary text-on-primary font-label text-[10px] uppercase tracking-widest font-bold shadow-[2px_2px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-0.5 hover:translate-y-0.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed disabled:translate-x-0 disabled:translate-y-0"
                     >
                       <Icon name={isEdit ? "save" : "rocket_launch"} size={12} />

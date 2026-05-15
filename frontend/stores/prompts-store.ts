@@ -1,11 +1,14 @@
 /**
  * Prompts Store — Manages the Prompts list page state including
  * prompt data, filters, search, pagination, and sorting.
+ *
+ * Prompts are now standalone workspace-scoped resources with their own table.
+ * API endpoints: GET/POST /prompts, GET/PUT/DELETE /prompts/{id}
  */
 
 import { create } from "zustand";
-import { mockClient } from "@/lib/api/mock-client";
-import { prompts as seedPrompts, type Prompt } from "@/lib/mock/generators";
+import { apiClient } from "@/lib/api/client";
+import type { Prompt } from "@/lib/mock/generators";
 import type { BaseStoreState, BaseStoreActions } from "./types";
 
 // ── Interfaces ──────────────────────────────────────────────────────────────
@@ -28,10 +31,25 @@ export interface PromptsActions extends BaseStoreActions<Prompt> {
   setPageSize: (size: number) => void;
 }
 
+// ── Backend → Frontend normalizer ───────────────────────────────────────────
+
+function normalizePrompt(raw: Record<string, unknown>): Prompt & { variable_defaults: Record<string, string> } {
+  return {
+    id: String(raw.id ?? ""),
+    name: String(raw.name ?? ""),
+    template: (raw.template as string) ?? "",
+    variables: Array.isArray(raw.variables) ? (raw.variables as string[]) : [],
+    version: String(raw.version ?? "1.0"),
+    agentId: String(raw.agent_id ?? raw.agentId ?? ""),
+    createdAt: String(raw.created_at ?? raw.createdAt ?? new Date().toISOString()),
+    variable_defaults: (raw.variable_defaults as Record<string, string>) ?? {},
+  };
+}
+
 // ── Initial State ───────────────────────────────────────────────────────────
 
 const initialState: PromptsState = {
-  data: [...seedPrompts],
+  data: [],
   loading: false,
   error: null,
   selectedItem: null,
@@ -48,7 +66,7 @@ const initialState: PromptsState = {
 // ── Store ───────────────────────────────────────────────────────────────────
 
 export const usePromptsStore = create<PromptsState & PromptsActions>(
-  (set, get) => ({
+  (set) => ({
     ...initialState,
 
     // ── BaseStoreActions ──────────────────────────────────────────────────
@@ -56,8 +74,9 @@ export const usePromptsStore = create<PromptsState & PromptsActions>(
     fetch: async (params) => {
       set({ loading: true, error: null });
       try {
-        const res = await mockClient.get<Prompt[]>("/prompts", params);
-        set({ data: res.data, meta: res.meta ?? null, loading: false });
+        const res = await apiClient.get<Record<string, unknown>[]>("/prompts", params);
+        const raw = Array.isArray(res.data) ? res.data : [];
+        set({ data: raw.map(normalizePrompt), meta: res.meta ?? null, loading: false });
       } catch (e) {
         set({ error: (e as Error).message, loading: false });
       }
@@ -66,9 +85,9 @@ export const usePromptsStore = create<PromptsState & PromptsActions>(
     create: async (item) => {
       set({ loading: true, error: null });
       try {
-        const res = await mockClient.post<Prompt>("/prompts", item);
+        const res = await apiClient.post<Record<string, unknown>>("/prompts", item);
         if (res.success)
-          set((s) => ({ data: [res.data, ...s.data], loading: false }));
+          set((s) => ({ data: [normalizePrompt(res.data as Record<string, unknown>), ...s.data], loading: false }));
         else set({ error: res.message, loading: false });
       } catch (e) {
         set({ error: (e as Error).message, loading: false });
@@ -78,30 +97,41 @@ export const usePromptsStore = create<PromptsState & PromptsActions>(
     update: async (id, item) => {
       set({ loading: true, error: null });
       try {
-        const res = await mockClient.put<Prompt>(`/prompts/${id}`, item);
-        if (res.success)
+        const res = await apiClient.put<Record<string, unknown>>(`/prompts/${id}`, item);
+        if (res.success) {
+          const updated = normalizePrompt(res.data as Record<string, unknown>);
           set((s) => ({
-            data: s.data.map((d) => (d.id === id ? { ...d, ...res.data } : d)),
+            data: s.data.map((d) => (d.id === id ? updated : d)),
+            selectedItem: s.selectedItem?.id === id ? updated : s.selectedItem,
             loading: false,
           }));
-        else set({ error: res.message, loading: false });
+        } else set({ error: res.message, loading: false });
       } catch (e) {
         set({ error: (e as Error).message, loading: false });
       }
     },
 
     remove: async (id) => {
-      const { data, selectedItem } = get();
-      await mockClient.delete(`/prompts/${id}`);
-      set({
-        data: data.filter((d) => d.id !== id),
-        selectedItem: selectedItem?.id === id ? null : selectedItem,
-      });
+      set({ loading: true, error: null });
+      try {
+        const res = await apiClient.delete(`/prompts/${id}`);
+        if (res.success) {
+          set((s) => ({
+            data: s.data.filter((d) => d.id !== id),
+            selectedItem: s.selectedItem?.id === id ? null : s.selectedItem,
+            loading: false,
+          }));
+        } else {
+          set({ error: res.message, loading: false });
+        }
+      } catch (e) {
+        set({ error: (e as Error).message, loading: false });
+      }
     },
 
     setSelected: (item) => set({ selectedItem: item }),
 
-    reset: () => set({ ...initialState, data: [...seedPrompts] }),
+    reset: () => set({ ...initialState }),
 
     // ── PromptsActions ───────────────────────────────────────────────────
 

@@ -1,0 +1,12 @@
+# Auto-import all connector implementations for registration
+from .postgres_connector import PostgresConnector  # noqa: F401
+from .mysql_connector import MySQLConnector  # noqa: F401
+from .mongodb_connector import MongoDBConnector  # noqa: F401
+from .api_connector import APIConnector  # noqa: F401
+from .http_connector import HTTPConnector  # noqa: F401
+from .s3_connector import S3Connector  # noqa: F401
+from .file_connector import FileConnector  # noqa: F401
+from .bigquery_connector import BigQueryConnector  # noqa: F401
+from .snowflake_connector import SnowflakeConnector  # noqa: F401
+from .quickbooks_connector import QuickBooksConnector  # noqa: F401
+from .salesforce_connector import SalesforceConnector  # noqa: F401

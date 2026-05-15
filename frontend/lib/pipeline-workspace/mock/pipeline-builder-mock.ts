@@ -11,11 +11,11 @@ import type {
 // ── Mock Pipeline List ──────────────────────────────────────────────────────
 
 export const mockPipelineList: PipelineListItem[] = [
-  { id: "pl-1", name: "Customer ETL Pipeline", project: "Healthcare Analytics", type: "ETL", version: "2.4.1", environment: "PROD", status: "ACTIVE", lastUpdated: "2 hours ago", nodeCount: 7, connectionCount: 6 },
-  { id: "pl-2", name: "Invoice Ingestion", project: "Finance Ops", type: "Ingestion", version: "1.1.0", environment: "DEV", status: "DRAFT", lastUpdated: "1 day ago", nodeCount: 3, connectionCount: 2 },
-  { id: "pl-3", name: "Stock Sync", project: "Supply Chain", type: "ELT", version: "3.0.2", environment: "STAGING", status: "ACTIVE", lastUpdated: "3 hours ago", nodeCount: 5, connectionCount: 4 },
-  { id: "pl-4", name: "User Identity Transform", project: "Customer Data Platform", type: "Transformation", version: "0.9.0", environment: "DEV", status: "DEPRECATED", lastUpdated: "5 days ago", nodeCount: 4, connectionCount: 3 },
-  { id: "pl-5", name: "Claims Streaming", project: "Healthcare Analytics", type: "Streaming", version: "1.2.0", environment: "PROD", status: "ACTIVE", lastUpdated: "30 minutes ago", nodeCount: 6, connectionCount: 5 },
+  { id: "pl-1", name: "Customer ETL Pipeline", project: "Healthcare Analytics", type: "ETL", pipelineType: "orchestration", version: "2.4.1", environment: "PROD", status: "ACTIVE", lastUpdated: "2 hours ago", nodeCount: 7, connectionCount: 6 },
+  { id: "pl-2", name: "Invoice Ingestion", project: "Finance Ops", type: "Ingestion", pipelineType: "orchestration", version: "1.1.0", environment: "DEV", status: "DRAFT", lastUpdated: "1 day ago", nodeCount: 3, connectionCount: 2 },
+  { id: "pl-3", name: "Stock Sync", project: "Supply Chain", type: "ELT", pipelineType: "transformation", version: "3.0.2", environment: "STAGING", status: "ACTIVE", lastUpdated: "3 hours ago", nodeCount: 5, connectionCount: 4 },
+  { id: "pl-4", name: "User Identity Transform", project: "Customer Data Platform", type: "Transformation", pipelineType: "transformation", version: "0.9.0", environment: "DEV", status: "DEPRECATED", lastUpdated: "5 days ago", nodeCount: 4, connectionCount: 3 },
+  { id: "pl-5", name: "Claims Streaming", project: "Healthcare Analytics", type: "Streaming", pipelineType: "orchestration", version: "1.2.0", environment: "PROD", status: "ACTIVE", lastUpdated: "30 minutes ago", nodeCount: 6, connectionCount: 5 },
 ];
 
 // ── Mock Connectors ─────────────────────────────────────────────────────────

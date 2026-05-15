@@ -1,19 +1,43 @@
 /**
- * Model Creation Store — Manages the new model creation wizard state.
- * All state is local-first (Zustand). Auto-drafts on every mutation.
- * On saveDraft/deploy, pushes the model into the domain modeler store.
+ * Model Creation Store — manages the domain model creation wizard state.
+ *
+ * Backend communication lifecycle:
+ *  1. startCreation()     — initialises local state; pre-fetches semantic models
+ *                           from the backend so Step 1 can show them immediately.
+ *  2. goToStep2()         — validates Step 1 then calls createInBackend() which
+ *                           POSTs a stub record and stores the real UUID as backendId.
+ *  3. Step 2 mutations    — every change to events/actions schedules a debounced
+ *                           PUT /domain-models/{backendId}/events auto-save.
+ *  4. deploy()            — cancels the debounce, flushes entities + events to the
+ *                           backend in sequence, then pushes the normalised API
+ *                           response into the domain-modeler listing store.
  */
 
 import { create } from "zustand";
 import { mockId } from "@/lib/mock/generators/helpers";
 import { useDomainModelerStore } from "./domain-modeler-store";
+import { useSemanticModelStore } from "./semantic-model-store";
+import { apiClient } from "@/lib/api/client";
+import {
+  normalizeDomainModel,
+  buildEntitiesPayload,
+  buildEventsPayload,
+  type BackendDomainModel,
+} from "@/lib/api/domain-model-codec";
 import type {
-  DomainModel, DomainEvent, EventAction, ActionType,
-  EventClassification, ConditionOperator, DatabaseType,
-  SourceTable, Entity,
+  DomainModel,
+  DomainEvent,
+  EventAction,
+  ActionType,
+  EventClassification,
+  ConditionOperator,
+  DatabaseType,
+  SourceTable,
+  Entity,
+  IndustryCategory,
 } from "@/lib/mock/generators";
 
-// ── Types ───────────────────────────────────────────────────────────────────
+// ── Types ────────────────────────────────────────────────────────────────────
 
 export interface TriggerRow {
   id: string;
@@ -65,9 +89,7 @@ export interface ActionStep {
 }
 
 export type CreationStep = 1 | 2;
-
 export type SubStep = "events" | "actions";
-
 export type CreationMode = "new" | "edit";
 
 interface ModelCreationState {
@@ -76,8 +98,12 @@ interface ModelCreationState {
   currentStep: CreationStep;
   activeSubStep: SubStep;
   completedSteps: Set<number>;
+  /** Temporary client-side ID used before the backend record is created. */
   modelId: string | null;
+  /** Real UUID returned by POST /domain-models once the record is persisted. */
+  backendId: string | null;
   modelName: string;
+  industry: string;
   selectedConnectionId: string | null;
   selectedTableIds: Set<string>;
   /** Table names persisted from Step 1 so Step 2 can reference entities */
@@ -89,6 +115,9 @@ interface ModelCreationState {
   deployed: boolean;
   /** Version set at deploy time */
   deployVersion: string;
+  /** True while a backend save is in flight */
+  saving: boolean;
+  saveError: string | null;
 }
 
 interface ModelCreationActions {
@@ -97,6 +126,7 @@ interface ModelCreationActions {
   reset: () => void;
   setStep: (step: CreationStep) => void;
   setModelName: (name: string) => void;
+  setIndustry: (industry: string) => void;
   setSelectedConnection: (id: string | null) => void;
   setSelectedTableIds: (ids: Iterable<string>) => void;
   toggleTable: (id: string) => void;
@@ -122,10 +152,27 @@ interface ModelCreationActions {
   setActiveSubStep: (sub: SubStep) => void;
   markStepComplete: (step: number) => void;
   validateStep: (step: CreationStep) => { valid: boolean; message: string };
-  saveDraft: () => void;
-  deploy: () => { valid: boolean; message: string };
-  _pushToListing: (status: "draft" | "deployed") => void;
+  /**
+   * Validate Step 1, then POST a stub domain model to the backend (if not yet
+   * created) and advance to Step 2.  Returns a validation/error result.
+   */
+  goToStep2: () => Promise<{ valid: boolean; message: string }>;
+  /** POST /domain-models — creates the stub record and sets backendId. */
+  createInBackend: () => Promise<boolean>;
+  saveDraft: () => Promise<void>;
+  deploy: () => Promise<{ valid: boolean; message: string }>;
+  _pushToListing: (model: DomainModel) => void;
+  _scheduleEventsSave: () => void;
+  _flushEventsSave: () => Promise<void>;
 }
+
+// ── Module-level debounce timer ───────────────────────────────────────────────
+
+let _eventsDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+const EVENTS_DEBOUNCE_MS = 800;
+
+// ── Initial state ─────────────────────────────────────────────────────────────
 
 const initialState: ModelCreationState = {
   active: false,
@@ -134,7 +181,9 @@ const initialState: ModelCreationState = {
   activeSubStep: "events",
   completedSteps: new Set(),
   modelId: null,
+  backendId: null,
   modelName: "New Domain Model",
+  industry: "healthcare",
   selectedConnectionId: null,
   selectedTableIds: new Set(),
   selectedTableNames: [],
@@ -144,19 +193,42 @@ const initialState: ModelCreationState = {
   draftSavedAt: null,
   deployed: false,
   deployVersion: "1.0.0",
+  saving: false,
+  saveError: null,
 };
 
 const autoDraft = () => ({ draftSavedAt: new Date().toISOString() });
+
+// ── Store ─────────────────────────────────────────────────────────────────────
 
 export const useModelCreationStore = create<ModelCreationState & ModelCreationActions>(
   (set, get) => ({
     ...initialState,
 
+    // ── Lifecycle ──────────────────────────────────────────────────────────────
+
     startCreation: () => {
       const id = mockId("dm");
-      set({ ...initialState, active: true, mode: "new", modelId: id, selectedTableIds: new Set(), activeSubStep: "events", completedSteps: new Set(), draftSavedAt: new Date().toISOString() });
+      set({
+        ...initialState,
+        active: true,
+        mode: "new",
+        modelId: id,
+        selectedTableIds: new Set(),
+        activeSubStep: "events",
+        completedSteps: new Set(),
+        draftSavedAt: new Date().toISOString(),
+      });
+      // Pre-fetch semantic models so Step 1 can display them immediately.
+      useSemanticModelStore.getState().fetch();
     },
+
     loadForEdit: (model: DomainModel) => {
+      // Extract table names from all entity source tables for entity dropdowns
+      const tableNames = model.entities.flatMap((e) =>
+        e.sourceTables.map((t) => t.name),
+      );
+
       const events: CreationEvent[] = model.events.map((e) => ({
         id: e.id,
         name: e.name,
@@ -164,31 +236,32 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
         description: e.description,
         triggers: e.triggerLogic.conditions.map((c) => ({
           id: c.id,
-          entity: "",
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          entity: (c as unknown as Record<string, any>).entity ?? "",
           field: c.field,
           operator: c.operator.toUpperCase().replace(/_/g, " "),
           value: c.value,
         })),
       }));
 
-      // Actions are stored on events in the domain model — flatten them all
       const actions: ActionStep[] = model.events.flatMap((e) =>
         e.actions.map((a) => ({
           id: a.id,
           type: a.type,
-          icon: a.type === "apply_rule" ? "rule"
+          icon:
+            a.type === "apply_rule" ? "rule"
             : a.type === "update_query" ? "database"
             : a.type === "trigger_event" ? "notifications_active"
             : a.type === "execute_python" ? "code"
             : "webhook",
           label: a.label,
-          ruleName: (a.config as any)?.ruleName ?? "",
+          ruleName: (a.config as Record<string, string>)?.ruleName ?? "",
           ruleConditions: [],
-          query: (a.config as any)?.query ?? "",
-          eventName: (a.config as any)?.eventName ?? "",
-          pythonCode: (a.config as any)?.pythonCode ?? "",
-          webhookUrl: (a.config as any)?.webhookUrl ?? "",
-          webhookMethod: (a.config as any)?.webhookMethod ?? "POST",
+          query: (a.config as Record<string, string>)?.query ?? "",
+          eventName: (a.config as Record<string, string>)?.eventName ?? "",
+          pythonCode: (a.config as Record<string, string>)?.pythonCode ?? "",
+          webhookUrl: (a.config as Record<string, string>)?.webhookUrl ?? "",
+          webhookMethod: (a.config as Record<string, string>)?.webhookMethod ?? "POST",
           webhookHeaders: [],
         })),
       );
@@ -198,19 +271,34 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
         active: true,
         mode: "edit",
         modelId: model.id,
+        backendId: model.id,
         modelName: model.name,
-        selectedTableIds: new Set(),
+        industry: model.industry,
+        selectedTableIds: new Set(tableNames.map((_, i) => `edit-table-${i}`)),
+        selectedTableNames: tableNames,
         events,
         selectedEventId: events[0]?.id ?? null,
         actions,
         draftSavedAt: new Date().toISOString(),
       });
+      // Pre-fetch semantic models for entity linking in edit mode too.
+      useSemanticModelStore.getState().fetch();
     },
-    reset: () => set({ ...initialState, selectedTableIds: new Set(), selectedTableNames: [], activeSubStep: "events", completedSteps: new Set() }),
+
+    reset: () => {
+      if (_eventsDebounceTimer) {
+        clearTimeout(_eventsDebounceTimer);
+        _eventsDebounceTimer = null;
+      }
+      set({ ...initialState, selectedTableIds: new Set(), selectedTableNames: [], activeSubStep: "events", completedSteps: new Set() });
+    },
+
     setStep: (step) => set({ currentStep: step, ...autoDraft() }),
 
-    // Step 1
+    // ── Step 1 ──────────────────────────────────────────────────────────────────
+
     setModelName: (name) => set({ modelName: name, ...autoDraft() }),
+    setIndustry: (industry) => set({ industry, ...autoDraft() }),
     setSelectedConnection: (id) => set({ selectedConnectionId: id, selectedTableIds: new Set(), ...autoDraft() }),
     setSelectedTableIds: (ids) => set({ selectedTableIds: new Set(ids), ...autoDraft() }),
     toggleTable: (id) => {
@@ -221,225 +309,402 @@ export const useModelCreationStore = create<ModelCreationState & ModelCreationAc
     setSelectedTableNames: (names) => set({ selectedTableNames: names }),
     setDeployVersion: (version) => set({ deployVersion: version }),
 
-    // Step 2
+    // ── Backend: Create stub record on Step 1 → Step 2 transition ─────────────
+
+    createInBackend: async () => {
+      const s = get();
+      set({ saving: true, saveError: null });
+      try {
+        const payload = {
+          name: s.modelName || "New Domain Model",
+          description: "Draft — in progress",
+          industry: s.industry || "healthcare",
+          status: "draft",
+          entities: buildEntitiesPayload(s.modelName, s.selectedTableNames),
+          events: [],
+          rules: [],
+        };
+        const res = await apiClient.post<BackendDomainModel>("/domain-models", payload);
+        if (!res.success || !res.data) {
+          set({ saving: false, saveError: res.message ?? "Failed to create model" });
+          return false;
+        }
+        const realId = String(res.data.id);
+        // Register the model in the listing store so the draft banner works.
+        const normalized = normalizeDomainModel(res.data);
+        useDomainModelerStore.setState((prev) => ({
+          data: [...prev.data.filter((d) => d.id !== normalized.id), normalized],
+        }));
+        set({ backendId: realId, saving: false, ...autoDraft() });
+        return true;
+      } catch (e) {
+        set({ saving: false, saveError: (e as Error).message });
+        return false;
+      }
+    },
+
+    goToStep2: async () => {
+      const v1 = get().validateStep(1);
+      if (!v1.valid) return v1;
+
+      // Create the backend record if it doesn't exist yet.
+      if (!get().backendId) {
+        const ok = await get().createInBackend();
+        if (!ok) return { valid: false, message: get().saveError ?? "Failed to save model" };
+      }
+
+      get().markStepComplete(1);
+      set({ currentStep: 2, ...autoDraft() });
+      return { valid: true, message: "" };
+    },
+
+    // ── Step 2 ──────────────────────────────────────────────────────────────────
+
     addEvent: () => {
       const id = mockId("evt");
       set((s) => ({
         events: [...s.events, { id, name: "NewEvent", classification: "business", description: "", triggers: [] }],
-        selectedEventId: id, ...autoDraft(),
+        selectedEventId: id,
+        ...autoDraft(),
       }));
+      get()._scheduleEventsSave();
       return id;
     },
-    updateEvent: (id, updates) => set((s) => ({
-      events: s.events.map((e) => (e.id === id ? { ...e, ...updates } : e)), ...autoDraft(),
-    })),
-    removeEvent: (id) => set((s) => ({
-      events: s.events.filter((e) => e.id !== id),
-      selectedEventId: s.selectedEventId === id ? null : s.selectedEventId, ...autoDraft(),
-    })),
+
+    updateEvent: (id, updates) => {
+      set((s) => ({ events: s.events.map((e) => (e.id === id ? { ...e, ...updates } : e)), ...autoDraft() }));
+      get()._scheduleEventsSave();
+    },
+
+    removeEvent: (id) => {
+      set((s) => ({
+        events: s.events.filter((e) => e.id !== id),
+        selectedEventId: s.selectedEventId === id ? null : s.selectedEventId,
+        ...autoDraft(),
+      }));
+      get()._scheduleEventsSave();
+    },
+
     selectEvent: (id) => set({ selectedEventId: id }),
-    addTriggerToEvent: (eventId) => set((s) => ({
-      events: s.events.map((e) => e.id === eventId
-        ? { ...e, triggers: [...e.triggers, { id: mockId("tr"), entity: "", field: "", operator: "EQUALS", value: "" }] } : e),
-      ...autoDraft(),
-    })),
-    updateTrigger: (eventId, triggerId, field, value) => set((s) => ({
-      events: s.events.map((e) => e.id === eventId
-        ? { ...e, triggers: e.triggers.map((t) => (t.id === triggerId ? { ...t, [field]: value } : t)) } : e),
-      ...autoDraft(),
-    })),
-    removeTrigger: (eventId, triggerId) => set((s) => ({
-      events: s.events.map((e) => e.id === eventId
-        ? { ...e, triggers: e.triggers.filter((t) => t.id !== triggerId) } : e),
-      ...autoDraft(),
-    })),
 
-    // Step 3
-    addAction: (type, icon, label) => set((s) => ({
-      actions: [...s.actions, { id: mockId("act"), type, icon, label, ruleConditions: [], webhookHeaders: [] }],
-      ...autoDraft(),
-    })),
-    updateAction: (id, updates) => set((s) => ({
-      actions: s.actions.map((a) => (a.id === id ? { ...a, ...updates } : a)), ...autoDraft(),
-    })),
-    removeAction: (id) => set((s) => ({
-      actions: s.actions.filter((a) => a.id !== id), ...autoDraft(),
-    })),
+    addTriggerToEvent: (eventId) => {
+      set((s) => ({
+        events: s.events.map((e) =>
+          e.id === eventId
+            ? { ...e, triggers: [...e.triggers, { id: mockId("tr"), entity: "", field: "", operator: "EQUALS", value: "" }] }
+            : e,
+        ),
+        ...autoDraft(),
+      }));
+      get()._scheduleEventsSave();
+    },
 
-    // Rule conditions for apply_rule actions
-    addRuleCondition: (actionId) => set((s) => ({
-      actions: s.actions.map((a) => a.id === actionId
-        ? { ...a, ruleConditions: [...(a.ruleConditions ?? []), { id: mockId("rc"), entity: "", field: "", operator: "EQUALS", value: "" }] } : a),
-      ...autoDraft(),
-    })),
-    updateRuleCondition: (actionId, condId, field, value) => set((s) => ({
-      actions: s.actions.map((a) => a.id === actionId
-        ? { ...a, ruleConditions: (a.ruleConditions ?? []).map((c) => (c.id === condId ? { ...c, [field]: value } : c)) } : a),
-      ...autoDraft(),
-    })),
-    removeRuleCondition: (actionId, condId) => set((s) => ({
-      actions: s.actions.map((a) => a.id === actionId
-        ? { ...a, ruleConditions: (a.ruleConditions ?? []).filter((c) => c.id !== condId) } : a),
-      ...autoDraft(),
-    })),
+    updateTrigger: (eventId, triggerId, field, value) => {
+      set((s) => ({
+        events: s.events.map((e) =>
+          e.id === eventId
+            ? { ...e, triggers: e.triggers.map((t) => (t.id === triggerId ? { ...t, [field]: value } : t)) }
+            : e,
+        ),
+        ...autoDraft(),
+      }));
+      get()._scheduleEventsSave();
+    },
+
+    removeTrigger: (eventId, triggerId) => {
+      set((s) => ({
+        events: s.events.map((e) =>
+          e.id === eventId
+            ? { ...e, triggers: e.triggers.filter((t) => t.id !== triggerId) }
+            : e,
+        ),
+        ...autoDraft(),
+      }));
+      get()._scheduleEventsSave();
+    },
+
+    addAction: (type, icon, label) => {
+      set((s) => ({
+        actions: [...s.actions, { id: mockId("act"), type, icon, label, ruleConditions: [], webhookHeaders: [] }],
+        ...autoDraft(),
+      }));
+      get()._scheduleEventsSave();
+    },
+
+    updateAction: (id, updates) => {
+      set((s) => ({ actions: s.actions.map((a) => (a.id === id ? { ...a, ...updates } : a)), ...autoDraft() }));
+      get()._scheduleEventsSave();
+    },
+
+    removeAction: (id) => {
+      set((s) => ({ actions: s.actions.filter((a) => a.id !== id), ...autoDraft() }));
+      get()._scheduleEventsSave();
+    },
+
+    // Rule conditions
+    addRuleCondition: (actionId) => {
+      set((s) => ({
+        actions: s.actions.map((a) =>
+          a.id === actionId
+            ? { ...a, ruleConditions: [...(a.ruleConditions ?? []), { id: mockId("rc"), entity: "", field: "", operator: "EQUALS", value: "" }] }
+            : a,
+        ),
+        ...autoDraft(),
+      }));
+      get()._scheduleEventsSave();
+    },
+
+    updateRuleCondition: (actionId, condId, field, value) => {
+      set((s) => ({
+        actions: s.actions.map((a) =>
+          a.id === actionId
+            ? { ...a, ruleConditions: (a.ruleConditions ?? []).map((c) => (c.id === condId ? { ...c, [field]: value } : c)) }
+            : a,
+        ),
+        ...autoDraft(),
+      }));
+      get()._scheduleEventsSave();
+    },
+
+    removeRuleCondition: (actionId, condId) => {
+      set((s) => ({
+        actions: s.actions.map((a) =>
+          a.id === actionId
+            ? { ...a, ruleConditions: (a.ruleConditions ?? []).filter((c) => c.id !== condId) }
+            : a,
+        ),
+        ...autoDraft(),
+      }));
+      get()._scheduleEventsSave();
+    },
 
     // Webhook headers
-    addWebhookHeader: (actionId) => set((s) => ({
-      actions: s.actions.map((a) => a.id === actionId
-        ? { ...a, webhookHeaders: [...(a.webhookHeaders ?? []), { key: "", value: "" }] } : a),
-      ...autoDraft(),
-    })),
-    updateWebhookHeader: (actionId, index, key, value) => set((s) => ({
-      actions: s.actions.map((a) => a.id === actionId
-        ? { ...a, webhookHeaders: (a.webhookHeaders ?? []).map((h, i) => (i === index ? { key, value } : h)) } : a),
-      ...autoDraft(),
-    })),
-    removeWebhookHeader: (actionId, index) => set((s) => ({
-      actions: s.actions.map((a) => a.id === actionId
-        ? { ...a, webhookHeaders: (a.webhookHeaders ?? []).filter((_, i) => i !== index) } : a),
-      ...autoDraft(),
-    })),
+    addWebhookHeader: (actionId) => {
+      set((s) => ({
+        actions: s.actions.map((a) =>
+          a.id === actionId
+            ? { ...a, webhookHeaders: [...(a.webhookHeaders ?? []), { key: "", value: "" }] }
+            : a,
+        ),
+        ...autoDraft(),
+      }));
+      get()._scheduleEventsSave();
+    },
 
-    // Sub-step & completed steps
+    updateWebhookHeader: (actionId, index, key, value) => {
+      set((s) => ({
+        actions: s.actions.map((a) =>
+          a.id === actionId
+            ? { ...a, webhookHeaders: (a.webhookHeaders ?? []).map((h, i) => (i === index ? { key, value } : h)) }
+            : a,
+        ),
+        ...autoDraft(),
+      }));
+      get()._scheduleEventsSave();
+    },
+
+    removeWebhookHeader: (actionId, index) => {
+      set((s) => ({
+        actions: s.actions.map((a) =>
+          a.id === actionId
+            ? { ...a, webhookHeaders: (a.webhookHeaders ?? []).filter((_, i) => i !== index) }
+            : a,
+        ),
+        ...autoDraft(),
+      }));
+      get()._scheduleEventsSave();
+    },
+
+    // ── Auto-save helpers ───────────────────────────────────────────────────────
+
+    _scheduleEventsSave: () => {
+      const { backendId } = get();
+      if (!backendId) return; // no backend record yet; nothing to save
+      if (_eventsDebounceTimer) clearTimeout(_eventsDebounceTimer);
+      _eventsDebounceTimer = setTimeout(() => {
+        _eventsDebounceTimer = null;
+        get()._flushEventsSave();
+      }, EVENTS_DEBOUNCE_MS);
+    },
+
+    _flushEventsSave: async () => {
+      const s = get();
+      if (!s.backendId) return;
+      try {
+        const payload = buildEventsPayload(s.events, s.actions);
+        const res = await apiClient.put<BackendDomainModel>(
+          `/domain-models/${s.backendId}/events`,
+          payload,
+        );
+        if (res.success && res.data) {
+          const normalized = normalizeDomainModel(res.data);
+          get()._pushToListing(normalized);
+          set(autoDraft());
+        }
+      } catch {
+        // Auto-save failures are silent; they don't interrupt the user.
+      }
+    },
+
+    // ── Sub-step & completed steps ──────────────────────────────────────────────
+
     setActiveSubStep: (sub) => set({ activeSubStep: sub, ...autoDraft() }),
-    markStepComplete: (step) => set((s) => {
-      const next = new Set(s.completedSteps);
-      next.add(step);
-      return { completedSteps: next };
-    }),
 
-    // Validation
+    markStepComplete: (step) =>
+      set((s) => {
+        const next = new Set(s.completedSteps);
+        next.add(step);
+        return { completedSteps: next };
+      }),
+
+    // ── Validation ──────────────────────────────────────────────────────────────
+
     validateStep: (step) => {
       const s = get();
       switch (step) {
         case 1:
           if (!s.modelName.trim()) return { valid: false, message: "Model name is required" };
-          // In edit mode, tables may already exist on the model
-          if (s.mode === "new" && s.selectedTableIds.size === 0) return { valid: false, message: "Select at least 1 table" };
+          if (s.mode === "new" && s.selectedTableIds.size === 0)
+            return { valid: false, message: "Select at least 1 table" };
           return { valid: true, message: "" };
-        case 2:
+        case 2: {
           if (s.events.length === 0) return { valid: false, message: "Create at least 1 event" };
           const emptyName = s.events.find((e) => !e.name.trim());
           if (emptyName) return { valid: false, message: "All events must have a name" };
           if (s.actions.length === 0) return { valid: false, message: "Add at least 1 action" };
           return { valid: true, message: "" };
+        }
         default:
           return { valid: true, message: "" };
       }
     },
 
-    // Push model to the domain modeler listing store
-    _pushToListing: (status) => {
-      const s = get();
+    // ── Listing sync ────────────────────────────────────────────────────────────
+
+    _pushToListing: (model: DomainModel) => {
       const dmStore = useDomainModelerStore.getState();
-      const existing = dmStore.data.find((m) => m.id === s.modelId);
-      const now = new Date().toISOString();
-
-      // Convert creation actions → DomainModel EventAction[]
-      const domainActions: EventAction[] = s.actions.map((a, i) => ({
-        id: a.id,
-        type: a.type as ActionType,
-        label: a.label,
-        config: {
-          ...(a.ruleName ? { ruleName: a.ruleName } : {}),
-          ...(a.query ? { query: a.query } : {}),
-          ...(a.eventName ? { eventName: a.eventName } : {}),
-          ...(a.pythonCode ? { pythonCode: a.pythonCode } : {}),
-          ...(a.webhookUrl ? { webhookUrl: a.webhookUrl, webhookMethod: a.webhookMethod } : {}),
-        },
-        order: i + 1,
-      }));
-
-      // Convert creation events → DomainModel DomainEvent[]
-      const domainEvents: DomainEvent[] = s.events.map((e) => {
-        // Preserve existing event data if editing
-        const existingEvent = existing?.events.find((ex) => ex.id === e.id);
-        return {
-          id: e.id,
-          name: e.name,
-          classification: e.classification as EventClassification,
-          description: e.description,
-          version: existingEvent?.version ?? "1.0",
-          dataSelection: existingEvent?.dataSelection ?? [],
-          triggerLogic: {
-            id: existingEvent?.triggerLogic.id ?? mockId("cg"),
-            logicalOperator: "AND" as const,
-            conditions: e.triggers.map((t) => ({
-              id: t.id,
-              field: t.field,
-              operator: (t.operator.toLowerCase().replace(/\s+/g, "_") as ConditionOperator),
-              value: t.value,
-            })),
-          },
-          // Attach all actions to the first event (or distribute as needed)
-          actions: existingEvent?.actions ?? [],
-        };
-      });
-
-      // Attach creation actions to the first event (matching how view pages read them)
-      if (domainEvents.length > 0 && domainActions.length > 0) {
-        domainEvents[0] = { ...domainEvents[0], actions: domainActions };
-      }
-
-      // Build entities from selected tables (new mode) or preserve existing
-      let entities: Entity[] = existing?.entities ?? [];
-      if (s.mode === "new" && s.selectedTableIds.size > 0) {
-        const tableIds = Array.from(s.selectedTableIds) as string[];
-        const tableNames = s.selectedTableNames.length > 0 ? s.selectedTableNames : tableIds.map((tid) => tid.replace(/^tbl-[^-]+-/, "table_"));
-        const sourceTables: SourceTable[] = tableIds.map((tid, i) => ({
-          id: tid,
-          name: tableNames[i] ?? tid.replace(/^tbl-[^-]+-/, "table_"),
-          databaseType: "PostgreSQL" as DatabaseType,
-          columnCount: 12,
-          linkedSemanticModelId: null,
-        }));
-        entities = [{
-          id: mockId("ent"),
-          name: s.modelName || "Default Entity",
-          description: "Auto-generated entity from selected tables",
-          sourceTables,
-        }];
-      }
-
-      const model: DomainModel = {
-        id: s.modelId ?? mockId("dm"),
-        name: s.modelName || "Untitled Model",
-        description: status === "draft"
-          ? "Draft — in progress"
-          : `Domain model with ${s.events.length} events and ${s.actions.length} actions`,
-        industry: existing?.industry ?? "healthcare",
-        version: s.deployVersion || existing?.version || (status === "draft" ? "0.1.0" : "1.0.0"),
-        icon: existing?.icon ?? "domain",
-        tags: status === "draft" ? ["DRAFT"] : (existing?.tags.filter((t) => t !== "DRAFT") ?? ["DEPLOYED"]),
-        entities,
-        events: domainEvents,
-        rules: existing?.rules ?? [],
-        semanticModels: existing?.semanticModels ?? [],
-        versionHistory: existing?.versionHistory ?? [],
-        createdAt: existing?.createdAt ?? now,
-        updatedAt: now,
-      };
-
+      const existing = dmStore.data.find((m) => m.id === model.id);
       if (existing) {
-        dmStore.update(model.id, model);
+        useDomainModelerStore.setState((prev) => ({
+          data: prev.data.map((d) => (d.id === model.id ? model : d)),
+          selectedItem: prev.selectedItem?.id === model.id ? model : prev.selectedItem,
+        }));
       } else {
         useDomainModelerStore.setState((prev) => ({ data: [...prev.data, model] }));
       }
     },
 
-    saveDraft: () => {
-      set(autoDraft());
-      get()._pushToListing("draft");
+    // ── Save draft ──────────────────────────────────────────────────────────────
+
+    saveDraft: async () => {
+      set({ saving: true, saveError: null });
+
+      // Ensure the backend record exists.
+      if (!get().backendId) {
+        const ok = await get().createInBackend();
+        if (!ok) {
+          set({ saving: false });
+          return;
+        }
+      }
+
+      const s = get();
+      const backendId = s.backendId!;
+
+      // Cancel any pending debounce.
+      if (_eventsDebounceTimer) {
+        clearTimeout(_eventsDebounceTimer);
+        _eventsDebounceTimer = null;
+      }
+
+      // Save entities.
+      const entitiesPayload = buildEntitiesPayload(s.modelName, s.selectedTableNames);
+      if (entitiesPayload.length > 0) {
+        await apiClient.put(`/domain-models/${backendId}/entities`, entitiesPayload);
+      }
+
+      // Save events.
+      const eventsPayload = buildEventsPayload(s.events, s.actions);
+      await apiClient.put(`/domain-models/${backendId}/events`, eventsPayload);
+
+      // Update model metadata (keep status as draft).
+      await apiClient.put(`/domain-models/${backendId}`, {
+        name: s.modelName,
+        description: "Draft — in progress",
+        industry: s.industry,
+      });
+
+      set({ saving: false, ...autoDraft() });
     },
 
-    deploy: () => {
+    // ── Deploy ──────────────────────────────────────────────────────────────────
+
+    deploy: async () => {
       for (const step of [1, 2] as CreationStep[]) {
         const result = get().validateStep(step);
         if (!result.valid) return result;
       }
-      set({ deployed: true, ...autoDraft() });
-      get()._pushToListing("deployed");
-      // Reset store so next creation starts fresh
+
+      set({ saving: true, saveError: null });
+
+      // Ensure the backend record exists (user could deploy without navigating to step 2).
+      if (!get().backendId) {
+        const ok = await get().createInBackend();
+        if (!ok) {
+          set({ saving: false });
+          return { valid: false, message: get().saveError ?? "Failed to save model" };
+        }
+      }
+
+      const s = get();
+      const backendId = s.backendId!;
+
+      // Cancel any pending debounce before the final flush.
+      if (_eventsDebounceTimer) {
+        clearTimeout(_eventsDebounceTimer);
+        _eventsDebounceTimer = null;
+      }
+
+      // Save entities.
+      const entitiesPayload = buildEntitiesPayload(s.modelName, s.selectedTableNames);
+      if (entitiesPayload.length > 0) {
+        const entRes = await apiClient.put<BackendDomainModel>(
+          `/domain-models/${backendId}/entities`,
+          entitiesPayload,
+        );
+        if (!entRes.success) {
+          set({ saving: false, saveError: entRes.message });
+          return { valid: false, message: entRes.message ?? "Failed to save entities" };
+        }
+      }
+
+      // Save events (final flush).
+      const eventsPayload = buildEventsPayload(s.events, s.actions);
+      const evtRes = await apiClient.put<BackendDomainModel>(
+        `/domain-models/${backendId}/events`,
+        eventsPayload,
+      );
+      if (!evtRes.success) {
+        set({ saving: false, saveError: evtRes.message });
+        return { valid: false, message: evtRes.message ?? "Failed to save events" };
+      }
+
+      // Normalise the backend response and push to the listing store.
+      if (evtRes.data) {
+        const finalModel = normalizeDomainModel(evtRes.data);
+        get()._pushToListing(finalModel);
+      }
+
+      // Update model and set the deploy version.
+      await apiClient.put(`/domain-models/${backendId}`, {
+        name: s.modelName,
+        description: s.modelName,
+        industry: s.industry,
+        version: s.deployVersion.trim() || "1.0.0",
+        status: "active",
+      });
+
+      set({ deployed: true, saving: false, ...autoDraft() });
       setTimeout(() => get().reset(), 0);
       return { valid: true, message: "Model deployed successfully!" };
     },

@@ -11,6 +11,7 @@ import { CreateProjectSidebar } from "@/components/projects/create-project-sideb
 import { SkipNav } from "@/components/ui/skip-nav";
 import { getStorageItem, setStorageItem } from "@/lib/storage";
 import { useSidebarCollapseStore } from "@/stores/sidebar-collapse-store";
+import { usePipelineCanvasModeStore } from "@/stores/pipeline-canvas-mode-store";
 import { usePathname } from "next/navigation";
 import { z } from "zod";
 
@@ -108,7 +109,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const rightOffset = copilotCollapsed && !navigatorIsOpen && !createProjectIsOpen ? "3rem" : "var(--copilot-width)";
+  const isCanvasMode = usePipelineCanvasModeStore((s) => s.isCanvasMode);
+
+  const rightOffset = isCanvasMode ? "0px" : (copilotCollapsed && !navigatorIsOpen && !createProjectIsOpen ? "3rem" : "var(--copilot-width)");
   const pathname = usePathname();
   const activeSidebarSection = pathname.startsWith("/pipelines")
     ? "pipelines"
@@ -120,11 +123,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const sidebarCollapsed = useSidebarCollapseStore((s) =>
     activeSidebarSection ? s.isCollapsed(activeSidebarSection) : false,
   );
-  const leftOffset = sideNavHidden
-    ? (sidebarCollapsed ? "56px" : "var(--sidenav-width)")
-    : sideNavCollapsed
-      ? "var(--sidenav-collapsed-width)"
-      : "var(--sidenav-width)";
+  const leftOffset = isCanvasMode
+    ? "0px"
+    : sideNavHidden
+      ? (sidebarCollapsed ? "56px" : "var(--sidenav-width)")
+      : sideNavCollapsed
+        ? "var(--sidenav-collapsed-width)"
+        : "var(--sidenav-width)";
 
   const sideNavContextValue = useMemo(
     () => ({ collapsed: sideNavCollapsed, toggle: toggleSideNav, hidden: sideNavHidden, setHidden: setSideNavHidden }),
@@ -140,18 +145,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         <div className="h-screen overflow-hidden bg-surface">
           <SkipNav />
-          {!sideNavHidden && <SideNav />}
-          <TopBar />
+          {!sideNavHidden && !isCanvasMode && <SideNav />}
+          {!isCanvasMode && <TopBar />}
           <main
             id="main-content"
-            className="fixed top-[var(--topbar-height)] bottom-0 overflow-y-auto bg-surface px-[var(--content-padding)] pb-[var(--content-padding)] transition-[left,right] duration-200"
+            className={`fixed bottom-0 overflow-y-auto bg-surface transition-[left,right] duration-200 ${
+              isCanvasMode ? "top-0" : "top-[var(--topbar-height)] px-[var(--content-padding)] pb-[var(--content-padding)]"
+            }`}
             style={{ left: leftOffset, right: rightOffset }}
           >
             {children}
           </main>
-          <AICopilotDrawer />
-          <ProjectNavigatorDrawer />
-          <CreateProjectSidebar />
+          {!isCanvasMode && <AICopilotDrawer />}
+          {!isCanvasMode && <ProjectNavigatorDrawer />}
+          {!isCanvasMode && <CreateProjectSidebar />}
         </div>
       </CopilotContext.Provider>
     </SideNavContext.Provider>

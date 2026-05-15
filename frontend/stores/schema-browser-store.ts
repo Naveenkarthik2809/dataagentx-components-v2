@@ -5,7 +5,6 @@
 
 import { create } from "zustand";
 import type { SchemaTreeNode, SchemaColumn } from "@/lib/pipeline-workspace/types";
-import { mockSchemaTree } from "@/lib/pipeline-workspace/mock/mock-schema-browser";
 
 // ── Interfaces ──────────────────────────────────────────────────────────────
 
@@ -70,7 +69,7 @@ function isDuplicateName(tablesFolder: SchemaTreeNode, name: string): boolean {
 
 export const useSchemaBrowserStore = create<SchemaBrowserState & SchemaBrowserActions>((set, get) => ({
   // State
-  schemaTree: [...mockSchemaTree],
+  schemaTree: [],
   expandedNodes: new Set<string>(),
   searchQuery: "",
   contextMenuTarget: null,

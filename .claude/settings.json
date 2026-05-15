@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//home/steephan/dataagentx-backend/backend/core/health/**)",
+      "Read(///wsl.localhost/Ubuntu/home/steephan/dataagentx-backend/backend/core/health/**)",
+      "Read(//home/steephan/dataagentx-backend/backend/subscriptions/**)",
+      "Read(///wsl.localhost/Ubuntu/home/steephan/dataagentx-backend/backend/subscriptions/**)",
+      "Read(//home/steephan/dataagentx-backend/backend/**)",
+      "Read(///wsl.localhost/Ubuntu/home/steephan/dataagentx-backend/backend/**)"
+    ]
+  }
+}

@@ -11,6 +11,7 @@ import {
 import { SemanticWizardStepper } from "@/components/semantic-architect/semantic-wizard-stepper";
 import { AGGREGATIONS, METRIC_DATA_TYPES, LINE_NUMBERS } from "@/lib/semantic-architect/constants";
 import { MOCK_PREVIEW } from "@/lib/semantic-architect/mock-data/wizard-pages";
+import { validateMetric } from "@/lib/semantic-architect/validators";
 
 const DATA_TYPES = METRIC_DATA_TYPES;
 
@@ -31,7 +32,9 @@ export default function SemanticWizardMetricsPage() {
   const data = useSemanticModelStore((s) => s.data);
   const setSelected = useSemanticModelStore((s) => s.setSelected);
   const selectedItem = useSemanticModelStore((s) => s.selectedItem);
-  const create = useSemanticModelStore((s) => s.create);
+  const ensureWizardModel = useSemanticModelStore((s) => s.ensureWizardModel);
+  const wizardStepSaving = useSemanticModelStore((s) => s.wizardStepSaving);
+  const wizardStepSaveError = useSemanticModelStore((s) => s.wizardStepSaveError);
   const modelMetrics = useSemanticModelStore((s) => s.modelMetrics);
   const modelTables = useSemanticModelStore((s) => s.modelTables);
   const addMetric = useSemanticModelStore((s) => s.addMetric);
@@ -45,16 +48,14 @@ export default function SemanticWizardMetricsPage() {
   const [search, setSearch] = useState("");
   const [previewOpen, setPreviewOpen] = useState(true);
   const [editorHover, setEditorHover] = useState(false);
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!wizardActive || !id) return;
-    let model = data.find((m) => m.id === id);
-    if (!model) {
-      create({ id, name: wizardModelName });
-      model = useSemanticModelStore.getState().data.find((m) => m.id === id) ?? undefined;
-    }
+    ensureWizardModel();
+    const model = useSemanticModelStore.getState().data.find((m) => m.id === id);
     if (model) setSelected(model);
-  }, [id, wizardActive, wizardModelName, data, create, setSelected]);
+  }, [id, wizardActive, ensureWizardModel, setSelected]);
 
   const model = selectedItem;
   const metrics: Metric[] = modelMetrics[id] ?? [];
@@ -67,6 +68,7 @@ export default function SemanticWizardMetricsPage() {
   const resetForm = useCallback(() => {
     setForm(emptyForm);
     setSelectedId(null);
+    setFormErrors({});
   }, []);
 
   const handleSelect = useCallback((metric: Metric) => {
@@ -88,15 +90,44 @@ export default function SemanticWizardMetricsPage() {
 
   const handleSave = useCallback(() => {
     if (!form.name.trim()) return;
+
+    // Auto-generate expression from Visual Picker fields when the user hasn't
+    // written a SQL expression — e.g. "SUM(employee_salary.*)"
+    const resolvedExpression =
+      form.expression.trim() ||
+      (form.entity && form.aggregation
+        ? `${form.aggregation}(${form.entity}.*)`
+        : "");
+
+    const resolvedForm = { ...form, expression: resolvedExpression };
+
+    const metricToValidate: Metric = {
+      id: selectedId ?? `sm-metric-${Date.now()}`,
+      ...resolvedForm,
+    };
+
+    const existingNames = metrics
+      .filter((m) => m.id !== selectedId)
+      .map((m) => m.name);
+
+    const result = validateMetric(metricToValidate, existingNames);
+    if (!result.valid) {
+      setFormErrors(result.errors);
+      // Switch to the SQL tab so expression errors are visible
+      if (result.errors.expression) setActiveTab("sql");
+      return;
+    }
+
+    setFormErrors({});
+
     if (selectedId) {
-      updateMetric(id, selectedId, { ...form });
+      updateMetric(id, selectedId, { ...resolvedForm });
     } else {
-      const newMetric: Metric = { id: `sm-metric-${Date.now()}`, ...form };
-      addMetric(id, newMetric);
+      addMetric(id, { id: metricToValidate.id, ...resolvedForm });
     }
     resetForm();
     setEditorOpen(false);
-  }, [id, selectedId, form, addMetric, updateMetric, resetForm]);
+  }, [id, selectedId, form, metrics, addMetric, updateMetric, resetForm]);
 
   const handleDelete = useCallback(
     (metricId: string) => {
@@ -117,7 +148,32 @@ export default function SemanticWizardMetricsPage() {
       <div className="shrink-0">
         <SemanticWizardStepper currentStep={5} />
       </div>
-      <div className="flex-1 flex overflow-hidden">
+
+      {/* Save error banner */}
+      {wizardStepSaveError && (
+        <div className="px-8 py-2 bg-error/10 border-b border-error/20 flex items-center gap-2">
+          <Icon name="error_outline" size={16} className="text-error shrink-0" />
+          <p className="font-body text-sm text-error flex-1">{wizardStepSaveError}</p>
+          <button
+            type="button"
+            onClick={() => useSemanticModelStore.setState({ wizardStepSaveError: null })}
+            className="text-error/70 hover:text-error transition-colors"
+          >
+            <Icon name="close" size={14} />
+          </button>
+        </div>
+      )}
+
+      <div className="flex-1 flex overflow-hidden relative">
+        {/* Saving overlay */}
+        {wizardStepSaving && (
+          <div className="absolute inset-0 bg-surface/50 z-20 flex items-center justify-center">
+            <div className="flex items-center gap-2 px-4 py-2 bg-surface-container-lowest border border-outline-variant/30 shadow-brutalist">
+              <Icon name="sync" size={16} className="text-primary animate-spin" />
+              <span className="font-label text-xs uppercase tracking-widest text-on-surface">Saving metrics…</span>
+            </div>
+          </div>
+        )}
         {/* ── Left Sidebar (w-72) ── */}
         <aside className="w-64 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
           <div className="px-4 pt-2 pb-3 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
@@ -229,10 +285,15 @@ export default function SemanticWizardMetricsPage() {
                 <div className="w-10 h-10 flex items-center justify-center bg-primary/10 text-primary shrink-0">
                   <Icon name="functions" size={22} />
                 </div>
-                <input type="text" value={form.name}
-                  onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-                  placeholder="Metric Name"
-                  className="bg-transparent border-0 border-b-2 border-outline focus:border-primary text-on-surface font-headline text-2xl font-bold p-1 outline-none transition-colors flex-1" />
+                <div className="flex-1">
+                  <input type="text" value={form.name}
+                    onChange={(e) => { setForm((p) => ({ ...p, name: e.target.value })); setFormErrors((prev) => { const { name, ...rest } = prev; return rest; }); }}
+                    placeholder="Metric Name"
+                    className={`bg-transparent border-0 border-b-2 ${formErrors.name ? "border-error" : "border-outline focus:border-primary"} text-on-surface font-headline text-2xl font-bold p-1 outline-none transition-colors w-full`} />
+                  {formErrors.name && (
+                    <p className="font-body text-xs text-error mt-1">{formErrors.name}</p>
+                  )}
+                </div>
                 {form.entity && (
                   <span className="bg-surface-container-high px-2 py-1 font-label text-[10px] uppercase tracking-widest text-on-surface-variant shrink-0">{form.entity}</span>
                 )}
@@ -244,11 +305,14 @@ export default function SemanticWizardMetricsPage() {
                   <div className="flex items-center gap-4 bg-surface p-3">
                     <div className="flex-1">
                       <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Entity</label>
-                      <select value={form.entity} onChange={(e) => setForm((p) => ({ ...p, entity: e.target.value }))}
-                        className="w-full appearance-none bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors">
+                      <select value={form.entity} onChange={(e) => { setForm((p) => ({ ...p, entity: e.target.value })); setFormErrors((prev) => { const { entity, ...rest } = prev; return rest; }); }}
+                        className={`w-full appearance-none bg-surface-container-low border-b-2 ${formErrors.entity ? "border-error" : "border-outline focus:border-primary"} text-on-surface font-body text-sm p-2 outline-none transition-colors`}>
                         <option value="">Select entity...</option>
                         {entityNames.map((e) => <option key={e} value={e}>{e}</option>)}
                       </select>
+                      {formErrors.entity && (
+                        <p className="font-body text-xs text-error mt-1">{formErrors.entity}</p>
+                      )}
                     </div>
                     <div className="flex-1">
                       <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Aggregation</label>
@@ -277,9 +341,9 @@ export default function SemanticWizardMetricsPage() {
                     </div>
                     <div className="flex-1 relative">
                       <textarea value={form.expression}
-                        onChange={(e) => setForm((p) => ({ ...p, expression: e.target.value }))}
+                        onChange={(e) => { setForm((p) => ({ ...p, expression: e.target.value })); setFormErrors((prev) => { const { expression, ...rest } = prev; return rest; }); }}
                         placeholder={"-- Define your metric expression\n-- e.g. SUM(orders.revenue_amount) * (1 + tax_rate)"}
-                        className="w-full bg-[#1E1E1E] text-[#cdd6f4] font-mono text-sm p-4 outline-none min-h-[380px] border-0 resize-none leading-6"
+                        className={`w-full bg-[#1E1E1E] text-[#cdd6f4] font-mono text-sm p-4 outline-none min-h-[380px] border-0 resize-none leading-6 ${formErrors.expression ? "ring-1 ring-error" : ""}`}
                         spellCheck={false} />
                       {editorHover && (
                         <div className="absolute top-3 right-3 flex gap-2">
@@ -289,6 +353,9 @@ export default function SemanticWizardMetricsPage() {
                       )}
                     </div>
                   </div>
+                  {formErrors.expression && (
+                    <p className="font-body text-xs text-error px-4 py-1 bg-error/5">{formErrors.expression}</p>
+                  )}
                 </div>
               )}
 

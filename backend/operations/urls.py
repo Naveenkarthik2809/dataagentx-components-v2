@@ -1,2 +1,0 @@
-# Operations URL patterns
-urlpatterns = []

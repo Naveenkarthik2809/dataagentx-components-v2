@@ -42,14 +42,21 @@ services:
     networks:
       - dataagentx-network
 
-  django:
+  fastapi:
     build:
       context: ./backend
     ports:
       - "8000:8000"
     env_file: ./env/local.env
+    environment:
+      - TEMPORAL_HOST=temporal:7233
+      - TEMPORAL_NAMESPACE=default
+    volumes:
+      - ./backend:/app
     depends_on:
       keycloak:
+        condition: service_healthy
+      temporal:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:8000/health/live || exit 1"]
@@ -72,11 +79,65 @@ services:
     volumes:
       - ./frontend:/app
       - /app/node_modules
+      - /app/.next
     depends_on:
-      django:
+      fastapi:
         condition: service_healthy
     networks:
       - dataagentx-network
+
+  # redis:
+  #   image: redis:7-alpine
+  #   ports:
+  #     - "6379:6379"
+  #   volumes:
+  #     - redis_data:/data
+  #   healthcheck:
+  #     test: ["CMD", "redis-cli", "ping"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 5
+  #   networks:
+  #     - dataagentx-network
+
+  # zookeeper:
+  #   image: confluentinc/cp-zookeeper:latest
+  #   ports:
+  #     - "2181:2181"
+  #   environment:
+  #     ZOOKEEPER_CLIENT_PORT: 2181
+  #     ZOOKEEPER_TICK_TIME: 2000
+  #   healthcheck:
+  #     test: ["CMD-SHELL", "echo ruok | nc -w 2 localhost 2181 | grep -q imok"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 10
+  #     start_period: 15s
+  #   networks:
+  #     - dataagentx-network
+
+  # kafka:
+  #   image: confluentinc/cp-kafka:7.6.0
+  #   ports:
+  #     - "9092:9092"
+  #   environment:
+  #     KAFKA_BROKER_ID: 1
+  #     KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+  #     KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+  #     KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+  #     KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+  #     KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+  #   depends_on:
+  #     zookeeper:
+  #       condition: service_healthy
+  #   healthcheck:
+  #     test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9092 || exit 1"]
+  #     interval: 15s
+  #     timeout: 10s
+  #     retries: 5
+  #     start_period: 20s
+  #   networks:
+  #     - dataagentx-network
 
   # ──────────────────────────────────────────────
   # Commented-Out Services (Ready for Activation)
@@ -116,37 +177,65 @@ services:
   #   networks:
   #     - dataagentx-network
 
-  # temporal:
-  #   image: temporalio/auto-setup:1.24
-  #   ports:
-  #     - "7233:7233"
-  #   environment:
-  #     DB: postgresql
-  #     DB_PORT: "5432"
-  #     POSTGRES_USER: dataagentx
-  #     POSTGRES_PWD: dataagentx
-  #     POSTGRES_SEEDS: postgres
-  #   depends_on:
-  #     postgres:
-  #       condition: service_healthy
-  #   healthcheck:
-  #     test: ["CMD-SHELL", "tctl cluster health"]
-  #     interval: 15s
-  #     timeout: 5s
-  #     retries: 10
-  #   networks:
-  #     - dataagentx-network
+  # ──────────────────────────────────────────────
+  # Temporal (Pipeline Orchestration)
+  # ──────────────────────────────────────────────
 
-  # temporal-ui:
-  #   image: temporalio/ui:2
-  #   ports:
-  #     - "8088:8088"
-  #   environment:
-  #     TEMPORAL_ADDRESS: temporal:7233
-  #   depends_on:
-  #     - temporal
-  #   networks:
-  #     - dataagentx-network
+  temporal:
+    image: temporalio/auto-setup:1.24
+    ports:
+      - "7233:7233"
+    environment:
+      DB: postgres12
+      DB_PORT: "5432"
+      POSTGRES_USER: dataagentx
+      POSTGRES_PWD: dataagentx
+      POSTGRES_SEEDS: postgres
+      DYNAMIC_CONFIG_FILE_PATH: config/dynamicconfig/development-sql.yaml
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "temporal workflow list --namespace default 2>&1 | head -1 || exit 0"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    networks:
+      - dataagentx-network
+    volumes:
+      - ./docker/temporal-config/dynamicconfig:/etc/temporal/config/dynamicconfig
+
+  temporal-ui:
+    image: temporalio/ui:latest
+    ports:
+      - "8088:8080"
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_CORS_ORIGINS: http://localhost:3000
+    depends_on:
+      - temporal
+    networks:
+      - dataagentx-network
+
+  temporal-worker:
+    build:
+      context: ./backend
+    entrypoint: ["python", "-m", "app.temporal.worker"]
+    environment:
+      - PYTHONUNBUFFERED=1
+      - TEMPORAL_HOST=temporal:7233
+      - TEMPORAL_NAMESPACE=default
+    env_file: ./env/local.env
+    depends_on:
+      temporal:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+    networks:
+      - dataagentx-network
 
   # prometheus:
   #   image: prom/prometheus:v2
@@ -203,6 +292,7 @@ networks:
 volumes:
   postgres_data:
   keycloak_data:
+  # redis_data:
   # minio_data:
   # etcd_data:
   # prometheus_data:

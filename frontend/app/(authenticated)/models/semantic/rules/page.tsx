@@ -9,6 +9,7 @@ import {
 } from "@/stores/semantic-model-store";
 import { SemanticWizardStepper } from "@/components/semantic-architect/semantic-wizard-stepper";
 import { RULE_STATUS_BADGE, MOCK_OPERATORS, ACTION_TYPES } from "@/lib/semantic-architect/constants";
+import { validateRule } from "@/lib/semantic-architect/validators";
 
 const statusBadge = RULE_STATUS_BADGE;
 
@@ -31,12 +32,14 @@ export default function SemanticWizardRulesPage() {
   const data = useSemanticModelStore((s) => s.data);
   const setSelected = useSemanticModelStore((s) => s.setSelected);
   const selectedItem = useSemanticModelStore((s) => s.selectedItem);
-  const create = useSemanticModelStore((s) => s.create);
+  const ensureWizardModel = useSemanticModelStore((s) => s.ensureWizardModel);
   const modelRules = useSemanticModelStore((s) => s.modelRules);
   const modelTables = useSemanticModelStore((s) => s.modelTables);
   const addRule = useSemanticModelStore((s) => s.addRule);
   const updateRule = useSemanticModelStore((s) => s.updateRule);
   const removeRule = useSemanticModelStore((s) => s.removeRule);
+  const wizardStepSaving = useSemanticModelStore((s) => s.wizardStepSaving);
+  const wizardStepSaveError = useSemanticModelStore((s) => s.wizardStepSaveError);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
@@ -47,16 +50,14 @@ export default function SemanticWizardRulesPage() {
   const [conditionValue, setConditionValue] = useState("");
   const [actionType, setActionType] = useState("");
   const [actionMessage, setActionMessage] = useState("");
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!wizardActive || !id) return;
-    let model = data.find((m) => m.id === id);
-    if (!model) {
-      create({ id, name: wizardModelName });
-      model = useSemanticModelStore.getState().data.find((m) => m.id === id) ?? undefined;
-    }
+    ensureWizardModel();
+    const model = useSemanticModelStore.getState().data.find((m) => m.id === id);
     if (model) setSelected(model);
-  }, [id, wizardActive, wizardModelName, data, create, setSelected]);
+  }, [id, wizardActive, ensureWizardModel, setSelected]);
 
   const model = selectedItem;
   const rules: ValidationRule[] = modelRules[id] ?? [];
@@ -75,6 +76,7 @@ export default function SemanticWizardRulesPage() {
     setConditionValue("");
     setActionType("");
     setActionMessage("");
+    setFormErrors({});
   }, []);
 
   const handleSelect = useCallback((rule: ValidationRule) => {
@@ -92,7 +94,6 @@ export default function SemanticWizardRulesPage() {
   }, []);
 
   const handleSave = useCallback(() => {
-    if (!form.name.trim()) return;
     const condition = conditionField && conditionOp
       ? `${conditionField} ${conditionOp} ${conditionValue}`
       : form.condition;
@@ -101,14 +102,24 @@ export default function SemanticWizardRulesPage() {
       : form.action;
     const payload = { ...form, condition, action };
 
+    // Build a full ValidationRule object for validation
+    const ruleToValidate: ValidationRule = {
+      id: selectedId ?? `sm-rule-${Date.now()}`,
+      ...payload,
+    };
+
+    const result = validateRule(ruleToValidate);
+    if (!result.valid) {
+      setFormErrors(result.errors);
+      return;
+    }
+
+    setFormErrors({});
+
     if (selectedId) {
       updateRule(id, selectedId, payload);
     } else {
-      const newRule: ValidationRule = {
-        id: `sm-rule-${Date.now()}`,
-        ...payload,
-      };
-      addRule(id, newRule);
+      addRule(id, ruleToValidate);
     }
     resetForm();
     setEditorOpen(false);
@@ -128,6 +139,29 @@ export default function SemanticWizardRulesPage() {
       <div className="shrink-0">
         <SemanticWizardStepper currentStep={4} />
       </div>
+
+      {/* Save error banner */}
+      {wizardStepSaveError && (
+        <div className="px-8 py-2 bg-error/10 border-b border-error/20 flex items-center gap-2">
+          <Icon name="error_outline" size={16} className="text-error shrink-0" />
+          <p className="font-body text-sm text-error flex-1">{wizardStepSaveError}</p>
+          <button
+            type="button"
+            onClick={() => useSemanticModelStore.setState({ wizardStepSaveError: null })}
+            className="text-error/70 hover:text-error transition-colors"
+          >
+            <Icon name="close" size={14} />
+          </button>
+        </div>
+      )}
+
+      {/* Saving overlay */}
+      {wizardStepSaving && (
+        <div className="px-8 py-2 bg-primary/5 border-b border-primary/20 flex items-center gap-2">
+          <Icon name="sync" size={16} className="text-primary animate-spin shrink-0" />
+          <p className="font-body text-sm text-primary">Saving rules…</p>
+        </div>
+      )}
       <div className="flex-1 flex overflow-hidden">
         {/* Left: Rule List */}
         <aside className="w-64 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
@@ -245,13 +279,18 @@ export default function SemanticWizardRulesPage() {
               <div className="p-6">
               {/* Rule Name */}
               <div className="flex items-start justify-between mb-4">
-                <input
-                  type="text"
-                  value={form.name}
-                  onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-                  placeholder="Rule Name"
-                  className="bg-transparent border-0 border-b-2 border-outline focus:border-primary text-on-surface font-headline text-[length:var(--text-title-lg)] p-1 outline-none transition-colors flex-1"
-                />
+                <div className="flex-1">
+                  <input
+                    type="text"
+                    value={form.name}
+                    onChange={(e) => { setForm((p) => ({ ...p, name: e.target.value })); setFormErrors((prev) => { const { name, ...rest } = prev; return rest; }); }}
+                    placeholder="Rule Name"
+                    className={`bg-transparent border-0 border-b-2 ${formErrors.name ? "border-error" : "border-outline"} focus:border-primary text-on-surface font-headline text-[length:var(--text-title-lg)] p-1 outline-none transition-colors w-full`}
+                  />
+                  {formErrors.name && (
+                    <p className="text-error font-body text-xs mt-1">{formErrors.name}</p>
+                  )}
+                </div>
               </div>
 
                 <textarea
@@ -268,14 +307,17 @@ export default function SemanticWizardRulesPage() {
                   </label>
                   <select
                     value={form.targetEntity}
-                    onChange={(e) => setForm((p) => ({ ...p, targetEntity: e.target.value }))}
-                    className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
+                    onChange={(e) => { setForm((p) => ({ ...p, targetEntity: e.target.value })); setFormErrors((prev) => { const { targetEntity, ...rest } = prev; return rest; }); }}
+                    className={`w-full bg-surface-container-low border-0 border-b-2 ${formErrors.targetEntity ? "border-error" : "border-outline"} focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors`}
                   >
                     <option value="">Select entity...</option>
                     {entityNames.map((e) => (
                       <option key={e} value={e}>{e}</option>
                     ))}
                   </select>
+                  {formErrors.targetEntity && (
+                    <p className="text-error font-body text-xs mt-1">{formErrors.targetEntity}</p>
+                  )}
                 </div>
 
                 {activeTab === "visual" && (
@@ -291,7 +333,7 @@ export default function SemanticWizardRulesPage() {
                         <div className="grid grid-cols-3 gap-3 mb-3">
                           <select
                             value={conditionField}
-                            onChange={(e) => setConditionField(e.target.value)}
+                            onChange={(e) => { setConditionField(e.target.value); setFormErrors((prev) => { const { condition, ...rest } = prev; return rest; }); }}
                             className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
                           >
                             <option value="">Field...</option>
@@ -301,7 +343,7 @@ export default function SemanticWizardRulesPage() {
                           </select>
                           <select
                             value={conditionOp}
-                            onChange={(e) => setConditionOp(e.target.value)}
+                            onChange={(e) => { setConditionOp(e.target.value); setFormErrors((prev) => { const { condition, ...rest } = prev; return rest; }); }}
                             className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
                           >
                             <option value="">Operator...</option>
@@ -332,6 +374,9 @@ export default function SemanticWizardRulesPage() {
                           </button>
                         </div>
                       </div>
+                      {formErrors.condition && (
+                        <p className="text-error font-body text-xs mt-1">{formErrors.condition}</p>
+                      )}
                     </div>
 
                     {/* THEN Block */}
@@ -345,7 +390,7 @@ export default function SemanticWizardRulesPage() {
                         <div className="grid grid-cols-2 gap-3">
                           <select
                             value={actionType}
-                            onChange={(e) => setActionType(e.target.value)}
+                            onChange={(e) => { setActionType(e.target.value); setFormErrors((prev) => { const { action, ...rest } = prev; return rest; }); }}
                             className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
                           >
                             <option value="">Action type...</option>
@@ -362,6 +407,9 @@ export default function SemanticWizardRulesPage() {
                           />
                         </div>
                       </div>
+                      {formErrors.action && (
+                        <p className="text-error font-body text-xs mt-1">{formErrors.action}</p>
+                      )}
                     </div>
                   </>
                 )}
@@ -373,10 +421,13 @@ export default function SemanticWizardRulesPage() {
                     </label>
                     <textarea
                       value={form.sqlExpression}
-                      onChange={(e) => setForm((p) => ({ ...p, sqlExpression: e.target.value }))}
+                      onChange={(e) => { setForm((p) => ({ ...p, sqlExpression: e.target.value })); setFormErrors((prev) => { const { sqlExpression, condition, ...rest } = prev; return rest; }); }}
                       placeholder="-- Write your validation SQL here..."
-                      className="w-full bg-[#1e1e2e] text-[#cdd6f4] font-mono text-sm p-4 outline-none min-h-[200px] border border-outline-variant/15"
+                      className={`w-full bg-[#1e1e2e] text-[#cdd6f4] font-mono text-sm p-4 outline-none min-h-[200px] border ${formErrors.sqlExpression || formErrors.condition ? "border-error" : "border-outline-variant/15"}`}
                     />
+                    {(formErrors.sqlExpression || formErrors.condition) && (
+                      <p className="text-error font-body text-xs mt-1">{formErrors.sqlExpression || formErrors.condition}</p>
+                    )}
                   </div>
                 )}
 

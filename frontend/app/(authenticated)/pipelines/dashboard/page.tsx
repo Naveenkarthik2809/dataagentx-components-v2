@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { type ColumnDef } from "@tanstack/react-table";
-import { PipelineCard } from "@/components/pipelines/pipeline-card";
+import { PipelineProjectCard } from "@/components/pipelines/pipeline-project-card";
 import { ViewSwitcher, type ViewMode } from "@/components/pipelines/view-switcher";
 import { Pagination } from "@/components/ui/pagination";
 import { SearchFilterBar, SelectFilter } from "@/components/ui/search-filter";
@@ -15,13 +15,12 @@ import { Icon } from "@/components/ui/icon";
 import { useUrlState } from "@/hooks/use-url-state";
 import { usePipelineListingStore } from "@/stores/pipeline-listing-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
-import type { Pipeline } from "@/lib/mock/generators/pipelines";
+import type { PipelineProject } from "@/stores/pipeline-projects-store";
 
 const statusMap: Record<string, StatusType> = {
   active: "healthy",
-  paused: "stopped",
-  failed: "failed",
   draft: "pending",
+  archived: "stopped",
 };
 
 const urlSchema = z.object({
@@ -34,58 +33,42 @@ const urlSchema = z.object({
 
 const statusOptions = [
   { label: "Active", value: "active" },
-  { label: "Paused", value: "paused" },
-  { label: "Failed", value: "failed" },
   { label: "Draft", value: "draft" },
+  { label: "Archived", value: "archived" },
 ];
 
 const sortOptions = [
   { label: "Name", value: "name" },
-  { label: "Success Rate", value: "successRate" },
-  { label: "Last Run", value: "lastRun" },
+  { label: "Environment", value: "environment" },
+  { label: "Created", value: "created_at" },
 ];
 
 export default function PipelinesDashboardPage() {
   const [urlState, setUrlState] = useUrlState(urlSchema);
   const [view, setView] = useState<ViewMode>("grid");
-  const [deleteTarget, setDeleteTarget] = useState<Pipeline | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<PipelineProject | null>(null);
   const router = useRouter();
-  const listingPipelines = usePipelineListingStore((s) => s.pipelines);
-  const getAllPipelines = usePipelineListingStore((s) => s.getAllPipelines);
-  const removePipeline = usePipelineListingStore((s) => s.removePipeline);
-  const builderPipelines = usePipelineBuilderStore((s) => s.pipelines);
-  const allPipelines = useMemo(() => getAllPipelines(), [listingPipelines, builderPipelines, getAllPipelines]);
+  const projects = usePipelineListingStore((s) => s.projects);
+  const fetchProjects = usePipelineListingStore((s) => s.fetchProjects);
+  const removeProject = usePipelineListingStore((s) => s.removeProject);
+  const loading = usePipelineListingStore((s) => s.loading);
 
-  const filteredAndSorted = useMemo(() => {
-    let result = [...allPipelines];
-    if (urlState.search) {
-      const q = urlState.search.toLowerCase();
-      result = result.filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          p.description.toLowerCase().includes(q),
-      );
-    }
-    if (urlState.status) {
-      result = result.filter((p) => p.status === urlState.status);
-    }
-    result.sort((a, b) => {
-      switch (urlState.sort) {
-        case "successRate":
-          return b.successRate - a.successRate;
-        case "lastRun":
-          return new Date(b.lastRunAt).getTime() - new Date(a.lastRunAt).getTime();
-        default:
-          return a.name.localeCompare(b.name);
-      }
+  // Fetch pipeline projects from backend with server-side search/sort/filter params
+  useEffect(() => {
+    fetchProjects({
+      search: urlState.search || undefined,
+      status: urlState.status || undefined,
+      sort: urlState.sort || undefined,
+      order: "asc",
+      page: urlState.page,
+      pageSize: urlState.pageSize,
     });
-    return result;
-  }, [allPipelines, urlState.search, urlState.status, urlState.sort]);
+  }, [urlState.search, urlState.status, urlState.sort, urlState.page, urlState.pageSize]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const paginated = useMemo(() => {
-    const start = (urlState.page - 1) * urlState.pageSize;
-    return filteredAndSorted.slice(start, start + urlState.pageSize);
-  }, [filteredAndSorted, urlState.page, urlState.pageSize]);
+    // Server handles pagination — projects from the store are already the current page
+    return projects;
+  }, [projects]);
 
   const handleSearchChange = useCallback(
     (search: string) => setUrlState({ search, page: 1 }),
@@ -108,15 +91,22 @@ export default function PipelinesDashboardPage() {
     [setUrlState],
   );
 
-  const handleOpen = (pipeline: Pipeline) => {
-    // Open the pipeline in the builder
-    usePipelineBuilderStore.getState().openPipeline(pipeline.id);
-    router.push("/pipelines/builder");
+  const handleOpen = async (project: PipelineProject) => {
+    // Open the project — loads all its pipelines as tabs with the first one active
+    await usePipelineBuilderStore.getState().openProject(project.id);
+    const { currentPipelineId } = usePipelineBuilderStore.getState();
+
+    if (currentPipelineId) {
+      router.push("/pipelines/builder?mode=canvas");
+    } else {
+      // No pipelines in this project — go to onboarding to create one
+      router.push(`/pipelines/builder?mode=onboarding&projectId=${project.id}`);
+    }
   };
 
-  const tableColumns: ColumnDef<Pipeline, unknown>[] = useMemo(
+  const tableColumns: ColumnDef<PipelineProject, unknown>[] = useMemo(
     () => [
-      { accessorKey: "name", header: "Pipeline" },
+      { accessorKey: "name", header: "Project" },
       {
         accessorKey: "status",
         header: "Status",
@@ -125,20 +115,27 @@ export default function PipelinesDashboardPage() {
           return <StatusBadge status={statusMap[s] ?? "pending"} label={s} />;
         },
       },
-      { accessorKey: "schedule", header: "Schedule" },
+      { accessorKey: "environment", header: "Environment" },
       {
-        accessorKey: "successRate",
-        header: "Success Rate",
-        cell: ({ getValue }) => `${getValue()}%`,
+        accessorKey: "tags",
+        header: "Tags",
+        cell: ({ getValue }) => {
+          const tags = getValue() as string[];
+          return tags.length > 0 ? tags.slice(0, 3).join(", ") : "—";
+        },
       },
-      { accessorKey: "avgDuration", header: "Avg Duration" },
       {
-        accessorKey: "lastRunAt",
-        header: "Last Run",
+        accessorKey: "created_at",
+        header: "Created",
         cell: ({ getValue }) =>
           new Date(getValue() as string).toLocaleDateString(),
       },
-      { accessorKey: "owner", header: "Owner" },
+      {
+        accessorKey: "updated_at",
+        header: "Updated",
+        cell: ({ getValue }) =>
+          new Date(getValue() as string).toLocaleDateString(),
+      },
     ],
     [],
   );
@@ -151,7 +148,7 @@ export default function PipelinesDashboardPage() {
           <SearchFilterBar
             searchValue={urlState.search}
             onSearchChange={handleSearchChange}
-            searchPlaceholder="Search pipelines…"
+            searchPlaceholder="Search pipeline projects…"
           >
             <SelectFilter label="Status" value={urlState.status} options={statusOptions} onChange={handleStatusChange} />
             <SelectFilter label="Sort" value={urlState.sort} options={sortOptions} onChange={handleSortChange} />
@@ -161,35 +158,35 @@ export default function PipelinesDashboardPage() {
       </div>
 
       {/* Empty State */}
-      {filteredAndSorted.length === 0 && (
+      {projects.length === 0 && !loading && (
         <div className="flex flex-col items-center justify-center py-24 text-center">
           <Icon name="hub" size={48} className="text-on-surface-variant/40 mb-4" />
-          <h3 className="text-lg font-medium text-on-surface mb-2">No pipelines found</h3>
+          <h3 className="text-lg font-medium text-on-surface mb-2">No pipeline projects found</h3>
           <p className="text-sm text-on-surface-variant max-w-md">
             {urlState.search || urlState.status
-              ? "No pipelines match your current filters. Try adjusting your search or filter criteria."
-              : "Get started by creating your first pipeline."}
+              ? "No pipeline projects match your current filters. Try adjusting your search or filter criteria."
+              : "Get started by creating your first pipeline project."}
           </p>
         </div>
       )}
 
       {/* Grid View */}
-      {filteredAndSorted.length > 0 && view === "grid" && (
+      {projects.length > 0 && view === "grid" && (
         <>
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-8 mb-6">
-            {paginated.map((pipeline) => (
-              <PipelineCard
-                key={pipeline.id}
-                pipeline={pipeline}
-                onOpen={() => handleOpen(pipeline)}
-                onDelete={() => setDeleteTarget(pipeline)}
+            {paginated.map((project) => (
+              <PipelineProjectCard
+                key={project.id}
+                project={project}
+                onOpen={() => handleOpen(project)}
+                onDelete={() => setDeleteTarget(project)}
               />
             ))}
           </div>
           <Pagination
             page={urlState.page}
             pageSize={urlState.pageSize}
-            totalCount={filteredAndSorted.length}
+            totalCount={projects.length}
             onPageChange={handlePageChange}
             onPageSizeChange={handlePageSizeChange}
           />
@@ -197,16 +194,16 @@ export default function PipelinesDashboardPage() {
       )}
 
       {/* Table View */}
-      {filteredAndSorted.length > 0 && view === "table" && (
-        <DataTable<Pipeline>
+      {projects.length > 0 && view === "table" && (
+        <DataTable<PipelineProject>
           columns={tableColumns}
           data={paginated}
-          totalCount={filteredAndSorted.length}
+          totalCount={projects.length}
           page={urlState.page}
           pageSize={urlState.pageSize}
           onPageChange={handlePageChange}
           onPageSizeChange={handlePageSizeChange}
-          emptyMessage="No pipelines found"
+          emptyMessage="No pipeline projects found"
           emptyIcon="hub"
           onRowClick={handleOpen}
           renderRowActions={(row) => (
@@ -224,15 +221,14 @@ export default function PipelinesDashboardPage() {
 
       <ConfirmDialog
         open={deleteTarget !== null}
-        title="Delete Pipeline"
-        description={`Are you sure you want to delete "${deleteTarget?.name ?? ""}"? This action cannot be undone.`}
+        title="Delete Pipeline Project"
+        description={`Are you sure you want to delete "${deleteTarget?.name ?? ""}"? This will delete all pipelines within this project. This action cannot be undone.`}
         confirmLabel="Delete"
         cancelLabel="Cancel"
         variant="danger"
         onConfirm={() => {
           if (deleteTarget) {
-            removePipeline(deleteTarget.id);
-            usePipelineBuilderStore.getState().deletePipeline(deleteTarget.id);
+            removeProject(deleteTarget.id);
           }
           setDeleteTarget(null);
         }}

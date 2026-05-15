@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { DomainModelCard } from "@/components/domain-modeler/domain-model-card";
@@ -40,6 +40,11 @@ export default function DomainModelsListingPage() {
   const [urlState, setUrlState] = useUrlState(urlSchema);
   const router = useRouter();
   const allModels = useDomainModelerStore((s) => s.data);
+  const fetchModels = useDomainModelerStore((s) => s.fetch);
+
+  useEffect(() => {
+    fetchModels();
+  }, [fetchModels]);
 
   // Draft state
   const draftActive = useModelCreationStore((s) => s.active);
@@ -168,16 +173,31 @@ export default function DomainModelsListingPage() {
         />
       </SearchFilterBar>
 
+      {/* Empty State */}
+      {filteredAndSorted.length === 0 && (
+        <div className="flex flex-col items-center justify-center py-24 text-center">
+          <Icon name="account_tree" size={48} className="text-on-surface-variant/40 mb-4" />
+          <h3 className="text-lg font-medium text-on-surface mb-2">No domain models found</h3>
+          <p className="text-sm text-on-surface-variant max-w-md">
+            {urlState.search || urlState.category
+              ? "No models match your current filters. Try adjusting your search or filter criteria."
+              : "Get started by creating your first domain model."}
+          </p>
+        </div>
+      )}
+
       {/* Card Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-4 mb-4">
-        {paginatedModels.map((model) => (
-          <DomainModelCard
-            key={model.id}
-            model={model}
-            onOpen={() => router.push(`/models/domain-models/${model.id}`)}
-          />
-        ))}
-      </div>
+      {filteredAndSorted.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-4 mb-4">
+          {paginatedModels.map((model) => (
+            <DomainModelCard
+              key={model.id}
+              model={model}
+              onOpen={() => router.push(`/models/domain-models/${model.id}`)}
+            />
+          ))}
+        </div>
+      )}
 
       {/* Pagination */}
       <Pagination

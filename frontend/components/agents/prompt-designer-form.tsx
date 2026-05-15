@@ -3,7 +3,6 @@
 import { useState, useMemo } from "react";
 import { Icon } from "@/components/ui/icon";
 import { usePromptsStore } from "@/stores/prompts-store";
-import { mockId } from "@/lib/mock/generators/helpers";
 import { toast } from "sonner";
 import type { Prompt } from "@/lib/mock/generators/agents";
 
@@ -25,9 +24,14 @@ interface PromptDesignerFormProps {
 export function PromptDesignerForm({ onSuccess, initialData }: PromptDesignerFormProps) {
   const isEdit = !!initialData;
   const [name, setName] = useState(initialData?.name ?? "");
-  const [template, setTemplate] = useState(initialData?.template ?? defaultTemplate);
+  // For edit mode: show the saved template (even if empty). Default template only for new prompts.
+  const [template, setTemplate] = useState(
+    isEdit ? (initialData?.template ?? "") : defaultTemplate
+  );
   const [version, setVersion] = useState(initialData?.version ?? "1.0");
-  const [testVars, setTestVars] = useState<Record<string, string>>({});
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const savedDefaults = (initialData as unknown as Record<string, any>)?.variable_defaults ?? {};
+  const [testVars, setTestVars] = useState<Record<string, string>>(savedDefaults);
   const [testResult, setTestResult] = useState<string | null>(null);
   const [nameError, setNameError] = useState("");
 
@@ -44,20 +48,25 @@ export function PromptDesignerForm({ onSuccess, initialData }: PromptDesignerFor
     setTestResult(result);
   };
 
-  const handleSave = () => {
+  const promptsStore = usePromptsStore();
+
+  const handleSave = async () => {
     if (!name.trim()) { setNameError("Prompt name is required"); return; }
     setNameError("");
 
+    const payload = {
+      name: name.trim(),
+      template,
+      variables,
+      version,
+      variable_defaults: testVars,
+    };
+
     if (isEdit && initialData) {
-      usePromptsStore.setState((s) => ({
-        data: s.data.map((p) =>
-          p.id === initialData.id ? { ...p, name: name.trim(), template, variables, version } : p,
-        ),
-      }));
+      await promptsStore.update(initialData.id, payload);
       toast.success(`Prompt "${name.trim()}" updated successfully!`);
     } else {
-      const newPrompt = { id: mockId("pmt"), name: name.trim(), template, variables, agentId: "", version, createdAt: new Date().toISOString() };
-      usePromptsStore.setState((s) => ({ data: [newPrompt, ...s.data] }));
+      await promptsStore.create(payload as Partial<Prompt>);
       toast.success(`Prompt "${name.trim()}" created successfully!`);
     }
     onSuccess?.();

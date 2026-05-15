@@ -4,6 +4,7 @@ import { useState, useCallback } from "react";
 import Link from "next/link";
 import { Icon } from "@/components/ui/icon";
 import type { Workspace, WorkspaceResource } from "@/stores/workspace-store";
+import { IntegrationsSection } from "@/components/workspace-services/integrations-section";
 
 interface WorkspaceDetailViewProps {
   workspace: Workspace;
@@ -233,6 +234,9 @@ export function WorkspaceDetailView({ workspace, onBack }: WorkspaceDetailViewPr
 
       {/* Resource sections — stacked list */}
       <div className="flex flex-col gap-4">
+        {/* Integrations Section — first */}
+        <IntegrationsSection />
+
         {RESOURCE_SECTIONS.map((section) => {
           const items = workspace.resources[section.key];
           const isExpanded = expanded.has(section.key);
@@ -301,6 +305,8 @@ export function WorkspaceDetailView({ workspace, onBack }: WorkspaceDetailViewPr
             </div>
           );
         })}
+
+
       </div>
     </div>
   );

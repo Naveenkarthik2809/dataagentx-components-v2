@@ -4,7 +4,7 @@
  */
 
 import { create } from "zustand";
-import { aiModels, type AiModel } from "@/lib/mock/generators";
+import type { AiModel } from "@/lib/mock/generators";
 
 // ── Interfaces ──────────────────────────────────────────────────────────────
 
@@ -20,6 +20,7 @@ export interface AgentChatState {
   messages: ChatMessage[];
   activeModelId: string | null;
   inputValue: string;
+  isTyping: boolean;
 }
 
 export interface AgentChatActions {
@@ -29,16 +30,17 @@ export interface AgentChatActions {
   sendMessage: (content: string) => void;
   setActiveModel: (modelId: string) => void;
   setInputValue: (value: string) => void;
+  setIsTyping: (typing: boolean) => void;
   clearMessages: () => void;
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
 /** Get all LLM-type models from the AI models registry */
-export const llmModels: AiModel[] = aiModels.filter((m) => m.type === "llm");
+export const llmModels: AiModel[] = [];
 
 /** Default to the first available LLM model */
-const defaultModelId = llmModels.length > 0 ? llmModels[0].id : null;
+const defaultModelId = null;
 
 function generateId(): string {
   return `msg-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
@@ -52,6 +54,7 @@ export const useAgentChatStore = create<AgentChatState & AgentChatActions>((set)
   messages: [],
   activeModelId: defaultModelId,
   inputValue: "",
+  isTyping: false,
 
   // Actions
   openChat: () => set({ isOpen: true }),
@@ -77,5 +80,6 @@ export const useAgentChatStore = create<AgentChatState & AgentChatActions>((set)
 
   setActiveModel: (modelId: string) => set({ activeModelId: modelId }),
   setInputValue: (value: string) => set({ inputValue: value }),
+  setIsTyping: (typing: boolean) => set({ isTyping: typing }),
   clearMessages: () => set({ messages: [] }),
 }));

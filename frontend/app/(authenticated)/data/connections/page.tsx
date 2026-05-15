@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Icon } from "@/components/ui/icon";
 import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
 import { Pagination } from "@/components/ui/pagination";
@@ -12,6 +13,7 @@ import { useConnectionWizardStore } from "@/stores/connection-wizard-store";
 import type { Source } from "@/lib/mock/generators";
 
 export default function ConnectionsPage() {
+  const searchParams = useSearchParams();
   const data = useDataSourcesStore((s) => s.data);
   const searchQuery = useDataSourcesStore((s) => s.searchQuery);
   const filters = useDataSourcesStore((s) => s.filters);
@@ -20,11 +22,44 @@ export default function ConnectionsPage() {
   const pageSize = useDataSourcesStore((s) => s.pageSize);
   const setPage = useDataSourcesStore((s) => s.setPage);
   const setPageSize = useDataSourcesStore((s) => s.setPageSize);
+  const fetchSources = useDataSourcesStore((s) => s.fetch);
 
   const isOpen = useConnectionWizardStore((s) => s.isOpen);
+  const editMode = useConnectionWizardStore((s) => s.editMode);
+  const editingConnectionId = useConnectionWizardStore((s) => s.editingConnectionId);
   const openWizard = useConnectionWizardStore((s) => s.openWizard);
   const openWizardForEdit = useConnectionWizardStore((s) => s.openWizardForEdit);
   const closeWizard = useConnectionWizardStore((s) => s.closeWizard);
+
+  // Fetch data sources from backend on mount
+  useEffect(() => {
+    fetchSources();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Auto-open wizard when ?open={id} query param is present (e.g. from Project Navigator)
+  useEffect(() => {
+    const openId = searchParams.get("open");
+    if (openId && data.length > 0 && !isOpen) {
+      openWizardForEdit(openId);
+    }
+  }, [searchParams, data, isOpen, openWizardForEdit]);
+
+  // Sync URL with wizard state — new → /new, edit → /{id}, closed → base
+  useEffect(() => {
+    if (isOpen && editMode && editingConnectionId) {
+      window.history.pushState(null, "", `/data/connections/${editingConnectionId}`);
+    } else if (isOpen) {
+      window.history.pushState(null, "", "/data/connections/new");
+    } else {
+      window.history.replaceState(null, "", "/data/connections");
+    }
+  }, [isOpen, editMode, editingConnectionId]);
+
+  const handleOpenWizard = () => openWizard();
+
+  const handleOpenForEdit = (id: string) => openWizardForEdit(id);
+
+  const handleCloseWizard = () => closeWizard();
 
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewSource, setPreviewSource] = useState<Source | null>(null);
@@ -51,10 +86,6 @@ export default function ConnectionsPage() {
     if (filters.connectorType && filters.connectorType !== "all") {
       result = result.filter((s) => s.connectorType === filters.connectorType);
     }
-    if (filters.owner && filters.owner !== "all") {
-      result = result.filter((s) => s.owner === filters.owner);
-    }
-
     result.sort((a, b) => {
       switch (sortBy) {
         case "nameAsc":
@@ -88,7 +119,7 @@ export default function ConnectionsPage() {
       <div className="flex justify-end mb-6">
         <button
           type="button"
-          onClick={openWizard}
+          onClick={handleOpenWizard}
           className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2.5 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
         >
           <Icon name="add" size={20} />
@@ -96,15 +127,6 @@ export default function ConnectionsPage() {
         </button>
       </div>
 
-      {/* AI Insight Banner */}
-      <div className="bg-primary text-on-primary p-5 shadow-brutalist mb-6">
-        <div className="flex items-start gap-3">
-          <Icon name="auto_awesome" size={20} />
-          <p className="font-body text-[length:var(--text-body-md)] opacity-90">
-            3 sources synced successfully in the last hour. 1 source requires attention due to schema drift.
-          </p>
-        </div>
-      </div>
 
       <SourcesSearchFilterBar />
 
@@ -128,33 +150,38 @@ export default function ConnectionsPage() {
                     : "border border-outline-variant shadow-sm"
                 }`}
               >
-                <div className="flex items-center justify-between">
-                  <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-                    {source.connectorType}
+                {/* Name + status + edit on the same row */}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-headline text-[length:var(--text-title-md)] text-on-surface leading-snug truncate">
+                    {source.name}
                   </span>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <StatusBadge status={source.status === "paused" ? "stopped" : source.status as StatusType} />
                     <button
                       type="button"
-                      onClick={() => openWizardForEdit(source.id)}
+                      onClick={() => handleOpenForEdit(source.id)}
                       className="p-1 text-on-surface-variant hover:text-primary hover:bg-primary/5 transition-colors border border-outline-variant/30"
-                      aria-label={`Edit ${source.name}`}
+                      aria-label={`Open ${source.name}`}
                     >
                       <Icon name="open_in_new" size={14} />
                     </button>
                   </div>
                 </div>
 
-                <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">
-                  {source.name}
+                {/* Connector type */}
+                <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant uppercase tracking-widest">
+                  {source.type ?? source.connectorType ?? "—"}
                 </span>
 
-                <div className="flex items-center justify-between text-on-surface-variant">
+                {/* Schema count */}
+                <div className="flex items-center justify-between text-on-surface-variant border-t border-outline-variant/15 pt-2 mt-auto">
                   <span className="font-label text-[length:var(--text-label-sm)]">
-                    {source.transferRate ?? "—"}
-                  </span>
-                  <span className="font-label text-[length:var(--text-label-sm)]">
-                    {source.recordCount?.toLocaleString() ?? "0"} records
+                    <Icon name="schema" size={12} className="inline mr-1" />
+                    {(() => {
+                      const objs = source.objects ?? [];
+                      const schemas = new Set(objs.map((o) => o.schema_name).filter(Boolean));
+                      return schemas.size > 0 ? schemas.size : objs.length;
+                    })()} schemas
                   </span>
                 </div>
               </div>
@@ -178,7 +205,7 @@ export default function ConnectionsPage() {
         filterKey={previewSource?.connectorType ?? ""}
       />
 
-      <ConnectionWizardPanel open={isOpen} onClose={closeWizard} />
+      <ConnectionWizardPanel open={isOpen} onClose={handleCloseWizard} />
     </div>
   );
 }

@@ -4,11 +4,8 @@
  */
 
 import { create } from "zustand";
-import { mockClient } from "@/lib/api/mock-client";
-import {
-  destinations as seedDestinations,
-  type Destination,
-} from "@/lib/mock/generators";
+import { apiClient } from "@/lib/api/client";
+import type { Destination } from "@/lib/mock/generators";
 import type { BaseStoreState, BaseStoreActions } from "./types";
 
 // ── Interfaces ──────────────────────────────────────────────────────────────
@@ -39,7 +36,7 @@ export interface DestinationsActions extends BaseStoreActions<Destination> {
 // ── Initial State ───────────────────────────────────────────────────────────
 
 const initialState: DestinationsState = {
-  data: [...seedDestinations],
+  data: [],
   loading: false,
   error: null,
   selectedItem: null,
@@ -67,11 +64,11 @@ export const useDestinationsStore = create<
   fetch: async (params) => {
     set({ loading: true, error: null });
     try {
-      const res = await mockClient.get<Destination[]>(
-        "/destinations",
-        params
+      const res = await apiClient.get<Destination[]>(
+        "/data-sources",
+        { direction: "destination", ...params }
       );
-      set({ data: res.data, meta: res.meta ?? null, loading: false });
+      set({ data: res.data ?? [], meta: res.meta ?? null, loading: false });
     } catch (e) {
       set({ error: (e as Error).message, loading: false });
     }
@@ -80,7 +77,7 @@ export const useDestinationsStore = create<
   create: async (item) => {
     set({ loading: true, error: null });
     try {
-      const res = await mockClient.post<Destination>("/destinations", item);
+      const res = await apiClient.post<Destination>("/data-sources", item);
       if (res.success)
         set((s) => ({ data: [...s.data, res.data], loading: false }));
       else set({ error: res.message, loading: false });
@@ -92,8 +89,8 @@ export const useDestinationsStore = create<
   update: async (id, item) => {
     set({ loading: true, error: null });
     try {
-      const res = await mockClient.put<Destination>(
-        `/destinations/${id}`,
+      const res = await apiClient.put<Destination>(
+        `/data-sources/${id}`,
         item
       );
       if (res.success)
@@ -110,17 +107,26 @@ export const useDestinationsStore = create<
   },
 
   remove: async (id) => {
-    const { data, selectedItem } = get();
-    await mockClient.delete(`/destinations/${id}`);
-    set({
-      data: data.filter((d) => d.id !== id),
-      selectedItem: selectedItem?.id === id ? null : selectedItem,
-    });
+    set({ loading: true, error: null });
+    try {
+      const res = await apiClient.delete(`/data-sources/${id}`);
+      if (res.success) {
+        set((s) => ({
+          data: s.data.filter((d) => d.id !== id),
+          selectedItem: s.selectedItem?.id === id ? null : s.selectedItem,
+          loading: false,
+        }));
+      } else {
+        set({ error: res.message, loading: false });
+      }
+    } catch (e) {
+      set({ error: (e as Error).message, loading: false });
+    }
   },
 
   setSelected: (item) => set({ selectedItem: item }),
 
-  reset: () => set({ ...initialState, data: [...seedDestinations] }),
+  reset: () => set({ ...initialState }),
 
   // ── DestinationsActions ────────────────────────────────────────────────
 

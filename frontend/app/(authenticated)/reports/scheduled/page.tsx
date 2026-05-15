@@ -1,21 +1,13 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { z } from "zod";
 import { type ColumnDef } from "@tanstack/react-table";
 import { DataTable } from "@/components/ui/data-table";
 import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
 import { useUrlState } from "@/hooks/use-url-state";
-import { reports, type Report } from "@/lib/mock/generators";
-
-const scheduledReports = reports.filter((r) => r.schedule !== null);
-
-const statusMap: Record<string, StatusType> = {
-  table: "healthy",
-  chart: "running",
-  summary: "pending",
-  custom: "stopped",
-};
+import { useReportsStore } from "@/stores/reports-store";
+import type { Report } from "@/lib/mock/generators";
 
 const urlSchema = z.object({
   page: z.coerce.number().int().positive().default(1),
@@ -24,11 +16,19 @@ const urlSchema = z.object({
 
 export default function ScheduledReportsPage() {
   const [urlState, setUrlState] = useUrlState(urlSchema);
+  const reports = useReportsStore((s) => s.data);
+  const fetchReports = useReportsStore((s) => s.fetch);
+
+  useEffect(() => {
+    fetchReports();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const scheduledReports = useMemo(() => reports.filter((r) => r.schedule !== null), [reports]);
 
   const paginatedData = useMemo(() => {
     const start = (urlState.page - 1) * urlState.pageSize;
     return scheduledReports.slice(start, start + urlState.pageSize);
-  }, [urlState.page, urlState.pageSize]);
+  }, [scheduledReports, urlState.page, urlState.pageSize]);
 
   const columns: ColumnDef<Report, unknown>[] = useMemo(
     () => [

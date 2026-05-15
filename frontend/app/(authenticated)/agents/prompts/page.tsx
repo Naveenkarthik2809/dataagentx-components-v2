@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { type ColumnDef } from "@tanstack/react-table";
 import { PromptCard } from "@/components/agents/prompt-card";
@@ -26,6 +26,11 @@ export default function PromptsPage() {
   const setPage = usePromptsStore((s) => s.setPage);
   const setPageSize = usePromptsStore((s) => s.setPageSize);
   const removePrompt = usePromptsStore((s) => s.remove);
+  const fetchPrompts = usePromptsStore((s) => s.fetch);
+
+  useEffect(() => {
+    fetchPrompts();
+  }, [fetchPrompts]);
 
   const filteredSorted = useMemo(() => {
     let result = [...data];

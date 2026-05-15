@@ -1,2 +1,0 @@
-# Workspace URL patterns
-urlpatterns = []

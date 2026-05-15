@@ -6,11 +6,8 @@
  */
 
 import { create } from "zustand";
-import { mockClient } from "@/lib/api/mock-client";
-import {
-  dataObjects as seedDataObjects,
-  type DataObject,
-} from "@/lib/mock/generators";
+import { apiClient } from "@/lib/api/client";
+import type { DataObject } from "@/lib/mock/generators";
 import type { BaseStoreState, BaseStoreActions } from "./types";
 
 // ── Interfaces ──────────────────────────────────────────────────────────────
@@ -37,7 +34,7 @@ export interface DataObjectsActions extends BaseStoreActions<DataObject> {
 // ── Initial State ───────────────────────────────────────────────────────────
 
 const initialState: DataObjectsState = {
-  data: [...seedDataObjects],
+  data: [],
   loading: false,
   error: null,
   selectedItem: null,
@@ -63,8 +60,8 @@ export const useDataObjectsStore = create<DataObjectsState & DataObjectsActions>
     fetch: async (params) => {
       set({ loading: true, error: null });
       try {
-        const res = await mockClient.get<DataObject[]>("/data-objects", params);
-        set({ data: res.data, meta: res.meta ?? null, loading: false });
+        const res = await apiClient.get<DataObject[]>("/data-objects", params);
+        set({ data: res.data ?? [], meta: res.meta ?? null, loading: false });
       } catch (e) {
         set({ error: (e as Error).message, loading: false });
       }
@@ -73,7 +70,7 @@ export const useDataObjectsStore = create<DataObjectsState & DataObjectsActions>
     create: async (item) => {
       set({ loading: true, error: null });
       try {
-        const res = await mockClient.post<DataObject>("/data-objects", item);
+        const res = await apiClient.post<DataObject>("/data-objects", item);
         if (res.success)
           set((s) => ({ data: [...s.data, res.data], loading: false }));
         else set({ error: res.message, loading: false });
@@ -85,7 +82,7 @@ export const useDataObjectsStore = create<DataObjectsState & DataObjectsActions>
     update: async (id, item) => {
       set({ loading: true, error: null });
       try {
-        const res = await mockClient.put<DataObject>(`/data-objects/${id}`, item);
+        const res = await apiClient.put<DataObject>(`/data-objects/${id}`, item);
         if (res.success)
           set((s) => ({
             data: s.data.map((d) => (d.id === id ? { ...d, ...res.data } : d)),
@@ -98,17 +95,26 @@ export const useDataObjectsStore = create<DataObjectsState & DataObjectsActions>
     },
 
     remove: async (id) => {
-      const { data, selectedItem } = get();
-      await mockClient.delete(`/data-objects/${id}`);
-      set({
-        data: data.filter((d) => d.id !== id),
-        selectedItem: selectedItem?.id === id ? null : selectedItem,
-      });
+      set({ loading: true, error: null });
+      try {
+        const res = await apiClient.delete(`/data-objects/${id}`);
+        if (res.success) {
+          set((s) => ({
+            data: s.data.filter((d) => d.id !== id),
+            selectedItem: s.selectedItem?.id === id ? null : s.selectedItem,
+            loading: false,
+          }));
+        } else {
+          set({ error: res.message, loading: false });
+        }
+      } catch (e) {
+        set({ error: (e as Error).message, loading: false });
+      }
     },
 
     setSelected: (item) => set({ selectedItem: item }),
 
-    reset: () => set({ ...initialState, data: [...seedDataObjects] }),
+    reset: () => set({ ...initialState }),
 
     // ── DataObjectsActions ──────────────────────────────────────────────
 

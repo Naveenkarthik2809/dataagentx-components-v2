@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 import { type ColumnDef } from "@tanstack/react-table";
 import { BillingCard } from "@/components/admin/billing-card";
@@ -12,7 +12,8 @@ import { DataTable } from "@/components/ui/data-table";
 import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
 import { Icon } from "@/components/ui/icon";
 import { useUrlState } from "@/hooks/use-url-state";
-import { billingRecords, type BillingRecord } from "@/lib/mock/generators";
+import { useBillingStore } from "@/stores/billing-store";
+import type { BillingRecord } from "@/lib/mock/generators";
 
 const statusMap: Record<string, StatusType> = { paid: "healthy", pending: "pending", overdue: "failed" };
 
@@ -23,7 +24,13 @@ const sortOptions = [{ label: "Newest", value: "newest" }, { label: "Amount", va
 export default function BillingPage() {
   const [urlState, setUrlState] = useUrlState(urlSchema);
   const [view, setView] = useState<ViewMode>("grid");
-  const [data, setData] = useState([...billingRecords]);
+  const data = useBillingStore((s) => s.data);
+  const fetchBilling = useBillingStore((s) => s.fetch);
+  const removeBillingRecord = useBillingStore((s) => s.remove);
+
+  useEffect(() => {
+    fetchBilling();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const totalSpend = data.reduce((s, b) => s + b.amount, 0);
 
@@ -65,11 +72,23 @@ export default function BillingPage() {
       </div>
 
       {view === "grid" ? (
-        <><div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-8 mb-6">
-          {paginated.map((b) => (<BillingCard key={b.id} record={b} onOpen={() => {}} onDelete={() => setData((p) => p.filter((x) => x.id !== b.id))} />))}
-        </div><Pagination page={urlState.page} pageSize={urlState.pageSize} totalCount={filtered.length} onPageChange={handlePageChange} onPageSizeChange={handlePageSizeChange} /></>
+        filtered.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-24 text-center">
+            <Icon name="receipt" size={48} className="text-on-surface-variant/40 mb-4" />
+            <h3 className="text-lg font-medium text-on-surface mb-2">No invoices found</h3>
+            <p className="text-sm text-on-surface-variant max-w-md">
+              {urlState.search || urlState.status
+                ? "No invoices match your current filters. Try adjusting your search or filter criteria."
+                : "No billing records available yet."}
+            </p>
+          </div>
+        ) : (
+          <><div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-8 mb-6">
+            {paginated.map((b) => (<BillingCard key={b.id} record={b} onOpen={() => {}} onDelete={() => removeBillingRecord(b.id)} />))}
+          </div><Pagination page={urlState.page} pageSize={urlState.pageSize} totalCount={filtered.length} onPageChange={handlePageChange} onPageSizeChange={handlePageSizeChange} /></>
+        )
       ) : (
-        <DataTable<BillingRecord> columns={tableColumns} data={paginated} totalCount={filtered.length} page={urlState.page} pageSize={urlState.pageSize} onPageChange={handlePageChange} onPageSizeChange={handlePageSizeChange} emptyMessage="No invoices" emptyIcon="receipt" renderRowActions={(row) => (<button type="button" onClick={(e) => { e.stopPropagation(); setData((p) => p.filter((x) => x.id !== row.id)); }} className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/10 transition-colors" aria-label="Delete"><Icon name="delete" size={16} /></button>)} />
+        <DataTable<BillingRecord> columns={tableColumns} data={paginated} totalCount={filtered.length} page={urlState.page} pageSize={urlState.pageSize} onPageChange={handlePageChange} onPageSizeChange={handlePageSizeChange} emptyMessage="No invoices" emptyIcon="receipt" renderRowActions={(row) => (<button type="button" onClick={(e) => { e.stopPropagation(); removeBillingRecord(row.id); }} className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/10 transition-colors" aria-label="Delete"><Icon name="delete" size={16} /></button>)} />
       )}
     </div>
   );

@@ -13,6 +13,8 @@ import { decodeJwt } from "jose";
 import type { Action, AuthState, UserContext } from "@/lib/auth/types";
 import { keycloakConfig } from "@/lib/auth/keycloak-config";
 import { checkPermission } from "@/lib/rbac/check-permission";
+import { useWorkspaceSetupStore } from "@/stores/workspace-store";
+import { useConnectorsStore } from "@/stores/connectors-store";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -244,6 +246,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     };
   }, [loadSession]);
+
+  // ---- post-login initialization ----
+  // After user is authenticated: provision workspace + load global catalog data.
+  // Both run once per session; subsequent navigation reads from Zustand.
+  useEffect(() => {
+    if (!user || isLoading) return;
+
+    const { fetchWorkspaces, provisionWorkspace, initialized: workspaceInitialized } =
+      useWorkspaceSetupStore.getState();
+    const { fetch: fetchConnectors, initialized: connectorsInitialized } =
+      useConnectorsStore.getState();
+
+    void (async () => {
+      // Workspace provisioning (runs once)
+      if (!workspaceInitialized) {
+        await fetchWorkspaces();
+        const state = useWorkspaceSetupStore.getState();
+        if (state.workspaces.length === 0) {
+          await provisionWorkspace(user.name || user.email || "User");
+        }
+      }
+
+      // Connector catalog (runs once, no workspace context needed)
+      if (!connectorsInitialized) {
+        await fetchConnectors();
+      }
+    })();
+  }, [user, isLoading]);
 
   // ---- public API ----
 

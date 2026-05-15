@@ -5,7 +5,6 @@ import { useParams } from "next/navigation";
 import { Icon } from "@/components/ui/icon";
 import { useDomainModelerStore } from "@/stores/domain-modeler-store";
 import type { DomainEvent } from "@/lib/mock/generators";
-import { mockId } from "@/lib/mock/generators/helpers";
 
 const classificationOptions = [
   { value: "business", label: "Domain Event" },
@@ -64,8 +63,8 @@ export default function ModelEventsPage() {
   const handleNewEvent = useCallback(() => {
     if (!model) return;
     const evt: DomainEvent = {
-      id: mockId("evt"), name: "NewEvent", classification: "business", description: "", version: "1.0",
-      dataSelection: [], triggerLogic: { id: mockId("cg"), logicalOperator: "AND", conditions: [] }, actions: [],
+      id: `evt-${Date.now()}`, name: "NewEvent", classification: "business", description: "", version: "1.0",
+      dataSelection: [], triggerLogic: { id: `cg-${Date.now()}`, logicalOperator: "AND", conditions: [] }, actions: [],
     };
     addEventToModel(model.id, evt);
     setSelectedEventId(evt.id);

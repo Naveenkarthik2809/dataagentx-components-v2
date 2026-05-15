@@ -1,12 +1,11 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { z } from "zod";
 import { Icon } from "@/components/ui/icon";
-import { StatusBadge } from "@/components/ui/status-badge";
 import { Pagination } from "@/components/ui/pagination";
 import { useUrlState } from "@/hooks/use-url-state";
-import { dashboards } from "@/lib/mock/generators";
+import { useReportsStore } from "@/stores/reports-store";
 
 const urlSchema = z.object({
   page: z.coerce.number().int().positive().default(1),
@@ -15,11 +14,27 @@ const urlSchema = z.object({
 
 export default function DashboardsPage() {
   const [urlState, setUrlState] = useUrlState(urlSchema);
+  const reports = useReportsStore((s) => s.data);
+  const fetchReports = useReportsStore((s) => s.fetch);
+
+  useEffect(() => {
+    fetchReports();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const dashboards = useMemo(() => reports.map((r) => ({
+    id: r.id,
+    name: r.name,
+    description: r.dataset,
+    isPublic: r.type === "chart",
+    widgetCount: Math.floor(Math.random() * 10) + 2,
+    owner: r.owner,
+    lastViewedAt: r.lastRunAt,
+  })), [reports]);
 
   const paginatedData = useMemo(() => {
     const start = (urlState.page - 1) * urlState.pageSize;
     return dashboards.slice(start, start + urlState.pageSize);
-  }, [urlState.page, urlState.pageSize]);
+  }, [dashboards, urlState.page, urlState.pageSize]);
 
   const handlePageChange = useCallback((page: number) => setUrlState({ page }), [setUrlState]);
   const handlePageSizeChange = useCallback(

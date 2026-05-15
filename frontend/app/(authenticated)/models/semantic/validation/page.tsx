@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/icon";
 import { useSemanticModelStore, type Relation, type SemanticTable } from "@/stores/semantic-model-store";
 import { SemanticWizardStepper } from "@/components/semantic-architect/semantic-wizard-stepper";
+import { getValidationSummary } from "@/lib/semantic-architect/validators";
 import {
   ReactFlow,
   ReactFlowProvider,
@@ -449,20 +451,24 @@ function generatePreviewRows(
 
 // ── Main Page ─────────────────────────────────────────────────────────────────
 export default function SemanticWizardValidationPage() {
+  const router = useRouter();
   const wizardModelId = useSemanticModelStore((s) => s.wizardModelId);
   const wizardActive = useSemanticModelStore((s) => s.wizardActive);
   const wizardModelName = useSemanticModelStore((s) => s.wizardModelName);
+  const wizardMode = useSemanticModelStore((s) => s.wizardMode);
   const id = wizardModelId ?? "";
 
   const data = useSemanticModelStore((s) => s.data);
   const setSelected = useSemanticModelStore((s) => s.setSelected);
   const selectedItem = useSemanticModelStore((s) => s.selectedItem);
-  const create = useSemanticModelStore((s) => s.create);
+  const ensureWizardModel = useSemanticModelStore((s) => s.ensureWizardModel);
   const modelTables = useSemanticModelStore((s) => s.modelTables);
   const modelMappings = useSemanticModelStore((s) => s.modelMappings);
   const modelRelations = useSemanticModelStore((s) => s.modelRelations);
   const modelRules = useSemanticModelStore((s) => s.modelRules);
   const modelMetrics = useSemanticModelStore((s) => s.modelMetrics);
+  const modelRls = useSemanticModelStore((s) => s.modelRls);
+  const modelMasking = useSemanticModelStore((s) => s.modelMasking);
 
   const [isExpanded, setIsExpanded] = useState(false);
   const [previewSearch, setPreviewSearch] = useState("");
@@ -471,23 +477,59 @@ export default function SemanticWizardValidationPage() {
 
   useEffect(() => {
     if (!wizardActive || !id) return;
-    let model = data.find((m) => m.id === id);
-    if (!model) {
-      create({ id, name: wizardModelName });
-      model = useSemanticModelStore.getState().data.find((m) => m.id === id) ?? undefined;
-    }
+    ensureWizardModel();
+    const model = useSemanticModelStore.getState().data.find((m) => m.id === id);
     if (model) setSelected(model);
-  }, [id, wizardActive, wizardModelName, data, create, setSelected]);
+  }, [id, wizardActive, ensureWizardModel, setSelected]);
 
   const model = selectedItem;
   const tables = modelTables[id] ?? [];
   const relations: Relation[] = modelRelations[id] ?? [];
-  const tablesCount = tables.length;
-  const mappingsCount = (modelMappings[id] ?? []).length;
-  const relationsCount = relations.length;
-  const rulesCount = (modelRules[id] ?? []).length;
-  const metricsCount = (modelMetrics[id] ?? []).length;
-  const allValid = tablesCount > 0;
+  const mappings = modelMappings[id] ?? [];
+  const rules = modelRules[id] ?? [];
+  const metrics = modelMetrics[id] ?? [];
+  const rlsRules = modelRls[id] ?? [];
+  const masking = modelMasking[id] ?? [];
+
+  // Compute validation summary using the validator
+  const validationSummary = getValidationSummary({
+    tables,
+    mappings,
+    relations,
+    rules,
+    metrics,
+    rlsRules,
+    masking,
+  });
+
+  const tablesCount = validationSummary.counts["Entities"] ?? 0;
+  const mappingsCount = validationSummary.counts["Attribute Definition"] ?? 0;
+  const relationsCount = validationSummary.counts["Relations"] ?? 0;
+  const rulesCount = validationSummary.counts["Rules"] ?? 0;
+  const metricsCount = validationSummary.counts["Metrics"] ?? 0;
+  const securityCount = validationSummary.counts["Security"] ?? 0;
+  const pendingSteps = validationSummary.pendingSteps;
+  const allValid = pendingSteps.length === 0;
+
+  // Step path mapping for navigation links
+  const stepPaths: Record<number, string> = {
+    1: "tables",
+    2: "mapping",
+    3: "relations",
+    4: "rules",
+    5: "metrics",
+    6: "security",
+  };
+
+  const isEdit = wizardMode === "edit";
+  const modeParam = isEdit ? `edit&id=${wizardModelId}` : "new";
+
+  const navigateToStep = (step: number) => {
+    const path = stepPaths[step];
+    if (path) {
+      router.push(`/models/semantic/${path}?mode=${modeParam}`);
+    }
+  };
 
   const previewRows = generatePreviewRows(tables.map((t) => ({ name: t.name, columns: t.columns ?? [] })), 10);
   const previewCols = previewRows.length > 0 ? Object.keys(previewRows[0]) : [];
@@ -533,9 +575,36 @@ export default function SemanticWizardValidationPage() {
                 </div>
                 <p className="font-body text-2xl font-semibold mb-1 text-on-surface">{allValid ? "Passed" : "Pending"}</p>
                 <p className="font-label text-xs text-on-surface-variant uppercase tracking-wider">
-                  {allValid ? "0 Errors, 0 Warnings" : "Complete all steps to validate"}
+                  {allValid ? "0 Errors, 0 Warnings" : `${pendingSteps.length} step${pendingSteps.length !== 1 ? "s" : ""} need configuration`}
                 </p>
               </div>
+
+              {/* Pending Steps — navigation links to incomplete steps */}
+              {pendingSteps.length > 0 && (
+                <div className="bg-surface-container-lowest border border-outline-variant/15 flex flex-col">
+                  <div className="border-b border-outline-variant/15 px-6 py-3 bg-surface-container-low">
+                    <h3 className="font-label text-sm font-bold uppercase tracking-widest text-on-surface">Pending Steps</h3>
+                  </div>
+                  <div className="p-4 flex flex-col gap-2">
+                    {pendingSteps.map((ps) => (
+                      <button
+                        key={ps.step}
+                        type="button"
+                        onClick={() => navigateToStep(ps.step)}
+                        className="flex items-center gap-3 px-3 py-2.5 border border-outline-variant/30 hover:bg-surface-container-low hover:border-primary/30 transition-colors group text-left w-full"
+                      >
+                        <span className="w-5 h-5 flex items-center justify-center bg-surface-container-high text-on-surface-variant font-headline font-bold text-[10px] shrink-0 group-hover:bg-primary/10 group-hover:text-primary transition-colors">
+                          {ps.step}
+                        </span>
+                        <span className="font-label text-xs uppercase tracking-wider text-on-surface-variant group-hover:text-primary flex-1 transition-colors">
+                          {ps.name}
+                        </span>
+                        <Icon name="arrow_forward" size={14} className="text-outline group-hover:text-primary transition-colors" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="bg-surface-container-lowest border border-outline-variant/15 flex-1 flex flex-col">
                 <div className="border-b border-outline-variant/15 px-6 py-3 bg-surface-container-low">
@@ -544,14 +613,15 @@ export default function SemanticWizardValidationPage() {
                 <div className="p-6 flex flex-col gap-5 flex-1 justify-center">
                   {[
                     { label: "Total Entities", value: tablesCount },
-                    { label: "Relationships", value: relationsCount },
-                    { label: "Computed Metrics", value: metricsCount },
-                    { label: "Validation Rules", value: rulesCount },
                     { label: "Mapped Columns", value: mappingsCount },
+                    { label: "Relationships", value: relationsCount },
+                    { label: "Validation Rules", value: rulesCount },
+                    { label: "Computed Metrics", value: metricsCount },
+                    { label: "Security Rules", value: securityCount },
                   ].map((stat, i) => (
-                    <div key={stat.label} className={`flex justify-between items-end ${i < 4 ? "border-b border-outline-variant/15 pb-2" : ""}`}>
+                    <div key={stat.label} className={`flex justify-between items-end ${i < 5 ? "border-b border-outline-variant/15 pb-2" : ""}`}>
                       <span className="font-label text-xs uppercase tracking-wider text-outline">{stat.label}</span>
-                      <span className={`font-display font-bold text-2xl ${stat.label === "Computed Metrics" ? "text-primary" : "text-on-surface"}`}>
+                      <span className={`font-display font-bold text-2xl ${stat.value === 0 ? "text-outline" : stat.label === "Computed Metrics" ? "text-primary" : "text-on-surface"}`}>
                         {stat.value}
                       </span>
                     </div>

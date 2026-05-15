@@ -20,6 +20,7 @@ import {
   COLUMN_ICONS,
   getColumnIcon,
 } from "@/lib/semantic-architect/constants";
+import { validateMapping } from "@/lib/semantic-architect/validators";
 
 const MASKING_PATTERNS = MASKING_PATTERNS_UI;
 const MOCK_DATA_TYPES = MOCK_DATA_TYPES_UI;
@@ -36,7 +37,7 @@ const emptyForm = {
   accessLevel: "Internal",
 };
 
-const emptyMaskingForm = { column: "", entity: "", dataType: "", pattern: "", exemptRoles: "" };
+const emptyMaskingForm = { column: "", entity: "", dataType: "", pattern: "", exemptRoles: "", enabled: true };
 
 export default function SemanticWizardMappingPage() {
   const wizardModelId = useSemanticModelStore((s) => s.wizardModelId);
@@ -47,12 +48,14 @@ export default function SemanticWizardMappingPage() {
   const data = useSemanticModelStore((s) => s.data);
   const setSelected = useSemanticModelStore((s) => s.setSelected);
   const selectedItem = useSemanticModelStore((s) => s.selectedItem);
-  const create = useSemanticModelStore((s) => s.create);
+  const ensureWizardModel = useSemanticModelStore((s) => s.ensureWizardModel);
   const modelMappings = useSemanticModelStore((s) => s.modelMappings);
   const modelTables = useSemanticModelStore((s) => s.modelTables);
   const addMapping = useSemanticModelStore((s) => s.addMapping);
   const updateMapping = useSemanticModelStore((s) => s.updateMapping);
   const removeMapping = useSemanticModelStore((s) => s.removeMapping);
+  const wizardStepSaving = useSemanticModelStore((s) => s.wizardStepSaving);
+  const wizardStepSaveError = useSemanticModelStore((s) => s.wizardStepSaveError);
   const modelMasking = useSemanticModelStore((s) => s.modelMasking);
   const addMasking = useSemanticModelStore((s) => s.addMasking);
   const updateMasking = useSemanticModelStore((s) => s.updateMasking);
@@ -60,6 +63,7 @@ export default function SemanticWizardMappingPage() {
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
+  const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
   const [mappingEditorOpen, setMappingEditorOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"visual" | "sql" | "ai">("visual");
   const [schemaSearch, setSchemaSearch] = useState("");
@@ -80,13 +84,10 @@ export default function SemanticWizardMappingPage() {
 
   useEffect(() => {
     if (!wizardActive || !id) return;
-    let model = data.find((m) => m.id === id);
-    if (!model) {
-      create({ id, name: wizardModelName });
-      model = useSemanticModelStore.getState().data.find((m) => m.id === id) ?? undefined;
-    }
+    ensureWizardModel();
+    const model = useSemanticModelStore.getState().data.find((m) => m.id === id);
     if (model) setSelected(model);
-  }, [id, wizardActive, wizardModelName, data, create, setSelected]);
+  }, [id, wizardActive, ensureWizardModel, setSelected]);
 
   const model = selectedItem;
   const mappings: MappedEntity[] = modelMappings[id] ?? [];
@@ -133,6 +134,7 @@ export default function SemanticWizardMappingPage() {
     setEditingId(null);
     setEditingCustomCol(null);
     setMappingEditorOpen(false);
+    setValidationErrors({});
   }, []);
 
   const handleEdit = useCallback((mapping: MappedEntity) => {
@@ -150,11 +152,30 @@ export default function SemanticWizardMappingPage() {
   }, []);
 
   const handleSave = useCallback(() => {
-    if (!form.businessName.trim()) return;
+    // Build a MappedEntity from the form for validation
+    const entityToValidate: MappedEntity = {
+      id: editingId ?? `sm-mapping-${Date.now()}`,
+      businessName: form.businessName,
+      dataType: form.dataType,
+      sqlExpression: form.sqlExpression,
+      sourceColumn: form.sourceColumn,
+      entityType: form.entityType,
+      governanceTags: form.governanceTags,
+      retentionPolicy: form.retentionPolicy,
+      accessLevel: form.accessLevel,
+    };
+
+    const result = validateMapping(entityToValidate);
+    if (!result.valid) {
+      setValidationErrors(result.errors);
+      return;
+    }
+
+    setValidationErrors({});
     if (editingId) {
       updateMapping(id, editingId, { ...form });
     } else {
-      addMapping(id, { id: `sm-mapping-${Date.now()}`, ...form });
+      addMapping(id, entityToValidate);
     }
     resetForm();
   }, [id, editingId, form, addMapping, updateMapping, resetForm]);
@@ -177,11 +198,29 @@ export default function SemanticWizardMappingPage() {
     const fullCol = `${table}.${col}`;
     setSelectedTable(table);
     setMappingEditorOpen(true);
-    setForm((prev) => ({
-      ...prev,
-      sourceColumn: fullCol,
-      businessName: prev.businessName || col.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
-    }));
+
+    // If a saved mapping exists for this column, pre-fill the form for editing
+    const existing = mappings.find((m) => m.sourceColumn === fullCol);
+    if (existing) {
+      setEditingId(existing.id);
+      setForm({
+        businessName: existing.businessName,
+        dataType: existing.dataType,
+        sqlExpression: existing.sqlExpression,
+        sourceColumn: fullCol,
+        entityType: existing.entityType,
+        governanceTags: [...(existing.governanceTags ?? [])],
+        retentionPolicy: existing.retentionPolicy,
+        accessLevel: existing.accessLevel,
+      });
+    } else {
+      setEditingId(null);
+      setForm((prev) => ({
+        ...prev,
+        sourceColumn: fullCol,
+        businessName: prev.businessName || col.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
+      }));
+    }
   };
 
   const handleAddCustomColumn = () => {
@@ -245,11 +284,17 @@ export default function SemanticWizardMappingPage() {
 
   const toggleColumnEnabled = (table: string, col: string) => {
     const key = `${table}.${col}`;
-    setColumnEnabled((prev) => ({ ...prev, [key]: !(prev[key] ?? true) }));
+    // If no explicit override yet, derive initial state from mappings, then flip it
+    const currentlyEnabled = isColumnEnabled(table, col);
+    setColumnEnabled((prev) => ({ ...prev, [key]: !currentlyEnabled }));
   };
 
   const isColumnEnabled = (table: string, col: string) => {
-    return columnEnabled[`${table}.${col}`] ?? false;
+    const key = `${table}.${col}`;
+    // Explicit user toggle takes precedence
+    if (key in columnEnabled) return columnEnabled[key];
+    // Otherwise derive from saved mappings: a column with a mapping is enabled
+    return mappings.some((m) => m.sourceColumn === key);
   };
 
   const handleInlineAddColumn = (table: string) => {
@@ -278,12 +323,13 @@ export default function SemanticWizardMappingPage() {
       dataType: masking.dataType,
       pattern: masking.pattern,
       exemptRoles: masking.exemptRoles,
+      enabled: masking.enabled ?? true,
     });
     setShowMaskingForm(true);
   }, []);
 
   const handleSaveMasking = useCallback(() => {
-    if (!maskingForm.column.trim()) return;
+    if (!maskingForm.column.trim() || !maskingForm.entity.trim()) return;
     if (editingMaskingId) {
       updateMasking(id, editingMaskingId, { ...maskingForm });
     } else {
@@ -310,6 +356,30 @@ export default function SemanticWizardMappingPage() {
       <div className="shrink-0">
         <SemanticWizardStepper currentStep={2} />
       </div>
+
+      {/* Save error banner */}
+      {wizardStepSaveError && (
+        <div className="px-8 py-2 bg-error/10 border-b border-error/20 flex items-center gap-2">
+          <Icon name="error_outline" size={16} className="text-error shrink-0" />
+          <p className="font-body text-sm text-error flex-1">{wizardStepSaveError}</p>
+          <button
+            type="button"
+            onClick={() => useSemanticModelStore.setState({ wizardStepSaveError: null })}
+            className="text-error/70 hover:text-error transition-colors"
+          >
+            <Icon name="close" size={14} />
+          </button>
+        </div>
+      )}
+
+      {/* Saving overlay indicator */}
+      {wizardStepSaving && (
+        <div className="px-8 py-2 bg-primary/5 border-b border-primary/20 flex items-center gap-2">
+          <Icon name="sync" size={16} className="text-primary animate-spin shrink-0" />
+          <p className="font-body text-sm text-primary">Saving mappings…</p>
+        </div>
+      )}
+
       <div className="flex-1 flex overflow-hidden">
         {/* Left Panel: Raw Schema */}
         <aside className="w-64 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
@@ -448,34 +518,121 @@ export default function SemanticWizardMappingPage() {
         {/* Right Content */}
         <div className="flex-1 overflow-y-auto">
           {!form.sourceColumn && !editingId && !mappingEditorOpen ? (
-            <div className="flex items-center justify-center h-full">
-              <div className="text-center max-w-sm px-6">
-                <div className="w-16 h-16 bg-surface-container-low border border-outline-variant/15 flex items-center justify-center mx-auto mb-5">
-                  <Icon name="schema" size={30} className="text-on-surface-variant/30" />
+            <div className="p-6 flex flex-col gap-6">
+              {/* Header row */}
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="font-headline text-xl font-bold text-on-surface">
+                    {mappings.length > 0 ? "Attribute Definitions" : "No mappings yet"}
+                  </h2>
+                  {mappings.length > 0 && (
+                    <p className="font-body text-sm text-on-surface-variant mt-0.5">
+                      {mappings.length} attribute{mappings.length !== 1 ? "s" : ""} defined — click any row to edit, or add a new mapping.
+                    </p>
+                  )}
+                  {mappings.length === 0 && (
+                    <p className="font-body text-sm text-on-surface-variant mt-0.5">
+                      Click a column in the schema panel on the left, or add a new mapping below.
+                    </p>
+                  )}
                 </div>
-                {mappings.length === 0 ? (
-                  <>
-                    <h3 className="font-headline text-xl font-bold text-on-surface mb-2">No mappings yet</h3>
-                    <p className="font-body text-sm text-on-surface-variant mb-6">
-                      Click a column in the schema panel on the left, or start a new mapping below.
-                    </p>
-                  </>
-                ) : (
-                  <>
-                    <h3 className="font-headline text-xl font-bold text-on-surface mb-2">Mapping saved</h3>
-                    <p className="font-body text-sm text-on-surface-variant mb-6">
-                      Click another column in the schema panel, or add a new mapping below.
-                    </p>
-                  </>
-                )}
                 <button
                   type="button"
                   onClick={() => setMappingEditorOpen(true)}
-                  className="px-6 py-3 bg-primary text-on-primary font-label text-sm uppercase tracking-wider shadow-[3px_3px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-0.5 hover:translate-y-0.5 transition-all"
+                  className="flex items-center gap-2 px-5 py-2.5 bg-primary text-on-primary font-label text-sm uppercase tracking-wider shadow-[3px_3px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-0.5 hover:translate-y-0.5 transition-all shrink-0"
                 >
-                  + Add Mapping
+                  <Icon name="add" size={16} /> Add Mapping
                 </button>
               </div>
+
+              {/* Existing mappings table */}
+              {mappings.length > 0 && (
+                <div className="border border-outline-variant/15 overflow-hidden">
+                  <table className="w-full">
+                    <thead>
+                      <tr className="bg-surface-container-low border-b border-outline-variant/15">
+                        <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Source Column</th>
+                        <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Business Name</th>
+                        <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Data Type</th>
+                        <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Type</th>
+                        <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Governance</th>
+                        <th className="p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {mappings.map((m, idx) => (
+                        <tr
+                          key={m.id}
+                          className={`border-b border-outline-variant/10 hover:bg-surface-container-low transition-colors cursor-pointer ${idx % 2 === 1 ? "bg-surface-container-low/40" : ""}`}
+                          onClick={() => {
+                            setEditingId(m.id);
+                            setForm({
+                              businessName: m.businessName,
+                              dataType: m.dataType,
+                              sqlExpression: m.sqlExpression,
+                              sourceColumn: m.sourceColumn,
+                              entityType: m.entityType,
+                              governanceTags: m.governanceTags,
+                              retentionPolicy: m.retentionPolicy,
+                              accessLevel: m.accessLevel,
+                            });
+                            setMappingEditorOpen(true);
+                          }}
+                        >
+                          <td className="p-3 font-mono text-xs text-primary">{m.sourceColumn}</td>
+                          <td className="p-3 font-semibold text-sm text-on-surface">{m.businessName}</td>
+                          <td className="p-3 font-body text-sm text-on-surface-variant">{m.dataType}</td>
+                          <td className="p-3">
+                            <span className={`px-2 py-0.5 font-label text-[9px] uppercase tracking-widest ${m.entityType === "dimension" ? "bg-blue-100 text-blue-700" : "bg-amber-100 text-amber-700"}`}>
+                              {m.entityType}
+                            </span>
+                          </td>
+                          <td className="p-3">
+                            <div className="flex gap-1 flex-wrap">
+                              {(m.governanceTags ?? []).map((tag) => (
+                                <span key={tag} className="px-1.5 py-0.5 bg-error/10 text-error font-label text-[8px] uppercase tracking-widest">
+                                  {tag}
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+                          <td className="p-3 text-right">
+                            <div className="flex gap-1 justify-end" onClick={(e) => e.stopPropagation()}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingId(m.id);
+                                  setForm({
+                                    businessName: m.businessName,
+                                    dataType: m.dataType,
+                                    sqlExpression: m.sqlExpression,
+                                    sourceColumn: m.sourceColumn,
+                                    entityType: m.entityType,
+                                    governanceTags: m.governanceTags,
+                                    retentionPolicy: m.retentionPolicy,
+                                    accessLevel: m.accessLevel,
+                                  });
+                                  setMappingEditorOpen(true);
+                                }}
+                                className="text-on-surface-variant hover:text-primary p-1 transition-colors"
+                              >
+                                <Icon name="edit" size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => removeMapping(id, m.id)}
+                                className="text-on-surface-variant hover:text-error p-1 transition-colors"
+                              >
+                                <Icon name="delete" size={15} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           ) : (
           <div className="p-[5px] w-full flex flex-col gap-3">
@@ -609,15 +766,21 @@ export default function SemanticWizardMappingPage() {
                         <input type="text" value={form.businessName}
                           onChange={(e) => setForm((p) => ({ ...p, businessName: e.target.value }))}
                           placeholder="e.g. Net Revenue"
-                          className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary px-3 py-2 font-headline text-lg font-bold outline-none transition-colors" />
+                          className={`w-full bg-surface-container-low border-0 border-b-2 ${validationErrors.businessName ? "border-error" : "border-outline"} focus:border-primary px-3 py-2 font-headline text-lg font-bold outline-none transition-colors`} />
+                        {validationErrors.businessName && (
+                          <p className="mt-1 font-body text-xs text-error">{validationErrors.businessName}</p>
+                        )}
                       </div>
                       <div>
                         <label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Data Type</label>
                         <select value={form.dataType}
                           onChange={(e) => setForm((p) => ({ ...p, dataType: e.target.value }))}
-                          className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary px-3 py-2 font-body text-sm outline-none transition-colors appearance-none">
+                          className={`w-full bg-surface-container-low border-0 border-b-2 ${validationErrors.dataType ? "border-error" : "border-outline"} focus:border-primary px-3 py-2 font-body text-sm outline-none transition-colors appearance-none`}>
                           {DATA_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                         </select>
+                        {validationErrors.dataType && (
+                          <p className="mt-1 font-body text-xs text-error">{validationErrors.dataType}</p>
+                        )}
                       </div>
                     </div>
 
@@ -627,7 +790,7 @@ export default function SemanticWizardMappingPage() {
                         <span>SQL Expression</span>
                         <span className="text-primary cursor-pointer hover:underline">Format Code</span>
                       </label>
-                      <div className="bg-surface border border-outline-variant/30 min-h-[160px] relative flex">
+                      <div className={`bg-surface border ${validationErrors.sqlExpression ? "border-error" : "border-outline-variant/30"} min-h-[160px] relative flex`}>
                         {/* Line numbers */}
                         <div className="text-outline/50 select-none flex flex-col text-right w-8 border-r border-outline-variant/30 py-4 pr-2 font-mono text-sm shrink-0">
                           {sqlLines.map((_, i) => <span key={i}>{i + 1}</span>)}
@@ -637,6 +800,9 @@ export default function SemanticWizardMappingPage() {
                           placeholder={"SUM(\n  table.column - COALESCE(table.discount, 0)\n)"}
                           className="flex-1 bg-transparent font-mono text-sm p-4 outline-none text-on-surface-variant resize-none min-h-[160px]" />
                       </div>
+                      {validationErrors.sqlExpression && (
+                        <p className="mt-1 font-body text-xs text-error">{validationErrors.sqlExpression}</p>
+                      )}
                     </div>
 
                     {/* Entity Type toggle */}
@@ -655,6 +821,9 @@ export default function SemanticWizardMappingPage() {
                           </button>
                         ))}
                       </div>
+                      {validationErrors.entityType && (
+                        <p className="mt-1 font-body text-xs text-error">{validationErrors.entityType}</p>
+                      )}
                     </div>
                   </div>
 
@@ -669,15 +838,21 @@ export default function SemanticWizardMappingPage() {
                         <label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Attribute Definition</label>
                         <input type="text" value={form.businessName}
                           onChange={(e) => setForm((p) => ({ ...p, businessName: e.target.value }))}
-                          className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary px-3 py-2 font-headline text-lg font-bold outline-none transition-colors" />
+                          className={`w-full bg-surface-container-low border-0 border-b-2 ${validationErrors.businessName ? "border-error" : "border-outline"} focus:border-primary px-3 py-2 font-headline text-lg font-bold outline-none transition-colors`} />
+                        {validationErrors.businessName && (
+                          <p className="mt-1 font-body text-xs text-error">{validationErrors.businessName}</p>
+                        )}
                       </div>
                       <div>
                         <label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Data Type</label>
                         <select value={form.dataType}
                           onChange={(e) => setForm((p) => ({ ...p, dataType: e.target.value }))}
-                          className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary px-3 py-2 font-body text-sm outline-none transition-colors appearance-none">
+                          className={`w-full bg-surface-container-low border-0 border-b-2 ${validationErrors.dataType ? "border-error" : "border-outline"} focus:border-primary px-3 py-2 font-body text-sm outline-none transition-colors appearance-none`}>
                           {DATA_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                         </select>
+                        {validationErrors.dataType && (
+                          <p className="mt-1 font-body text-xs text-error">{validationErrors.dataType}</p>
+                        )}
                       </div>
                     </div>
                     <div>
@@ -701,6 +876,9 @@ export default function SemanticWizardMappingPage() {
                           </button>
                         ))}
                       </div>
+                      {validationErrors.entityType && (
+                        <p className="mt-1 font-body text-xs text-error">{validationErrors.entityType}</p>
+                      )}
                     </div>
                   </div>
                   </div>
@@ -726,23 +904,32 @@ export default function SemanticWizardMappingPage() {
                             </button>
                           ))}
                         </div>
+                        {validationErrors.governanceTags && (
+                          <p className="mt-2 font-body text-xs text-error">{validationErrors.governanceTags}</p>
+                        )}
                       </div>
                       <div className="flex flex-col gap-6">
                         <div>
                           <label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Retention Policy</label>
                           <select value={form.retentionPolicy}
                             onChange={(e) => setForm((p) => ({ ...p, retentionPolicy: e.target.value }))}
-                            className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary px-3 py-2 font-body text-sm outline-none transition-colors appearance-none">
+                            className={`w-full bg-surface-container-low border-0 border-b-2 ${validationErrors.retentionPolicy ? "border-error" : "border-outline"} focus:border-primary px-3 py-2 font-body text-sm outline-none transition-colors appearance-none`}>
                             {RETENTION_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
                           </select>
+                          {validationErrors.retentionPolicy && (
+                            <p className="mt-1 font-body text-xs text-error">{validationErrors.retentionPolicy}</p>
+                          )}
                         </div>
                         <div>
                           <label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Access Level</label>
                           <select value={form.accessLevel}
                             onChange={(e) => setForm((p) => ({ ...p, accessLevel: e.target.value }))}
-                            className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary px-3 py-2 font-body text-sm outline-none transition-colors appearance-none">
+                            className={`w-full bg-surface-container-low border-0 border-b-2 ${validationErrors.accessLevel ? "border-error" : "border-outline"} focus:border-primary px-3 py-2 font-body text-sm outline-none transition-colors appearance-none`}>
                             {ACCESS_LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
                           </select>
+                          {validationErrors.accessLevel && (
+                            <p className="mt-1 font-body text-xs text-error">{validationErrors.accessLevel}</p>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -777,26 +964,33 @@ export default function SemanticWizardMappingPage() {
 
                       {showMaskingForm && (
                         <div className="bg-surface-container-low border border-outline-variant/15 p-4 mb-4">
-                          <div className="grid grid-cols-1 md:grid-cols-5 gap-3 mb-4">
-                            <div>
-                              <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Column</label>
-                              <input
-                                type="text"
-                                value={maskingForm.column}
-                                onChange={(e) => setMaskingForm((p) => ({ ...p, column: e.target.value }))}
-                                className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
-                                placeholder="Column name"
-                              />
-                            </div>
+                          {/* Row 1: Entity → Column (entity-driven) → Data Type → Pattern → Exempt Roles */}
+                          <div className="grid grid-cols-1 md:grid-cols-5 gap-3 mb-3">
+                            {/* Entity first so the column select can populate */}
                             <div>
                               <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Entity</label>
                               <select
                                 value={maskingForm.entity}
-                                onChange={(e) => setMaskingForm((p) => ({ ...p, entity: e.target.value }))}
+                                onChange={(e) => setMaskingForm((p) => ({ ...p, entity: e.target.value, column: "" }))}
                                 className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
                               >
-                                <option value="">Entity...</option>
+                                <option value="">Select entity…</option>
                                 {entityNames.map((e) => <option key={e} value={e}>{e}</option>)}
+                              </select>
+                            </div>
+                            {/* Column — populated from the selected entity's columns */}
+                            <div>
+                              <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Column</label>
+                              <select
+                                value={maskingForm.column}
+                                onChange={(e) => setMaskingForm((p) => ({ ...p, column: e.target.value }))}
+                                disabled={!maskingForm.entity}
+                                className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors disabled:opacity-40"
+                              >
+                                <option value="">Select column…</option>
+                                {(schema.find((t) => t.table === maskingForm.entity)?.columns ?? []).map((c) => (
+                                  <option key={c} value={c}>{c}</option>
+                                ))}
                               </select>
                             </div>
                             <div>
@@ -806,7 +1000,7 @@ export default function SemanticWizardMappingPage() {
                                 onChange={(e) => setMaskingForm((p) => ({ ...p, dataType: e.target.value }))}
                                 className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
                               >
-                                <option value="">Type...</option>
+                                <option value="">Type…</option>
                                 {MOCK_DATA_TYPES.map((d) => <option key={d} value={d}>{d}</option>)}
                               </select>
                             </div>
@@ -817,7 +1011,7 @@ export default function SemanticWizardMappingPage() {
                                 onChange={(e) => setMaskingForm((p) => ({ ...p, pattern: e.target.value }))}
                                 className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
                               >
-                                <option value="">Pattern...</option>
+                                <option value="">Pattern…</option>
                                 {MASKING_PATTERNS.map((p) => <option key={p} value={p}>{p}</option>)}
                               </select>
                             </div>
@@ -828,25 +1022,45 @@ export default function SemanticWizardMappingPage() {
                                 value={maskingForm.exemptRoles}
                                 onChange={(e) => setMaskingForm((p) => ({ ...p, exemptRoles: e.target.value }))}
                                 className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
-                                placeholder="e.g. Admin"
+                                placeholder="e.g. Admin, Analyst"
                               />
                             </div>
                           </div>
-                          <div className="flex gap-2">
+                          {/* Row 2: Enabled toggle + action buttons */}
+                          <div className="flex items-center justify-between">
                             <button
                               type="button"
-                              onClick={handleSaveMasking}
-                              className="bg-primary text-on-primary font-label text-sm uppercase tracking-widest font-bold px-5 py-2 shadow-[2px_2px_0px_0px_rgba(196,197,216,0.3)]"
+                              onClick={() => setMaskingForm((p) => ({ ...p, enabled: !p.enabled }))}
+                              className="flex items-center gap-2 group"
+                              aria-label="Toggle masking rule enabled"
                             >
-                              {editingMaskingId ? "Update" : "Save"} Masking
+                              <span
+                                className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${maskingForm.enabled ? "bg-primary" : "bg-outline-variant"}`}
+                              >
+                                <span
+                                  className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${maskingForm.enabled ? "translate-x-4" : "translate-x-0"}`}
+                                />
+                              </span>
+                              <span className="font-label text-xs uppercase tracking-widest text-on-surface-variant">
+                                {maskingForm.enabled ? "Enabled" : "Disabled"}
+                              </span>
                             </button>
-                            <button
-                              type="button"
-                              onClick={resetMaskingForm}
-                              className="border border-outline-variant/15 text-on-surface font-label text-sm uppercase tracking-widest px-4 py-2 hover:bg-surface-container-low transition-colors"
-                            >
-                              Cancel
-                            </button>
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={handleSaveMasking}
+                                className="bg-primary text-on-primary font-label text-sm uppercase tracking-widest font-bold px-5 py-2 shadow-[2px_2px_0px_0px_rgba(196,197,216,0.3)]"
+                              >
+                                {editingMaskingId ? "Update" : "Save"} Masking
+                              </button>
+                              <button
+                                type="button"
+                                onClick={resetMaskingForm}
+                                className="border border-outline-variant/15 text-on-surface font-label text-sm uppercase tracking-widest px-4 py-2 hover:bg-surface-container-low transition-colors"
+                              >
+                                Cancel
+                              </button>
+                            </div>
                           </div>
                         </div>
                       )}
@@ -859,6 +1073,7 @@ export default function SemanticWizardMappingPage() {
                               <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Data Type</th>
                               <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Masking Pattern</th>
                               <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Exempt Roles</th>
+                              <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Enabled</th>
                               <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Actions</th>
                             </tr>
                           </thead>
@@ -876,7 +1091,19 @@ export default function SemanticWizardMappingPage() {
                                     {MASKING_PATTERNS.map((p) => <option key={p} value={p}>{p}</option>)}
                                   </select>
                                 </td>
-                                <td className="p-3 font-body text-sm text-on-surface-variant">{m.exemptRoles}</td>
+                                <td className="p-3 font-body text-sm text-on-surface-variant">{m.exemptRoles || "—"}</td>
+                                <td className="p-3">
+                                  <button
+                                    type="button"
+                                    onClick={() => updateMasking(id, m.id, { enabled: !(m.enabled ?? true) })}
+                                    className="flex items-center"
+                                    aria-label="Toggle enabled"
+                                  >
+                                    <span className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${(m.enabled ?? true) ? "bg-primary" : "bg-outline-variant"}`}>
+                                      <span className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${(m.enabled ?? true) ? "translate-x-4" : "translate-x-0"}`} />
+                                    </span>
+                                  </button>
+                                </td>
                                 <td className="p-3">
                                   <div className="flex gap-1">
                                     <button type="button" onClick={() => handleEditMasking(m)} className="text-on-surface-variant hover:text-primary p-1 transition-colors">

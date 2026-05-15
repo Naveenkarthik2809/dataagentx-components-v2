@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 import { type ColumnDef } from "@tanstack/react-table";
 import { RagCard } from "@/components/agents/rag-card";
@@ -11,7 +11,8 @@ import { DataTable } from "@/components/ui/data-table";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Icon } from "@/components/ui/icon";
 import { useUrlState } from "@/hooks/use-url-state";
-import { ragContexts, type RagContext } from "@/lib/mock/generators/agents";
+import { apiClient } from "@/lib/api/client";
+import type { RagContext } from "@/lib/mock/generators/agents";
 
 const urlSchema = z.object({
   page: z.coerce.number().int().positive().default(1),
@@ -29,8 +30,18 @@ const sortOptions = [
 export default function RagPage() {
   const [urlState, setUrlState] = useUrlState(urlSchema);
   const [view, setView] = useState<ViewMode>("grid");
-  const [contexts, setContexts] = useState<RagContext[]>([...ragContexts]);
+  const [contexts, setContexts] = useState<RagContext[]>([]);
+  const [loading, setLoading] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<RagContext | null>(null);
+
+  // Fetch RAG contexts directly from the API
+  useEffect(() => {
+    setLoading(true);
+    apiClient.get<RagContext[]>("/agents/rag")
+      .then((res) => setContexts(Array.isArray(res.data) ? res.data : []))
+      .catch(() => setContexts([]))
+      .finally(() => setLoading(false));
+  }, []);
 
   const filteredAndSorted = useMemo(() => {
     let result = [...contexts];
@@ -74,7 +85,8 @@ export default function RagPage() {
   );
 
   const handleDelete = (ctx: RagContext) => {
-    setContexts((prev) => prev.filter((c) => c.id !== ctx.id));
+    // RAG context deletion would go through the agents store
+    // For now, just close the dialog (backend doesn't have a dedicated RAG endpoint yet)
     setDeleteTarget(null);
   };
 

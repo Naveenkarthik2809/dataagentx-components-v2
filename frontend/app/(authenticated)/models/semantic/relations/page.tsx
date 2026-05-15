@@ -10,6 +10,8 @@ import {
   type SemanticTable,
 } from "@/stores/semantic-model-store";
 import { SemanticWizardStepper } from "@/components/semantic-architect/semantic-wizard-stepper";
+import { validateRelation } from "@/lib/semantic-architect/validators";
+import { toast } from "sonner";
 import {
   ReactFlow,
   ReactFlowProvider,
@@ -558,21 +560,31 @@ export default function SemanticWizardRelationsPage() {
   const wizardModelId = useSemanticModelStore((s) => s.wizardModelId);
   const wizardActive = useSemanticModelStore((s) => s.wizardActive);
   const wizardModelName = useSemanticModelStore((s) => s.wizardModelName);
+  const wizardStepSaving = useSemanticModelStore((s) => s.wizardStepSaving);
+  const wizardStepSaveError = useSemanticModelStore((s) => s.wizardStepSaveError);
   const id = wizardModelId ?? "";
 
   const data = useSemanticModelStore((s) => s.data);
   const setSelected = useSemanticModelStore((s) => s.setSelected);
   const selectedItem = useSemanticModelStore((s) => s.selectedItem);
-  const create = useSemanticModelStore((s) => s.create);
+  const ensureWizardModel = useSemanticModelStore((s) => s.ensureWizardModel);
   const modelRelations = useSemanticModelStore((s) => s.modelRelations);
   const modelTables = useSemanticModelStore((s) => s.modelTables);
   const addRelation = useSemanticModelStore((s) => s.addRelation);
   const updateRelation = useSemanticModelStore((s) => s.updateRelation);
   const removeRelation = useSemanticModelStore((s) => s.removeRelation);
 
+  // Show toast when save error occurs
+  useEffect(() => {
+    if (wizardStepSaveError) {
+      toast.error(wizardStepSaveError);
+    }
+  }, [wizardStepSaveError]);
+
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [isAdding, setIsAdding] = useState(false);
+  const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
   const [sidebarWidth, setSidebarWidth] = useState(340);
   const isDraggingRef = useRef(false);
   const startXRef = useRef(0);
@@ -607,13 +619,10 @@ export default function SemanticWizardRelationsPage() {
 
   useEffect(() => {
     if (!wizardActive || !id) return;
-    let model = data.find((m) => m.id === id);
-    if (!model) {
-      create({ id, name: wizardModelName });
-      model = useSemanticModelStore.getState().data.find((m) => m.id === id) ?? undefined;
-    }
+    ensureWizardModel();
+    const model = useSemanticModelStore.getState().data.find((m) => m.id === id);
     if (model) setSelected(model);
-  }, [id, wizardActive, wizardModelName, data, create, setSelected]);
+  }, [id, wizardActive, ensureWizardModel, setSelected]);
 
   const model = selectedItem;
   const relations: Relation[] = modelRelations[id] ?? [];
@@ -637,29 +646,50 @@ export default function SemanticWizardRelationsPage() {
     setForm(emptyForm);
     setSelectedId(null);
     setIsAdding(false);
+    setValidationErrors({});
   }, []);
 
   const handleSelectRelation = useCallback((rel: Relation) => {
     setSelectedId(rel.id);
     setIsAdding(false);
+    setValidationErrors({});
     setForm({ sourceEntity: rel.sourceEntity, targetEntity: rel.targetEntity, cardinality: rel.cardinality, primaryKey: rel.primaryKey, foreignKey: rel.foreignKey, joinType: rel.joinType });
   }, []);
 
   const handleAdd = useCallback(() => {
     setSelectedId(null);
     setIsAdding(true);
+    setValidationErrors({});
     setForm(emptyForm);
   }, []);
 
   const handleConfirm = useCallback(() => {
     if (!form.sourceEntity || !form.targetEntity) return;
+
+    const relationToValidate: Relation = {
+      id: selectedId ?? `sm-rel-${Date.now()}`,
+      ...form,
+    };
+
+    const result = validateRelation(relationToValidate, relations);
+
+    if (!result.valid) {
+      setValidationErrors(result.errors);
+      if (result.errors.duplicate) {
+        toast.error(result.errors.duplicate);
+      }
+      return;
+    }
+
+    setValidationErrors({});
+
     if (selectedId) {
       updateRelation(id, selectedId, { ...form });
     } else {
-      addRelation(id, { id: `sm-rel-${Date.now()}`, ...form });
+      addRelation(id, { id: relationToValidate.id, ...form });
     }
     resetForm();
-  }, [id, selectedId, form, addRelation, updateRelation, resetForm]);
+  }, [id, selectedId, form, relations, addRelation, updateRelation, resetForm]);
 
   const handleDelete = useCallback((relId: string) => {
     removeRelation(id, relId);
@@ -677,6 +707,22 @@ export default function SemanticWizardRelationsPage() {
       <div className="shrink-0">
         <SemanticWizardStepper currentStep={3} />
       </div>
+
+      {/* Saving indicator */}
+      {wizardStepSaving && (
+        <div className="shrink-0 flex items-center gap-2 px-4 py-2 bg-primary/5 border-b border-primary/20 text-xs text-primary font-label">
+          <Icon name="sync" size={14} className="animate-spin" />
+          Saving relations…
+        </div>
+      )}
+
+      {/* Save error banner */}
+      {wizardStepSaveError && !wizardStepSaving && (
+        <div className="shrink-0 flex items-center gap-2 px-4 py-2 bg-error/5 border-b border-error/20 text-xs text-error font-body">
+          <Icon name="error" size={14} className="shrink-0" />
+          <span className="flex-1">{wizardStepSaveError}</span>
+        </div>
+      )}
 
       <div className="flex-1 flex overflow-hidden">
         {/* Sidebar — relationship list */}
@@ -825,10 +871,22 @@ export default function SemanticWizardRelationsPage() {
                   <span className={`w-1.5 h-1.5 rounded-full ${form.foreignKey ? "bg-green-500" : "bg-gray-200"}`} />
                   Foreign key
                 </span>
-                {canSave && (
+                {canSave && !Object.keys(validationErrors).length && (
                   <span className="ml-auto text-green-600 font-bold uppercase tracking-wider">Ready to save ✓</span>
                 )}
               </div>
+
+              {/* Validation errors */}
+              {Object.keys(validationErrors).length > 0 && (
+                <div className="shrink-0 px-4 py-2 bg-error/5 border border-error/20 text-xs text-error font-body flex flex-col gap-1">
+                  {Object.entries(validationErrors).map(([key, msg]) => (
+                    <span key={key} className="flex items-center gap-1.5">
+                      <Icon name="error" size={14} className="shrink-0" />
+                      {msg}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           ) : (
             <div className="flex-1 flex items-center justify-center h-full">

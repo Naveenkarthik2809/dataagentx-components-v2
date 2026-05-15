@@ -2,7 +2,6 @@
 
 import { Icon } from "@/components/ui/icon";
 import { MetricCard } from "@/components/ui/metric-card";
-import { mockId, daysAgo } from "@/lib/mock/generators/helpers";
 
 interface Insight {
   id: string;
@@ -26,14 +25,14 @@ const severityColors: Record<string, string> = {
 };
 
 const insights: Insight[] = [
-  { id: mockId("ins"), type: "anomaly", title: "Spike in ingestion errors", description: "Error rate increased 340% in the last 2 hours for the Salesforce connector. Investigate connection stability.", severity: "high", detectedAt: daysAgo(0) },
-  { id: mockId("ins"), type: "trend", title: "Pipeline duration trending up", description: "Average pipeline duration has increased 18% over the past 7 days. Consider optimizing transformation steps.", severity: "medium", detectedAt: daysAgo(1) },
-  { id: mockId("ins"), type: "recommendation", title: "Underutilized data source", description: "The 'Legacy_CRM' source has not been queried in 30 days. Consider archiving or removing it.", severity: "low", detectedAt: daysAgo(2) },
-  { id: mockId("ins"), type: "anomaly", title: "Unusual query pattern detected", description: "A 5x increase in SELECT queries on the orders table was detected outside business hours.", severity: "high", detectedAt: daysAgo(0) },
-  { id: mockId("ins"), type: "trend", title: "Storage growth accelerating", description: "Storage consumption is growing 25% faster than projected. Current trajectory will exceed quota in 45 days.", severity: "medium", detectedAt: daysAgo(3) },
-  { id: mockId("ins"), type: "recommendation", title: "Enable caching for frequent queries", description: "Top 10 queries account for 60% of compute. Enabling result caching could reduce costs by ~$200/mo.", severity: "low", detectedAt: daysAgo(4) },
-  { id: mockId("ins"), type: "anomaly", title: "Schema drift in products table", description: "3 new columns detected in the upstream products schema that are not mapped in the current pipeline.", severity: "medium", detectedAt: daysAgo(1) },
-  { id: mockId("ins"), type: "trend", title: "Data quality scores improving", description: "Overall data quality score has improved from 87% to 94% over the past 30 days.", severity: "low", detectedAt: daysAgo(5) },
+  { id: "ins-1", type: "anomaly", title: "Spike in ingestion errors", description: "Error rate increased 340% in the last 2 hours for the Salesforce connector. Investigate connection stability.", severity: "high", detectedAt: new Date().toISOString() },
+  { id: "ins-2", type: "trend", title: "Pipeline duration trending up", description: "Average pipeline duration has increased 18% over the past 7 days. Consider optimizing transformation steps.", severity: "medium", detectedAt: new Date(Date.now() - 86400000).toISOString() },
+  { id: "ins-3", type: "recommendation", title: "Underutilized data source", description: "The 'Legacy_CRM' source has not been queried in 30 days. Consider archiving or removing it.", severity: "low", detectedAt: new Date(Date.now() - 172800000).toISOString() },
+  { id: "ins-4", type: "anomaly", title: "Unusual query pattern detected", description: "A 5x increase in SELECT queries on the orders table was detected outside business hours.", severity: "high", detectedAt: new Date().toISOString() },
+  { id: "ins-5", type: "trend", title: "Storage growth accelerating", description: "Storage consumption is growing 25% faster than projected. Current trajectory will exceed quota in 45 days.", severity: "medium", detectedAt: new Date(Date.now() - 259200000).toISOString() },
+  { id: "ins-6", type: "recommendation", title: "Enable caching for frequent queries", description: "Top 10 queries account for 60% of compute. Enabling result caching could reduce costs by ~$200/mo.", severity: "low", detectedAt: new Date(Date.now() - 345600000).toISOString() },
+  { id: "ins-7", type: "anomaly", title: "Schema drift in products table", description: "3 new columns detected in the upstream products schema that are not mapped in the current pipeline.", severity: "medium", detectedAt: new Date(Date.now() - 86400000).toISOString() },
+  { id: "ins-8", type: "trend", title: "Data quality scores improving", description: "Overall data quality score has improved from 87% to 94% over the past 30 days.", severity: "low", detectedAt: new Date(Date.now() - 432000000).toISOString() },
 ];
 
 export default function InsightsPage() {

@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/icon";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useDataSourcesStore } from "@/stores/data-sources-store";
-import { sources, pipelines, agents, pipelineRuns } from "@/lib/mock/generators";
+import { usePipelinesStore } from "@/stores/pipelines-store";
+import { useAgentsStore } from "@/stores/agents-store";
 
 /* ── Mock weekly pipeline-run data for the chart ── */
 const weeklyRuns = [
@@ -18,23 +19,28 @@ const weeklyRuns = [
   { day: "Sun", success: 22, failed: 1 },
 ];
 
-/* ── Mock recent pipeline runs ── */
-const recentRuns = pipelineRuns.slice(0, 5);
-
 export default function DashboardPage() {
   const router = useRouter();
-  const { fetch: fetchSources } = useDataSourcesStore();
+  const { fetch: fetchSources, data: rawSourcesData } = useDataSourcesStore();
+  const { fetch: fetchPipelines, data: rawPipelinesData } = usePipelinesStore();
+  const { fetch: fetchAgents, data: rawAgentsData } = useAgentsStore();
+
+  const sourcesData = Array.isArray(rawSourcesData) ? rawSourcesData : [];
+  const pipelinesData = Array.isArray(rawPipelinesData) ? rawPipelinesData : [];
+  const agentsData = Array.isArray(rawAgentsData) ? rawAgentsData : [];
 
   useEffect(() => {
     fetchSources({ page: 1, pageSize: 20 });
-  }, [fetchSources]);
+    fetchPipelines();
+    fetchAgents();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const totalSources = sources.length;
-  const activePipelines = pipelines.filter((p) => p.status === "active").length;
-  const totalAgentRuns = agents.reduce((sum, a) => sum + a.totalRuns, 0);
+  const totalSources = sourcesData.length ;
+  const activePipelines = pipelinesData.filter((p) => p.status === "ACTIVE").length;
+  const totalAgentRuns = agentsData.reduce((sum, a) => sum + (a.totalRuns ?? 0), 0);
   const dataQuality = 94.7;
-  const successRate = pipelines.length
-    ? Math.round(pipelines.reduce((s, p) => s + p.successRate, 0) / pipelines.length)
+  const successRate = pipelinesData.length
+    ? Math.round(pipelinesData.reduce((s, p) => s + (p.successRate ?? 0), 0) / pipelinesData.length)
     : 0;
 
   return (
@@ -89,22 +95,6 @@ export default function DashboardPage() {
         />
       </div>
 
-      {/* ── AI Insight Banner ── */}
-      <div className="bg-primary text-on-primary p-6 shadow-brutalist mb-8">
-        <div className="flex items-start gap-3">
-          <Icon name="auto_awesome" size={24} />
-          <div className="flex flex-col gap-1">
-            <span className="font-headline text-[length:var(--text-title-md)]">
-              AI Insight
-            </span>
-            <p className="font-body text-[length:var(--text-body-md)] opacity-90">
-              Your Snowflake pipeline has shown a 15% increase in processing time over the last week.
-              Consider optimizing the transform step or scaling compute resources.
-            </p>
-          </div>
-        </div>
-      </div>
-
       {/* ── Chart + Recent Runs — two-column trust section ── */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 mb-8">
         {/* Weekly pipeline runs bar chart */}
@@ -125,39 +115,40 @@ export default function DashboardPage() {
           <WeeklyBarChart data={weeklyRuns} />
         </div>
 
-        {/* Recent pipeline runs list */}
+        {/* Recent pipelines list */}
         <div className="bg-surface-container-lowest border border-outline-variant shadow-brutalist p-6 flex flex-col">
           <h2 className="font-headline text-[length:var(--text-title-md)] text-on-surface mb-4">
-            Recent Runs
+            Recent Pipelines
           </h2>
           <div className="flex flex-col gap-3 flex-1">
-            {recentRuns.map((run) => (
+            {pipelinesData.slice(0, 5).map((pipeline) => (
               <div
-                key={run.id}
+                key={pipeline.id}
                 className="flex items-center justify-between py-2 border-b border-outline-variant last:border-b-0"
               >
                 <div className="flex flex-col gap-0.5 min-w-0">
                   <span className="font-body text-[length:var(--text-body-md)] text-on-surface truncate">
-                    {run.pipelineName}
+                    {pipeline.name}
                   </span>
                   <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant uppercase tracking-widest">
-                    {run.duration} · {run.recordsProcessed.toLocaleString()} rows
+                    {pipeline.avgDuration} · {pipeline.schedule}
                   </span>
                 </div>
                 <StatusBadge
                   status={
-                    run.status === "success"
+                    pipeline.status === "ACTIVE"
                       ? "healthy"
-                      : run.status === "failed"
+                      : pipeline.status === "DEPRECATED"
                         ? "failed"
-                        : run.status === "running"
-                          ? "running"
-                          : "stopped"
+                        : "pending"
                   }
-                  label={run.status}
+                  label={pipeline.status.toLowerCase()}
                 />
               </div>
             ))}
+            {pipelinesData.length === 0 && (
+              <span className="text-sm text-on-surface-variant text-center py-4">No pipelines yet</span>
+            )}
           </div>
           <button
             type="button"

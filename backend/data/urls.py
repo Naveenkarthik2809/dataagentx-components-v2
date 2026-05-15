@@ -1,2 +1,0 @@
-# Data URL patterns
-urlpatterns = []

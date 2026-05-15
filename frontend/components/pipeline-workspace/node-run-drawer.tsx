@@ -3,6 +3,7 @@
 import { useCallback } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
+import { usePipelineExecutionStore } from "@/stores/pipeline-execution-store";
 
 // ── Component ───────────────────────────────────────────────────────────────
 
@@ -11,12 +12,26 @@ export function NodeRunDrawer() {
     nodeRunDrawerOpen,
     nodeRunDrawerHeight,
     nodeRunningNodeId,
-    nodeRunStatus,
-    nodeRunResult,
     closeNodeRunDrawer,
     setNodeRunDrawerHeight,
     nodes,
   } = useWorkspaceStore();
+
+  // Use pipeline-execution-store for real node run results
+  const {
+    nodeRunResult,
+    loading: nodeRunLoading,
+    clearNodeRunResult,
+  } = usePipelineExecutionStore();
+
+  // Derive status from execution store state
+  const nodeRunStatus: "idle" | "running" | "success" | "error" = nodeRunLoading
+    ? "running"
+    : nodeRunResult?.error
+      ? "error"
+      : nodeRunResult
+        ? "success"
+        : "idle";
 
   // ── Drag-to-resize handle ───────────────────────────────────────────────
   const handleResizeStart = useCallback(
@@ -43,6 +58,11 @@ export function NodeRunDrawer() {
     [nodeRunDrawerHeight, setNodeRunDrawerHeight],
   );
 
+  const handleClose = () => {
+    clearNodeRunResult();
+    closeNodeRunDrawer();
+  };
+
   if (!nodeRunDrawerOpen) return null;
 
   // Get the node label for display
@@ -52,7 +72,7 @@ export function NodeRunDrawer() {
   // Format execution time
   const executionTime = nodeRunResult?.executionTimeMs
     ? `${(nodeRunResult.executionTimeMs / 1000).toFixed(2)}s`
-    : "—";
+    : "\u2014";
 
   return (
     <div
@@ -128,7 +148,7 @@ export function NodeRunDrawer() {
               {/* Execution time */}
               {nodeRunStatus !== "running" && nodeRunStatus !== "idle" && (
                 <>
-                  <span className="text-on-surface-variant">·</span>
+                  <span className="text-on-surface-variant">\u00b7</span>
                   <span className="font-mono text-[length:var(--text-label-sm)] text-on-surface-variant">
                     {executionTime}
                   </span>
@@ -138,7 +158,7 @@ export function NodeRunDrawer() {
               {/* Row count */}
               {nodeRunStatus === "success" && nodeRunResult && (
                 <>
-                  <span className="text-on-surface-variant">·</span>
+                  <span className="text-on-surface-variant">\u00b7</span>
                   <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
                     {nodeRunResult.rowCount.toLocaleString()} row
                     {nodeRunResult.rowCount !== 1 ? "s" : ""}
@@ -152,7 +172,7 @@ export function NodeRunDrawer() {
         {/* Close button */}
         <button
           type="button"
-          onClick={closeNodeRunDrawer}
+          onClick={handleClose}
           className="p-1.5 hover:bg-surface-container-high transition-colors text-on-surface-variant"
           aria-label="Close node run drawer"
         >

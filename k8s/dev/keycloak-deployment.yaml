@@ -20,7 +20,7 @@ spec:
         - name: dataagentx-do-registry-secret
       initContainers:
         - name: realm-templater
-          image: registry.digitalocean.com/dataagentx/keycloak:24.0-dataagentx
+          image: registry.digitalocean.com/msquare-container-registry/dataagentx-keycloak:dev
           command: ["/bin/bash", "-c"]
           args:
             - |
@@ -48,7 +48,7 @@ spec:
               mountPath: /realm-import
       containers:
         - name: keycloak
-          image: registry.digitalocean.com/dataagentx/keycloak:24.0-dataagentx
+          image: registry.digitalocean.com/msquare-container-registry/dataagentx-keycloak:dev
           args:
             - start
             - --import-realm

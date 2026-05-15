@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 import { type ColumnDef } from "@tanstack/react-table";
 import { AuditCard } from "@/components/admin/audit-card";
@@ -10,7 +10,8 @@ import { SearchFilterBar, SelectFilter } from "@/components/ui/search-filter";
 import { DataTable } from "@/components/ui/data-table";
 import { Icon } from "@/components/ui/icon";
 import { useUrlState } from "@/hooks/use-url-state";
-import { auditLogs, type AuditLog } from "@/lib/mock/generators";
+import { useAuditLogsStore } from "@/stores/audit-logs-store";
+import type { AuditLog } from "@/lib/mock/generators";
 
 const actionColors: Record<string, string> = { create: "bg-tertiary text-on-primary", delete: "bg-error text-on-primary", update: "bg-primary text-on-primary", login: "bg-surface-container-high text-on-surface-variant", logout: "bg-surface-container-high text-on-surface-variant", export: "bg-secondary text-on-primary", execute: "bg-primary text-on-primary" };
 
@@ -21,7 +22,13 @@ const sortOptions = [{ label: "Newest", value: "newest" }, { label: "User", valu
 export default function AuditPage() {
   const [urlState, setUrlState] = useUrlState(urlSchema);
   const [view, setView] = useState<ViewMode>("grid");
-  const [data, setData] = useState([...auditLogs]);
+  const data = useAuditLogsStore((s) => s.data);
+  const fetchAuditLogs = useAuditLogsStore((s) => s.fetch);
+  const removeAuditLog = useAuditLogsStore((s) => s.remove);
+
+  useEffect(() => {
+    fetchAuditLogs();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const filtered = useMemo(() => {
     let r = [...data];
@@ -56,11 +63,23 @@ export default function AuditPage() {
       </div>
 
       {view === "grid" ? (
-        <><div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-8 mb-6">
-          {paginated.map((l) => (<AuditCard key={l.id} log={l} onOpen={() => {}} onDelete={() => setData((p) => p.filter((x) => x.id !== l.id))} />))}
-        </div><Pagination page={urlState.page} pageSize={urlState.pageSize} totalCount={filtered.length} onPageChange={handlePageChange} onPageSizeChange={handlePageSizeChange} /></>
+        filtered.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-24 text-center">
+            <Icon name="history" size={48} className="text-on-surface-variant/40 mb-4" />
+            <h3 className="text-lg font-medium text-on-surface mb-2">No audit logs found</h3>
+            <p className="text-sm text-on-surface-variant max-w-md">
+              {urlState.search || urlState.action
+                ? "No logs match your current filters. Try adjusting your search or filter criteria."
+                : "No audit activity has been recorded yet."}
+            </p>
+          </div>
+        ) : (
+          <><div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-8 mb-6">
+            {paginated.map((l) => (<AuditCard key={l.id} log={l} onOpen={() => {}} onDelete={() => removeAuditLog(l.id)} />))}
+          </div><Pagination page={urlState.page} pageSize={urlState.pageSize} totalCount={filtered.length} onPageChange={handlePageChange} onPageSizeChange={handlePageSizeChange} /></>
+        )
       ) : (
-        <DataTable<AuditLog> columns={tableColumns} data={paginated} totalCount={filtered.length} page={urlState.page} pageSize={urlState.pageSize} onPageChange={handlePageChange} onPageSizeChange={handlePageSizeChange} emptyMessage="No audit logs" emptyIcon="history" renderRowActions={(row) => (<button type="button" onClick={(e) => { e.stopPropagation(); setData((p) => p.filter((x) => x.id !== row.id)); }} className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/10 transition-colors" aria-label="Delete"><Icon name="delete" size={16} /></button>)} />
+        <DataTable<AuditLog> columns={tableColumns} data={paginated} totalCount={filtered.length} page={urlState.page} pageSize={urlState.pageSize} onPageChange={handlePageChange} onPageSizeChange={handlePageSizeChange} emptyMessage="No audit logs" emptyIcon="history" renderRowActions={(row) => (<button type="button" onClick={(e) => { e.stopPropagation(); removeAuditLog(row.id); }} className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/10 transition-colors" aria-label="Delete"><Icon name="delete" size={16} /></button>)} />
       )}
     </div>
   );

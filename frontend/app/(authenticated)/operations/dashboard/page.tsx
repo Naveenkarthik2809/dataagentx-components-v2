@@ -1,82 +1,139 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
-import { z } from "zod";
-import { type ColumnDef } from "@tanstack/react-table";
-import { HealthCard } from "@/components/operations/health-card";
-import { ViewSwitcher, type ViewMode } from "@/components/pipelines/view-switcher";
-import { MetricCard } from "@/components/ui/metric-card";
-import { Pagination } from "@/components/ui/pagination";
-import { SearchFilterBar, SelectFilter } from "@/components/ui/search-filter";
-import { DataTable } from "@/components/ui/data-table";
-import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
+import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/ui/icon";
-import { useUrlState } from "@/hooks/use-url-state";
-import { healthStatuses, alerts, type HealthStatus } from "@/lib/mock/generators";
+import { MetricCard } from "@/components/ui/metric-card";
+import { useOperationsStore } from "@/stores/operations-store";
 
-const healthMap: Record<string, StatusType> = { healthy: "healthy", degraded: "syncing", down: "failed" };
-const uptime = 99.94;
-const errorRate = 0.12;
-const throughput = 12_450;
-
-const urlSchema = z.object({ page: z.coerce.number().int().positive().default(1), pageSize: z.coerce.number().int().positive().default(12), search: z.string().default(""), status: z.string().default(""), sort: z.string().default("service") });
-const statusOptions = [{ label: "Healthy", value: "healthy" }, { label: "Degraded", value: "degraded" }, { label: "Down", value: "down" }];
-const sortOptions = [{ label: "Service", value: "service" }, { label: "Uptime", value: "uptime" }, { label: "Response Time", value: "response" }];
+type SeverityFilter = "all" | "critical" | "warning" | "info";
+type StatusFilter = "all" | "open" | "acknowledged" | "resolved";
 
 export default function OperationsDashboardPage() {
-  const [urlState, setUrlState] = useUrlState(urlSchema);
-  const [view, setView] = useState<ViewMode>("grid");
-  const [services, setServices] = useState([...healthStatuses]);
+  const alerts = useOperationsStore((s) => s.data);
+  const fetchAlerts = useOperationsStore((s) => s.fetch);
+
+  useEffect(() => {
+    fetchAlerts();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const [severityFilter, setSeverityFilter] = useState<SeverityFilter>("all");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
 
   const filtered = useMemo(() => {
-    let r = [...services];
-    if (urlState.search) { const q = urlState.search.toLowerCase(); r = r.filter((s) => s.service.toLowerCase().includes(q)); }
-    if (urlState.status) r = r.filter((s) => s.status === urlState.status);
-    r.sort((a, b) => { switch (urlState.sort) { case "uptime": return b.uptime - a.uptime; case "response": return a.responseTimeMs - b.responseTimeMs; default: return a.service.localeCompare(b.service); } });
-    return r;
-  }, [services, urlState.search, urlState.status, urlState.sort]);
+    let result = [...alerts];
+    if (severityFilter !== "all") result = result.filter((a) => a.severity === severityFilter);
+    if (statusFilter !== "all") result = result.filter((a) => a.status === statusFilter);
+    return result;
+  }, [alerts, severityFilter, statusFilter]);
 
-  const paginated = useMemo(() => { const s = (urlState.page - 1) * urlState.pageSize; return filtered.slice(s, s + urlState.pageSize); }, [filtered, urlState.page, urlState.pageSize]);
+  const criticalCount = useMemo(() => alerts.filter((a) => a.severity === "critical" && a.status !== "resolved").length, [alerts]);
+  const openCount = useMemo(() => alerts.filter((a) => a.status === "open").length, [alerts]);
+  const resolvedCount = useMemo(() => alerts.filter((a) => a.status === "resolved").length, [alerts]);
+  const acknowledgedCount = useMemo(() => alerts.filter((a) => a.status === "acknowledged").length, [alerts]);
 
-  const handleSearchChange = useCallback((search: string) => setUrlState({ search, page: 1 }), [setUrlState]);
-  const handleStatusChange = useCallback((status: string) => setUrlState({ status, page: 1 }), [setUrlState]);
-  const handleSortChange = useCallback((sort: string) => setUrlState({ sort, page: 1 }), [setUrlState]);
-  const handlePageChange = useCallback((page: number) => setUrlState({ page }), [setUrlState]);
-  const handlePageSizeChange = useCallback((pageSize: number) => setUrlState({ pageSize, page: 1 }), [setUrlState]);
+  const severityIcon = (severity: string) => {
+    switch (severity) {
+      case "critical": return "error";
+      case "warning": return "warning";
+      default: return "info";
+    }
+  };
 
-  const tableColumns: ColumnDef<HealthStatus, unknown>[] = useMemo(() => [
-    { accessorKey: "service", header: "Service" },
-    { accessorKey: "status", header: "Status", cell: ({ getValue }) => { const s = getValue() as string; return <StatusBadge status={healthMap[s] ?? "pending"} label={s} />; } },
-    { accessorKey: "uptime", header: "Uptime", cell: ({ getValue }) => `${getValue()}%` },
-    { accessorKey: "responseTimeMs", header: "Response", cell: ({ getValue }) => `${getValue()}ms` },
-  ], []);
+  const severityColor = (severity: string) => {
+    switch (severity) {
+      case "critical": return "text-error";
+      case "warning": return "text-warning";
+      default: return "text-primary";
+    }
+  };
+
+  const statusColor = (status: string) => {
+    switch (status) {
+      case "open": return "bg-error/10 text-error";
+      case "acknowledged": return "bg-warning/10 text-warning";
+      case "resolved": return "bg-tertiary/10 text-tertiary";
+      default: return "bg-surface-container-low text-on-surface-variant";
+    }
+  };
 
   return (
     <div className="p-[var(--content-padding)]">
+      {/* Summary metrics */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        <MetricCard label="Uptime" value={`${uptime}%`} trend="up" trendValue="+0.02%" sparklineData={[99.8, 99.85, 99.9, 99.92, uptime]} />
-        <MetricCard label="Error Rate" value={`${errorRate}%`} trend="down" trendValue="-0.05%" sparklineData={[0.25, 0.2, 0.18, 0.15, errorRate]} />
-        <MetricCard label="Throughput" value={`${throughput.toLocaleString()} req/s`} trend="up" trendValue="+8%" sparklineData={[10000, 11000, 11500, 12000, throughput]} />
-        <MetricCard label="Open Alerts" value={alerts.filter((a) => a.status === "open").length} trend="down" trendValue="-3" />
+        <MetricCard label="Critical Alerts" value={criticalCount} trend="down" trendValue="-2" />
+        <MetricCard label="Open" value={openCount} trend="up" trendValue={`${openCount}`} />
+        <MetricCard label="Acknowledged" value={acknowledgedCount} trend="neutral" />
+        <MetricCard label="Resolved" value={resolvedCount} trend="up" trendValue={`+${resolvedCount}`} />
       </div>
 
-      <div className="flex items-end gap-4 mb-8 flex-wrap">
-        <div className="flex-1 min-w-0">
-          <SearchFilterBar searchValue={urlState.search} onSearchChange={handleSearchChange} searchPlaceholder="Search services…">
-            <SelectFilter label="Status" value={urlState.status} options={statusOptions} onChange={handleStatusChange} />
-            <SelectFilter label="Sort" value={urlState.sort} options={sortOptions} onChange={handleSortChange} />
-          </SearchFilterBar>
+      {/* Filters */}
+      <div className="flex flex-wrap items-center gap-4 mb-8">
+        <div className="flex gap-2">
+          {(["all", "critical", "warning", "info"] as SeverityFilter[]).map((sev) => (
+            <button
+              key={sev}
+              type="button"
+              onClick={() => setSeverityFilter(sev)}
+              className={`px-4 py-2 border-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+                severityFilter === sev
+                  ? "border-primary bg-surface-container-low text-primary"
+                  : "border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:border-outline"
+              }`}
+            >
+              {sev}
+            </button>
+          ))}
         </div>
-        <ViewSwitcher view={view} onChange={setView} />
+
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
+          className="bg-surface-container-low border-b-2 border-outline px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none"
+        >
+          <option value="all">All Statuses</option>
+          <option value="open">Open</option>
+          <option value="acknowledged">Acknowledged</option>
+          <option value="resolved">Resolved</option>
+        </select>
       </div>
 
-      {view === "grid" ? (
-        <><div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-8 mb-6">
-          {paginated.map((svc) => (<HealthCard key={svc.id} item={svc} onOpen={() => {}} onDelete={() => setServices((p) => p.filter((s) => s.id !== svc.id))} />))}
-        </div><Pagination page={urlState.page} pageSize={urlState.pageSize} totalCount={filtered.length} onPageChange={handlePageChange} onPageSizeChange={handlePageSizeChange} /></>
-      ) : (
-        <DataTable<HealthStatus> columns={tableColumns} data={paginated} totalCount={filtered.length} page={urlState.page} pageSize={urlState.pageSize} onPageChange={handlePageChange} onPageSizeChange={handlePageSizeChange} emptyMessage="No services" emptyIcon="dns" />
-      )}
+      {/* Alerts list */}
+      <div className="bg-surface-container-lowest shadow-brutalist p-5">
+        <h2 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface mb-4">
+          Alerts ({filtered.length})
+        </h2>
+        <div className="space-y-3">
+          {filtered.slice(0, 20).map((alert) => (
+            <div
+              key={alert.id}
+              className="flex items-start gap-3 p-4 border border-outline-variant/50 bg-surface-container-lowest hover:bg-surface-container-low transition-colors"
+            >
+              <Icon name={severityIcon(alert.severity)} size={20} className={severityColor(alert.severity)} />
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 mb-1">
+                  <h3 className="font-body text-[length:var(--text-body-md)] text-on-surface font-medium truncate">
+                    {alert.title}
+                  </h3>
+                  <span className={`inline-block px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest ${statusColor(alert.status)}`}>
+                    {alert.status}
+                  </span>
+                </div>
+                <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant truncate">
+                  {alert.message}
+                </p>
+                <div className="flex items-center gap-4 mt-2">
+                  <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+                    {alert.source}
+                  </span>
+                  <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
+                    {new Date(alert.createdAt).toLocaleDateString()}
+                  </span>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

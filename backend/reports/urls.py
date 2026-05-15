@@ -1,2 +1,0 @@
-# Reports URL patterns
-urlpatterns = []

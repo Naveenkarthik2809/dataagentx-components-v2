@@ -1,0 +1,479 @@
+"""PostgreSQL connector implementation."""
+
+import time
+from typing import Any, Optional
+
+import psycopg2
+
+from ..base import BaseConnector, ConnectorCapabilities, TriggerCapabilities
+from ..factory import register_connector
+
+
+@register_connector("postgres")
+class PostgresConnector(BaseConnector):
+    """PostgreSQL database connector."""
+
+    def _get_connection(self, config: dict[str, Any]):
+        """Build a psycopg2 connection from config dict."""
+        return psycopg2.connect(
+            host=config["host"],
+            port=config.get("port", 5432),
+            database=config["database"],
+            user=config["username"],
+            password=config["password"],
+            sslmode=config.get("ssl_mode", "prefer"),
+            connect_timeout=10,
+        )
+
+    def get_capabilities(self) -> ConnectorCapabilities:
+        return ConnectorCapabilities(
+            source=True,
+            destination=True,
+            schema_discovery=True,
+            data_preview=True,
+            incremental_sync=True,
+            full_sync=True,
+            batch_extraction=True,
+            supported_pagination=["keyset", "cursor"],
+            write_modes=["append", "overwrite", "upsert"],
+            triggers=TriggerCapabilities(schedule=True, cdc=True),
+        )
+
+    def get_connection_definition(self) -> dict[str, Any]:
+        return {
+            "fields": [
+                {"name": "host", "type": "string", "required": True, "label": "Host"},
+                {"name": "port", "type": "integer", "required": True, "default": 5432, "label": "Port"},
+                {"name": "database", "type": "string", "required": True, "label": "Database"},
+                {"name": "username", "type": "string", "required": True, "label": "Username"},
+                {"name": "password", "type": "password", "required": True, "label": "Password"},
+                {"name": "schema", "type": "string", "required": False, "default": "public", "label": "Schema"},
+                {"name": "ssl_mode", "type": "select", "required": False, "default": "prefer", "label": "SSL Mode", "options": ["disable", "prefer", "require", "verify-ca", "verify-full"]},
+            ]
+        }
+
+    def connect(self, config: dict[str, Any]) -> Any:
+        # Stub: actual PostgreSQL connection logic
+        raise NotImplementedError("PostgreSQL connect not yet implemented")
+
+    def disconnect(self) -> None:
+        # Stub: close connection
+        pass
+
+    def test_connection(self, config: dict[str, Any]) -> dict[str, Any]:
+        """Test PostgreSQL connectivity and measure latency."""
+        conn = None
+        try:
+            start = time.time()
+            conn = self._get_connection(config)
+            cursor = conn.cursor()
+            cursor.execute("SELECT 1")
+            cursor.close()
+            latency_ms = int((time.time() - start) * 1000)
+            return {"success": True, "message": "Connection successful", "latency_ms": latency_ms}
+        except Exception as e:
+            return {"success": False, "message": str(e), "latency_ms": 0}
+        finally:
+            if conn:
+                conn.close()
+
+    def fetch_schemas(self, config: dict[str, Any]) -> list[dict[str, Any]]:
+        """Fetch all user-defined schemas from the database."""
+        conn = None
+        try:
+            conn = self._get_connection(config)
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT schema_name FROM information_schema.schemata "
+                "WHERE schema_name NOT IN ('pg_catalog', 'pg_toast', 'information_schema') "
+                "AND schema_name NOT LIKE 'pg_temp_%%' "
+                "AND schema_name NOT LIKE 'pg_toast_temp_%%' "
+                "ORDER BY schema_name"
+            )
+            return [{"schema_name": row[0]} for row in cursor.fetchall()]
+        finally:
+            if conn:
+                conn.close()
+
+    def list_tables(self, config: dict[str, Any], schema_name: str) -> list[dict[str, Any]]:
+        """List all tables within a specific schema."""
+        conn = None
+        try:
+            conn = self._get_connection(config)
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT table_name, table_type FROM information_schema.tables "
+                "WHERE table_schema = %s ORDER BY table_name",
+                (schema_name,),
+            )
+            return [{"table_name": row[0], "table_type": row[1]} for row in cursor.fetchall()]
+        finally:
+            if conn:
+                conn.close()
+
+    def get_table_metadata(self, config: dict[str, Any], schema_name: str, table_name: str) -> dict[str, Any]:
+        """Get column-level metadata for a specific table."""
+        conn = None
+        try:
+            conn = self._get_connection(config)
+            cursor = conn.cursor()
+
+            # Fetch columns
+            cursor.execute(
+                "SELECT column_name, data_type, is_nullable, column_default, ordinal_position "
+                "FROM information_schema.columns "
+                "WHERE table_schema = %s AND table_name = %s "
+                "ORDER BY ordinal_position",
+                (schema_name, table_name),
+            )
+            columns_raw = cursor.fetchall()
+
+            # Fetch primary keys
+            cursor.execute(
+                "SELECT kcu.column_name "
+                "FROM information_schema.table_constraints tc "
+                "JOIN information_schema.key_column_usage kcu "
+                "ON tc.constraint_name = kcu.constraint_name "
+                "AND tc.table_schema = kcu.table_schema "
+                "WHERE tc.constraint_type = 'PRIMARY KEY' "
+                "AND tc.table_schema = %s AND tc.table_name = %s",
+                (schema_name, table_name),
+            )
+            pk_columns = {row[0] for row in cursor.fetchall()}
+
+            columns = [
+                {
+                    "column_name": row[0],
+                    "data_type": row[1],
+                    "is_nullable": row[2] == "YES",
+                    "column_default": row[3],
+                    "is_primary_key": row[0] in pk_columns,
+                }
+                for row in columns_raw
+            ]
+
+            return {
+                "schema_name": schema_name,
+                "table_name": table_name,
+                "columns": columns,
+            }
+        finally:
+            if conn:
+                conn.close()
+
+    def get_full_metadata(self, config: dict[str, Any]) -> dict[str, Any]:
+        """Get combined metadata dump of all schemas, tables, and columns."""
+        conn = None
+        try:
+            conn = self._get_connection(config)
+            cursor = conn.cursor()
+
+            # Fetch schemas
+            cursor.execute(
+                "SELECT schema_name FROM information_schema.schemata "
+                "WHERE schema_name NOT IN ('pg_catalog', 'pg_toast', 'information_schema') "
+                "AND schema_name NOT LIKE 'pg_temp_%%' "
+                "AND schema_name NOT LIKE 'pg_toast_temp_%%' "
+                "ORDER BY schema_name"
+            )
+            schema_rows = cursor.fetchall()
+
+            schemas = []
+            for (schema_name,) in schema_rows:
+                # Fetch tables for this schema
+                cursor.execute(
+                    "SELECT table_name, table_type FROM information_schema.tables "
+                    "WHERE table_schema = %s ORDER BY table_name",
+                    (schema_name,),
+                )
+                table_rows = cursor.fetchall()
+
+                tables = []
+                for table_name, table_type in table_rows:
+                    # Fetch columns
+                    cursor.execute(
+                        "SELECT column_name, data_type, is_nullable, column_default, ordinal_position "
+                        "FROM information_schema.columns "
+                        "WHERE table_schema = %s AND table_name = %s "
+                        "ORDER BY ordinal_position",
+                        (schema_name, table_name),
+                    )
+                    columns_raw = cursor.fetchall()
+
+                    # Fetch primary keys
+                    cursor.execute(
+                        "SELECT kcu.column_name "
+                        "FROM information_schema.table_constraints tc "
+                        "JOIN information_schema.key_column_usage kcu "
+                        "ON tc.constraint_name = kcu.constraint_name "
+                        "AND tc.table_schema = kcu.table_schema "
+                        "WHERE tc.constraint_type = 'PRIMARY KEY' "
+                        "AND tc.table_schema = %s AND tc.table_name = %s",
+                        (schema_name, table_name),
+                    )
+                    pk_columns = {row[0] for row in cursor.fetchall()}
+
+                    columns = [
+                        {
+                            "column_name": row[0],
+                            "data_type": row[1],
+                            "is_nullable": row[2] == "YES",
+                            "column_default": row[3],
+                            "is_primary_key": row[0] in pk_columns,
+                        }
+                        for row in columns_raw
+                    ]
+
+                    tables.append({
+                        "table_name": table_name,
+                        "table_type": table_type,
+                        "columns": columns,
+                    })
+
+                schemas.append({
+                    "schema_name": schema_name,
+                    "tables": tables,
+                })
+
+            return {"schemas": schemas}
+        finally:
+            if conn:
+                conn.close()
+
+    def get_record_counts(self, config: dict[str, Any]) -> dict[str, int]:
+        """Return row counts keyed by 'schema.table'.
+
+        Strategy (fastest → most accurate):
+        1. JOIN pg_class.reltuples + pg_stat_user_tables.n_live_tup — picks
+           whichever is > 0, covers post-ANALYZE and post-VACUUM states.
+        2. For any table still at 0 (freshly created, never analyzed/vacuumed),
+           run a real COUNT(*) — but cap at 50 tables to prevent timeouts.
+        """
+        conn = None
+        try:
+            conn = self._get_connection(config)
+            cursor = conn.cursor()
+
+            # Step 1: fast catalog estimates
+            cursor.execute(
+                """
+                SELECT
+                    n.nspname                                AS schema_name,
+                    c.relname                                AS table_name,
+                    GREATEST(
+                        COALESCE(s.n_live_tup, 0),
+                        CASE WHEN c.reltuples > 0
+                             THEN c.reltuples::bigint
+                             ELSE 0
+                        END
+                    )                                        AS est_count
+                FROM pg_class c
+                JOIN pg_namespace n ON n.oid = c.relnamespace
+                LEFT JOIN pg_stat_user_tables s
+                       ON s.schemaname = n.nspname
+                      AND s.relname    = c.relname
+                WHERE c.relkind = 'r'
+                  AND n.nspname NOT IN (
+                        'pg_catalog', 'information_schema',
+                        'pg_toast', 'pg_temp_1'
+                      )
+                  AND n.nspname NOT LIKE 'pg_temp_%'
+                ORDER BY n.nspname, c.relname
+                """
+            )
+            counts: dict[str, int] = {
+                f"{row[0]}.{row[1]}": int(row[2])
+                for row in cursor.fetchall()
+            }
+
+            # Step 2: real COUNT(*) only for tables the catalog thinks are empty
+            # (new tables that haven't been analyzed or vacuumed yet)
+            zero_keys = [k for k, v in counts.items() if v == 0]
+            for key in zero_keys[:50]:
+                schema, table = key.split(".", 1)
+                try:
+                    cursor.execute(
+                        f'SELECT COUNT(*) FROM "{schema}"."{table}"'
+                    )
+                    row = cursor.fetchone()
+                    if row:
+                        counts[key] = int(row[0])
+                except Exception:
+                    pass  # leave as 0 — non-blocking
+
+            return counts
+        finally:
+            if conn:
+                conn.close()
+
+    def discover_schema(self, config: dict[str, Any]) -> list[dict[str, Any]]:
+        # Stub: discover tables and columns
+        return []
+
+    def read(
+        self,
+        config: dict[str, Any],
+        schema_object: str,
+        *,
+        limit: Optional[int] = None,
+        offset: Optional[int] = None,
+        filters: Optional[dict[str, Any]] = None,
+    ) -> list[dict[str, Any]]:
+        # Stub: read from PostgreSQL table
+        return []
+
+    def write(
+        self,
+        config: dict[str, Any],
+        schema_object: str,
+        data: list[dict[str, Any]],
+        *,
+        mode: str = "append",
+    ) -> dict[str, Any]:
+        # Stub: write to PostgreSQL table
+        return {"rows_written": 0, "status": "stub"}
+
+    # ─── Batch Extraction Methods ─────────────────────────────────────────────
+
+    def estimate_row_count(
+        self,
+        config: dict[str, Any],
+        schema_name: str,
+        table_name: str,
+    ) -> int:
+        """Estimate row count using pg_class statistics (fast, no full scan)."""
+        conn = None
+        try:
+            conn = self._get_connection(config)
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT COALESCE(reltuples::BIGINT, 0) "
+                "FROM pg_class c "
+                "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "WHERE n.nspname = %s AND c.relname = %s",
+                (schema_name, table_name),
+            )
+            row = cursor.fetchone()
+            return int(row[0]) if row else 0
+        finally:
+            if conn:
+                conn.close()
+
+    def open_batch_cursor(
+        self,
+        config: dict[str, Any],
+        schema_name: str,
+        table_name: str,
+        batch_size: int,
+        *,
+        cursor_column: Optional[str] = None,
+        cursor_state: Optional[dict[str, Any]] = None,
+    ) -> Any:
+        """
+        Open a server-side named cursor for keyset-based batch extraction.
+
+        Uses keyset pagination (WHERE cursor_column > last_value) for O(1)
+        performance regardless of offset depth. The connection is kept open
+        and returned as part of the cursor handle.
+
+        If cursor_column is None, no ORDER BY is applied and keyset pagination
+        is disabled (simple sequential scan).
+        """
+        conn = self._get_connection(config)
+        # Use a named server-side cursor for memory efficiency
+        cursor_name = f"batch_extract_{id(conn)}"
+        cursor = conn.cursor(name=cursor_name)
+        cursor.itersize = batch_size
+
+        # Build the extraction query
+        qualified_table = f'"{schema_name}"."{table_name}"'
+
+        if cursor_column:
+            # Keyset pagination with ORDER BY
+            last_value = None
+            if cursor_state and cursor_state.get("last_value") is not None:
+                last_value = cursor_state["last_value"]
+
+            quoted_col = f'"{cursor_column}"'
+
+            if last_value is not None:
+                query = (
+                    f"SELECT * FROM {qualified_table} "
+                    f"WHERE {quoted_col} > %s "
+                    f"ORDER BY {quoted_col} ASC"
+                )
+                cursor.execute(query, (last_value,))
+            else:
+                query = (
+                    f"SELECT * FROM {qualified_table} "
+                    f"ORDER BY {quoted_col} ASC"
+                )
+                cursor.execute(query)
+        else:
+            # No cursor column — use OFFSET if provided, otherwise simple sequential scan
+            offset = 0
+            if cursor_state and cursor_state.get("offset") is not None:
+                offset = cursor_state["offset"]
+
+            if offset > 0:
+                query = f"SELECT * FROM {qualified_table} LIMIT {batch_size} OFFSET {offset}"
+            else:
+                query = f"SELECT * FROM {qualified_table}"
+            cursor.execute(query)
+
+        # Return a handle dict with everything needed for fetch/close
+        return {
+            "connection": conn,
+            "cursor": cursor,
+            "cursor_column": cursor_column,
+            "column_names": None,  # populated on first fetch
+        }
+
+    def fetch_batch(
+        self,
+        cursor_handle: Any,
+        batch_size: int,
+    ) -> tuple[list[dict[str, Any]], Optional[dict[str, Any]]]:
+        """
+        Fetch the next batch from the server-side cursor.
+
+        Returns (rows_as_dicts, cursor_state). Empty rows means done.
+        """
+        cursor = cursor_handle["cursor"]
+        cursor_column = cursor_handle["cursor_column"]
+
+        raw_rows = cursor.fetchmany(batch_size)
+        if not raw_rows:
+            return [], None
+
+        # Get column names from cursor description (cache after first fetch)
+        if cursor_handle["column_names"] is None:
+            cursor_handle["column_names"] = [
+                desc[0] for desc in cursor.description
+            ]
+
+        column_names = cursor_handle["column_names"]
+
+        # Convert tuples to dicts
+        rows = [dict(zip(column_names, row)) for row in raw_rows]
+
+        # Build cursor state from the last row's cursor column value
+        last_row = rows[-1]
+        cursor_state = {"last_value": last_row.get(cursor_column)}
+
+        return rows, cursor_state
+
+    def close_batch_cursor(self, cursor_handle: Any) -> None:
+        """Close the server-side cursor and connection."""
+        try:
+            cursor = cursor_handle.get("cursor")
+            if cursor:
+                cursor.close()
+        except Exception:
+            pass
+        try:
+            conn = cursor_handle.get("connection")
+            if conn:
+                conn.close()
+        except Exception:
+            pass

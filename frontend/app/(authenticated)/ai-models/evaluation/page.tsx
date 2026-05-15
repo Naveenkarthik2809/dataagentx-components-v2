@@ -1,219 +1,153 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
-import { z } from "zod";
-import { type ColumnDef } from "@tanstack/react-table";
-import { BenchmarkCard, type BenchmarkResult } from "@/components/ai-models/benchmark-card";
-import { ViewSwitcher, type ViewMode } from "@/components/pipelines/view-switcher";
-import { MetricCard } from "@/components/ui/metric-card";
-import { Pagination } from "@/components/ui/pagination";
-import { SearchFilterBar, SelectFilter } from "@/components/ui/search-filter";
-import { DataTable } from "@/components/ui/data-table";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/ui/icon";
-import { useUrlState } from "@/hooks/use-url-state";
-import { aiModels } from "@/lib/mock/generators";
-import { mockId } from "@/lib/mock/generators/helpers";
+import { MetricCard } from "@/components/ui/metric-card";
+import { useAiModelsStore } from "@/stores/ai-models-store";
 
-const initialBenchmarks: BenchmarkResult[] = aiModels
-  .filter((m) => m.type === "llm")
-  .slice(0, 8)
-  .map((m, i) => ({
-    id: mockId("bench"),
-    modelName: m.name,
-    provider: m.provider,
-    accuracy: 82 + (i % 15),
-    f1Score: +(0.78 + (i % 10) * 0.02).toFixed(2),
-    latencyMs: m.latencyMs,
-    throughput: 100 + i * 25,
-  }));
+type EvalMetric = "latency" | "cost" | "contextWindow";
 
-const urlSchema = z.object({
-  page: z.coerce.number().int().positive().default(1),
-  pageSize: z.coerce.number().int().positive().default(12),
-  search: z.string().default(""),
-  sort: z.string().default("accuracy"),
-});
+const metricLabels: Record<EvalMetric, string> = {
+  latency: "Latency (ms)",
+  cost: "Cost / 1k tokens",
+  contextWindow: "Context Window",
+};
 
-const sortOptions = [
-  { label: "Accuracy", value: "accuracy" },
-  { label: "F1 Score", value: "f1Score" },
-  { label: "Latency", value: "latency" },
-  { label: "Throughput", value: "throughput" },
-];
+export default function AiModelsEvaluationPage() {
+  const models = useAiModelsStore((s) => s.data);
+  const fetchModels = useAiModelsStore((s) => s.fetch);
 
-export default function EvaluationPage() {
-  const [urlState, setUrlState] = useUrlState(urlSchema);
-  const router = useRouter();
-  const [view, setView] = useState<ViewMode>("grid");
-  const [benchmarks, setBenchmarks] = useState(initialBenchmarks);
-  const [deleteTarget, setDeleteTarget] = useState<BenchmarkResult | null>(null);
+  useEffect(() => {
+    fetchModels();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const avgAccuracy = Math.round(benchmarks.reduce((s, b) => s + b.accuracy, 0) / (benchmarks.length || 1));
-  const avgF1 = (benchmarks.reduce((s, b) => s + b.f1Score, 0) / (benchmarks.length || 1)).toFixed(2);
-  const avgLatency = Math.round(benchmarks.reduce((s, b) => s + b.latencyMs, 0) / (benchmarks.length || 1));
+  const [selectedMetric, setSelectedMetric] = useState<EvalMetric>("latency");
+  const [filterProvider, setFilterProvider] = useState("");
 
-  const filteredAndSorted = useMemo(() => {
-    let result = [...benchmarks];
-    if (urlState.search) {
-      const q = urlState.search.toLowerCase();
-      result = result.filter(
-        (b) => b.modelName.toLowerCase().includes(q) || b.provider.toLowerCase().includes(q),
-      );
-    }
-    result.sort((a, b) => {
-      switch (urlState.sort) {
-        case "f1Score": return b.f1Score - a.f1Score;
-        case "latency": return a.latencyMs - b.latencyMs;
-        case "throughput": return b.throughput - a.throughput;
-        default: return b.accuracy - a.accuracy;
+  const providers = useMemo(() => [...new Set(models.map((m) => m.provider))], [models]);
+
+  const filtered = useMemo(() => {
+    if (!filterProvider) return models;
+    return models.filter((m) => m.provider === filterProvider);
+  }, [models, filterProvider]);
+
+  const sorted = useMemo(() => {
+    return [...filtered].sort((a, b) => {
+      switch (selectedMetric) {
+        case "latency":
+          return a.latencyMs - b.latencyMs;
+        case "cost":
+          return a.costPer1kTokens - b.costPer1kTokens;
+        case "contextWindow":
+          return b.contextWindow - a.contextWindow;
+        default:
+          return 0;
       }
     });
-    return result;
-  }, [benchmarks, urlState.search, urlState.sort]);
+  }, [filtered, selectedMetric]);
 
-  const paginated = useMemo(() => {
-    const start = (urlState.page - 1) * urlState.pageSize;
-    return filteredAndSorted.slice(start, start + urlState.pageSize);
-  }, [filteredAndSorted, urlState.page, urlState.pageSize]);
+  const avgLatency = useMemo(() => {
+    if (filtered.length === 0) return 0;
+    return Math.round(filtered.reduce((sum, m) => sum + m.latencyMs, 0) / filtered.length);
+  }, [filtered]);
 
-  const handleSearchChange = useCallback(
-    (search: string) => setUrlState({ search, page: 1 }),
-    [setUrlState],
-  );
-  const handleSortChange = useCallback(
-    (sort: string) => setUrlState({ sort, page: 1 }),
-    [setUrlState],
-  );
-  const handlePageChange = useCallback(
-    (page: number) => setUrlState({ page }),
-    [setUrlState],
-  );
-  const handlePageSizeChange = useCallback(
-    (pageSize: number) => setUrlState({ pageSize, page: 1 }),
-    [setUrlState],
-  );
+  const avgCost = useMemo(() => {
+    if (filtered.length === 0) return "0";
+    return (filtered.reduce((sum, m) => sum + m.costPer1kTokens, 0) / filtered.length).toFixed(4);
+  }, [filtered]);
 
-  const handleDelete = (b: BenchmarkResult) => {
-    setBenchmarks((prev) => prev.filter((x) => x.id !== b.id));
-    setDeleteTarget(null);
-  };
-
-  const tableColumns: ColumnDef<BenchmarkResult, unknown>[] = useMemo(
-    () => [
-      { accessorKey: "modelName", header: "Model" },
-      { accessorKey: "provider", header: "Provider" },
-      {
-        accessorKey: "accuracy",
-        header: "Accuracy",
-        cell: ({ getValue }) => `${getValue()}%`,
-      },
-      { accessorKey: "f1Score", header: "F1 Score" },
-      {
-        accessorKey: "latencyMs",
-        header: "Latency",
-        cell: ({ getValue }) => `${getValue()}ms`,
-      },
-      {
-        accessorKey: "throughput",
-        header: "Throughput",
-        cell: ({ getValue }) => `${getValue()}/s`,
-      },
-    ],
-    [],
-  );
+  const deployedCount = useMemo(() => filtered.filter((m) => m.status === "deployed").length, [filtered]);
 
   return (
     <div className="p-[var(--content-padding)]">
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
-        <MetricCard label="Avg Accuracy" value={`${avgAccuracy}%`} trend="up" trendValue="+1.5%" />
-        <MetricCard label="Avg F1 Score" value={avgF1} trend="up" trendValue="+0.03" />
-        <MetricCard label="Avg Latency" value={`${avgLatency}ms`} trend="down" trendValue="-20ms" />
+      {/* Summary metrics */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+        <MetricCard label="Models Evaluated" value={filtered.length} />
+        <MetricCard label="Avg Latency" value={`${avgLatency}ms`} trend="down" trendValue="-12%" />
+        <MetricCard label="Avg Cost/1k" value={`$${avgCost}`} trend="neutral" />
+        <MetricCard label="Deployed" value={deployedCount} trend="up" trendValue={`${deployedCount}`} />
       </div>
 
-      <div className="flex items-end gap-4 mb-8 flex-wrap">
-        <div className="flex-1 min-w-0">
-          <SearchFilterBar
-            searchValue={urlState.search}
-            onSearchChange={handleSearchChange}
-            searchPlaceholder="Search benchmarks…"
-          >
-            <SelectFilter label="Sort" value={urlState.sort} options={sortOptions} onChange={handleSortChange} />
-          </SearchFilterBar>
-        </div>
-        <ViewSwitcher view={view} onChange={setView} />
-      </div>
-
-      {view === "grid" && (
-        <>
-          {filteredAndSorted.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-3 py-16 text-on-surface-variant">
-              <Icon name="analytics" size={48} className="opacity-40" />
-              <span className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest">
-                No benchmarks found
-              </span>
-            </div>
-          ) : (
-            <>
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-8 mb-6">
-                {paginated.map((b) => (
-                  <BenchmarkCard
-                    key={b.id}
-                    benchmark={b}
-                    onOpen={() => router.push(`/ai-models/evaluation/${b.id}`)}
-                    onDelete={() => setDeleteTarget(b)}
-                  />
-                ))}
-              </div>
-              <Pagination
-                page={urlState.page}
-                pageSize={urlState.pageSize}
-                totalCount={filteredAndSorted.length}
-                onPageChange={handlePageChange}
-                onPageSizeChange={handlePageSizeChange}
-              />
-            </>
-          )}
-        </>
-      )}
-
-      {view === "table" && (
-        <DataTable<BenchmarkResult>
-          columns={tableColumns}
-          data={paginated}
-          totalCount={filteredAndSorted.length}
-          page={urlState.page}
-          pageSize={urlState.pageSize}
-          onPageChange={handlePageChange}
-          onPageSizeChange={handlePageSizeChange}
-          emptyMessage="No benchmarks found"
-          emptyIcon="analytics"
-          renderRowActions={(row) => (
+      {/* Controls */}
+      <div className="flex flex-wrap items-center gap-4 mb-8">
+        <div className="flex gap-2">
+          {(Object.keys(metricLabels) as EvalMetric[]).map((metric) => (
             <button
+              key={metric}
               type="button"
-              onClick={(e) => { e.stopPropagation(); setDeleteTarget(row); }}
-              className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/10 transition-colors"
-              aria-label={`Delete ${row.modelName}`}
+              onClick={() => setSelectedMetric(metric)}
+              className={`px-4 py-2 border-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+                selectedMetric === metric
+                  ? "border-primary bg-surface-container-low text-primary"
+                  : "border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:border-outline"
+              }`}
             >
-              <Icon name="delete" size={16} />
+              {metricLabels[metric]}
             </button>
-          )}
-        />
-      )}
+          ))}
+        </div>
 
-      <ConfirmDialog
-        open={deleteTarget !== null}
-        title="Delete Benchmark"
-        description={`Are you sure you want to delete the benchmark for "${deleteTarget?.modelName ?? ""}"?`}
-        confirmLabel="Delete"
-        cancelLabel="Cancel"
-        variant="danger"
-        onConfirm={() => {
-          if (deleteTarget) handleDelete(deleteTarget);
-        }}
-        onCancel={() => setDeleteTarget(null)}
-      />
+        <select
+          value={filterProvider}
+          onChange={(e) => setFilterProvider(e.target.value)}
+          className="bg-surface-container-low border-b-2 border-outline px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none"
+        >
+          <option value="">All Providers</option>
+          {providers.map((p) => (
+            <option key={p} value={p}>{p}</option>
+          ))}
+        </select>
+      </div>
+
+      {/* Evaluation table */}
+      <div className="bg-surface-container-lowest shadow-brutalist p-5">
+        <h2 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface mb-4">
+          Evaluation Results
+        </h2>
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse">
+            <thead>
+              <tr className="border-b border-outline-variant">
+                <th className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Rank</th>
+                <th className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Model</th>
+                <th className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Provider</th>
+                <th className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Type</th>
+                <th className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Status</th>
+                <th className="px-3 py-2 text-right font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+                  {metricLabels[selectedMetric]}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {sorted.slice(0, 15).map((model, i) => (
+                <tr key={model.id} className="border-b border-outline-variant/50 hover:bg-surface-container-low">
+                  <td className="px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface-variant">{i + 1}</td>
+                  <td className="px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface font-medium">{model.name}</td>
+                  <td className="px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface-variant">{model.provider}</td>
+                  <td className="px-3 py-2">
+                    <span className="inline-block px-2 py-0.5 bg-surface-container-low border border-outline-variant font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+                      {model.type}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2">
+                    <span className={`inline-flex items-center gap-1 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest ${
+                      model.status === "deployed" ? "text-tertiary" : model.status === "available" ? "text-primary" : "text-on-surface-variant"
+                    }`}>
+                      <Icon name={model.status === "deployed" ? "check_circle" : model.status === "available" ? "radio_button_unchecked" : "cancel"} size={14} />
+                      {model.status}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2 text-right font-body text-[length:var(--text-body-md)] text-on-surface">
+                    {selectedMetric === "latency" && `${model.latencyMs}ms`}
+                    {selectedMetric === "cost" && `$${model.costPer1kTokens.toFixed(4)}`}
+                    {selectedMetric === "contextWindow" && model.contextWindow.toLocaleString()}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   );
 }

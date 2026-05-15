@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Icon } from "@/components/ui/icon";
@@ -9,7 +9,6 @@ import { aiModels } from "@/lib/mock/generators";
 import { useAgentsStore } from "@/stores/agents-store";
 import { usePromptsStore } from "@/stores/prompts-store";
 import { useToolsStore } from "@/stores/tools-store";
-import { mockId } from "@/lib/mock/generators/helpers";
 import { toast } from "sonner";
 import type { Agent } from "@/lib/mock/generators/agents";
 
@@ -31,48 +30,59 @@ export function AgentBuilderForm({ onSuccess, initialData }: AgentBuilderFormPro
   } = useForm<AgentInput>({
     resolver: zodResolver(agentSchema),
     defaultValues: initialData
-      ? { name: initialData.name, modelId: initialData.modelId, temperature: initialData.temperature, maxTokens: initialData.maxTokens, topP: initialData.topP }
+      ? {
+          name: initialData.name,
+          modelId: initialData.modelId ?? initialData.modelName ?? "",
+          temperature: initialData.temperature ?? 0.7,
+          maxTokens: initialData.maxTokens ?? 4096,
+          topP: initialData.topP ?? 0.9,
+        }
       : { name: "", modelId: "", temperature: 0.7, maxTokens: 4096, topP: 0.9 },
   });
 
-  const [selectedPrompts, setSelectedPrompts] = useState<string[]>([]);
-  const [selectedTools, setSelectedTools] = useState<string[]>([]);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const ext = initialData as unknown as Record<string, any> | undefined;
+  const [selectedPrompts, setSelectedPrompts] = useState<string[]>(
+    () => (Array.isArray(ext?.prompt_ids) ? (ext.prompt_ids as string[]) : [])
+  );
+  const [selectedTools, setSelectedTools] = useState<string[]>(
+    () => (Array.isArray(ext?.tool_ids) ? (ext.tool_ids as string[]) : [])
+  );
 
   const promptsData = usePromptsStore((s) => s.data);
   const toolsData = useToolsStore((s) => s.data);
+  const fetchPrompts = usePromptsStore((s) => s.fetch);
+  const fetchTools = useToolsStore((s) => s.fetch);
+
+  useEffect(() => {
+    fetchPrompts();
+    fetchTools();
+  }, [fetchPrompts, fetchTools]);
 
   const temperature = watch("temperature");
   const maxTokens = watch("maxTokens");
   const topP = watch("topP");
 
-  const onSubmit = (data: AgentInput) => {
-    const selectedModel = llmModels.find((m) => m.id === data.modelId);
+  const onSubmit = async (data: AgentInput) => {
+    // modelId holds the model name (e.g. "GPT-4o") — find full model for provider
+    const selectedModel = llmModels.find((m) => m.name === data.modelId);
+    const payload = {
+      name: data.name,
+      model_name: data.modelId,
+      model_provider: selectedModel?.provider ?? "Unknown",
+      config: { temperature: data.temperature, max_tokens: data.maxTokens, top_p: data.topP },
+      tool_ids: selectedTools,
+      prompt_ids: selectedPrompts,
+    };
     if (isEdit && initialData) {
-      useAgentsStore.setState((s) => ({
-        data: s.data.map((a) =>
-          a.id === initialData.id
-            ? { ...a, name: data.name, modelId: data.modelId, modelName: selectedModel?.name ?? a.modelName, temperature: data.temperature, maxTokens: data.maxTokens, topP: data.topP }
-            : a,
-        ),
-      }));
+      await useAgentsStore.getState().update(initialData.id, payload as Partial<Agent>);
       toast.success(`Agent "${data.name}" updated successfully!`);
     } else {
-      const newAgent = {
-        id: mockId("agt"),
-        name: data.name,
+      await useAgentsStore.getState().create({
+        ...payload,
         description: `AI agent for ${data.name.toLowerCase()} tasks`,
-        modelId: data.modelId,
-        modelName: selectedModel?.name ?? "Unknown",
-        status: "active" as const,
-        temperature: data.temperature,
-        maxTokens: data.maxTokens,
-        topP: data.topP,
-        totalRuns: 0,
-        successRate: 100,
-        createdAt: new Date().toISOString(),
-        owner: "user@dataagentx.io",
-      };
-      useAgentsStore.setState((s) => ({ data: [newAgent, ...s.data] }));
+        status: "active",
+      } as Partial<Agent>);
       toast.success(`Agent "${data.name}" created successfully!`);
     }
     onSuccess?.();
@@ -93,7 +103,7 @@ export function AgentBuilderForm({ onSuccess, initialData }: AgentBuilderFormPro
           <label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">Model</label>
           <select {...register("modelId")} className="w-full bg-surface-container-low border-b-2 border-outline px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none">
             <option value="">Select a model...</option>
-            {llmModels.map((m) => (<option key={m.id} value={m.id}>{m.name} ({m.provider})</option>))}
+            {llmModels.map((m) => (<option key={m.id} value={m.name}>{m.name} ({m.provider})</option>))}
           </select>
           {errors.modelId && <p className="text-error font-label text-[length:var(--text-label-sm)] mt-1">{errors.modelId.message}</p>}
         </div>
@@ -111,7 +121,7 @@ export function AgentBuilderForm({ onSuccess, initialData }: AgentBuilderFormPro
         <div>
           <div className="flex justify-between mb-1">
             <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Max Tokens</label>
-            <span className="font-mono text-[length:var(--text-label-md)] text-on-surface">{maxTokens.toLocaleString()}</span>
+            <span className="font-mono text-[length:var(--text-label-md)] text-on-surface">{(maxTokens ?? 0).toLocaleString()}</span>
           </div>
           <input type="range" min={1} max={128000} step={1024} value={maxTokens} onChange={(e) => setValue("maxTokens", parseInt(e.target.value))} className="w-full accent-[var(--color-primary)]" />
         </div>
