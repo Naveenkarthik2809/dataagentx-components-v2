@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 
 # ─── Base Schema Config ───────────────────────────────────────────────────────
@@ -150,9 +150,21 @@ class CanvasNode(BaseModel):
 class CanvasConnection(BaseModel):
     """Single connection/edge between pipeline nodes."""
 
+    model_config = ConfigDict(populate_by_name=True)
+
     id: str
-    source_node: str
-    target_node: str
+    source_node: str = Field(
+        validation_alias=AliasChoices("source_node", "sourceNodeId")
+    )
+    target_node: str = Field(
+        validation_alias=AliasChoices("target_node", "targetNodeId")
+    )
+    source_handle: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("source_handle", "sourceHandle")
+    )
+    target_handle: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("target_handle", "targetHandle")
+    )
     config: dict[str, Any] = {}
 
 

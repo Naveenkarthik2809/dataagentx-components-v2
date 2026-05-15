@@ -623,7 +623,7 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
 
           const isSourceNode = node.type === "source-table" || node.type === "source";
 
-          if (isSourceNode && node.config.wizardCompleted) {
+          if (isSourceNode && (node.config.wizardCompleted || node.config.configComplete)) {
             // Build the config that SourceNodeExecutor expects
             const cfg = node.config as Record<string, unknown>;
             const targetDb = (cfg.targetDatabase as string) ?? "";

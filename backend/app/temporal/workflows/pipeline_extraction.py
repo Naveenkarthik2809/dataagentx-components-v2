@@ -296,10 +296,33 @@ class PipelineExtractionWorkflow:
                 retry_policy=RetryPolicy(maximum_attempts=2),
             )
 
-            if load_result.get("status") == "failed":
-                raise RuntimeError(f"COPY INTO failed: {load_result.get('error')}")
+            load_status = load_result.get("status", "unknown")
+            rows_loaded = load_result.get("rows_loaded", 0)
 
-            self._log("load_complete", f"COPY INTO {target_table} complete")
+            if load_status == "failed":
+                error_msg = load_result.get("error", "Unknown load error")
+                self._log(
+                    "load_failed",
+                    f"COPY INTO {target_table} FAILED: {error_msg}",
+                    level="error",
+                )
+                raise RuntimeError(f"COPY INTO failed: {error_msg}")
+            elif load_status == "partial":
+                error_msg = load_result.get("error", "")
+                self._log(
+                    "load_partial",
+                    f"COPY INTO {target_table} partially loaded: "
+                    f"{rows_loaded:,} of {total_rows:,} rows. {error_msg}",
+                    level="warning",
+                )
+                raise RuntimeError(
+                    f"COPY INTO partial failure: only {rows_loaded} of {total_rows} rows loaded. {error_msg}"
+                )
+            else:
+                self._log(
+                    "load_complete",
+                    f"COPY INTO {target_table} complete: {rows_loaded:,} rows loaded",
+                )
 
             # 5. Cleanup stage
             await workflow.execute_activity(

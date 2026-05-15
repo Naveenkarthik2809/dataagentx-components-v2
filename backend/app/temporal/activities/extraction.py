@@ -283,6 +283,14 @@ async def load_to_target(params: dict[str, Any]) -> LoadResult:
     total_rows = params.get("total_rows", 0)
     column_mappings = params.get("column_mappings", [])
 
+    # Quote each part of the fully-qualified table name to preserve case
+    # e.g. "DATAAGENTX_DEV.RAW_LANDING.asas" → '"DATAAGENTX_DEV"."RAW_LANDING"."asas"'
+    def _quote_table_ref(table_ref: str) -> str:
+        parts = table_ref.split(".")
+        return ".".join(f'"{p}"' if not p.startswith('"') else p for p in parts)
+
+    quoted_target = _quote_table_ref(target_table)
+
     activity.logger.info(
         "Loading %d rows from @%s into %s (mappings: %d)",
         total_rows, stage_name, target_table, len(column_mappings),
@@ -315,7 +323,7 @@ async def load_to_target(params: dict[str, Any]) -> LoadResult:
 
             if target_cols and source_exprs:
                 sql = (
-                    f"COPY INTO {target_table} ({target_cols}) "
+                    f"COPY INTO {quoted_target} ({target_cols}) "
                     f"FROM (SELECT {source_exprs} FROM {stage_ref}) "
                     f"FILE_FORMAT=(TYPE='{file_format.upper()}') "
                     f"ON_ERROR='CONTINUE'"
@@ -323,7 +331,7 @@ async def load_to_target(params: dict[str, Any]) -> LoadResult:
             else:
                 # Fallback if no valid mappings
                 sql = (
-                    f"COPY INTO {target_table} FROM {stage_ref} "
+                    f"COPY INTO {quoted_target} FROM {stage_ref} "
                     f"FILE_FORMAT=(TYPE='{file_format.upper()}') "
                     f"MATCH_BY_COLUMN_NAME=CASE_INSENSITIVE "
                     f"ON_ERROR='CONTINUE'"
@@ -336,7 +344,7 @@ async def load_to_target(params: dict[str, Any]) -> LoadResult:
                 stage_ref = stage_name
 
             sql = (
-                f"COPY INTO {target_table} FROM {stage_ref} "
+                f"COPY INTO {quoted_target} FROM {stage_ref} "
                 f"FILE_FORMAT=(TYPE='{file_format.upper()}') "
                 f"MATCH_BY_COLUMN_NAME=CASE_INSENSITIVE "
                 f"ON_ERROR='CONTINUE'"
@@ -346,12 +354,108 @@ async def load_to_target(params: dict[str, Any]) -> LoadResult:
         result = provider._session.sql(sql).collect()
 
         activity.logger.info("COPY INTO complete: %s", result)
-        return LoadResult(
-            status="success",
-            target_table=target_table,
-            rows_loaded=total_rows,
-            details=str(result),
-        )
+
+        # Parse COPY INTO result to get actual rows loaded and detect errors
+        actual_rows_loaded = 0
+        total_rows_parsed = 0
+        total_errors_seen = 0
+        failed_files: list[dict[str, Any]] = []
+
+        for row in result:
+            # Snowpark Row supports asDict(), dict-style access, and attribute access
+            try:
+                if hasattr(row, "asDict"):
+                    row_dict = row.asDict()
+                elif hasattr(row, "as_dict"):
+                    row_dict = row.as_dict()
+                else:
+                    row_dict = row.__dict__
+            except Exception:
+                # Fallback: try dict-style key access directly on the Row
+                row_dict = {
+                    "file": row["file"] if "file" in row else "unknown",
+                    "status": row["status"] if "status" in row else "",
+                    "rows_parsed": row["rows_parsed"] if "rows_parsed" in row else 0,
+                    "rows_loaded": row["rows_loaded"] if "rows_loaded" in row else 0,
+                    "errors_seen": row["errors_seen"] if "errors_seen" in row else 0,
+                    "first_error": row["first_error"] if "first_error" in row else None,
+                }
+
+            # Snowflake COPY INTO result columns (case-insensitive lookup)
+            row_lower = {k.lower(): v for k, v in row_dict.items()}
+
+            rows_loaded_val = row_lower.get("rows_loaded", 0) or 0
+            rows_parsed_val = row_lower.get("rows_parsed", 0) or 0
+            errors_seen_val = row_lower.get("errors_seen", 0) or 0
+            status_val = str(row_lower.get("status", "")).upper()
+            first_error = row_lower.get("first_error", None)
+            file_name = row_lower.get("file", "unknown")
+
+            actual_rows_loaded += int(rows_loaded_val)
+            total_rows_parsed += int(rows_parsed_val)
+            total_errors_seen += int(errors_seen_val)
+
+            if status_val == "LOAD_FAILED" or int(errors_seen_val) > 0:
+                failed_files.append({
+                    "file": file_name,
+                    "status": status_val,
+                    "rows_parsed": int(rows_parsed_val),
+                    "rows_loaded": int(rows_loaded_val),
+                    "errors_seen": int(errors_seen_val),
+                    "first_error": first_error,
+                })
+
+        # Determine overall load status
+        if actual_rows_loaded == 0 and total_rows > 0:
+            # Complete failure — no rows loaded at all
+            error_details = "; ".join(
+                f"[{f['file']}] {f['first_error']} "
+                f"(parsed={f['rows_parsed']}, loaded={f['rows_loaded']}, errors={f['errors_seen']})"
+                for f in failed_files
+            )
+            error_msg = (
+                f"LOAD_FAILED: 0 of {total_rows_parsed} rows loaded into {target_table}. "
+                f"Errors: {error_details}"
+            )
+            activity.logger.error(error_msg)
+            return LoadResult(
+                status="failed",
+                target_table=target_table,
+                rows_loaded=0,
+                error=error_msg,
+                details=str(result),
+            )
+        elif total_errors_seen > 0:
+            # Partial failure — some rows loaded, some failed
+            error_details = "; ".join(
+                f"[{f['file']}] {f['first_error']} "
+                f"(parsed={f['rows_parsed']}, loaded={f['rows_loaded']}, errors={f['errors_seen']})"
+                for f in failed_files
+            )
+            error_msg = (
+                f"PARTIAL_LOAD: {actual_rows_loaded} of {total_rows_parsed} rows loaded into {target_table}. "
+                f"{total_errors_seen} errors. Details: {error_details}"
+            )
+            activity.logger.warning(error_msg)
+            return LoadResult(
+                status="partial",
+                target_table=target_table,
+                rows_loaded=actual_rows_loaded,
+                error=error_msg,
+                details=str(result),
+            )
+        else:
+            # Full success
+            activity.logger.info(
+                "COPY INTO successful: %d rows loaded into %s",
+                actual_rows_loaded, target_table,
+            )
+            return LoadResult(
+                status="success",
+                target_table=target_table,
+                rows_loaded=actual_rows_loaded,
+                details=str(result),
+            )
     except Exception as e:
         activity.logger.error("COPY INTO failed: %s", e)
         return LoadResult(
