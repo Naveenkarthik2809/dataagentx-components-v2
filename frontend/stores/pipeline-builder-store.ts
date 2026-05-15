@@ -625,9 +625,10 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
 
           if (isSourceNode && node.config.wizardCompleted) {
             // Build the config that SourceNodeExecutor expects
-            const targetDb = (node.config.targetDatabase as string) ?? "";
+            const cfg = node.config as Record<string, unknown>;
+            const targetDb = (cfg.targetDatabase as string) ?? "";
             const targetSch = (node.config.targetSchema as string) ?? "";
-            const targetTbl = (node.config.targetTable as string) ?? "";
+            const targetTbl = (cfg.targetTable as string) ?? "";
             const targetFqn = targetDb && targetSch && targetTbl
               ? `${targetDb}.${targetSch}.${targetTbl}`
               : targetTbl;
