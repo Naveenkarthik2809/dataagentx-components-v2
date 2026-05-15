@@ -472,15 +472,15 @@ export function PipelineRunner() {
                       <div className="grid grid-cols-3 gap-3">
                         <div className="border border-outline-variant p-3">
                           <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Rows Extracted</span>
-                          <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">{metricsData.rowsExtracted.toLocaleString()}</span>
+                          <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">{(metricsData.rowsExtracted ?? 0).toLocaleString()}</span>
                         </div>
                         <div className="border border-outline-variant p-3">
                           <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Rows Transformed</span>
-                          <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">{metricsData.rowsTransformed.toLocaleString()}</span>
+                          <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">{(metricsData.rowsTransformed ?? 0).toLocaleString()}</span>
                         </div>
                         <div className="border border-outline-variant p-3">
                           <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Rows Loaded</span>
-                          <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">{metricsData.rowsLoaded.toLocaleString()}</span>
+                          <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">{(metricsData.rowsLoaded ?? 0).toLocaleString()}</span>
                         </div>
                       </div>
 
@@ -495,10 +495,10 @@ export function PipelineRunner() {
                             <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant text-right">% of Total</span>
                           </div>
                           {/* Rows */}
-                          {metricsData.stepDurations.map((step, idx) => {
-                            const totalMs = metricsData.stepDurations.reduce((sum, s) => sum + s.durationMs, 0);
-                            const pct = totalMs > 0 ? ((step.durationMs / totalMs) * 100).toFixed(1) : "0.0";
-                            const durationSec = (step.durationMs / 1000).toFixed(1);
+                          {(metricsData.stepDurations ?? []).map((step, idx) => {
+                            const totalMs = (metricsData.stepDurations ?? []).reduce((sum, s) => sum + (s.durationMs ?? 0), 0);
+                            const pct = totalMs > 0 ? (((step.durationMs ?? 0) / totalMs) * 100).toFixed(1) : "0.0";
+                            const durationSec = ((step.durationMs ?? 0) / 1000).toFixed(1);
                             return (
                               <div key={idx} className="grid grid-cols-[1fr_120px_120px] gap-2 px-3 py-2 border-b border-outline-variant/50 last:border-b-0 items-center">
                                 <span className="text-sm text-on-surface">{step.step}</span>
