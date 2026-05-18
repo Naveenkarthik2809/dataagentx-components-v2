@@ -313,13 +313,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     clearAuthCookies();
     clearClientSessionArtifacts();
 
-    // Clear scheduled refresh
+    // Clear scheduled refresh to prevent a token refresh firing after logout.
     if (refreshTimerRef.current) {
       clearTimeout(refreshTimerRef.current);
     }
 
-    setUser(null);
-    setIsLoading(false);
+    // Do NOT call setUser/setIsLoading here — setting isAuthenticated=false before
+    // navigation causes the authenticated layout's auth guard to fire and override
+    // the /login?loggedOut=1 redirect with /login?returnUrl=<current-path>.
+    // The full-page replace below makes the React state reset irrelevant.
 
     // Best-effort Keycloak logout to terminate SSO; do not block local redirect.
     if (idToken) {
@@ -339,7 +341,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
     }
 
-    window.location.replace("/login?loggedOut=1");
+    window.location.replace("/login");
   }, []);
 
   const hasRole = useCallback(

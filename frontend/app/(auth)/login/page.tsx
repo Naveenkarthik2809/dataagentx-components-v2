@@ -43,7 +43,6 @@ function LoginHandler() {
   const { login, isAuthenticated, isLoading } = useAuth();
   const loginAttemptedRef = useRef(false);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const loggedOut = searchParams.get("loggedOut") === "1";
 
   useEffect(() => {
     if (isLoading) {
@@ -54,10 +53,6 @@ function LoginHandler() {
 
     if (isAuthenticated && hasAccessTokenCookie()) {
       router.replace(returnUrl);
-      return;
-    }
-
-    if (loggedOut) {
       return;
     }
 
@@ -85,38 +80,14 @@ function LoginHandler() {
         clearTimeout(retryTimerRef.current);
         retryTimerRef.current = null;
       }
-    }
-  }, [
-    isLoading,
-    isAuthenticated,
-    loggedOut,
-    searchParams,
-    login,
-    router,
-  ]);
+    };
+  }, [isLoading, isAuthenticated, searchParams, login, router]);
 
   return (
     <div className="flex h-screen items-center justify-center bg-surface">
-      {loggedOut && !isLoading && !isAuthenticated ? (
-        <div className="flex flex-col items-center gap-4">
-          <p className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface-variant">
-            You have been logged out.
-          </p>
-          <button
-            className="px-4 py-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest bg-primary text-on-primary hover:opacity-90 transition-opacity"
-            onClick={() => {
-              const returnUrl = resolveReturnUrl(searchParams.get("returnUrl"));
-              login(returnUrl);
-            }}
-          >
-            Sign in again
-          </button>
-        </div>
-      ) : (
-        <p className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface-variant">
-          {isLoading ? "Loading..." : "Redirecting to login..."}
-        </p>
-      )}
+      <p className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface-variant">
+        {isLoading ? "Loading..." : "Redirecting to login..."}
+      </p>
     </div>
   );
 }
