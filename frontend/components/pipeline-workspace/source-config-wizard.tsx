@@ -325,15 +325,13 @@ export function SourceConfigWizard({
 
   const handleToggleTable = useCallback(
     (tableId: string) => {
-      setSelectedTables((prev) => {
-        const next = prev.includes(tableId)
-          ? prev.filter((id) => id !== tableId)
-          : [...prev, tableId];
-        onFieldChange("selectedTables", next);
-        return next;
-      });
+      const next = selectedTables.includes(tableId)
+        ? selectedTables.filter((id) => id !== tableId)
+        : [...selectedTables, tableId];
+      setSelectedTables(next);
+      onFieldChange("selectedTables", next);
     },
-    [onFieldChange],
+    [onFieldChange, selectedTables],
   );
 
   const handleToggleSchema = useCallback((schemaName: string) => {
