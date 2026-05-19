@@ -10,11 +10,45 @@
 import type { CanvasNode, NodeConfig } from "../types";
 import type { LanguageMap } from "../file-sync-types";
 
+import { useCodeTemplatesStore } from "@/stores/code-templates-store";
+
 import sqlTemplates from "./sql-templates.json";
 import pythonTemplates from "./python-templates.json";
 import yamlTemplates from "./yaml-templates.json";
 import jsonTemplates from "./json-templates.json";
 import snowsqlTemplates from "./snowsql-templates.json";
+
+// ── Static Fallback Map ─────────────────────────────────────────────────────
+
+/**
+ * Static JSON templates grouped by language — used as fallback when the
+ * backend-backed store is not yet initialized or returns undefined.
+ */
+const STATIC_TEMPLATES: Record<string, Record<string, string>> = {
+  sql: sqlTemplates as Record<string, string>,
+  python: pythonTemplates as Record<string, string>,
+  yaml: yamlTemplates as Record<string, string>,
+  json: jsonTemplates as Record<string, string>,
+  snowsql: snowsqlTemplates as Record<string, string>,
+};
+
+// ── Store-First Template Resolution ─────────────────────────────────────────
+
+/**
+ * Resolves a template by key and language using store-first strategy:
+ *   1. Check the Code Templates Store (populated from backend API)
+ *   2. Fall back to static JSON imports if store returns undefined
+ *
+ * Requirements: 4.3, 4.4
+ */
+export function resolveTemplate(key: string, language: string): string | undefined {
+  // 1. Try the Zustand store (backend-backed, fetched on login)
+  const storeTemplate = useCodeTemplatesStore.getState().getTemplate(key, language);
+  if (storeTemplate !== undefined) return storeTemplate;
+
+  // 2. Fallback to bundled static JSON
+  return STATIC_TEMPLATES[language]?.[key];
+}
 
 // ── Template Key Resolution ─────────────────────────────────────────────────
 
@@ -637,32 +671,64 @@ function interpolate(template: string, placeholders: Record<string, string>): st
   });
 }
 
+/**
+ * Replaces {{placeholder}} tokens with values from the map.
+ * Unlike `interpolate`, unresolved placeholders are LEFT AS-IS (not replaced with "").
+ */
+export function interpolateWithFallthrough(
+  template: string,
+  variables: Record<string, string>
+): string {
+  return template.replace(/\{\{(\w+)\}\}/g, (match, key) => {
+    return variables[key] !== undefined ? variables[key] : match;
+  });
+}
+
 // ── Public API ──────────────────────────────────────────────────────────────
 
 /**
  * Generate all 5 language code outputs for a node using the template system.
+ * Uses store-first resolution with static JSON fallback.
  * Falls back gracefully if a template key is not found.
+ *
+ * Optionally accepts pipeline-level variables that are resolved AFTER node-config
+ * placeholders, giving node-config precedence on name collisions.
+ *
+ * Requirements: 4.1, 4.3, 4.4
  */
-export function generateFromTemplates(node: CanvasNode): LanguageMap {
+export function generateFromTemplates(
+  node: CanvasNode,
+  pipelineVariables?: Record<string, string>
+): LanguageMap {
   const templateKey = getTemplateKey(node);
   const placeholders = buildPlaceholders(node);
 
   // Try exact template key first, then fall back to generic "source_table" for source nodes
   const fallbackKey = (node.type === "source-table" || node.type === "source") ? "source_table" : "custom";
 
-  const sqlTemplate = (sqlTemplates as Record<string, string>)[templateKey] || (sqlTemplates as Record<string, string>)[fallbackKey] || "";
-  const pythonTemplate = (pythonTemplates as Record<string, string>)[templateKey] || (pythonTemplates as Record<string, string>)[fallbackKey] || "";
-  const yamlTemplate = (yamlTemplates as Record<string, string>)[templateKey] || (yamlTemplates as Record<string, string>)[fallbackKey] || "";
-  const jsonTemplate = (jsonTemplates as Record<string, string>)[templateKey] || (jsonTemplates as Record<string, string>)[fallbackKey] || "";
-  const snowsqlTemplate = (snowsqlTemplates as Record<string, string>)[templateKey] || (snowsqlTemplates as Record<string, string>)[fallbackKey] || "";
+  const sqlTemplate = resolveTemplate(templateKey, "sql") || resolveTemplate(fallbackKey, "sql") || "";
+  const pythonTemplate = resolveTemplate(templateKey, "python") || resolveTemplate(fallbackKey, "python") || "";
+  const yamlTemplate = resolveTemplate(templateKey, "yaml") || resolveTemplate(fallbackKey, "yaml") || "";
+  const jsonTemplate = resolveTemplate(templateKey, "json") || resolveTemplate(fallbackKey, "json") || "";
+  const snowsqlTemplate = resolveTemplate(templateKey, "snowsql") || resolveTemplate(fallbackKey, "snowsql") || "";
 
-  return {
-    sql: sqlTemplate ? interpolate(sqlTemplate, placeholders) : `-- No template for: ${node.type}`,
-    python: pythonTemplate ? interpolate(pythonTemplate, placeholders) : `# No template for: ${node.type}`,
-    yaml: yamlTemplate ? interpolate(yamlTemplate, placeholders) : `# No template for: ${node.type}`,
-    json: jsonTemplate ? interpolate(jsonTemplate, placeholders) : `{"error": "No template for: ${node.type}"}`,
-    snowsql: snowsqlTemplate ? interpolate(snowsqlTemplate, placeholders) : `-- No template for: ${node.type}`,
-  };
+  // First pass: resolve with node-config placeholders
+  let sql = sqlTemplate ? interpolate(sqlTemplate, placeholders) : `-- No template for: ${node.type}`;
+  let python = pythonTemplate ? interpolate(pythonTemplate, placeholders) : `# No template for: ${node.type}`;
+  let yaml = yamlTemplate ? interpolate(yamlTemplate, placeholders) : `# No template for: ${node.type}`;
+  let json = jsonTemplate ? interpolate(jsonTemplate, placeholders) : `{"error": "No template for: ${node.type}"}`;
+  let snowsql = snowsqlTemplate ? interpolate(snowsqlTemplate, placeholders) : `-- No template for: ${node.type}`;
+
+  // Second pass: resolve pipeline variables (unmatched tokens remain as literals)
+  if (pipelineVariables && Object.keys(pipelineVariables).length > 0) {
+    sql = interpolateWithFallthrough(sql, pipelineVariables);
+    python = interpolateWithFallthrough(python, pipelineVariables);
+    yaml = interpolateWithFallthrough(yaml, pipelineVariables);
+    json = interpolateWithFallthrough(json, pipelineVariables);
+    snowsql = interpolateWithFallthrough(snowsql, pipelineVariables);
+  }
+
+  return { sql, python, yaml, json, snowsql };
 }
 
 /**

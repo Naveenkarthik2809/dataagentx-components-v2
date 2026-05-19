@@ -12,7 +12,7 @@ function SourceTableFlowNodeComponent(props: PipelineNodeProps) {
       config={{
         icon: "table_chart",
         accentColor: "#1e88e5",
-        typeLabel: "Source Table",
+        typeLabel: "Bridge",
       }}
     />
   );

@@ -73,6 +73,42 @@ class ConnectorCatalog(Base):
     )
 
 
+# ─── TABLE 04b: code_templates ───────────────────────────────────────────────
+
+
+class CodeTemplate(Base):
+    """Global catalog of code generation templates (not workspace-scoped)."""
+
+    __tablename__ = "code_templates"
+
+    id: Mapped[uuid_mod.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        server_default=text("gen_uuid_v7()"),
+        default=uuid_mod.uuid4,
+    )
+    template_key: Mapped[str] = mapped_column(Text, nullable=False)
+    language: Mapped[str] = mapped_column(Text, nullable=False)
+    template: Mapped[str] = mapped_column(Text, nullable=False)
+    category: Mapped[str] = mapped_column(Text, nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=text("now()"),
+        default=lambda: datetime.now(timezone.utc),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=text("now()"),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+    __table_args__ = (
+        UniqueConstraint("template_key", "language", name="uq_code_templates_key_language"),
+    )
+
+
 # ─── TABLE 05: projects ──────────────────────────────────────────────────────
 
 class Project(Base, BaseModel):

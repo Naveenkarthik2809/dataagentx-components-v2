@@ -230,6 +230,20 @@ export function WorkspaceTopBar() {
             <span className="hidden md:inline">Schemas</span>
           </button>
 
+          {/* Variables button */}
+          <button
+            type="button"
+            onClick={() => setSidebarTab("variables")}
+            className={`flex items-center gap-1 md:gap-1.5 px-1.5 py-0.5 md:px-2.5 md:py-1 lg:px-3 lg:py-1.5 border font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+              sidebarOpen && sidebarTab === "variables"
+                ? "border-primary bg-primary/10 text-primary"
+                : "border-outline-variant text-on-surface-variant hover:text-on-surface hover:border-primary"
+            }`}
+          >
+            <Icon name="data_object" size={14} />
+            <span className="hidden md:inline">Variables</span>
+          </button>
+
           {/* Runtime Environment — locked after initial selection */}
           <div className="relative">
             <div

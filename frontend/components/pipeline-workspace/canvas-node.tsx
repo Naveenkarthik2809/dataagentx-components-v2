@@ -33,11 +33,11 @@ function getShapeConfig(node: CanvasNodeType): ShapeConfig {
     case "source":
       return { icon: "database", gradient: "linear-gradient(135deg, #42a5f5, #1e88e5)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Source" };
     case "source-table":
-      return { icon: "table_chart", gradient: "linear-gradient(135deg, #42a5f5, #1e88e5)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Source Table" };
+      return { icon: "table_chart", gradient: "linear-gradient(135deg, #42a5f5, #1e88e5)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Bridge" };
     case "transform":
       return { icon: node.config.transformType ? (transformIcons[node.config.transformType] ?? "transform") : "transform", gradient: "linear-gradient(135deg, #26c6da, #00897b)", borderRadius: "14px", typeLabel: node.config.transformType?.replace(/-/g, " ") ?? "Transform" };
     case "model":
-      return { icon: "table_chart", gradient: "linear-gradient(135deg, #7c4dff, #536dfe)", borderRadius: "50%", typeLabel: "Target" };
+      return { icon: "table_chart", gradient: "linear-gradient(135deg, #7c4dff, #536dfe)", borderRadius: "50%", typeLabel: "Bridge" };
     case "virtual-object":
       return { icon: "layers", gradient: "linear-gradient(135deg, #ffb74d, #f57c00)", clipPath: "polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)", typeLabel: "Virtual Object" };
     case "test":

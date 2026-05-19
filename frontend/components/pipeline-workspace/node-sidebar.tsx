@@ -11,6 +11,8 @@ import { SemanticModelsPicker } from "./semantic-models-picker";
 import { DomainModelsPicker } from "./domain-models-picker";
 import { AITransformDrawer } from "./ai-transform-drawer";
 import { SchemaBrowserPanel } from "./schema-browser-panel";
+import { VariablePanel } from "@/components/pipelines/variable-panel";
+import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 
 // ── Category item definitions (with descriptions for grid cards) ────────────
 
@@ -195,6 +197,7 @@ export function NodeSidebar() {
     "ai-transform": "AI Transform",
     browse: "Browse",
     schemas: "Schema Browser",
+    variables: "Pipeline Variables",
   };
 
   const title = tabTitles[sidebarTab] ?? sidebarTab;
@@ -249,6 +252,7 @@ export function NodeSidebar() {
         )}
         {sidebarTab === "ai-transform" && <AITransformDrawer />}
         {sidebarTab === "schemas" && <SchemaBrowserPanel />}
+        {sidebarTab === "variables" && <VariablesPanelWrapper />}
         {(sidebarTab === "test" ||
           sidebarTab === "snapshot" ||
           sidebarTab === "browse") && (
@@ -260,6 +264,36 @@ export function NodeSidebar() {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+// ── Variables Panel Wrapper ─────────────────────────────────────────────────
+
+/**
+ * Wraps the VariablePanel with the current pipeline project's ID.
+ * Resolves projectId from the pipeline builder store.
+ */
+function VariablesPanelWrapper() {
+  const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
+  const pipelines = usePipelineBuilderStore((s) => s.pipelines);
+  const currentPipeline = pipelines.find((p) => p.id === currentPipelineId);
+  const projectId = currentPipeline?.pipelineProjectId ?? null;
+
+  if (!projectId) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-3 py-16 text-on-surface-variant">
+        <Icon name="info" size={48} className="opacity-40" />
+        <span className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-center px-4">
+          No project linked. Create a pipeline project first.
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="p-4">
+      <VariablePanel projectId={projectId} />
     </div>
   );
 }

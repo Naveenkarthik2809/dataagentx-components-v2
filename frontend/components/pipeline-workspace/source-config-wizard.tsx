@@ -8,6 +8,7 @@ import { useConnectionIntrospectionStore } from "@/stores/connection-introspecti
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import { useSchemaDiscoveryStore } from "@/stores/schema-discovery-store";
+import { useSemanticModelStore } from "@/stores/semantic-model-store";
 import {
   DynamicFormRenderer,
   type DynamicFormRendererHandle,
@@ -100,6 +101,10 @@ export function SourceConfigWizard({
   const columnMappings = useWorkspaceStore((s) => s.columnMappings);
   const setColumnMappings = useWorkspaceStore((s) => s.setColumnMappings);
 
+  // Semantic models (for target semantic model selection)
+  const semanticModels = useSemanticModelStore((s) => s.data);
+  const fetchSemanticModels = useSemanticModelStore((s) => s.fetch);
+
   // Resolve pipeline's runtime ID for schema discovery
   const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
   const pipelines = usePipelineBuilderStore((s) => s.pipelines);
@@ -136,8 +141,11 @@ export function SourceConfigWizard({
   const [targetColumns, setTargetColumns] = useState<Array<{ name: string; type: string }>>(
     (currentConfig.targetColumns as Array<{ name: string; type: string }>) ?? [],
   );
-  const [targetTableMode, setTargetTableMode] = useState<"select-existing" | "create-new">(
-    (currentConfig.targetTableMode as "select-existing" | "create-new") ?? "select-existing",
+  const [targetTableMode, setTargetTableMode] = useState<"select-existing" | "create-new" | "semantic-model">(
+    (currentConfig.targetTableMode as "select-existing" | "create-new" | "semantic-model") ?? "select-existing",
+  );
+  const [targetSemanticModelId, setTargetSemanticModelId] = useState<string>(
+    (currentConfig.targetSemanticModelId as string) ?? "",
   );
   const [targetTableName, setTargetTableName] = useState<string>(
     (currentConfig.targetTableName as string) ?? "",
@@ -374,6 +382,13 @@ export function SourceConfigWizard({
     }
   }, [schemaColumns, targetDatabase, targetSchema, targetTable, targetTableMode, onFieldChange]);
 
+  // Fetch semantic models when semantic-model mode is selected
+  useEffect(() => {
+    if (targetTableMode === "semantic-model" && semanticModels.length === 0) {
+      void fetchSemanticModels();
+    }
+  }, [targetTableMode, semanticModels.length, fetchSemanticModels]);
+
   // Create table on runtime
   const handleCreateTableOnRuntime = useCallback(async () => {
     const name = targetTableName.trim();
@@ -429,10 +444,16 @@ export function SourceConfigWizard({
     onFieldChange("authConfig", authConfig);
     onFieldChange("selectedTables", selectedTables);
     onFieldChange("configComplete", true);
+    onFieldChange("targetTableMode", targetTableMode);
     onFieldChange("targetDatabase", targetDatabase);
     onFieldChange("targetSchema", targetSchema);
     onFieldChange("targetTable", targetTable);
     onFieldChange("targetColumns", targetColumns);
+    if (targetTableMode === "semantic-model") {
+      onFieldChange("targetSemanticModelId", targetSemanticModelId);
+      const model = semanticModels.find((m) => m.id === targetSemanticModelId);
+      onFieldChange("targetSemanticModelName", model?.name ?? "");
+    }
 
     // Save column mappings
     const currentMappings = useWorkspaceStore.getState().columnMappings;
@@ -461,7 +482,7 @@ export function SourceConfigWizard({
     }
 
     useWorkspaceStore.getState().deselectAll();
-  }, [onFieldChange, authConfig, selectedTables, schemaData, matchedConnector, connectorId, targetDatabase, targetSchema, targetTable, targetColumns]);
+  }, [onFieldChange, authConfig, selectedTables, schemaData, matchedConnector, connectorId, targetDatabase, targetSchema, targetTable, targetColumns, targetTableMode, targetSemanticModelId, semanticModels]);
 
   // ── Can Advance Logic ───────────────────────────────────────────────────
   const canAdvance = useMemo(() => {
@@ -799,6 +820,13 @@ export function SourceConfigWizard({
             >
               Create New
             </button>
+            <button
+              type="button"
+              onClick={() => { setTargetTableMode("semantic-model"); setTargetTable(""); setTargetTableName(""); setTargetColumns([]); setTableSaved(false); onFieldChange("targetTableMode", "semantic-model"); onFieldChange("targetSemanticModelId", ""); }}
+              className={`flex-1 px-3 py-2 text-xs font-medium transition-colors ${targetTableMode === "semantic-model" ? "bg-blue-600 text-white" : "bg-white text-gray-700 hover:bg-gray-50"}`}
+            >
+              Semantic Model
+            </button>
           </div>
         </div>
 
@@ -812,6 +840,28 @@ export function SourceConfigWizard({
             >
               <option value="">Select Table...</option>
               {targetTableOptions.map((opt) => (<option key={opt.value} value={opt.value}>{opt.label}</option>))}
+            </select>
+          </div>
+        )}
+
+        {/* Select Semantic Model */}
+        {targetTableMode === "semantic-model" && (
+          <div className="space-y-1">
+            <select
+              value={targetSemanticModelId}
+              onChange={(e) => {
+                const id = e.target.value;
+                setTargetSemanticModelId(id);
+                onFieldChange("targetSemanticModelId", id);
+                const model = semanticModels.find((m) => m.id === id);
+                onFieldChange("targetSemanticModelName", model?.name ?? "");
+              }}
+              className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            >
+              <option value="">Select Semantic Model...</option>
+              {semanticModels.map((m) => (
+                <option key={m.id} value={m.id}>{m.name}</option>
+              ))}
             </select>
           </div>
         )}

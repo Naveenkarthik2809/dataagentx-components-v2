@@ -17,6 +17,7 @@ import { useWorkspaceSetupStore } from "@/stores/workspace-store";
 import { useConnectorsStore } from "@/stores/connectors-store";
 import { usePipelineNodeTypesStore } from "@/stores/pipeline-node-types-store";
 import { useSystemRuntimesStore } from "@/stores/system-runtimes-store";
+import { useCodeTemplatesStore } from "@/stores/code-templates-store";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -283,6 +284,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     // Pre-load system runtimes (non-blocking)
     useSystemRuntimesStore.getState().fetchRuntimes().catch(() => {
+      // Swallow error — non-critical pre-load
+    });
+
+    // Pre-load code templates (non-blocking)
+    useCodeTemplatesStore.getState().fetch().catch(() => {
       // Swallow error — non-critical pre-load
     });
   }, [user, isLoading]);

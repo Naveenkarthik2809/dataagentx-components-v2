@@ -15,6 +15,55 @@ import { SourceConfigWizard } from "@/components/pipeline-workspace/source-confi
 import { CreateTableWizard } from "@/components/pipeline-workspace/create-table-wizard";
 import { Icon } from "@/components/ui/icon";
 
+// ── Dynamic Column Fields ───────────────────────────────────────────────────
+
+/**
+ * Field names that should be dynamically populated with upstream node columns.
+ * These fields use `options: []` in the schema and get their options at render time.
+ */
+const DYNAMIC_COLUMN_FIELDS = new Set([
+  "columns",
+  "keyColumns",
+  "nullColumns",
+  "filterColumn",
+  "castColumns",
+  "groupByColumns",
+  "aggregateColumn",
+]);
+
+/**
+ * Resolves column options from the first upstream node's output schema.
+ * Returns an array of { label, value } options for column selector fields.
+ * Returns empty array when no upstream node is connected.
+ */
+function resolveUpstreamColumns(nodeId: string): Array<{ label: string; value: string }> {
+  const { getUpstreamNodes } = useWorkspaceStore.getState();
+  const upstreamNodes = getUpstreamNodes(nodeId);
+
+  if (upstreamNodes.length === 0) return [];
+
+  // Use the first upstream node's columns
+  const upstream = upstreamNodes[0];
+  const columns =
+    upstream.config.columns ??
+    upstream.config.createTableColumns ??
+    [];
+
+  // Also check selectedColumns (flattened from Record<string, string[]>)
+  if (columns.length === 0 && upstream.config.selectedColumns) {
+    const allCols = Object.values(upstream.config.selectedColumns).flat();
+    return allCols.map((col) => ({
+      label: col,
+      value: col,
+    }));
+  }
+
+  return (columns as Array<{ name: string }>).map((col) => ({
+    label: col.name,
+    value: col.name,
+  }));
+}
+
 // ── Visibility Evaluation ───────────────────────────────────────────────────
 
 function evaluateVisibility(
@@ -633,6 +682,7 @@ function ConnectionAuthSection({
 export function DynamicConfigSidebar() {
   const selectedNodeIds = useWorkspaceStore((s) => s.selectedNodeIds);
   const nodes = useWorkspaceStore((s) => s.nodes);
+  const connections = useWorkspaceStore((s) => s.connections);
   const getNodeConfigSchema = useWorkspaceStore((s) => s.getNodeConfigSchema);
   const updateNodeConfig = useWorkspaceStore((s) => s.updateNodeConfig);
   const runtimeEnvironment = useWorkspaceStore((s) => s.runtimeEnvironment);
@@ -746,6 +796,23 @@ export function DynamicConfigSidebar() {
       runtimeTableOptions.length > 0
     ) {
       return { ...field, type: "select", options: runtimeTableOptions };
+    }
+    return field;
+  };
+
+  // ── Dynamic upstream column options for transform-pipeline fields ────────────
+  const upstreamColumnOptions = useMemo(() => {
+    if (!selectedNodeId) return [];
+    return resolveUpstreamColumns(selectedNodeId);
+  }, [selectedNodeId, nodes, connections]);
+
+  const getFieldWithDynamicColumnOptions = (field: ConfigField): ConfigField => {
+    if (
+      DYNAMIC_COLUMN_FIELDS.has(field.name) &&
+      Array.isArray(field.options) &&
+      field.options.length === 0
+    ) {
+      return { ...field, options: upstreamColumnOptions };
     }
     return field;
   };
@@ -1066,6 +1133,7 @@ export function DynamicConfigSidebar() {
           {sortedFields.map((rawField) => {
             let field = getFieldWithRuntimeOptions(rawField);
             field = getFieldWithTransformationOptions(field);
+            field = getFieldWithDynamicColumnOptions(field);
             if (!isFieldVisible(field)) return null;
 
             return (

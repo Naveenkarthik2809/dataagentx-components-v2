@@ -5,7 +5,7 @@ import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import { useSchemaDiscoveryStore } from "@/stores/schema-discovery-store";
-import { ColumnTreeEditor } from "./column-tree-editor";
+import { ColumnEditorModal } from "./column-editor-modal";
 import { mockSchemaTree } from "./source-config-wizard";
 import type { ColumnDef } from "@/lib/pipeline-workspace/types";
 
@@ -84,6 +84,7 @@ export function CreateTableWizard({
   );
   const [showSourceTablePicker, setShowSourceTablePicker] = useState(false);
   const [pickerSelectedTables, setPickerSelectedTables] = useState<string[]>([]);
+  const [columnModalOpen, setColumnModalOpen] = useState(false);
 
   const createTableMode = (currentConfig.createTableMode as "select-existing" | "create-new") ?? "create-new";
   const columns = (currentConfig.createTableColumns as ColumnDef[]) ?? [];
@@ -333,51 +334,6 @@ export function CreateTableWizard({
     }
   }, [schemaColumns, effectiveDatabase, schema, tableName, createTableMode, onFieldChange, columnsSyncedFor]);
 
-  // Column tree editor handlers
-  const handleAddColumn = useCallback(
-    (column: ColumnDef) => {
-      onFieldChange("createTableColumns", [...columns, column]);
-    },
-    [columns, onFieldChange],
-  );
-
-  const handleUpdateColumn = useCallback(
-    (index: number, column: ColumnDef) => {
-      const updated = columns.map((c, i) => (i === index ? column : c));
-      onFieldChange("createTableColumns", updated);
-    },
-    [columns, onFieldChange],
-  );
-
-  const handleRemoveColumn = useCallback(
-    (index: number) => {
-      onFieldChange(
-        "createTableColumns",
-        columns.filter((_, i) => i !== index),
-      );
-    },
-    [columns, onFieldChange],
-  );
-
-  const handleToggleSelect = useCallback(
-    (index: number) => {
-      const updated = columns.map((c, i) =>
-        i === index ? { ...c, selected: !c.selected } : c,
-      );
-      onFieldChange("createTableColumns", updated);
-    },
-    [columns, onFieldChange],
-  );
-
-  const handleSelectAll = useCallback(() => {
-    const updated = columns.map((c) => ({ ...c, selected: true }));
-    onFieldChange("createTableColumns", updated);
-  }, [columns, onFieldChange]);
-
-  const handleDeselectAll = useCallback(() => {
-    const updated = columns.map((c) => ({ ...c, selected: false }));
-    onFieldChange("createTableColumns", updated);
-  }, [columns, onFieldChange]);
 
   // Source tables with columns from upstream source node(s)
   const sourceTablesWithColumns = useMemo(() => {
@@ -603,62 +559,17 @@ export function CreateTableWizard({
         </select>
       </div>
 
-      {/* Table Mode Toggle */}
+      {/* Table Name Input */}
       <div className="space-y-1">
-        <label className="block text-xs font-medium text-gray-700">Table</label>
-        <div className="flex rounded border border-gray-300 overflow-hidden">
-          <button
-            type="button"
-            onClick={() => handleModeChange("select-existing")}
-            className={`flex-1 px-3 py-2 text-xs font-medium transition-colors ${
-              createTableMode === "select-existing"
-                ? "bg-blue-600 text-white"
-                : "bg-white text-gray-700 hover:bg-gray-50"
-            }`}
-          >
-            Select Existing
-          </button>
-          <button
-            type="button"
-            onClick={() => handleModeChange("create-new")}
-            className={`flex-1 px-3 py-2 text-xs font-medium transition-colors ${
-              createTableMode === "create-new"
-                ? "bg-blue-600 text-white"
-                : "bg-white text-gray-700 hover:bg-gray-50"
-            }`}
-          >
-            Create New
-          </button>
-        </div>
+        <label className="block text-xs font-medium text-gray-700">Table Name</label>
+        <input
+          type="text"
+          value={tableName}
+          onChange={(e) => onFieldChange("tableName", e.target.value)}
+          placeholder="Enter new table name"
+          className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+        />
       </div>
-
-      {/* Table input based on mode */}
-      {createTableMode === "select-existing" ? (
-        <div className="space-y-1">
-          <select
-            value={tableName}
-            onChange={(e) => handleTableSelect(e.target.value)}
-            className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-          >
-            <option value="">Select Table...</option>
-            {tableOptions.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </div>
-      ) : (
-        <div className="space-y-1">
-          <input
-            type="text"
-            value={tableName}
-            onChange={(e) => onFieldChange("tableName", e.target.value)}
-            placeholder="Enter new table name"
-            className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-          />
-        </div>
-      )}
 
       {/* Columns Section */}
       <div className="space-y-1">
@@ -725,16 +636,36 @@ export function CreateTableWizard({
           </div>
         )}
 
-        <ColumnTreeEditor
-          columns={columns}
-          onAdd={handleAddColumn}
-          onUpdate={handleUpdateColumn}
-          onRemove={handleRemoveColumn}
-          onToggleSelect={handleToggleSelect}
-          onSelectAll={handleSelectAll}
-          onDeselectAll={handleDeselectAll}
-        />
+        {/* Column summary + open modal button */}
+        <div className="flex items-center justify-between px-3 py-2 bg-gray-50 border border-gray-200 rounded">
+          <span className="text-xs text-gray-600">
+            {columns.length === 0
+              ? "No columns defined"
+              : `${columns.filter((c) => c.selected).length}/${columns.length} column${columns.length !== 1 ? "s" : ""} selected`}
+          </span>
+          <button
+            type="button"
+            onClick={() => setColumnModalOpen(true)}
+            className="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 font-medium"
+          >
+            <Icon name="settings" size={14} />
+            {columns.length === 0 ? "Add Columns" : "Edit Columns"}
+          </button>
+        </div>
+        {columns.length > 0 && (
+          <div className="text-[10px] text-gray-400 px-1 truncate">
+            {columns.map((c) => c.name).join(", ")}
+          </div>
+        )}
       </div>
+
+      {/* Column Editor Modal */}
+      <ColumnEditorModal
+        open={columnModalOpen}
+        columns={columns}
+        onSave={(updated) => onFieldChange("createTableColumns", updated)}
+        onClose={() => setColumnModalOpen(false)}
+      />
 
       {/* Save Table to Schema button (only in Create New mode with valid data) */}
       {createTableMode === "create-new" && tableName.trim() && schema && columns.length > 0 && (

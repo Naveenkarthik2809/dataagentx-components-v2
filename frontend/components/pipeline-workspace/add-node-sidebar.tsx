@@ -42,7 +42,7 @@ const categoryIcons: Record<string, string> = {
 
 /** Category display labels */
 const categoryLabels: Record<string, string> = {
-  "source-target": "Source & Target",
+  "source-target": "Bridge",
   "transform": "Transform",
   "prepare": "Prepare",
   "join-parse": "Join & Parse",

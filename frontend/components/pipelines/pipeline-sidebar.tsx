@@ -21,6 +21,7 @@ export function PipelineSidebar() {
   const navItems = [
     { label: "Dashboard", icon: "dashboard", href: "/pipelines/dashboard" },
     { label: "Scheduling", icon: "schedule", href: "/pipelines/scheduling" },
+    { label: "Run History", icon: "history", href: "/pipelines/run-history" },
   ];
 
   const isActive = (href: string) => pathname.startsWith(href);

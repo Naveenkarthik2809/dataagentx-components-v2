@@ -495,7 +495,8 @@ export type SidebarTab =
   | "custom"
   | "ai-transform"
   | "browse"
-  | "schemas";
+  | "schemas"
+  | "variables";
 
 // ── Schema Browser ──────────────────────────────────────────────────────────
 

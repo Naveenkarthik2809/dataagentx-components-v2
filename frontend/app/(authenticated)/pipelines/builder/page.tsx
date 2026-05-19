@@ -26,6 +26,7 @@ import { ResizablePanel } from "@/components/pipeline-workspace/resizable-panel"
 import { DynamicConfigSidebar } from "@/components/pipeline-workspace/dynamic-config-sidebar";
 import { NodeRunDrawer } from "@/components/pipeline-workspace/node-run-drawer";
 import { PublishSidebar } from "@/components/pipeline-workspace/publish-sidebar";
+import { VariablePanel } from "@/components/pipelines/variable-panel";
 import { PANEL_CONSTRAINTS } from "@/lib/pipeline-workspace/types";
 import { Icon } from "@/components/ui/icon";
 import { useFileSyncStore } from "@/stores/file-sync-store";
@@ -83,8 +84,9 @@ export default function PipelineBuilderPage() {
  * Config Sidebar shows when a node is selected. Add Node Sidebar overlays from the left.
  */
 function PipelineWorkspacePage() {
-  const { viewMode, inspectorOpen, sidebarOpen, contextMenu, configSidebarOpen, panelSizes, setPanelSize, publishSidebarOpen, setPublishSidebarOpen } = useWorkspaceStore();
+  const { viewMode, inspectorOpen, sidebarOpen, contextMenu, configSidebarOpen, panelSizes, setPanelSize, publishSidebarOpen, setPublishSidebarOpen, variablesPanelOpen, setVariablesPanelOpen } = useWorkspaceStore();
   const agentChatOpen = useAgentChatStore((s) => s.isOpen);
+  const projectId = useWorkspaceStore((s) => s.projectId);
   const [saveIndicator, setSaveIndicator] = useState(false);
 
   // Eager schema fetch: pre-warm schema discovery cache when a pipeline is opened
@@ -254,6 +256,21 @@ function PipelineWorkspacePage() {
                   <line x1="5" y1="12" x2="19" y2="12" />
                 </svg>
               </button>
+
+              {/* Variables button — opens variables panel on right */}
+              <button
+                type="button"
+                onClick={() => setVariablesPanelOpen(!variablesPanelOpen)}
+                className={`w-10 h-10 flex items-center justify-center border shadow-brutalist transition-colors ${
+                  variablesPanelOpen
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-outline-variant bg-surface-container-lowest/90 hover:bg-surface-container-high text-on-surface-variant"
+                }`}
+                aria-label="Pipeline Variables"
+                title="Pipeline Variables"
+              >
+                <Icon name="data_object" size={20} />
+              </button>
             </div>
             )}
 
@@ -300,6 +317,31 @@ function PipelineWorkspacePage() {
           isOpen={publishSidebarOpen}
           onClose={() => setPublishSidebarOpen(false)}
         />
+
+        {/* Variables Panel — sliding right panel for pipeline variable management */}
+        {variablesPanelOpen && (
+          <div className="absolute top-0 right-0 z-40 h-full w-[380px] bg-surface-container-lowest border-l border-outline-variant shadow-lg flex flex-col overflow-hidden">
+            {/* Header */}
+            <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant shrink-0">
+              <div className="flex items-center gap-2">
+                <Icon name="data_object" size={20} className="text-primary" />
+                <span className="font-headline text-sm text-on-surface">Variables</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVariablesPanelOpen(false)}
+                className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
+                aria-label="Close variables panel"
+              >
+                <Icon name="close" size={18} />
+              </button>
+            </div>
+            {/* Content */}
+            <div className="flex-1 overflow-y-auto p-4">
+              <VariablePanel projectId={projectId ?? ""} />
+            </div>
+          </div>
+        )}
       </div>
     </ReactFlowProvider>
   );
