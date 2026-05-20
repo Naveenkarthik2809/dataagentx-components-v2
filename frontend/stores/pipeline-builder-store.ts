@@ -175,16 +175,17 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
     createPipeline: async (data) => {
       set({ loading: true, error: null });
 
-      const startNode = createStartNode();
+      const isTransformation = data.pipelineType === "transformation";
+      const initialNodes = isTransformation ? [] : [createStartNode()];
 
       // Build the initial draft to persist with the pipeline
       const initialDraft = {
         id: `draft-${Date.now()}`,
         name: "Initial Draft",
-        nodes: [startNode],
+        nodes: initialNodes,
         connections: [],
         savedAt: new Date().toISOString(),
-        nodeCount: 1,
+        nodeCount: initialNodes.length,
         connectionCount: 0,
         status: "draft" as const,
       };
@@ -229,7 +230,7 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
           pipelineProjectId: createdPipeline.pipelineProjectId,
           systemRuntimeId: createdPipeline.systemRuntimeId,
           lastUpdated: "Just now",
-          nodeCount: 1,
+          nodeCount: initialNodes.length,
           connectionCount: 0,
           runtime: data.runtime,
         };
@@ -239,7 +240,7 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
           currentPipelineId: id,
           pipelineCanvasMap: {
             ...s.pipelineCanvasMap,
-            [id]: { nodes: [startNode], connections: [] },
+            [id]: { nodes: initialNodes, connections: [] },
           },
           // Replace all tabs: remove empty/unsaved tabs, add the new pipeline tab as active
           tabs: [
@@ -256,9 +257,9 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
           loading: false,
         }));
 
-        // Load canvas with start node and set pipeline name in workspace store
+        // Load canvas and set pipeline name in workspace store
         useWorkspaceStore.setState({
-          nodes: [startNode],
+          nodes: initialNodes,
           connections: [],
           pipelineName: data.name,
           runtimeEnvironment: mapPipelineRuntimeToEnvironment(data.runtime),
@@ -364,7 +365,8 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         if (pipeline.drafts && pipeline.drafts.length > 0) {
           const latestDraft = pipeline.drafts[pipeline.drafts.length - 1];
           nodes = latestDraft.nodes ?? [];
-          connections = latestDraft.connections ?? [];
+          const rawConns = latestDraft.connections ?? [];
+          connections = rawConns.filter((c, i, arr) => arr.findIndex((x) => x.id === c.id) === i);
         }
 
         // Update local canvas map
@@ -500,7 +502,8 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
           if (pipeline.drafts && pipeline.drafts.length > 0) {
             const latestDraft = pipeline.drafts[pipeline.drafts.length - 1];
             nodes = latestDraft.nodes ?? [];
-            connections = latestDraft.connections ?? [];
+            const rawConns = latestDraft.connections ?? [];
+            connections = rawConns.filter((c, i, arr) => arr.findIndex((x) => x.id === c.id) === i);
           }
 
           // Create tab — first one is active
@@ -887,7 +890,8 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         isDirty: false,
       };
 
-      const startNode = createStartNode();
+      const isTransformTab = (data?.pipelineType ?? "orchestration") === "transformation";
+      const tabInitialNodes = isTransformTab ? [] : [createStartNode()];
 
       // Save current active tab's canvas state before switching
       const { tabs } = get();
@@ -910,13 +914,12 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         ],
         pipelineCanvasMap: {
           ...s.pipelineCanvasMap,
-          [newTabId]: { nodes: [startNode], connections: [] },
+          [newTabId]: { nodes: tabInitialNodes, connections: [] },
         },
       }));
 
-      // Initialize workspace with Start node
       useWorkspaceStore.setState({
-        nodes: [startNode],
+        nodes: tabInitialNodes,
         connections: [],
       });
 
