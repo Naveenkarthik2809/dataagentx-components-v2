@@ -43,7 +43,8 @@ export type TransformSubtype =
   | "filter"
   | "join"
   | "aggregate"
-  | "custom-expression";
+  | "custom-expression"
+  | "mapping";
 
 export type ConnectionSide = "left" | "right";
 
@@ -80,6 +81,30 @@ export interface VirtualObjectJoin {
   rawSql?: string;
 }
 
+// ── Mapping Node ────────────────────────────────────────────────────────────
+
+export interface MappingEntry {
+  sourceColumn: string;
+  sourceType: string;
+  targetColumn: string;
+  targetType: string;
+}
+
+export interface MappingConfig {
+  sourceSchema: string | null;
+  targetSchema: string | null;
+  mappings: MappingEntry[];
+}
+
+// ── Node Variable Binding ───────────────────────────────────────────────────
+
+export interface NodeVariableBinding {
+  columnName: string;
+  variableName: string;
+}
+
+// ── Node Configuration ──────────────────────────────────────────────────────
+
 export interface NodeConfig {
   // Source
   connector?: string;
@@ -91,6 +116,10 @@ export interface NodeConfig {
   // Transform
   transformType?: TransformSubtype;
   transformConfig?: Record<string, unknown>;
+  // Mapping Node
+  mappingConfig?: MappingConfig;
+  // Node-level variable bindings
+  variableBindings?: NodeVariableBinding[];
   // Model / Target
   materialization?: "table" | "view" | "incremental" | "ephemeral";
   targetSchema?: "raw" | "staging" | "intermediate" | "marts";

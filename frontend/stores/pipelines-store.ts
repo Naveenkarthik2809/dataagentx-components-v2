@@ -48,14 +48,30 @@ const initialState: BaseStoreState<Pipeline> & { projectPipelines: Record<string
 function mapFrontendToBackend(item: Record<string, unknown>): Record<string, unknown> {
   const mapped: Record<string, unknown> = { ...item };
   if ("pipelineType" in mapped) { mapped.pipeline_type = mapped.pipelineType; delete mapped.pipelineType; }
-  if ("pipelineProjectId" in mapped) { mapped.pipeline_project_id = mapped.pipelineProjectId; delete mapped.pipelineProjectId; }
-  if ("systemRuntimeId" in mapped) { mapped.system_runtime_id = mapped.systemRuntimeId; delete mapped.systemRuntimeId; }
+  if ("pipelineProjectId" in mapped) {
+    if (mapped.pipelineProjectId != null) {
+      mapped.pipeline_project_id = mapped.pipelineProjectId;
+    }
+    delete mapped.pipelineProjectId;
+  }
+  if ("systemRuntimeId" in mapped) {
+    if (mapped.systemRuntimeId != null) {
+      mapped.system_runtime_id = mapped.systemRuntimeId;
+    }
+    delete mapped.systemRuntimeId;
+  }
   if ("successRate" in mapped) { mapped.success_rate = mapped.successRate; delete mapped.successRate; }
   if ("status" in mapped && typeof mapped.status === "string") { mapped.status = mapped.status.toLowerCase(); }
   if ("avgDuration" in mapped) { delete mapped.avgDuration; }
   if ("lastRunAt" in mapped) { delete mapped.lastRunAt; }
   if ("createdAt" in mapped) { delete mapped.createdAt; }
   if ("owner" in mapped) { delete mapped.owner; }
+  // Remove any remaining undefined values (JSON.stringify omits them, causing backend to not receive the field)
+  for (const key of Object.keys(mapped)) {
+    if (mapped[key] === undefined) {
+      delete mapped[key];
+    }
+  }
   return mapped;
 }
 

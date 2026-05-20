@@ -36,13 +36,16 @@ function PipelineRectNodeComponent({
   const { canvasNode } = data;
   const [hovered, setHovered] = useState(false);
 
+  // DDL nodes always accept connections regardless of stored nodeMode
   const nodeMode: NodeMode =
-    canvasNode.config.nodeMode ??
-    (canvasNode.type === "start"
-      ? "output-only"
-      : canvasNode.type === "model"
-        ? "input-only"
-        : "input-output");
+    canvasNode.type === "ddl"
+      ? "input-output"
+      : (canvasNode.config.nodeMode ??
+          (canvasNode.type === "start"
+            ? "output-only"
+            : canvasNode.type === "model"
+              ? "input-only"
+              : "input-output"));
 
   const showLeftHandle = nodeMode === "input-only" || nodeMode === "input-output";
   const showRightHandle = nodeMode === "output-only" || nodeMode === "input-output";

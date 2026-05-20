@@ -25,8 +25,33 @@ import { useFileSyncStore } from "@/stores/file-sync-store";
 import { usePipelinesStore } from "@/stores/pipelines-store";
 import { usePipelineComponentsStore } from "@/stores/pipeline-components-store";
 import { usePipelineProjectsStore } from "@/stores/pipeline-projects-store";
+import { useSystemRuntimesStore } from "@/stores/system-runtimes-store";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
+
+/**
+ * Resolves RuntimeEnvironment by looking up systemRuntimeId in the system-runtimes-store.
+ * Priority: pipeline.systemRuntimeId → project.default_runtime_id → pipeline.runtime → default
+ *
+ * The backend does not return a `runtime` type field on pipelines — only systemRuntimeId.
+ * The project's default_runtime_id is the primary source of truth for the runtime.
+ */
+function resolveRuntimeEnvironment(
+  systemRuntimeId: string | undefined | null,
+  projectDefaultRuntimeId?: string | null,
+  pipelineRuntime?: string,
+): RuntimeEnvironment {
+  const runtimes = useSystemRuntimesStore.getState().runtimes;
+  // Try pipeline's own systemRuntimeId first, then project's default
+  const runtimeId = systemRuntimeId ?? projectDefaultRuntimeId;
+  if (runtimeId) {
+    const runtime = runtimes.find((r) => r.id === runtimeId);
+    if (runtime?.runtimeType) {
+      return mapPipelineRuntimeToEnvironment(runtime.runtimeType as PipelineListItem["runtime"]);
+    }
+  }
+  return mapPipelineRuntimeToEnvironment(pipelineRuntime as PipelineListItem["runtime"]);
+}
 
 /**
  * Maps a pipeline's runtime value to the workspace RuntimeEnvironment type.
@@ -173,8 +198,8 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
           status: "DRAFT",
           environment: data.environment ?? "DEV",
           pipelineType: data.pipelineType ?? "orchestration",
-          pipelineProjectId: data.pipelineProjectId ?? undefined,
-          systemRuntimeId: data.systemRuntimeId ?? undefined,
+          ...(data.pipelineProjectId ? { pipelineProjectId: data.pipelineProjectId } : {}),
+          ...(data.systemRuntimeId ? { systemRuntimeId: data.systemRuntimeId } : {}),
           drafts: [initialDraft],
           schedule: null,
         });
@@ -216,6 +241,18 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
             ...s.pipelineCanvasMap,
             [id]: { nodes: [startNode], connections: [] },
           },
+          // Replace all tabs: remove empty/unsaved tabs, add the new pipeline tab as active
+          tabs: [
+            ...s.tabs.filter((t) => t.pipelineId !== null).map((t) => ({ ...t, isActive: false })),
+            {
+              id: `tab-${id}`,
+              label: data.name,
+              pipelineId: id,
+              pipelineType: data.pipelineType ?? "orchestration",
+              isActive: true,
+              isDirty: false,
+            },
+          ],
           loading: false,
         }));
 
@@ -265,9 +302,16 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
     /**
      * Open a pipeline — API-first.
      * Fetches from GET /pipelines/{id}, restores canvas from drafts, loads components.
+     * If the pipeline belongs to a project, loads all project pipelines as tabs.
      */
     openPipeline: async (id) => {
       const { currentPipelineId } = get();
+
+      // Pre-load system runtimes so resolveRuntimeEnvironment can look up the runtime type
+      const runtimesStore = useSystemRuntimesStore.getState();
+      if (runtimesStore.runtimes.length === 0) {
+        await runtimesStore.fetchRuntimes();
+      }
 
       // Save current pipeline's canvas state before switching
       if (currentPipelineId) {
@@ -292,11 +336,25 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         const pipeline = await usePipelinesStore.getState().fetchById(id);
 
         if (!pipeline) {
-          set({ loading: false, error: `Pipeline ${id} not found` });
+          // Pipeline not found — clear stale state
+          set({ loading: false, error: null, currentPipelineId: null, pipelines: [], tabs: [], pipelineCanvasMap: {} });
           return;
         }
 
-        // Set the new current pipeline
+        // If pipeline belongs to a project, delegate to openProject for full isolation
+        if (pipeline.pipelineProjectId) {
+          set({ loading: false });
+          await get().openProject(pipeline.pipelineProjectId);
+          // After openProject loads all tabs, switch to the requested pipeline
+          const { tabs } = get();
+          const targetTab = tabs.find((t) => t.pipelineId === id);
+          if (targetTab) {
+            get().switchTab(targetTab.id);
+          }
+          return;
+        }
+
+        // No project context — single pipeline mode
         set({ currentPipelineId: id });
 
         // Restore canvas from the pipeline's drafts (use the latest draft)
@@ -337,27 +395,35 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
           const updatedPipelines = existingIndex >= 0
             ? s.pipelines.map((p) => (p.id === id ? pipelineListItem : p))
             : [...s.pipelines, pipelineListItem];
-          return { pipelines: updatedPipelines };
+          return {
+            pipelines: updatedPipelines,
+            tabs: [{
+              id: `tab-${id}`,
+              label: pipeline.name,
+              pipelineId: id,
+              pipelineType: pipeline.pipelineType ?? "orchestration",
+              isActive: true,
+              isDirty: false,
+            }],
+          };
         });
 
         // Restore workspace store with canvas state
-        // Also resolve project name if pipeline belongs to a project
-        let projectName = "";
-        let resolvedProjectId: string | null = null;
-        if (pipeline.pipelineProjectId) {
-          resolvedProjectId = pipeline.pipelineProjectId;
-          const projectsStore = usePipelineProjectsStore.getState();
-          const project = projectsStore.data.find((p) => p.id === pipeline.pipelineProjectId);
-          projectName = project?.name ?? "Pipeline Project";
-        }
-
+        // Resolve runtime: pipeline.systemRuntimeId → project.default_runtime_id → fallback
+        const pipelineProject = pipeline.pipelineProjectId
+          ? usePipelineProjectsStore.getState().data.find((p) => p.id === pipeline.pipelineProjectId)
+          : null;
         useWorkspaceStore.setState({
           nodes,
           connections,
           pipelineName: pipeline.name,
-          projectName,
-          projectId: resolvedProjectId,
-          runtimeEnvironment: mapPipelineRuntimeToEnvironment(pipeline.runtime),
+          projectName: "",
+          projectId: null,
+          runtimeEnvironment: resolveRuntimeEnvironment(
+            pipeline.systemRuntimeId,
+            pipelineProject?.default_runtime_id,
+            pipeline.runtime,
+          ),
         });
 
         // Load components from backend
@@ -385,16 +451,35 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         const projectPipelines = await pipelinesStore.fetchByProject(projectId);
 
         if (projectPipelines.length === 0) {
-          set({ loading: false, error: null, currentPipelineId: null });
+          // Clear all previous state — new project has no pipelines yet
+          // Don't create a default tab — user must explicitly create a pipeline
+          set({
+            loading: false,
+            error: null,
+            currentPipelineId: null,
+            pipelines: [],
+            tabs: [],
+            pipelineCanvasMap: {},
+          });
+
+          // Reset workspace to empty state with project context
+          const projectsStore = usePipelineProjectsStore.getState();
+          const project = projectsStore.data.find((p) => p.id === projectId);
+          const projectName = project?.name ?? "Pipeline Project";
+
+          useWorkspaceStore.setState({
+            nodes: [],
+            connections: [],
+            pipelineName: "",
+            projectName,
+            projectId,
+          });
           return;
         }
 
-        // Fetch full details for each pipeline (to get drafts/canvas state)
-        const fullPipelines = await Promise.all(
-          projectPipelines.map((p) => pipelinesStore.fetchById(p.id)),
-        );
-
-        const validPipelines = fullPipelines.filter((p) => p !== null);
+        // Use the data from fetchByProject directly — no need to fetch each pipeline individually
+        // fetchByProject already returns full pipeline data including drafts
+        const validPipelines = projectPipelines;
 
         if (validPipelines.length === 0) {
           set({ loading: false, error: null, currentPipelineId: null });
@@ -472,18 +557,16 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
           pipelineName: firstPipeline.name,
           projectName,
           projectId,
-          runtimeEnvironment: mapPipelineRuntimeToEnvironment(firstPipeline.runtime),
+          runtimeEnvironment: resolveRuntimeEnvironment(
+            firstPipeline.systemRuntimeId,
+            project?.default_runtime_id,
+            firstPipeline.runtime,
+          ),
         });
 
-        // Load components for the first pipeline and set it as active
+        // Load components ONLY for the first (active) pipeline
         usePipelineComponentsStore.getState().setActivePipeline(firstPipeline.id);
         await usePipelineComponentsStore.getState().loadFromBackend(firstPipeline.id);
-
-        // Also load components for other pipelines in background
-        for (let i = 1; i < validPipelines.length; i++) {
-          const p = validPipelines[i]!;
-          usePipelineComponentsStore.getState().loadFromBackend(p.id);
-        }
       } catch (e) {
         const errorMessage = e instanceof Error ? e.message : "Failed to open project";
         set({ loading: false, error: errorMessage });
@@ -952,19 +1035,33 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         currentPipelineId: targetTab.pipelineId,
       }));
 
-      // Switch active pipeline in the components store
+      // Switch active pipeline in the components store and load if not cached
       if (targetTab.pipelineId) {
-        usePipelineComponentsStore.getState().setActivePipeline(targetTab.pipelineId);
+        const componentsStore = usePipelineComponentsStore.getState();
+        componentsStore.setActivePipeline(targetTab.pipelineId);
+        // Only fetch from backend if components aren't already cached for this pipeline
+        if (!componentsStore.componentsMap[targetTab.pipelineId]) {
+          componentsStore.loadFromBackend(targetTab.pipelineId);
+        }
       }
 
-      // Load target tab's canvas state
+      // Load target tab's canvas state + resolve correct runtime for the new pipeline
       const canvasKey = targetTab.pipelineId || targetTab.id;
       const canvasState = get().pipelineCanvasMap[canvasKey];
+      const targetPipeline = get().pipelines.find((p) => p.id === targetTab.pipelineId);
+      const targetProject = targetPipeline?.pipelineProjectId
+        ? usePipelineProjectsStore.getState().data.find((p) => p.id === targetPipeline.pipelineProjectId)
+        : null;
 
       useWorkspaceStore.setState({
         nodes: canvasState?.nodes ?? [],
         connections: canvasState?.connections ?? [],
         pipelineName: targetTab.label,
+        runtimeEnvironment: resolveRuntimeEnvironment(
+          targetPipeline?.systemRuntimeId,
+          targetProject?.default_runtime_id,
+          targetPipeline?.runtime,
+        ),
       });
     },
 

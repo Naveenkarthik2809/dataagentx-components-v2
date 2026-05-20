@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
+import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import {
   WorkspaceModal,
   ModalCancelButton,
@@ -14,15 +15,32 @@ interface CreatePipelineModalProps {
 }
 
 /**
- * Modal for creating a new pipeline tab.
- * Collects pipeline name and type, then calls addTab on the builder store.
+ * Modal for creating a new pipeline within the current project context.
+ * Collects pipeline name and type, then calls createPipeline to persist via the API.
+ * Falls back to addTab (local-only) if no project context is available.
  */
 export function CreatePipelineModal({ isOpen, onClose }: CreatePipelineModalProps) {
   const [name, setName] = useState("Untitled Pipeline");
   const [pipelineType, setPipelineType] = useState<"orchestration" | "transformation">("orchestration");
+  const [creating, setCreating] = useState(false);
 
-  const handleConfirm = () => {
-    usePipelineBuilderStore.getState().addTab({ name, pipelineType });
+  const handleConfirm = async () => {
+    const projectId = useWorkspaceStore.getState().projectId;
+
+    if (projectId) {
+      // API-first: persist the pipeline to the backend with the current project context
+      setCreating(true);
+      await usePipelineBuilderStore.getState().createPipeline({
+        name,
+        pipelineType,
+        pipelineProjectId: projectId,
+      });
+      setCreating(false);
+    } else {
+      // No project context — fall back to local tab creation
+      usePipelineBuilderStore.getState().addTab({ name, pipelineType });
+    }
+
     onClose();
     // Reset form state for next open
     setName("Untitled Pipeline");
@@ -48,9 +66,9 @@ export function CreatePipelineModal({ isOpen, onClose }: CreatePipelineModalProp
           <ModalCancelButton onClick={handleCancel} />
           <ModalPrimaryButton
             onClick={handleConfirm}
-            disabled={name.trim().length === 0}
+            disabled={name.trim().length === 0 || creating}
           >
-            Create
+            {creating ? "Creating…" : "Create"}
           </ModalPrimaryButton>
         </>
       }

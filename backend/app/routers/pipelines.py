@@ -1385,7 +1385,7 @@ async def batch_sync_pipeline_components(
     """
     pipeline_id = UUID(id)
 
-    # Verify pipeline exists and belongs to workspace
+    # Verify pipeline exists and belongs to workspacee
     pipeline = (
         db.query(Pipeline)
         .filter(

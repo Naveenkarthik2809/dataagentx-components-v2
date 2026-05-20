@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useEffect } from "react";
+import { useMemo, useEffect, useState } from "react";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import type { ConfigField, ConditionalVisibility } from "@/lib/pipeline-workspace/types";
@@ -13,6 +13,9 @@ import {
 } from "@/lib/pipeline-workspace/mock/node-configs-mock";
 import { SourceConfigWizard } from "@/components/pipeline-workspace/source-config-wizard";
 import { CreateTableWizard } from "@/components/pipeline-workspace/create-table-wizard";
+import { MappingNodeConfig } from "@/components/pipeline-workspace/mapping-node-config";
+import { RunTransformationConfig } from "@/components/pipeline-workspace/run-transformation-config";
+import { NodeVariablePanel } from "@/components/pipeline-workspace/node-variable-panel";
 import { Icon } from "@/components/ui/icon";
 
 // ── Dynamic Column Fields ───────────────────────────────────────────────────
@@ -687,6 +690,9 @@ export function DynamicConfigSidebar() {
   const updateNodeConfig = useWorkspaceStore((s) => s.updateNodeConfig);
   const runtimeEnvironment = useWorkspaceStore((s) => s.runtimeEnvironment);
 
+  // Collapsible state for variable bindings section
+  const [variableBindingsOpen, setVariableBindingsOpen] = useState(false);
+
   // Get the first selected node
   const selectedNodeId = useMemo(() => {
     const ids = Array.from(selectedNodeIds);
@@ -874,28 +880,64 @@ export function DynamicConfigSidebar() {
     return null;
   }
 
-  // No schema found — fallback message
-  if (!schema) {
+  // ── Special-case nodes that have dedicated UIs (must be checked BEFORE the
+  //    schema guard so they work even when no config-schema row exists in the DB)
+
+  // Mapping nodes ─────────────────────────────────────────────────────────────
+  if (
+    (selectedNode.type === "transform" && selectedNode.config.transformType === "mapping") ||
+    selectedNode.type === "mapping"
+  ) {
     return (
-      <div className="flex h-full flex-col border-l border-gray-200 bg-white">
-        <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
-          <div>
-            <h3 className="text-sm font-semibold text-gray-900">
-              {selectedNode.label}
-            </h3>
-            <p className="text-xs text-gray-500">{selectedNode.type}</p>
+      <div className="flex h-full flex-col bg-surface-container-lowest">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant shrink-0">
+          <div className="flex items-center gap-2">
+            <Icon name="swap_horiz" size={18} className="text-primary" />
+            <div>
+              <h3 className="font-headline text-[length:var(--text-title-sm)] text-on-surface">Mapping</h3>
+              <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+                Column mapping
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={() => useWorkspaceStore.getState().deselectAll()}
-            className="p-1 text-gray-400 hover:text-gray-600 transition-colors"
+            className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
+            aria-label="Close"
+          >
+            <Icon name="close" size={18} />
+          </button>
+        </div>
+        <div className="flex-1 overflow-hidden">
+          <MappingNodeConfig nodeId={selectedNodeId} config={selectedNode.config} />
+        </div>
+      </div>
+    );
+  }
+
+  // No schema found — fallback message
+  if (!schema) {
+    return (
+      <div className="flex h-full flex-col border-l border-outline-variant bg-surface-container-lowest">
+        <div className="flex items-center justify-between border-b border-outline-variant px-4 py-3">
+          <div>
+            <h3 className="font-headline text-[length:var(--text-title-sm)] text-on-surface">
+              {selectedNode.label}
+            </h3>
+            <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">{selectedNode.type}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => useWorkspaceStore.getState().deselectAll()}
+            className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
             aria-label="Close"
           >
             <Icon name="close" size={18} />
           </button>
         </div>
         <div className="flex flex-1 items-center justify-center p-4">
-          <p className="text-center text-sm text-gray-500">
+          <p className="text-center text-sm text-on-surface-variant">
             No configuration available for this node type.
           </p>
         </div>
@@ -1098,6 +1140,50 @@ export function DynamicConfigSidebar() {
     );
   }
 
+  // ── Mapping nodes use the dedicated mapping config panel ────────────────────
+
+  // ── Run Transformation nodes use the dedicated config panel ──────────────────
+  if (
+    selectedNode.type === "custom" &&
+    (selectedNode.config as Record<string, unknown>)?.action === "run-transformation"
+  ) {
+    return (
+      <div className="flex h-full flex-col border-l border-gray-200 bg-white">
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
+          <div>
+            <h3 className="text-sm font-semibold text-gray-900">Run Transformation</h3>
+            <p className="text-xs text-gray-500">Execute a transformation pipeline</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => useWorkspaceStore.getState().deselectAll()}
+            className="p-1 text-gray-400 hover:text-gray-600 transition-colors"
+            aria-label="Close"
+          >
+            <Icon name="close" size={18} />
+          </button>
+        </div>
+
+        {/* Run Transformation config panel */}
+        <div className="flex-1 overflow-y-auto px-4 py-3">
+          <RunTransformationConfig nodeId={selectedNodeId} />
+        </div>
+
+        {/* Save button */}
+        <div className="border-t border-gray-200 px-4 py-3">
+          <button
+            type="button"
+            onClick={() => useWorkspaceStore.getState().deselectAll()}
+            className="w-full rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+          >
+            Save
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   // ── Standard schema-driven form ────────────────────────────────────────────
 
   return (
@@ -1156,6 +1242,31 @@ export function DynamicConfigSidebar() {
               </div>
             );
           })}
+        </div>
+
+        {/* Variable Bindings — collapsible section */}
+        <div className="mt-6 border-t border-gray-200 pt-4">
+          <button
+            type="button"
+            onClick={() => setVariableBindingsOpen((prev) => !prev)}
+            className="flex w-full items-center justify-between text-left"
+            aria-expanded={variableBindingsOpen}
+            aria-controls="variable-bindings-section"
+          >
+            <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+              Variable Bindings
+            </span>
+            <Icon
+              name={variableBindingsOpen ? "expand_less" : "expand_more"}
+              size={18}
+              className="text-gray-400"
+            />
+          </button>
+          {variableBindingsOpen && (
+            <div id="variable-bindings-section" className="mt-3">
+              <NodeVariablePanel nodeId={selectedNodeId} />
+            </div>
+          )}
         </div>
       </div>
 

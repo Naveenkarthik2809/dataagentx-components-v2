@@ -3162,6 +3162,7 @@ export const nodeCategories: NodeCategory[] = [
       { nodeType: "transform", label: "Except", description: "Rows in first but not second", icon: "remove", defaultConfig: {} },
       { nodeType: "transform", label: "Intersect", description: "Rows common to both sets", icon: "filter_none", defaultConfig: {} },
       { nodeType: "join", label: "Join", description: "Join two datasets on a key", icon: "merge_type", defaultConfig: { joinType: "inner", leftKey: "", rightKey: "" } },
+      { nodeType: "transform", label: "Mapping", description: "1-to-1 column mapping between source and target schemas", icon: "swap_horiz", defaultConfig: { transformType: "mapping", nodeMode: "input-output", mappingConfig: { sourceSchema: null, targetSchema: null, mappings: [] } } },
       { nodeType: "transform", label: "Union", description: "Combine rows from two sets", icon: "add", defaultConfig: {} },
       { nodeType: "transform", label: "UnionByName", description: "Union matching column names", icon: "playlist_add", defaultConfig: {} },
       { nodeType: "transform", label: "Regex", description: "Extract values with regex", icon: "content_cut", defaultConfig: {} },

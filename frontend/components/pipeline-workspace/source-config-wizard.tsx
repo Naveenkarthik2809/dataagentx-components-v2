@@ -6,9 +6,6 @@ import { useConnectorsStore } from "@/stores/connectors-store";
 import { useDataSourcesStore } from "@/stores/data-sources-store";
 import { useConnectionIntrospectionStore } from "@/stores/connection-introspection-store";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
-import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
-import { useSchemaDiscoveryStore } from "@/stores/schema-discovery-store";
-import { useSemanticModelStore } from "@/stores/semantic-model-store";
 import {
   DynamicFormRenderer,
   type DynamicFormRendererHandle,
@@ -48,7 +45,7 @@ export interface SourceConfigWizardProps {
 }
 
 interface WizardStage {
-  id: 1 | 2 | 3 | 4;
+  id: 1 | 2 | 3;
   label: string;
   icon: string;
 }
@@ -58,8 +55,7 @@ interface WizardStage {
 const STAGES: WizardStage[] = [
   { id: 1, label: "Configure Auth", icon: "lock" },
   { id: 2, label: "Discover Schemas", icon: "schema" },
-  { id: 3, label: "Target & Mapping", icon: "swap_horiz" },
-  { id: 4, label: "Preview", icon: "preview" },
+  { id: 3, label: "Preview", icon: "preview" },
 ];
 
 /** Backward-compatible export used by create-table-wizard */
@@ -90,33 +86,10 @@ export function SourceConfigWizard({
     reset: resetIntrospection,
   } = useConnectionIntrospectionStore();
 
-  // Schema Discovery (for target table selection)
-  const schemaTree = useSchemaDiscoveryStore((s) => s.schemaTree);
-  const schemaColumns = useSchemaDiscoveryStore((s) => s.columns);
-  const fetchSchemaTree = useSchemaDiscoveryStore((s) => s.fetchSchemaTree);
-  const fetchTableColumns = useSchemaDiscoveryStore((s) => s.fetchTableColumns);
-  const createTableOnRuntime = useSchemaDiscoveryStore((s) => s.createTable);
-  const refetchSchemaTree = useSchemaDiscoveryStore((s) => s.refetchSchemaTree);
-  const setColumnMapperOpen = useWorkspaceStore((s) => s.setColumnMapperOpen);
-  const columnMappings = useWorkspaceStore((s) => s.columnMappings);
-  const setColumnMappings = useWorkspaceStore((s) => s.setColumnMappings);
 
-  // Semantic models (for target semantic model selection)
-  const semanticModels = useSemanticModelStore((s) => s.data);
-  const fetchSemanticModels = useSemanticModelStore((s) => s.fetch);
-
-  // Resolve pipeline's runtime ID for schema discovery
-  const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
-  const pipelines = usePipelineBuilderStore((s) => s.pipelines);
-  const discoveryContext = useMemo(() => {
-    const currentPipeline = pipelines.find((p) => p.id === currentPipelineId);
-    const systemRuntimeId = currentPipeline?.systemRuntimeId;
-    if (systemRuntimeId) return { runtimeId: systemRuntimeId };
-    return {};
-  }, [pipelines, currentPipelineId]);
 
   // ── Local State ─────────────────────────────────────────────────────────
-  const [stage, setStage] = useState<1 | 2 | 3 | 4>(1);
+  const [stage, setStage] = useState<1 | 2 | 3>(1);
   const [authConfig, setAuthConfig] = useState<Record<string, unknown>>(
     (currentConfig.authConfig as Record<string, unknown>) ?? {},
   );
@@ -127,32 +100,6 @@ export function SourceConfigWizard({
   const [expandedSchemas, setExpandedSchemas] = useState<Set<string>>(new Set());
   const [showExistingConnections, setShowExistingConnections] = useState(true);
   const [schemaData, setSchemaData] = useState<SchemaEntry[]>([]);
-
-  // Target & Mapping state (Stage 3)
-  const [targetDatabase, setTargetDatabase] = useState<string>(
-    (currentConfig.targetDatabase as string) ?? "",
-  );
-  const [targetSchema, setTargetSchema] = useState<string>(
-    (currentConfig.targetSchema as string) ?? "",
-  );
-  const [targetTable, setTargetTable] = useState<string>(
-    (currentConfig.targetTable as string) ?? "",
-  );
-  const [targetColumns, setTargetColumns] = useState<Array<{ name: string; type: string }>>(
-    (currentConfig.targetColumns as Array<{ name: string; type: string }>) ?? [],
-  );
-  const [targetTableMode, setTargetTableMode] = useState<"select-existing" | "create-new" | "semantic-model">(
-    (currentConfig.targetTableMode as "select-existing" | "create-new" | "semantic-model") ?? "select-existing",
-  );
-  const [targetSemanticModelId, setTargetSemanticModelId] = useState<string>(
-    (currentConfig.targetSemanticModelId as string) ?? "",
-  );
-  const [targetTableName, setTargetTableName] = useState<string>(
-    (currentConfig.targetTableName as string) ?? "",
-  );
-  const [ddlExecuting, setDdlExecuting] = useState(false);
-  const [ddlError, setDdlError] = useState<string | null>(null);
-  const [tableSaved, setTableSaved] = useState(false);
 
   const formRef = useRef<DynamicFormRendererHandle>(null);
 
@@ -245,51 +192,7 @@ export function SourceConfigWizard({
     }
   }, [fullMetadata]);
 
-  // Fetch target schema tree when entering Stage 3
-  useEffect(() => {
-    if (stage === 3 && discoveryContext.runtimeId) {
-      fetchSchemaTree(discoveryContext);
-    }
-  }, [stage, discoveryContext, fetchSchemaTree]);
 
-  // ── Target table options from schema discovery ──────────────────────────
-  const targetDatabaseOptions = useMemo(() => {
-    return schemaTree.map((d) => ({ label: d.name, value: d.name }));
-  }, [schemaTree]);
-
-  const targetSchemaOptions = useMemo(() => {
-    const db = schemaTree.find((d) => d.name === targetDatabase);
-    if (!db) return [];
-    return db.schemas.map((s) => ({ label: s.name, value: s.name }));
-  }, [schemaTree, targetDatabase]);
-
-  const targetTableOptions = useMemo(() => {
-    if (!targetDatabase || !targetSchema) return [];
-    const db = schemaTree.find((d) => d.name === targetDatabase);
-    const sch = db?.schemas.find((s) => s.name === targetSchema);
-    return (sch?.tables ?? []).map((t) => ({ label: t.name, value: t.name }));
-  }, [schemaTree, targetDatabase, targetSchema]);
-
-  // ── Source columns (from selected tables in Stage 2) ────────────────────
-  const sourceColumnsFlat = useMemo(() => {
-    const cols: Array<{ name: string; type: string; tableName: string }> = [];
-    for (const schema of schemaData) {
-      for (const table of schema.tables) {
-        if (selectedTables.includes(table.id)) {
-          for (const col of table.columns) {
-            cols.push({ name: col.name, type: col.type, tableName: table.name });
-          }
-        }
-      }
-    }
-    return cols;
-  }, [schemaData, selectedTables]);
-
-  // Mapping count
-  const mappedCount = useMemo(
-    () => columnMappings.filter((m) => m.mapped).length,
-    [columnMappings],
-  );
 
   // ── Handlers ────────────────────────────────────────────────────────────
   const handleSelectExistingConnection = useCallback(
@@ -351,118 +254,19 @@ export function SourceConfigWizard({
     });
   }, []);
 
-  // Import source schema as target columns
-  const handleImportSourceSchema = useCallback(() => {
-    const imported = sourceColumnsFlat.map((c) => ({ name: c.name, type: c.type }));
-    setTargetColumns(imported);
-    onFieldChange("targetColumns", imported);
-  }, [sourceColumnsFlat, onFieldChange]);
 
-  // Handle selecting an existing target table — fetch its columns
-  const handleSelectTargetTable = useCallback((table: string) => {
-    setTargetTable(table);
-    onFieldChange("targetTable", table);
-    if (targetDatabase && targetSchema && table) {
-      fetchTableColumns(targetDatabase, targetSchema, table, discoveryContext);
-    }
-  }, [targetDatabase, targetSchema, fetchTableColumns, discoveryContext, onFieldChange]);
-
-  // Sync fetched columns for selected existing table (once per table selection)
-  const syncedTargetTableRef = React.useRef("");
-  useEffect(() => {
-    if (targetTableMode !== "select-existing" || !targetDatabase || !targetSchema || !targetTable) return;
-    const key = `${targetDatabase}.${targetSchema}.${targetTable}`;
-    if (syncedTargetTableRef.current === key) return;
-    const cached = schemaColumns[key];
-    if (cached && cached.length > 0) {
-      const cols = cached.map((c) => ({ name: c.name, type: c.data_type }));
-      setTargetColumns(cols);
-      onFieldChange("targetColumns", cols);
-      syncedTargetTableRef.current = key;
-    }
-  }, [schemaColumns, targetDatabase, targetSchema, targetTable, targetTableMode, onFieldChange]);
-
-  // Fetch semantic models when semantic-model mode is selected
-  useEffect(() => {
-    if (targetTableMode === "semantic-model" && semanticModels.length === 0) {
-      void fetchSemanticModels();
-    }
-  }, [targetTableMode, semanticModels.length, fetchSemanticModels]);
-
-  // Create table on runtime
-  const handleCreateTableOnRuntime = useCallback(async () => {
-    const name = targetTableName.trim();
-    if (!name || !targetSchema || !targetDatabase || targetColumns.length === 0) return;
-    setDdlExecuting(true);
-    setDdlError(null);
-
-    const result = await createTableOnRuntime(
-      {
-        database: targetDatabase,
-        schema: targetSchema,
-        tableName: name,
-        columns: targetColumns.map((c) => ({ name: c.name, data_type: c.type, nullable: true })),
-        ifNotExists: true,
-      },
-      discoveryContext,
-    );
-
-    setDdlExecuting(false);
-    if (result.success) {
-      setTableSaved(true);
-      setTargetTable(name);
-      onFieldChange("targetTable", name);
-      refetchSchemaTree(discoveryContext);
-    } else {
-      setDdlError(result.error ?? "Failed to create table");
-    }
-  }, [targetTableName, targetSchema, targetDatabase, targetColumns, createTableOnRuntime, discoveryContext, refetchSchemaTree, onFieldChange]);
-
-  // Map columns handler
-  const handleMapColumns = useCallback(() => {
-    const newMappings = sourceColumnsFlat.map((srcCol) => {
-      const displayName = sourceColumnsFlat.length > 0 && new Set(sourceColumnsFlat.map((c) => c.tableName)).size > 1
-        ? `${srcCol.tableName}.${srcCol.name}`
-        : srcCol.name;
-      const matchedTarget = targetColumns.find(
-        (c) => c.name.toLowerCase() === srcCol.name.toLowerCase(),
-      );
-      return {
-        sourceColumn: displayName,
-        sourceType: srcCol.type,
-        destinationColumn: matchedTarget?.name ?? "",
-        destinationType: matchedTarget?.type ?? "",
-        mapped: !!matchedTarget,
-      };
-    });
-    setColumnMappings(newMappings);
-    const destinations = targetColumns.map((c) => ({ name: c.name, type: c.type }));
-    setColumnMapperOpen(true, destinations);
-  }, [sourceColumnsFlat, targetColumns, setColumnMappings, setColumnMapperOpen]);
 
   const handleSave = useCallback(() => {
     onFieldChange("authConfig", authConfig);
     onFieldChange("selectedTables", selectedTables);
     onFieldChange("configComplete", true);
-    onFieldChange("targetTableMode", targetTableMode);
-    onFieldChange("targetDatabase", targetDatabase);
-    onFieldChange("targetSchema", targetSchema);
-    onFieldChange("targetTable", targetTable);
-    onFieldChange("targetColumns", targetColumns);
-    if (targetTableMode === "semantic-model") {
-      onFieldChange("targetSemanticModelId", targetSemanticModelId);
-      const model = semanticModels.find((m) => m.id === targetSemanticModelId);
-      onFieldChange("targetSemanticModelName", model?.name ?? "");
-    }
+    onFieldChange("wizardCompleted", true);
 
-    // Save column mappings
-    const currentMappings = useWorkspaceStore.getState().columnMappings;
-    onFieldChange("columnMappings", currentMappings.filter((m) => m.mapped));
-    onFieldChange("mappedColumnCount", currentMappings.filter((m) => m.mapped).length);
-
-    // Store source table details
+    // Store source table details (schema, table name, columns) for the first matched table
     if (selectedTables.length > 0 && schemaData.length > 0) {
+      let saved = false;
       for (const schema of schemaData) {
+        if (saved) break;
         for (const table of schema.tables) {
           if (selectedTables.includes(table.id)) {
             onFieldChange("database", matchedConnector?.name ?? connectorId);
@@ -474,21 +278,20 @@ export function SourceConfigWizard({
               nullable: true,
               isPii: false,
             })));
+            saved = true;
             break;
           }
         }
-        break;
       }
     }
 
     useWorkspaceStore.getState().deselectAll();
-  }, [onFieldChange, authConfig, selectedTables, schemaData, matchedConnector, connectorId, targetDatabase, targetSchema, targetTable, targetColumns, targetTableMode, targetSemanticModelId, semanticModels]);
+  }, [onFieldChange, authConfig, selectedTables, schemaData, matchedConnector, connectorId]);
 
   // ── Can Advance Logic ───────────────────────────────────────────────────
   const canAdvance = useMemo(() => {
     if (stage === 1) return Object.keys(authConfig).length > 0;
     if (stage === 2) return selectedTables.length > 0;
-    if (stage === 3) return true; // Target mapping is optional
     return true;
   }, [stage, authConfig, selectedTables]);
 
@@ -553,24 +356,23 @@ export function SourceConfigWizard({
       <div className="flex-1 overflow-y-auto px-4 py-3 space-y-4">
         {stage === 1 && renderStage1()}
         {stage === 2 && renderStage2()}
-        {stage === 3 && renderStage3()}
-        {stage === 4 && renderStage4()}
+        {stage === 3 && renderPreview()}
       </div>
 
       {/* Navigation Footer */}
       <div className="flex items-center justify-between px-4 py-3 border-t border-outline-variant bg-surface-container-lowest">
         <button
           type="button"
-          onClick={() => setStage((prev) => (prev > 1 ? ((prev - 1) as 1 | 2 | 3 | 4) : prev))}
+          onClick={() => setStage((prev) => (prev > 1 ? ((prev - 1) as 1 | 2 | 3) : prev))}
           disabled={stage === 1}
           className="px-3 py-1.5 text-xs font-label text-on-surface-variant border border-outline-variant hover:bg-surface-container-high disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
         >
           Back
         </button>
-        {stage < 4 ? (
+        {stage < 3 ? (
           <button
             type="button"
-            onClick={() => setStage((prev) => (prev < 4 ? ((prev + 1) as 1 | 2 | 3 | 4) : prev))}
+            onClick={() => setStage((prev) => (prev < 3 ? ((prev + 1) as 1 | 2 | 3) : prev))}
             disabled={!canAdvance}
             className="px-3 py-1.5 text-xs font-label text-on-primary bg-primary hover:bg-primary/90 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
           >
@@ -745,234 +547,8 @@ export function SourceConfigWizard({
     );
   }
 
-  // ── Stage 3: Target & Mapping ───────────────────────────────────────────
-  function renderStage3() {
-    return (
-      <div className="space-y-4">
-        {/* Source Tables (read-only summary) */}
-        <div className="space-y-1">
-          <label className="block text-xs font-label uppercase tracking-widest text-on-surface-variant">Source Tables</label>
-          <div className="border border-outline-variant max-h-32 overflow-y-auto">
-            {sourceColumnsFlat.length === 0 ? (
-              <div className="px-3 py-3 text-center text-xs text-on-surface-variant">No source columns found.</div>
-            ) : (
-              (() => {
-                const grouped = new Map<string, Array<{ name: string; type: string }>>();
-                for (const col of sourceColumnsFlat) {
-                  if (!grouped.has(col.tableName)) grouped.set(col.tableName, []);
-                  grouped.get(col.tableName)!.push({ name: col.name, type: col.type });
-                }
-                return Array.from(grouped.entries()).map(([tName, cols]) => (
-                  <div key={tName} className="border-b border-outline-variant/50 last:border-b-0">
-                    <div className="flex items-center gap-2 px-3 py-2 bg-surface-container-high/50">
-                      <Icon name="table_chart" size={14} className="text-primary" />
-                      <span className="text-xs font-medium text-on-surface">{tName}</span>
-                      <span className="text-[10px] text-on-surface-variant ml-auto">{cols.length} cols</span>
-                    </div>
-                  </div>
-                ));
-              })()
-            )}
-          </div>
-        </div>
-
-        {/* Target Database */}
-        <div className="space-y-1">
-          <label className="block text-xs font-label uppercase tracking-widest text-on-surface-variant">Target Database</label>
-          <select
-            value={targetDatabase}
-            onChange={(e) => { setTargetDatabase(e.target.value); setTargetSchema(""); setTargetTable(""); setTargetTableName(""); setTargetColumns([]); setTableSaved(false); onFieldChange("targetDatabase", e.target.value); }}
-            className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-          >
-            <option value="">Select Database...</option>
-            {targetDatabaseOptions.map((opt) => (<option key={opt.value} value={opt.value}>{opt.label}</option>))}
-          </select>
-        </div>
-
-        {/* Target Schema */}
-        <div className="space-y-1">
-          <label className="block text-xs font-label uppercase tracking-widest text-on-surface-variant">Target Schema</label>
-          <select
-            value={targetSchema}
-            onChange={(e) => { setTargetSchema(e.target.value); setTargetTable(""); setTargetTableName(""); setTargetColumns([]); setTableSaved(false); onFieldChange("targetSchema", e.target.value); }}
-            className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-          >
-            <option value="">Select Schema...</option>
-            {targetSchemaOptions.map((opt) => (<option key={opt.value} value={opt.value}>{opt.label}</option>))}
-          </select>
-        </div>
-
-        {/* Table Mode Toggle */}
-        <div className="space-y-1">
-          <label className="block text-xs font-label uppercase tracking-widest text-on-surface-variant">Target Table</label>
-          <div className="flex rounded border border-gray-300 overflow-hidden">
-            <button
-              type="button"
-              onClick={() => { setTargetTableMode("select-existing"); setTargetColumns([]); setTargetTableName(""); setTableSaved(false); onFieldChange("targetTableMode", "select-existing"); }}
-              className={`flex-1 px-3 py-2 text-xs font-medium transition-colors ${targetTableMode === "select-existing" ? "bg-blue-600 text-white" : "bg-white text-gray-700 hover:bg-gray-50"}`}
-            >
-              Select Existing
-            </button>
-            <button
-              type="button"
-              onClick={() => { setTargetTableMode("create-new"); setTargetTable(""); setTargetColumns([]); setTableSaved(false); onFieldChange("targetTableMode", "create-new"); }}
-              className={`flex-1 px-3 py-2 text-xs font-medium transition-colors ${targetTableMode === "create-new" ? "bg-blue-600 text-white" : "bg-white text-gray-700 hover:bg-gray-50"}`}
-            >
-              Create New
-            </button>
-            <button
-              type="button"
-              onClick={() => { setTargetTableMode("semantic-model"); setTargetTable(""); setTargetTableName(""); setTargetColumns([]); setTableSaved(false); onFieldChange("targetTableMode", "semantic-model"); onFieldChange("targetSemanticModelId", ""); }}
-              className={`flex-1 px-3 py-2 text-xs font-medium transition-colors ${targetTableMode === "semantic-model" ? "bg-blue-600 text-white" : "bg-white text-gray-700 hover:bg-gray-50"}`}
-            >
-              Semantic Model
-            </button>
-          </div>
-        </div>
-
-        {/* Select Existing Table */}
-        {targetTableMode === "select-existing" && (
-          <div className="space-y-1">
-            <select
-              value={targetTable}
-              onChange={(e) => handleSelectTargetTable(e.target.value)}
-              className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-            >
-              <option value="">Select Table...</option>
-              {targetTableOptions.map((opt) => (<option key={opt.value} value={opt.value}>{opt.label}</option>))}
-            </select>
-          </div>
-        )}
-
-        {/* Select Semantic Model */}
-        {targetTableMode === "semantic-model" && (
-          <div className="space-y-1">
-            <select
-              value={targetSemanticModelId}
-              onChange={(e) => {
-                const id = e.target.value;
-                setTargetSemanticModelId(id);
-                onFieldChange("targetSemanticModelId", id);
-                const model = semanticModels.find((m) => m.id === id);
-                onFieldChange("targetSemanticModelName", model?.name ?? "");
-              }}
-              className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-            >
-              <option value="">Select Semantic Model...</option>
-              {semanticModels.map((m) => (
-                <option key={m.id} value={m.id}>{m.name}</option>
-              ))}
-            </select>
-          </div>
-        )}
-
-        {/* Create New Table */}
-        {targetTableMode === "create-new" && (
-          <div className="space-y-3">
-            {/* Import Source Schema Button */}
-            <button
-              type="button"
-              onClick={handleImportSourceSchema}
-              disabled={sourceColumnsFlat.length === 0}
-              className={`w-full flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium rounded border transition-colors ${
-                sourceColumnsFlat.length === 0
-                  ? "border-gray-200 text-gray-400 bg-gray-50 cursor-not-allowed"
-                  : "border-green-300 text-green-700 bg-green-50 hover:bg-green-100"
-              }`}
-            >
-              <Icon name="download" size={16} />
-              Import Source Schema as Target Columns
-            </button>
-
-            {/* Table Name Input */}
-            <div className="space-y-1">
-              <label className="block text-xs font-medium text-gray-700">Table Name</label>
-              <input
-                type="text"
-                value={targetTableName}
-                onChange={(e) => { setTargetTableName(e.target.value); setTableSaved(false); onFieldChange("targetTableName", e.target.value); }}
-                placeholder="Enter new table name"
-                className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-              />
-            </div>
-
-            {/* Create Table on Runtime Button */}
-            {targetTableName.trim() && targetColumns.length > 0 && targetSchema && targetDatabase && (
-              <div className="space-y-1">
-                {tableSaved ? (
-                  <div className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-green-700 bg-green-50 border border-green-200 rounded">
-                    <Icon name="check_circle" size={14} />
-                    Table created on runtime
-                  </div>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={handleCreateTableOnRuntime}
-                      disabled={ddlExecuting}
-                      className={`w-full flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium rounded border transition-colors ${
-                        ddlExecuting ? "border-gray-200 text-gray-400 bg-gray-50 cursor-not-allowed" : "border-blue-300 text-blue-700 bg-blue-50 hover:bg-blue-100"
-                      }`}
-                    >
-                      {ddlExecuting ? (
-                        <><Icon name="hourglass_empty" size={16} className="animate-spin" />Creating table...</>
-                      ) : (
-                        <><Icon name="save" size={16} />Create Table on Runtime</>
-                      )}
-                    </button>
-                    {ddlError && (
-                      <div className="flex items-center gap-2 px-3 py-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded">
-                        <Icon name="error" size={14} /><span>{ddlError}</span>
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Target Columns Preview */}
-        {targetColumns.length > 0 && (
-          <div className="space-y-1">
-            <label className="block text-xs font-label uppercase tracking-widest text-on-surface-variant">Target Columns</label>
-            <div className="border border-outline-variant max-h-40 overflow-y-auto">
-              {targetColumns.map((col, idx) => (
-                <div key={`${col.name}-${idx}`} className="flex items-center justify-between px-3 py-1.5 border-b border-outline-variant/50 last:border-b-0">
-                  <span className="text-xs text-on-surface font-mono">{col.name}</span>
-                  <span className="text-[10px] text-on-surface-variant font-mono">{col.type}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Map Columns Button */}
-        <button
-          type="button"
-          onClick={handleMapColumns}
-          disabled={sourceColumnsFlat.length === 0 || targetColumns.length === 0}
-          className={`w-full flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium rounded border transition-colors ${
-            sourceColumnsFlat.length === 0 || targetColumns.length === 0
-              ? "border-gray-200 text-gray-400 bg-gray-50 cursor-not-allowed"
-              : "border-blue-300 text-blue-700 bg-blue-50 hover:bg-blue-100"
-          }`}
-        >
-          <Icon name="swap_horiz" size={16} />
-          Map Columns
-        </button>
-
-        {/* Mapping Summary */}
-        <div className="flex items-center justify-between px-3 py-2 bg-surface-container-high/50 border border-outline-variant rounded">
-          <span className="text-xs font-medium text-on-surface-variant">Mapping Summary</span>
-          <span className="text-xs text-on-surface">{mappedCount} column{mappedCount !== 1 ? "s" : ""} mapped</span>
-        </div>
-      </div>
-    );
-  }
-
-  // ── Stage 4: Preview ────────────────────────────────────────────────────
-  function renderStage4() {
+  // ── Stage 3: Preview ──────────────────────────────────────────────────
+  function renderPreview() {
     const selectedTableDetails: SchemaTable[] = [];
     for (const schema of schemaData) {
       for (const table of schema.tables) {
@@ -998,16 +574,6 @@ export function SourceConfigWizard({
             <div className="flex items-center justify-between px-3 py-2">
               <span className="text-xs text-on-surface-variant">Source Tables</span>
               <span className="text-sm text-primary font-medium">{selectedTables.length}</span>
-            </div>
-            {targetTable && (
-              <div className="flex items-center justify-between px-3 py-2">
-                <span className="text-xs text-on-surface-variant">Target Table</span>
-                <span className="text-sm text-on-surface">{targetDatabase}.{targetSchema}.{targetTable}</span>
-              </div>
-            )}
-            <div className="flex items-center justify-between px-3 py-2">
-              <span className="text-xs text-on-surface-variant">Columns Mapped</span>
-              <span className="text-sm text-primary font-medium">{mappedCount}</span>
             </div>
           </div>
         </div>

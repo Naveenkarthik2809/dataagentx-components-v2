@@ -46,19 +46,18 @@ import {
   nodeConfigSchemas as mockNodeConfigSchemas,
   nodeCategories as mockNodeCategories,
 } from "./mock/node-configs-mock";
+import { toast } from "sonner";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import { usePipelineProjectsStore } from "@/stores/pipeline-projects-store";
+import { isConnectionValid } from "./connection-validation";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
-let nodeCounter = 100;
-let connCounter = 100;
-
 function genNodeId() {
-  return `node-${++nodeCounter}`;
+  return `node-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 function genConnId() {
-  return `conn-${++connCounter}`;
+  return `conn-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
 const NODE_DEFAULT_WIDTH = 180;
@@ -725,9 +724,17 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     if (exists) return false;
     if (wouldCreateCycle(connections, sourceId, targetId)) return false;
 
-    // Enforce node mode constraints
+    // Connection type validation
     const sourceNode = nodes.find((n) => n.id === sourceId);
     const targetNode = nodes.find((n) => n.id === targetId);
+    if (sourceNode && targetNode) {
+      if (!isConnectionValid(sourceNode.type, targetNode.type)) {
+        toast.error(`Cannot connect ${sourceNode.type} to ${targetNode.type}`);
+        return false;
+      }
+    }
+
+    // Enforce node mode constraints
     if (sourceNode) {
       const srcMode = sourceNode.config.nodeMode
         ?? (sourceNode.type === "start" ? "output-only"
@@ -735,9 +742,12 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       if (srcMode === "input-only") return false; // can't output from input-only
     }
     if (targetNode) {
-      const tgtMode = targetNode.config.nodeMode
-        ?? (targetNode.type === "start" ? "output-only"
-          : targetNode.type === "model" ? "input-only" : "input-output");
+      // DDL nodes always accept incoming connections regardless of their stored nodeMode
+      const tgtMode = targetNode.type === "ddl"
+        ? "input-output"
+        : (targetNode.config.nodeMode
+          ?? (targetNode.type === "start" ? "output-only"
+            : targetNode.type === "model" ? "input-only" : "input-output"));
       if (tgtMode === "output-only") return false; // can't input to output-only
     }
 

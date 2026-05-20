@@ -51,12 +51,15 @@ export default function PipelineBuilderPage() {
   const idParam = searchParams.get("id");
   const mode = searchParams.get("mode");
 
-  // If ?id= is present, load that pipeline and treat as canvas mode
+  // If ?id= is present, load that pipeline ONLY on initial mount or when URL changes
+  // Do NOT re-trigger when currentPipelineId changes (e.g., from tab switching)
+  const idParamRef = useRef<string | null>(null);
   useEffect(() => {
-    if (idParam && idParam !== currentPipelineId) {
+    if (idParam && idParam !== idParamRef.current) {
+      idParamRef.current = idParam;
       openPipeline(idParam);
     }
-  }, [idParam, currentPipelineId, openPipeline]);
+  }, [idParam, openPipeline]);
 
   // Determine effective mode: ?id= means canvas, explicit ?mode= is next, else infer from state
   const effectiveMode = idParam
@@ -257,20 +260,6 @@ function PipelineWorkspacePage() {
                 </svg>
               </button>
 
-              {/* Variables button — opens variables panel on right */}
-              <button
-                type="button"
-                onClick={() => setVariablesPanelOpen(!variablesPanelOpen)}
-                className={`w-10 h-10 flex items-center justify-center border shadow-brutalist transition-colors ${
-                  variablesPanelOpen
-                    ? "border-primary bg-primary/10 text-primary"
-                    : "border-outline-variant bg-surface-container-lowest/90 hover:bg-surface-container-high text-on-surface-variant"
-                }`}
-                aria-label="Pipeline Variables"
-                title="Pipeline Variables"
-              >
-                <Icon name="data_object" size={20} />
-              </button>
             </div>
             )}
 
