@@ -10,3 +10,5 @@ from .bigquery_connector import BigQueryConnector  # noqa: F401
 from .snowflake_connector import SnowflakeConnector  # noqa: F401
 from .quickbooks_connector import QuickBooksConnector  # noqa: F401
 from .salesforce_connector import SalesforceConnector  # noqa: F401
+from .github_connector import GitHubConnector  # noqa: F401
+from .github_connector import GitHubConnector  # noqa: F401

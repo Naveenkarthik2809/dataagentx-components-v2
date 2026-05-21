@@ -77,34 +77,34 @@ export function SemanticSidebar() {
   const doneSteps = WIZARD_STEPS.filter((s) => completedSteps.has(s.step));
 
   return (
-    <aside className="fixed top-0 left-0 bottom-0 z-40 w-[var(--sidenav-width)] flex flex-col bg-surface-container-lowest border-r border-outline-variant shadow-brutalist">
+    <aside className="fixed top-0 left-0 bottom-0 z-40 w-[var(--sidenav-width)] flex flex-col bg-surface-container-lowest">
       {/* App brand */}
-      <div className="flex items-center gap-2 px-4 h-[var(--topbar-height)] shrink-0 border-b border-outline-variant/30">
+      <div className="flex items-center gap-2 px-4 h-[var(--topbar-height)] shrink-0">
         <Icon name="hub" className="text-primary" size={24} />
         <span className="font-headline text-[length:var(--text-headline-md)] font-bold text-on-surface truncate">DataAgentX</span>
       </div>
       {/* Back */}
-      <div className="px-4 py-2 border-b border-outline-variant/30 shrink-0">
+      <div className="px-4 py-2 shrink-0">
         <button type="button" onClick={() => router.push("/overview/dashboard")}
-          className="flex items-center gap-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-primary transition-colors">
+          className="flex items-center gap-2 text-sm text-on-surface-variant hover:text-primary transition-colors">
           <Icon name="arrow_back" size={16} />
           Back
         </button>
       </div>
 
       {/* Branding block */}
-      <div className="px-4 py-4 border-b border-outline-variant/30">
+      <div className="px-4 py-4 bg-surface-container-low">
         {/* <div className="w-10 h-10 bg-primary text-on-primary flex items-center justify-center font-headline font-bold text-base mb-3">
           SM
         </div> */}
         <h2 className="text-xl font-bold font-headline text-on-surface tracking-tight">
           Semantic Architect
         </h2>
-        <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mt-0.5">
+        <p className="text-sm text-on-surface-variant mt-0.5">
           Data Model Management
         </p>
         <button type="button" onClick={handleNewModel}
-          className="mt-4 w-full bg-primary text-on-primary font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest py-2 hover:opacity-90 transition-opacity flex items-center justify-center gap-2">
+          className="mt-4 w-full bg-primary text-on-primary font-label font-medium text-[length:var(--text-label-sm)] rounded-full py-2 hover:opacity-90 transition-opacity flex items-center justify-center gap-2">
           <Icon name="add" size={16} />
           New Model
         </button>
@@ -116,19 +116,19 @@ export function SemanticSidebar() {
         {/* Models links */}
         <div className="px-2 pt-3 pb-1 shrink-0">
           <Link href="/models/semantic"
-            className={`px-4 py-2.5 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+            className={`px-4 py-2.5 flex items-center gap-3 text-sm font-medium transition-colors ${
               pathname === "/models/semantic"
-                ? "bg-surface-container-low text-primary border-l-4 border-primary"
-                : "text-on-surface hover:bg-surface-container-low border-l-4 border-transparent"
+                ? "bg-primary/10 text-primary rounded-full"
+                : "text-on-surface-variant rounded-full hover:text-on-surface"
             }`}>
             <Icon name="view_module" size={20} filled={pathname === "/models/semantic"} />
             Models
           </Link>
           <Link href="/models/semantic/run-history"
-            className={`px-4 py-2.5 mt-1 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+            className={`px-4 py-2.5 mt-1 flex items-center gap-3 text-sm font-medium transition-colors ${
               pathname === "/models/semantic/run-history"
-                ? "bg-surface-container-low text-primary border-l-4 border-primary"
-                : "text-on-surface hover:bg-surface-container-low border-l-4 border-transparent"
+                ? "bg-primary/10 text-primary rounded-full"
+                : "text-on-surface-variant rounded-full hover:text-on-surface"
             }`}>
             <Icon name="history" size={20} filled={pathname === "/models/semantic/run-history"} />
             Run History
@@ -138,7 +138,7 @@ export function SemanticSidebar() {
         {/* Selected model name — view mode */}
         {showModelNav && selectedModel && (
           <div className="px-4 py-2 border-b border-outline-variant/15 shrink-0">
-            <p className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant mb-0.5">Selected Model</p>
+            <p className="text-xs font-medium text-on-surface-variant mb-0.5">Selected Model</p>
             <h3 className="font-headline font-bold text-sm text-on-surface truncate">{selectedModel.name}</h3>
           </div>
         )}
@@ -147,7 +147,7 @@ export function SemanticSidebar() {
         {showWizardNav && wizardActive && (
           <div className="border-b border-outline-variant/15 shrink-0">
             <div className="px-4 py-2">
-              <p className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant mb-0.5">
+              <p className="text-xs font-medium text-on-surface-variant mb-0.5">
                 {wizardMode === "edit" ? "Editing Model" : "Creating Model"}
               </p>
               <h3 className="font-headline font-bold text-sm text-primary truncate">{wizardModelName}</h3>
@@ -173,10 +173,10 @@ export function SemanticSidebar() {
                         setArchitectStep(s.step as 1 | 2 | 3 | 4 | 5 | 6 | 7);
                         router.push(href);
                       }}
-                      className={`w-full text-left px-4 py-2.5 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+                      className={`w-full text-left px-4 py-2.5 flex items-center gap-3 text-sm font-medium transition-colors ${
                         isCurrentStep
-                          ? "bg-surface-container-low text-primary border-l-4 border-primary"
-                          : "text-on-surface border-l-4 border-transparent hover:bg-surface-container-low hover:text-primary"
+                          ? "bg-primary/10 text-primary rounded-full"
+                          : "text-on-surface-variant rounded-full hover:text-on-surface"
                       }`}
                     >
                       <Icon name={WIZARD_STEP_ICONS[s.step] ?? "circle"} size={18} filled={isCurrentStep} />
@@ -193,7 +193,7 @@ export function SemanticSidebar() {
         {isBuilderPage && completedSteps.size > 0 && (
           <div className="border-b border-outline-variant/15 shrink-0">
             <div className="px-4 py-2">
-              <p className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant mb-1">
+              <p className="text-xs font-medium text-on-surface-variant mb-1">
                 Completed Steps
               </p>
             </div>
@@ -201,7 +201,7 @@ export function SemanticSidebar() {
               {doneSteps.map((s) => (
                 <div
                   key={s.step}
-                  className="px-4 py-2.5 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface border-l-4 border-transparent"
+                  className="px-4 py-2.5 flex items-center gap-3 text-sm font-medium text-on-surface-variant rounded-full"
                 >
                   <Icon name={WIZARD_STEP_ICONS[s.step] ?? "circle"} size={18} />
                   {s.label}
@@ -218,10 +218,10 @@ export function SemanticSidebar() {
               const active = isActive(item.href);
               return (
                 <Link key={item.href} href={item.href}
-                  className={`px-4 py-2.5 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+                  className={`px-4 py-2.5 flex items-center gap-3 text-sm font-medium transition-colors ${
                     active
-                      ? "bg-surface-container-low text-primary border-l-4 border-primary"
-                      : "text-on-surface hover:bg-surface-container-low border-l-4 border-transparent"
+                      ? "bg-primary/10 text-primary rounded-full"
+                      : "text-on-surface-variant rounded-full hover:text-on-surface"
                   }`}>
                   <Icon name={item.icon} size={18} filled={active} />
                   {item.label}
@@ -237,8 +237,8 @@ export function SemanticSidebar() {
         {/* Bottom links */}
         <div className="border-t border-outline-variant/30 p-2 shrink-0">
           <Link href="/models/semantic/builder"
-            className={`text-on-surface px-4 py-2.5 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
-              isBuilderPage ? "bg-surface-container-low text-primary" : "hover:bg-surface-container-low"
+            className={`text-on-surface px-4 py-2.5 flex items-center gap-3 text-sm font-medium transition-colors ${
+              isBuilderPage ? "bg-primary/10 text-primary rounded-full" : "text-on-surface-variant rounded-full hover:text-on-surface"
             }`}>
             <Icon name="construction" size={18} />
             Builder

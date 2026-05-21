@@ -50,7 +50,7 @@ export function StepMapping() {
   return (
     <div className="flex h-full min-h-0 flex-1 overflow-hidden">
       {/* Left panel — entity list */}
-      <nav className="flex w-60 shrink-0 flex-col border-r border-outline-variant bg-surface">
+      <nav className="flex w-60 shrink-0 flex-col bg-surface-container-low">
         {/* Entity list */}
         <div className="flex flex-1 flex-col gap-0.5 overflow-auto p-2">
           {mappedEntities.length === 0 && (

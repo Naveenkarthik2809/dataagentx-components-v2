@@ -74,7 +74,7 @@ export default function OperationsDashboardPage() {
               key={sev}
               type="button"
               onClick={() => setSeverityFilter(sev)}
-              className={`px-4 py-2 border-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+              className={`px-4 py-2 border-2 font-label text-sm transition-colors ${
                 severityFilter === sev
                   ? "border-primary bg-surface-container-low text-primary"
                   : "border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:border-outline"
@@ -98,8 +98,8 @@ export default function OperationsDashboardPage() {
       </div>
 
       {/* Alerts list */}
-      <div className="bg-surface-container-lowest shadow-brutalist p-5">
-        <h2 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface mb-4">
+      <div className="bg-surface-container-lowest rounded-lg shadow-card p-5">
+        <h2 className="font-headline text-[length:var(--text-headline-md)] font-semibold text-on-surface mb-4">
           Alerts ({filtered.length})
         </h2>
         <div className="space-y-3">
@@ -114,7 +114,7 @@ export default function OperationsDashboardPage() {
                   <h3 className="font-body text-[length:var(--text-body-md)] text-on-surface font-medium truncate">
                     {alert.title}
                   </h3>
-                  <span className={`inline-block px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest ${statusColor(alert.status)}`}>
+                  <span className={`inline-block px-2 py-0.5 font-label text-sm ${statusColor(alert.status)}`}>
                     {alert.status}
                   </span>
                 </div>
@@ -122,10 +122,10 @@ export default function OperationsDashboardPage() {
                   {alert.message}
                 </p>
                 <div className="flex items-center gap-4 mt-2">
-                  <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+                  <span className="font-label text-sm text-on-surface-variant">
                     {alert.source}
                   </span>
-                  <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
+                  <span className="font-label text-sm text-on-surface-variant">
                     {new Date(alert.createdAt).toLocaleDateString()}
                   </span>
                 </div>

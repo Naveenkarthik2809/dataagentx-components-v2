@@ -86,7 +86,7 @@ export default function ModelRegistryPage() {
         accessorKey: "type",
         header: "Type",
         cell: ({ getValue }) => (
-          <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+          <span className="px-2 py-0.5 bg-surface-container-high font-label text-sm text-on-surface-variant">
             {getValue() as string}
           </span>
         ),
@@ -133,7 +133,7 @@ export default function ModelRegistryPage() {
           {filteredSorted.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-3 py-16 text-on-surface-variant">
               <Icon name="model_training" size={48} className="opacity-40" />
-              <span className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest">
+              <span className="font-label text-sm">
                 No models match the current criteria
               </span>
             </div>

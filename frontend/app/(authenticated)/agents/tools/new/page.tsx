@@ -12,7 +12,7 @@ export default function NewToolPage() {
     <div className="p-[var(--content-padding)]">
       <Link
         href="/agents/tools"
-        className="inline-flex items-center gap-2 mb-4 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-primary transition-colors"
+        className="inline-flex items-center gap-2 mb-4 font-label text-sm text-on-surface-variant hover:text-primary transition-colors"
       >
         <Icon name="arrow_back" size={18} />
         Back to Tools

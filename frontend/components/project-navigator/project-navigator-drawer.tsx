@@ -66,7 +66,7 @@ function CategoryFolder({
           />
           <Icon name={icon} size={15} className="text-on-surface-variant shrink-0" />
           <span className="flex-1 truncate">{label}</span>
-          <span className="inline-flex items-center justify-center min-w-[18px] h-4 px-1 rounded-full bg-surface-dim text-on-surface-variant text-[10px] font-medium">
+          <span className="inline-flex items-center justify-center min-w-[18px] h-4 px-1 rounded-full bg-surface-dim text-on-surface-variant text-xs font-medium">
             {filtered.length}
           </span>
         </button>
@@ -96,7 +96,7 @@ function CategoryFolder({
                 >
                   <span className="truncate flex-1">{item.name}</span>
                   {item.meta && (
-                    <span className="shrink-0 text-on-surface-variant text-[10px]">{item.meta}</span>
+                    <span className="shrink-0 text-on-surface-variant text-xs">{item.meta}</span>
                   )}
                 </Link>
               </li>
@@ -171,7 +171,7 @@ function WorkspaceSection({
         <span className="flex-1 truncate font-headline text-sm font-bold text-on-surface">
           {workspaceName}
         </span>
-        <span className={`font-label text-[length:var(--text-label-sm)] uppercase tracking-widest ${statusColor}`}>
+        <span className={`text-xs font-medium ${statusColor}`}>
           {workspaceStatus}
         </span>
       </button>
@@ -344,7 +344,7 @@ export function ProjectNavigatorDrawer() {
   return (
     <aside
       ref={drawerRef}
-      className="fixed top-[var(--topbar-height)] right-0 bottom-0 w-[var(--copilot-width)] z-20 flex flex-col bg-surface-container shadow-brutalist-left border-l border-outline-variant"
+      className="fixed top-[var(--topbar-height)] right-0 bottom-0 w-[var(--copilot-width)] z-20 flex flex-col bg-surface-container shadow-card border-l border-outline-variant"
     >
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant shrink-0">
@@ -378,7 +378,7 @@ export function ProjectNavigatorDrawer() {
         {workspaces.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-12 px-4 gap-2">
             <Icon name="folder_off" size={36} className="text-on-surface-variant/30" />
-            <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant text-center">
+            <p className="text-xs font-medium text-on-surface-variant text-center">
               No workspaces found
             </p>
           </div>

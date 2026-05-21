@@ -256,7 +256,7 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
               <h3 className="font-headline text-[length:var(--text-headline-md)] text-on-surface tracking-tight">
                 {t.name}
               </h3>
-              <span className="px-2 py-0.5 font-label text-[10px] font-bold uppercase tracking-wider bg-surface-container-high text-on-surface">
+              <span className="text-xs font-medium rounded-full px-3 py-1 bg-surface-container-high text-on-surface">
                 {t.type}
               </span>
             </div>
@@ -269,7 +269,7 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
 
       {/* Runtime selector — dynamic from backend */}
       <div className="mt-8">
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-3 block">
+        <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant mb-3 block">
           Runtime
         </span>
 
@@ -330,7 +330,7 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
                   >
                     {r.name}
                   </span>
-                  <span className="px-2 py-0.5 font-label text-[10px] font-bold uppercase tracking-wider bg-surface-container-high text-on-surface">
+                  <span className="text-xs font-medium rounded-full px-3 py-1 bg-surface-container-high text-on-surface">
                     {getRuntimeBadge(r.runtimeType)}
                   </span>
                   {isSelected && <Icon name="check_circle" size={16} className="text-primary" filled />}
@@ -355,7 +355,7 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
           type="button"
           onClick={handleCreate}
           disabled={!selectedRuntimeId || creating || creatingPipeline}
-          className="bg-primary text-on-primary font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest px-8 py-3 shadow-sm hover:shadow-md transition-shadow disabled:opacity-50 disabled:pointer-events-none"
+          className="bg-primary text-on-primary font-label font-medium text-[length:var(--text-label-sm)] rounded-full px-8 py-3 shadow-sm hover:shadow-md transition-shadow disabled:opacity-50 disabled:pointer-events-none"
         >
           {creating || creatingPipeline
             ? "Creating…"

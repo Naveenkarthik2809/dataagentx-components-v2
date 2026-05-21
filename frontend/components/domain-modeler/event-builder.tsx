@@ -86,11 +86,11 @@ export function EventBuilder({ event }: EventBuilderProps) {
             </h3>
             <div className="flex items-center gap-3">
               <button type="button" onClick={handleDiscard}
-                className="px-4 py-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface border-2 border-outline hover:border-primary transition-colors">
+                className="px-4 py-2 font-label text-[length:var(--text-label-sm)] text-primary font-medium hover:bg-surface-container-low rounded-lg transition-colors">
                 DISCARD
               </button>
               <button type="button" onClick={handleDirectSave}
-                className="px-4 py-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest bg-primary text-on-primary shadow-brutalist">
+                className="px-4 py-2 font-label text-[length:var(--text-label-sm)] font-medium bg-primary text-on-primary rounded-full shadow-card">
                 SAVE CHANGES
               </button>
             </div>
@@ -112,11 +112,11 @@ export function EventBuilder({ event }: EventBuilderProps) {
           {/* Bottom actions */}
           <div className="flex justify-end gap-3 mt-8 pt-6 border-t border-outline-variant">
             <button type="button" onClick={handleDiscard}
-              className="px-6 py-2.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest border-2 border-outline text-on-surface">
+              className="px-6 py-2.5 font-label text-[length:var(--text-label-sm)] text-primary font-medium hover:bg-surface-container-low rounded-lg transition-colors">
               CANCEL
             </button>
             <button type="button" onClick={() => formRef.current?.requestSubmit()}
-              className="px-6 py-2.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest bg-primary text-on-primary shadow-brutalist flex items-center gap-2">
+              className="px-6 py-2.5 font-label text-[length:var(--text-label-sm)] font-medium bg-primary text-on-primary rounded-full shadow-card flex items-center gap-2">
               NEXT: ACTION BUILDER
               <Icon name="arrow_forward" size={16} />
             </button>
@@ -130,13 +130,13 @@ export function EventBuilder({ event }: EventBuilderProps) {
           {/* Breadcrumb */}
           <div className="flex items-center gap-2 mb-2">
             <button type="button" onClick={() => setEventBuilderStep(1)}
-              className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-primary">
-              1 EVENT BUILDER
+              className="text-sm text-on-surface-variant hover:text-primary">
+              1 Event Builder
             </button>
             <Icon name="chevron_right" size={16} className="text-on-surface-variant" />
             <span className="flex items-center gap-1">
-              <span className="w-5 h-5 bg-primary text-on-primary flex items-center justify-center font-label text-[length:var(--text-label-sm)]">2</span>
-              <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface font-bold">ACTION BUILDER</span>
+              <span className="w-5 h-5 bg-primary text-on-primary flex items-center justify-center font-label text-[length:var(--text-label-sm)] rounded-full">2</span>
+              <span className="text-sm text-on-surface font-medium">Action Builder</span>
             </span>
           </div>
 
@@ -151,7 +151,7 @@ export function EventBuilder({ event }: EventBuilderProps) {
 
           <div className="mt-8 pt-6 border-t border-outline-variant">
             <button type="button" onClick={handleSave}
-              className="w-full py-3 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest bg-primary text-on-primary shadow-brutalist flex items-center justify-center gap-2">
+              className="w-full py-3 font-label text-[length:var(--text-label-sm)] font-medium bg-primary text-on-primary rounded-full shadow-card flex items-center justify-center gap-2">
               SAVE ACTION PLAN
               <Icon name="save" size={18} />
             </button>

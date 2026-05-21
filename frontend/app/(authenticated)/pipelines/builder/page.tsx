@@ -223,7 +223,7 @@ function PipelineWorkspacePage() {
                 <button
                   type="button"
                   onClick={() => useAgentChatStore.getState().toggleChat()}
-                  className="w-10 h-10 flex items-center justify-center bg-primary text-on-primary shadow-brutalist hover:opacity-90 transition-opacity"
+                  className="w-10 h-10 flex items-center justify-center bg-primary text-on-primary rounded-full shadow-card hover:shadow-lg transition-all"
                   title="Agent"
                   aria-label="Open D.Ai"
                 >
@@ -235,7 +235,7 @@ function PipelineWorkspacePage() {
               <button
                 type="button"
                 onClick={() => useWorkspaceStore.getState().toggleAddNodeSidebar()}
-                className="w-10 h-10 flex items-center justify-center border border-outline-variant bg-surface-container-lowest/90 shadow-brutalist hover:bg-surface-container-high transition-colors"
+                className="w-10 h-10 flex items-center justify-center border border-outline-variant bg-surface-container-lowest/90 rounded-lg shadow-card hover:bg-surface-container-high transition-colors"
                 aria-label="Add node"
                 title="Add node"
               >
@@ -413,7 +413,7 @@ function FloatingCanvasChatInput() {
           <button
             type="button"
             onClick={() => setPlanMode(!planMode)}
-            className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-label uppercase tracking-widest transition-colors ${
+            className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-label transition-colors ${
               planMode ? "bg-primary/10 text-primary" : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high"
             }`}
             aria-label="Toggle plan mode"

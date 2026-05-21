@@ -157,8 +157,8 @@ export function TopologyCanvas({ expanded, onToggleExpand }: TopologyCanvasProps
             if (!table) return null;
             const hasRel = relationships.some((r) => r.sourceEntity === node.name || r.targetEntity === node.name);
             return (
-              <div key={node.id} className={`absolute border bg-surface shadow-brutalist select-none ${hasRel ? "border-primary" : "border-outline-variant"}`} style={{ left: node.x, top: node.y, width: node.w }}>
-                <div className={`flex items-center gap-2 px-3 py-1.5 ${hasRel ? "bg-primary text-on-primary" : "bg-surface-container-high text-on-surface"}`}>
+              <div key={node.id} className={`absolute border border-outline-variant/30 bg-surface rounded-lg shadow-card select-none`} style={{ left: node.x, top: node.y, width: node.w }}>
+                <div className={`flex items-center gap-2 px-3 py-1.5 rounded-t-lg ${hasRel ? "bg-primary text-on-primary" : "bg-surface-container-high text-on-surface"}`}>
                   <Icon name="table_chart" size={14} />
                   <span className="truncate font-label text-[length:var(--text-label-sm)]">{table.name}</span>
                 </div>
@@ -186,7 +186,7 @@ export function TopologyCanvas({ expanded, onToggleExpand }: TopologyCanvasProps
       ) : (
         <div className="flex flex-col gap-2">
           {relationships.map((rel) => (
-            <div key={rel.id} className="flex items-center gap-3 border border-outline-variant bg-surface p-3">
+            <div key={rel.id} className="flex items-center gap-3 border border-outline-variant/30 bg-surface p-3 rounded-lg">
               <Icon name="table_chart" size={16} className="text-primary" />
               <span className="font-label text-on-surface">{rel.sourceEntity}</span>
               <div className="flex items-center gap-1">
@@ -208,22 +208,22 @@ export function TopologyCanvas({ expanded, onToggleExpand }: TopologyCanvasProps
   );
 
   return (
-    <div className="flex flex-col border border-outline-variant bg-surface-container-lowest" style={{ height: canvasHeight }}>
+    <div className="flex flex-col bg-surface-container-lowest rounded-lg" style={{ height: canvasHeight }}>
       {/* Toolbar */}
-      <div className="flex items-center justify-between border-b border-outline-variant px-4 py-2">
-        <h2 className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface">
+      <div className="flex items-center justify-between px-4 py-2 bg-surface-container-low">
+        <h2 className="text-sm font-medium text-on-surface">
           Entity Relationship Topology
         </h2>
         <div className="flex items-center gap-1">
           <span className="mr-2 text-[length:var(--text-label-sm)] text-on-surface-variant">{Math.round(scale * 100)}%</span>
-          <button type="button" onClick={zoomIn} className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low" aria-label="Zoom in">
+          <button type="button" onClick={zoomIn} className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low rounded-lg" aria-label="Zoom in">
             <Icon name="zoom_in" size={18} />
           </button>
-          <button type="button" onClick={zoomOut} className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low" aria-label="Zoom out">
+          <button type="button" onClick={zoomOut} className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low rounded-lg" aria-label="Zoom out">
             <Icon name="zoom_out" size={18} />
           </button>
           {onToggleExpand && (
-            <button type="button" onClick={onToggleExpand} className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low" aria-label={expanded ? "Collapse" : "Expand"}>
+            <button type="button" onClick={onToggleExpand} className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low rounded-lg" aria-label={expanded ? "Collapse" : "Expand"}>
               <Icon name={expanded ? "close_fullscreen" : "open_in_full"} size={18} />
             </button>
           )}
@@ -231,7 +231,7 @@ export function TopologyCanvas({ expanded, onToggleExpand }: TopologyCanvasProps
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-1 border-b border-outline-variant px-4 py-2">
+      <div className="flex gap-1 px-4 py-2">
         {([
           { key: "hubs" as const, label: "Core Hubs" },
           { key: "links" as const, label: "Links" },
@@ -240,8 +240,8 @@ export function TopologyCanvas({ expanded, onToggleExpand }: TopologyCanvasProps
             key={t.key}
             type="button"
             onClick={() => setTab(t.key)}
-            className={`px-4 py-1.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
-              tab === t.key ? "bg-primary text-on-primary" : "bg-surface-container-low text-on-surface-variant"
+            className={`px-3 py-1 text-sm transition-colors rounded-full ${
+              tab === t.key ? "bg-primary/10 text-primary font-medium" : "text-on-surface-variant"
             }`}
           >
             {t.label}

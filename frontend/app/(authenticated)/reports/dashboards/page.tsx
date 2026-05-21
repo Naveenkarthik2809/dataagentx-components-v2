@@ -44,7 +44,7 @@ export default function DashboardsPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <h2 className="border-l-4 border-primary pl-3 py-2 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface mb-4">
+      <h2 className="font-headline text-[length:var(--text-headline-md)] font-semibold text-on-surface mb-4">
         All Dashboards
       </h2>
 
@@ -56,7 +56,7 @@ export default function DashboardsPage() {
                 {d.name}
               </h3>
               {d.isPublic && (
-                <span className="px-2 py-0.5 bg-tertiary text-on-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest">
+                <span className="px-2 py-0.5 bg-[#34c759]/10 text-[#34c759] font-label text-sm">
                   Public
                 </span>
               )}
@@ -65,15 +65,15 @@ export default function DashboardsPage() {
               {d.description}
             </p>
             <div className="flex items-center gap-3 mt-auto">
-              <span className="flex items-center gap-1 font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
+              <span className="flex items-center gap-1 font-label text-sm text-on-surface-variant">
                 <Icon name="widgets" size={14} />
                 {d.widgetCount} widgets
               </span>
-              <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
+              <span className="font-label text-sm text-on-surface-variant">
                 {d.owner.split("@")[0]}
               </span>
             </div>
-            <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
+            <span className="font-label text-sm text-on-surface-variant">
               Viewed {new Date(d.lastViewedAt).toLocaleDateString()}
             </span>
           </div>

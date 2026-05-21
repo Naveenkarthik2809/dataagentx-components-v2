@@ -28,7 +28,7 @@ export function ConditionRow({ condition, onChange, onRemove, prefix }: Conditio
   return (
     <div className="flex items-center gap-3">
       {prefix && (
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase text-on-surface-variant w-6 shrink-0 text-center">
+        <span className="text-xs text-on-surface-variant w-6 shrink-0 text-center">
           {prefix}
         </span>
       )}

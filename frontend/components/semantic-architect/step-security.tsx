@@ -60,7 +60,7 @@ export function StepSecurity() {
   return (
     <div className="flex h-full min-h-0 flex-1 overflow-hidden">
       {/* Left panel — RLS rule list */}
-      <nav className="flex w-60 shrink-0 flex-col border-r border-outline-variant bg-surface">
+      <nav className="flex w-60 shrink-0 flex-col bg-surface-container-low">
         {/* Add button */}
         <div className="border-b border-outline-variant p-3">
           <button
@@ -131,16 +131,16 @@ export function StepSecurity() {
         {selectedRule ? (
           <>
             {/* Editor tabs */}
-            <div className="flex shrink-0 gap-1 border-b border-outline-variant px-4 py-2">
+            <div className="flex shrink-0 gap-1 px-4 py-2">
               {EDITOR_TABS.map((tab) => (
                 <button
                   key={tab.key}
                   type="button"
                   onClick={() => setActiveTab(tab.key)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 font-label text-[length:var(--text-label-sm)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 text-sm rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
                     activeTab === tab.key
-                      ? "bg-primary text-on-primary"
-                      : "bg-surface-container-low text-on-surface-variant hover:text-on-surface"
+                      ? "bg-primary/10 text-primary font-medium"
+                      : "text-on-surface-variant hover:text-on-surface"
                   }`}
                 >
                   <Icon name={tab.icon} size={14} />

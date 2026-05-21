@@ -27,14 +27,14 @@ export function ProjectSemanticModelsTab() {
               data: { version: model.version, status: model.status },
             })
           }
-          className="bg-surface-container-lowest shadow-brutalist p-5 flex flex-col gap-3 text-left hover:ring-2 hover:ring-primary/30 transition-all"
+          className="bg-surface-container-lowest rounded-lg shadow-card p-5 flex flex-col gap-3 text-left hover:shadow-lg transition-all"
         >
           <div className="flex items-center justify-between">
             <StatusBadge
               status={statusMap[model.status] ?? "pending"}
               label={model.status}
             />
-            <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+            <span className="text-xs font-medium rounded-full px-3 py-1 bg-surface-container-low text-on-surface-variant">
               {model.version}
             </span>
           </div>

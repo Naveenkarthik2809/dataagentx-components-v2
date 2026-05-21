@@ -23,16 +23,16 @@ export function PipelineTabBar() {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
 
   return (
-    <div className="h-9 flex items-center justify-start gap-2 border-b border-outline-variant bg-surface-container-low px-2">
+    <div className="h-9 flex items-center justify-start gap-2 border-b border-outline-variant/50 bg-surface-container-low px-2">
       {/* ── View Switch ────────────────────────────────────────────────── */}
       <div className="flex items-center shrink-0">
-        <div className="flex border border-outline-variant">
+        <div className="flex rounded-lg border border-outline-variant/50 overflow-hidden">
           {(["canvas", "file-tree"] as ViewMode[]).map((mode) => (
             <button
               key={mode}
               type="button"
               onClick={() => setViewMode(mode)}
-              className={`flex items-center gap-1 px-2 py-0.5 font-label text-[10px] uppercase tracking-widest transition-colors ${
+              className={`flex items-center gap-1 px-2 py-0.5 font-label text-sm font-medium transition-colors ${
                 viewMode === mode
                   ? "bg-primary text-on-primary"
                   : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high"
@@ -54,7 +54,7 @@ export function PipelineTabBar() {
             key={tab.id}
             role="tab"
             aria-selected={tab.isActive}
-            className={`group flex items-center gap-1.5 px-3 py-1 font-label text-[11px] tracking-wide cursor-pointer transition-colors select-none max-w-[160px] ${
+            className={`group flex items-center gap-1.5 px-3 py-1 font-medium text-sm cursor-pointer transition-colors select-none max-w-[160px] ${
               tab.isActive
                 ? "bg-surface-container-lowest text-on-surface border-b-2 border-primary"
                 : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high"

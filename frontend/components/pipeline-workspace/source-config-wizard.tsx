@@ -479,7 +479,7 @@ export function SourceConfigWizard({
   return (
     <div className="flex flex-col h-full">
       {/* Step Indicator — numbers only with hover tooltips + close icon */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant bg-surface-container-lowest">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant/50 bg-surface-container-lowest">
         <div className="flex items-center gap-1">
           {STAGES.map((s, idx) => {
             const isActive = s.id === stage;
@@ -495,11 +495,11 @@ export function SourceConfigWizard({
                   disabled={!isCompleted && !isActive}
                   onMouseEnter={() => setHoveredStage(s.id)}
                   onMouseLeave={() => setHoveredStage(null)}
-                  className={`w-6 h-6 flex items-center justify-center text-xs font-headline font-bold transition-colors ${
+                  className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs font-medium transition-colors ${
                     isActive
                       ? "bg-primary text-on-primary"
                       : isCompleted
-                        ? "bg-tertiary text-on-primary cursor-pointer"
+                        ? "bg-[#34c759]/10 text-[#34c759] cursor-pointer"
                         : "bg-surface-container-high text-on-surface-variant opacity-50"
                   }`}
                   aria-label={s.label}
@@ -539,12 +539,12 @@ export function SourceConfigWizard({
       </div>
 
       {/* Navigation Footer */}
-      <div className="flex items-center justify-between px-4 py-3 border-t border-outline-variant bg-surface-container-lowest">
+      <div className="flex items-center justify-between px-4 py-3 border-t border-outline-variant/50 bg-surface-container-lowest">
         <button
           type="button"
           onClick={() => setStage((prev) => (prev > 1 ? ((prev - 1) as 1 | 2 | 3 | 4) : prev))}
           disabled={stage === 1}
-          className="px-3 py-1.5 text-xs font-label text-on-surface-variant border border-outline-variant hover:bg-surface-container-high disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+          className="px-3 py-1.5 text-xs font-label text-on-surface-variant rounded-lg border border-outline-variant/50 hover:bg-surface-container-high disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
         >
           Back
         </button>
@@ -584,9 +584,9 @@ export function SourceConfigWizard({
     return (
       <div className="space-y-4">
         {/* Select Existing Connection */}
-        <div className="border border-outline-variant">
+        <div className="border border-outline-variant/50">
           <button type="button" onClick={() => setShowExistingConnections((v) => !v)} className="flex items-center justify-between w-full px-3 py-2 hover:bg-surface-container-high transition-colors">
-            <span className="text-xs font-label uppercase tracking-widest text-on-surface-variant">Select Existing Connection</span>
+            <span className="font-medium text-sm text-on-surface-variant">Select Existing Connection</span>
             <div className="flex items-center gap-2">
               {dataSourcesLoading && (
                 <Icon name="sync" size={14} className="text-on-surface-variant animate-spin" />
@@ -595,7 +595,7 @@ export function SourceConfigWizard({
             </div>
           </button>
           {showExistingConnections && (
-            <div className="border-t border-outline-variant">
+            <div className="border-t border-outline-variant/50">
               {dataSourcesLoading && matchingDataSources.length === 0 ? (
                 <div className="flex items-center gap-2 px-3 py-2 justify-center">
                   <Icon name="sync" size={14} className="text-on-surface-variant animate-spin" />
@@ -626,7 +626,7 @@ export function SourceConfigWizard({
 
         {authMethods.length > 1 && (
           <div>
-            <label className="block text-xs font-label uppercase tracking-widest text-on-surface-variant mb-1">Auth Method</label>
+            <label className="block font-medium text-sm text-on-surface-variant mb-1">Auth Method</label>
             <select value={selectedMethodId} onChange={(e) => { setSelectedMethodId(e.target.value); setAuthConfig({}); }} className="w-full bg-surface-container-low border-b-2 border-outline px-3 py-2 text-sm text-on-surface focus:border-primary focus:outline-none">
               {authMethods.map((m) => (<option key={m.id} value={m.id}>{m.name}</option>))}
             </select>
@@ -639,18 +639,18 @@ export function SourceConfigWizard({
         )}
 
         <div className="pt-2 space-y-2">
-          <button type="button" onClick={handleTestConnection} disabled={testLoading || Object.keys(authConfig).length === 0} className="flex items-center gap-2 px-3 py-1.5 text-xs font-label border border-outline-variant text-on-surface hover:bg-surface-container-high disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+          <button type="button" onClick={handleTestConnection} disabled={testLoading || Object.keys(authConfig).length === 0} className="flex items-center gap-2 px-3 py-1.5 text-xs font-label border border-outline-variant/50 text-on-surface hover:bg-surface-container-high disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
             {testLoading ? <Icon name="sync" size={14} className="animate-spin" /> : <Icon name="cable" size={14} />}
             <span>Test Connection</span>
           </button>
           {testResult && (
-            <div className={`flex items-center gap-2 px-3 py-2 text-xs ${testResult.success ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800"}`}>
+            <div className={`flex items-center gap-2 px-3 py-2 text-xs ${testResult.success ? "bg-[#34c759]/10 text-[#34c759]" : "bg-error/10 text-error"}`}>
               <Icon name={testResult.success ? "check_circle" : "error"} size={14} />
               <span>{testResult.success ? `Connected (${testResult.latency_ms}ms)` : testResult.message}</span>
             </div>
           )}
           {testError && (
-            <div className="flex items-center gap-2 px-3 py-2 text-xs bg-red-50 text-red-800">
+            <div className="flex items-center gap-2 px-3 py-2 text-xs bg-error/10 text-error">
               <Icon name="error" size={14} />
               <span>{testError}</span>
             </div>
@@ -676,7 +676,7 @@ export function SourceConfigWizard({
           <Icon name="error" size={24} className="text-error" />
           <p className="text-sm text-error">Failed to discover schemas</p>
           <p className="text-xs text-on-surface-variant">{fullMetadataError}</p>
-          <button type="button" onClick={handleFetchMetadata} className="mt-2 px-3 py-1 text-xs font-label border border-outline-variant text-on-surface hover:bg-surface-container-high transition-colors">Retry</button>
+          <button type="button" onClick={handleFetchMetadata} className="mt-2 px-3 py-1 text-xs font-label border border-outline-variant/50 text-on-surface hover:bg-surface-container-high transition-colors">Retry</button>
         </div>
       );
     }
@@ -692,10 +692,10 @@ export function SourceConfigWizard({
     return (
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-label uppercase tracking-widest text-on-surface-variant">Schema Browser</span>
+          <span className="font-medium text-sm text-on-surface-variant">Schema Browser</span>
           <span className="text-xs text-primary font-label">{selectedTables.length} table{selectedTables.length !== 1 ? "s" : ""} selected</span>
         </div>
-        <div className="border border-outline-variant max-h-[400px] overflow-y-auto">
+        <div className="border border-outline-variant/50 max-h-[400px] overflow-y-auto">
           {schemaData.map((schema) => (
             <div key={schema.name}>
               <button type="button" onClick={() => handleToggleSchema(schema.name)} className="flex items-center gap-2 w-full px-3 py-2 hover:bg-surface-container-high transition-colors">
@@ -732,8 +732,8 @@ export function SourceConfigWizard({
       <div className="space-y-4">
         {/* Source Tables (read-only summary) */}
         <div className="space-y-1">
-          <label className="block text-xs font-label uppercase tracking-widest text-on-surface-variant">Source Tables</label>
-          <div className="border border-outline-variant max-h-32 overflow-y-auto">
+          <label className="block font-medium text-sm text-on-surface-variant">Source Tables</label>
+          <div className="border border-outline-variant/50 max-h-32 overflow-y-auto">
             {sourceColumnsFlat.length === 0 ? (
               <div className="px-3 py-3 text-center text-xs text-on-surface-variant">No source columns found.</div>
             ) : (
@@ -759,7 +759,7 @@ export function SourceConfigWizard({
 
         {/* Target Database */}
         <div className="space-y-1">
-          <label className="block text-xs font-label uppercase tracking-widest text-on-surface-variant">Target Database</label>
+          <label className="block font-medium text-sm text-on-surface-variant">Target Database</label>
           <select
             value={targetDatabase}
             onChange={(e) => { setTargetDatabase(e.target.value); setTargetSchema(""); setTargetTable(""); setTargetTableName(""); setTargetColumns([]); setTableSaved(false); onFieldChange("targetDatabase", e.target.value); }}
@@ -772,7 +772,7 @@ export function SourceConfigWizard({
 
         {/* Target Schema */}
         <div className="space-y-1">
-          <label className="block text-xs font-label uppercase tracking-widest text-on-surface-variant">Target Schema</label>
+          <label className="block font-medium text-sm text-on-surface-variant">Target Schema</label>
           <select
             value={targetSchema}
             onChange={(e) => { setTargetSchema(e.target.value); setTargetTable(""); setTargetTableName(""); setTargetColumns([]); setTableSaved(false); onFieldChange("targetSchema", e.target.value); }}
@@ -785,7 +785,7 @@ export function SourceConfigWizard({
 
         {/* Table Mode Toggle */}
         <div className="space-y-1">
-          <label className="block text-xs font-label uppercase tracking-widest text-on-surface-variant">Target Table</label>
+          <label className="block font-medium text-sm text-on-surface-variant">Target Table</label>
           <div className="flex rounded border border-gray-300 overflow-hidden">
             <button
               type="button"
@@ -828,8 +828,8 @@ export function SourceConfigWizard({
               disabled={sourceColumnsFlat.length === 0}
               className={`w-full flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium rounded border transition-colors ${
                 sourceColumnsFlat.length === 0
-                  ? "border-gray-200 text-gray-400 bg-gray-50 cursor-not-allowed"
-                  : "border-green-300 text-green-700 bg-green-50 hover:bg-green-100"
+                  ? "border-outline-variant/50 text-on-surface-variant bg-surface-container-low cursor-not-allowed"
+                  : "border-[#34c759]/30 text-[#34c759] bg-[#34c759]/10 hover:bg-[#34c759]/20"
               }`}
             >
               <Icon name="download" size={16} />
@@ -887,8 +887,8 @@ export function SourceConfigWizard({
         {/* Target Columns Preview */}
         {targetColumns.length > 0 && (
           <div className="space-y-1">
-            <label className="block text-xs font-label uppercase tracking-widest text-on-surface-variant">Target Columns</label>
-            <div className="border border-outline-variant max-h-40 overflow-y-auto">
+            <label className="block font-medium text-sm text-on-surface-variant">Target Columns</label>
+            <div className="border border-outline-variant/50 max-h-40 overflow-y-auto">
               {targetColumns.map((col, idx) => (
                 <div key={`${col.name}-${idx}`} className="flex items-center justify-between px-3 py-1.5 border-b border-outline-variant/50 last:border-b-0">
                   <span className="text-xs text-on-surface font-mono">{col.name}</span>
@@ -915,7 +915,7 @@ export function SourceConfigWizard({
         </button>
 
         {/* Mapping Summary */}
-        <div className="flex items-center justify-between px-3 py-2 bg-surface-container-high/50 border border-outline-variant rounded">
+        <div className="flex items-center justify-between px-3 py-2 bg-surface-container-high/50 border border-outline-variant/50 rounded">
           <span className="text-xs font-medium text-on-surface-variant">Mapping Summary</span>
           <span className="text-xs text-on-surface">{mappedCount} column{mappedCount !== 1 ? "s" : ""} mapped</span>
         </div>
@@ -937,8 +937,8 @@ export function SourceConfigWizard({
     return (
       <div className="space-y-4">
         <div className="space-y-2">
-          <h3 className="text-xs font-label uppercase tracking-widest text-on-surface-variant">Configuration Summary</h3>
-          <div className="border border-outline-variant divide-y divide-outline-variant">
+          <h3 className="font-medium text-sm text-on-surface-variant">Configuration Summary</h3>
+          <div className="border border-outline-variant/50 divide-y divide-outline-variant">
             <div className="flex items-center justify-between px-3 py-2">
               <span className="text-xs text-on-surface-variant">Connector</span>
               <span className="text-sm text-on-surface">{matchedConnector?.name ?? connectorId}</span>
@@ -966,8 +966,8 @@ export function SourceConfigWizard({
 
         {selectedTableDetails.length > 0 && (
           <div className="space-y-2">
-            <h3 className="text-xs font-label uppercase tracking-widest text-on-surface-variant">Selected Source Tables</h3>
-            <div className="border border-outline-variant max-h-[300px] overflow-y-auto divide-y divide-outline-variant">
+            <h3 className="font-medium text-sm text-on-surface-variant">Selected Source Tables</h3>
+            <div className="border border-outline-variant/50 max-h-[300px] overflow-y-auto divide-y divide-outline-variant">
               {selectedTableDetails.map((table) => (
                 <div key={table.id} className="px-3 py-2">
                   <div className="flex items-center gap-2 mb-1">

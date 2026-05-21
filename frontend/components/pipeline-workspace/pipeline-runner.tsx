@@ -206,7 +206,7 @@ export function PipelineRunner() {
   return (
     <div
       ref={containerRef}
-      className={`border-t border-outline-variant bg-surface-container-lowest flex flex-col shrink-0 overflow-hidden ${isDragging ? "" : "transition-all duration-200"}`}
+      className={`border-t border-outline-variant/50 bg-surface-container-lowest flex flex-col shrink-0 overflow-hidden ${isDragging ? "" : "transition-all duration-200"}`}
       style={{ height: runnerCollapsed ? 48 : runnerHeight }}
     >
       {/* ── Drag handle (top edge) ─────────────────────────────────────── */}
@@ -228,7 +228,7 @@ export function PipelineRunner() {
         </div>
       )}
       {/* ── Header ─────────────────────────────────────────────────────── */}
-      <div className="flex items-center justify-between px-4 py-2 border-b border-outline-variant bg-surface-container-low shrink-0">
+      <div className="flex items-center justify-between px-4 py-2 border-b border-outline-variant/50 bg-surface-container-low shrink-0">
         <div className="flex items-center gap-3">
           <Icon
             name={isComplete ? "check_circle" : isFailed ? "error" : "play_circle"}
@@ -240,7 +240,7 @@ export function PipelineRunner() {
             <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">Pipeline Runner</span>
             <div className="flex items-center gap-2 mt-0.5">
               <span className={`w-2 h-2 ${statusDot}`} style={{ borderRadius: "50%" }} />
-              <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
+              <span className="font-medium text-sm text-on-surface-variant">
                 {statusLabel}
               </span>
               <span className="text-on-surface-variant">·</span>
@@ -254,7 +254,7 @@ export function PipelineRunner() {
               {executionError && (
                 <>
                   <span className="text-on-surface-variant">·</span>
-                  <span className="font-label text-[length:var(--text-label-sm)] text-error">
+                  <span className="font-medium text-sm text-error">
                     {executionError}
                   </span>
                 </>
@@ -265,16 +265,16 @@ export function PipelineRunner() {
 
         <div className="flex items-center gap-2">
           {/* Mode indicator */}
-          <span className={`font-label text-[length:var(--text-label-sm)] uppercase tracking-widest px-2 py-0.5 border ${
+          <span className={`font-medium text-sm px-2 py-0.5 border ${
             runnerMode === "run"
               ? "text-primary border-primary bg-primary/5"
-              : "text-on-surface-variant border-outline-variant bg-surface-container-high"
+              : "text-on-surface-variant border-outline-variant/50 bg-surface-container-high"
           }`}>
             {runnerMode === "dry-run" ? "Dry Run" : "Full Run"}
           </span>
 
           {/* Toolbar buttons */}
-          <div className="flex items-center border border-outline-variant">
+          <div className="flex items-center border border-outline-variant/50">
             {/* Stop / Cancel */}
             <button
               type="button"
@@ -330,9 +330,9 @@ export function PipelineRunner() {
       {!runnerCollapsed && (
         <div className="flex-1 flex overflow-hidden">
           {/* ── Left: Task Status sidebar ──────────────────────────────── */}
-          <div className="w-56 border-r border-outline-variant bg-surface-container-low flex flex-col shrink-0 overflow-y-auto">
-            <div className="px-3 py-2 border-b border-outline-variant">
-              <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+          <div className="w-56 border-r border-outline-variant/50 bg-surface-container-low flex flex-col shrink-0 overflow-y-auto">
+            <div className="px-3 py-2 border-b border-outline-variant/50">
+              <span className="font-medium text-sm text-on-surface-variant">
                 Task Status
               </span>
             </div>
@@ -360,7 +360,7 @@ export function PipelineRunner() {
                       />
                       <div className="min-w-0">
                         <span className="font-headline text-sm text-on-surface block truncate">{task.name}</span>
-                        <span className={`font-label text-[length:var(--text-label-sm)] ${cfg.color}`}>
+                        <span className={`font-medium text-sm ${cfg.color}`}>
                           {cfg.label}
                         </span>
                       </div>
@@ -379,7 +379,7 @@ export function PipelineRunner() {
           {/* ── Right: Logs / Metrics panel ────────────────────────────── */}
           <div className="flex-1 flex flex-col overflow-hidden">
             {/* Tab bar */}
-            <div className="flex items-center justify-between px-4 py-1.5 border-b border-outline-variant shrink-0">
+            <div className="flex items-center justify-between px-4 py-1.5 border-b border-outline-variant/50 shrink-0">
               <div className="flex items-center gap-1">
                 {(["logs", "metrics", "data-preview"] as RunnerTab[]).map((tab) => {
                   const tabLabel = tab === "logs"
@@ -393,7 +393,7 @@ export function PipelineRunner() {
                       key={tab}
                       type="button"
                       onClick={() => setActiveTab(tab)}
-                      className={`flex items-center gap-1 px-3 py-1 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+                      className={`flex items-center gap-1 px-3 py-1 font-medium text-sm transition-colors ${
                         activeTab === tab
                           ? "text-primary border-b-2 border-primary"
                           : "text-on-surface-variant hover:text-on-surface"
@@ -417,7 +417,7 @@ export function PipelineRunner() {
                       onChange={(e) => setLogFilter(e.target.value)}
                       placeholder="Filter logs..."
                       aria-label="Filter log lines by message or tag"
-                      className="pl-6 pr-2 py-0.5 w-36 bg-surface-container-low border border-outline-variant text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+                      className="pl-6 pr-2 py-0.5 w-36 bg-surface-container-low border border-outline-variant/50 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
                     />
                   </div>
                   {/* Copy logs */}
@@ -470,29 +470,29 @@ export function PipelineRunner() {
                     <>
                       {/* Summary row */}
                       <div className="grid grid-cols-3 gap-3">
-                        <div className="border border-outline-variant p-3">
-                          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Rows Extracted</span>
+                        <div className="border border-outline-variant/50 p-3">
+                          <span className="font-medium text-sm text-on-surface-variant block mb-1">Rows Extracted</span>
                           <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">{(metricsData.rowsExtracted ?? 0).toLocaleString()}</span>
                         </div>
-                        <div className="border border-outline-variant p-3">
-                          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Rows Transformed</span>
+                        <div className="border border-outline-variant/50 p-3">
+                          <span className="font-medium text-sm text-on-surface-variant block mb-1">Rows Transformed</span>
                           <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">{(metricsData.rowsTransformed ?? 0).toLocaleString()}</span>
                         </div>
-                        <div className="border border-outline-variant p-3">
-                          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Rows Loaded</span>
+                        <div className="border border-outline-variant/50 p-3">
+                          <span className="font-medium text-sm text-on-surface-variant block mb-1">Rows Loaded</span>
                           <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">{(metricsData.rowsLoaded ?? 0).toLocaleString()}</span>
                         </div>
                       </div>
 
                       {/* Per-step duration breakdown */}
                       <div>
-                        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-2">Per-Step Duration Breakdown</span>
-                        <div className="border border-outline-variant">
+                        <span className="font-medium text-sm text-on-surface-variant block mb-2">Per-Step Duration Breakdown</span>
+                        <div className="border border-outline-variant/50">
                           {/* Header */}
-                          <div className="grid grid-cols-[1fr_120px_120px] gap-2 px-3 py-2 bg-surface-container-high border-b border-outline-variant">
-                            <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Step</span>
-                            <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant text-right">Duration</span>
-                            <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant text-right">% of Total</span>
+                          <div className="grid grid-cols-[1fr_120px_120px] gap-2 px-3 py-2 bg-surface-container-high border-b border-outline-variant/50">
+                            <span className="font-medium text-sm text-on-surface-variant">Step</span>
+                            <span className="font-medium text-sm text-on-surface-variant text-right">Duration</span>
+                            <span className="font-medium text-sm text-on-surface-variant text-right">% of Total</span>
                           </div>
                           {/* Rows */}
                           {(metricsData.stepDurations ?? []).map((step, idx) => {
@@ -511,8 +511,8 @@ export function PipelineRunner() {
                       </div>
 
                       {/* Total time */}
-                      <div className="flex items-center justify-between px-3 py-2 border border-outline-variant bg-surface-container-low">
-                        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Total Elapsed</span>
+                      <div className="flex items-center justify-between px-3 py-2 border border-outline-variant/50 bg-surface-container-low">
+                        <span className="font-medium text-sm text-on-surface-variant">Total Elapsed</span>
                         <span className="font-mono text-sm text-on-surface">{formatElapsed(elapsed)}</span>
                       </div>
                     </>
@@ -520,7 +520,7 @@ export function PipelineRunner() {
                     <div className="flex items-center justify-center h-32 text-on-surface-variant">
                       <div className="text-center">
                         <Icon name="monitoring" size={32} className="mx-auto mb-2 text-on-surface-variant/50" />
-                        <span className="font-label text-[length:var(--text-label-sm)]">
+                        <span className="font-medium text-sm">
                           {isRunning ? "Metrics will appear once execution completes..." : "No metrics available"}
                         </span>
                       </div>
@@ -532,14 +532,14 @@ export function PipelineRunner() {
               {activeTab === "data-preview" && (
                 <div className="p-4">
                   {executionDataPreview ? (
-                    <div className="border border-outline-variant overflow-hidden">
+                    <div className="border border-outline-variant/50 overflow-hidden">
                       <div className="overflow-x-auto">
                         <table className="w-full text-sm">
                           <thead>
-                            <tr className="bg-surface-container-high border-b border-outline-variant">
-                              <th className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant w-10">#</th>
+                            <tr className="bg-surface-container-high border-b border-outline-variant/50">
+                              <th className="px-3 py-2 text-left font-medium text-sm text-on-surface-variant w-10">#</th>
                               {executionDataPreview.columns.map((col) => (
-                                <th key={col} className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+                                <th key={col} className="px-3 py-2 text-left font-medium text-sm text-on-surface-variant">
                                   {col}
                                 </th>
                               ))}
@@ -564,8 +564,8 @@ export function PipelineRunner() {
                         </table>
                       </div>
                       {/* Pagination footer */}
-                      <div className="px-3 py-2 bg-surface-container-low border-t border-outline-variant flex items-center justify-between">
-                        <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
+                      <div className="px-3 py-2 bg-surface-container-low border-t border-outline-variant/50 flex items-center justify-between">
+                        <span className="font-medium text-sm text-on-surface-variant">
                           Showing {(executionDataPreview.offset ?? 0) + 1}–{(executionDataPreview.offset ?? 0) + executionDataPreview.rows.length} of {executionDataPreview.totalCount ?? executionDataPreview.rows.length} rows
                           {" · "}{executionDataPreview.columns.length} columns
                         </span>
@@ -612,7 +612,7 @@ export function PipelineRunner() {
                     <div className="flex items-center justify-center h-32 text-on-surface-variant">
                       <div className="text-center">
                         <Icon name="table_view" size={32} className="mx-auto mb-2 text-on-surface-variant/50" />
-                        <span className="font-label text-[length:var(--text-label-sm)]">
+                        <span className="font-medium text-sm">
                           {isRunning ? "Data preview will appear after execution..." : "No data preview available yet."}
                         </span>
                       </div>

@@ -20,7 +20,7 @@ export function FeaturedModelCard({ model }: FeaturedModelCardProps) {
   const draftSavedAt = useSemanticArchitectStore((s) => s.draftSavedAt);
 
   return (
-    <div className="bg-surface-container-lowest shadow-brutalist border-l-4 border-primary flex flex-col lg:flex-row gap-6 p-6">
+    <div className="bg-surface-container-lowest rounded-lg shadow-card flex flex-col lg:flex-row gap-6 p-6">
       {/* Left: Model Info */}
       <div className="flex-1 flex flex-col gap-4">
         <div className="flex items-center gap-3 flex-wrap">
@@ -30,7 +30,7 @@ export function FeaturedModelCard({ model }: FeaturedModelCardProps) {
           <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
             {model.version}
           </span>
-          <span className={`font-label text-[length:var(--text-label-sm)] uppercase tracking-widest ${statusColor}`}>
+          <span className={`text-xs font-medium ${statusColor}`}>
             {model.status.toUpperCase()}
           </span>
         </div>
@@ -57,13 +57,13 @@ export function FeaturedModelCard({ model }: FeaturedModelCardProps) {
         <div className="flex items-center gap-3 mt-2">
           <Link
             href="/models/semantic/builder"
-            className="px-4 py-2 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist hover:opacity-90 transition-opacity"
+            className="px-4 py-2 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] font-medium rounded-full shadow-card hover:shadow-lg transition-all"
           >
             EDIT
           </Link>
           <Link
             href="/models/semantic/builder"
-            className="px-4 py-2 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist hover:opacity-90 transition-opacity"
+            className="px-4 py-2 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] font-medium rounded-full shadow-card hover:shadow-lg transition-all"
           >
             DEPLOY
           </Link>

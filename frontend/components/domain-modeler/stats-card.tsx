@@ -12,9 +12,9 @@ interface StatsCardProps {
 
 export function StatsCard({ label, value, delta, deltaColor, icon }: StatsCardProps) {
   return (
-    <div className="bg-surface-container-lowest shadow-brutalist p-6 flex flex-col gap-2">
+    <div className="bg-surface-container-lowest rounded-lg shadow-card p-6 flex flex-col gap-2">
       <div className="flex items-center justify-between">
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+        <span className="text-xs font-medium text-on-surface-variant">
           {label}
         </span>
         {icon && <Icon name={icon} size={20} className="text-on-surface-variant/40" />}

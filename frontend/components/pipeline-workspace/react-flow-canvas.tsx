@@ -230,7 +230,7 @@ export function ReactFlowCanvas() {
         proOptions={{ hideAttribution: true }}
       >
         <Controls
-          className="!bg-surface-container-lowest/90 !border !border-outline-variant !shadow-brutalist"
+          className="!bg-surface-container-lowest/90 !border !border-outline-variant/50 !shadow-card"
           showInteractive={false}
         />
         <Background

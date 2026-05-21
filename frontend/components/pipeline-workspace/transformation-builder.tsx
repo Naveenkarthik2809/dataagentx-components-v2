@@ -43,7 +43,7 @@ export function TransformationBuilder({ node }: TransformationBuilderProps) {
     <div className="space-y-4">
       {/* Transform type selector */}
       <div>
-        <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1.5">
+        <label className="font-medium text-sm text-on-surface-variant block mb-1.5">
           Transform Type
         </label>
         <div className="grid grid-cols-2 gap-1">
@@ -52,7 +52,7 @@ export function TransformationBuilder({ node }: TransformationBuilderProps) {
               key={opt.value}
               type="button"
               onClick={() => setType(opt.value)}
-              className={`flex items-center gap-1.5 px-2 py-1.5 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+              className={`flex items-center gap-1.5 px-2 py-1.5 text-left font-medium text-sm transition-colors ${
                 currentType === opt.value
                   ? "bg-primary text-on-primary"
                   : "bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high"
@@ -66,7 +66,7 @@ export function TransformationBuilder({ node }: TransformationBuilderProps) {
       </div>
 
       {/* Config fields based on type */}
-      <div className="border-t border-outline-variant pt-3 space-y-3">
+      <div className="border-t border-outline-variant/50 pt-3 space-y-3">
         {currentType === "deduplication" && (
           <DeduplicationFields config={config} setConfig={setConfig} />
         )}
@@ -105,14 +105,14 @@ export function TransformationBuilder({ node }: TransformationBuilderProps) {
 // ── Field Components ────────────────────────────────────────────────────────
 
 function FieldLabel({ children }: { children: React.ReactNode }) {
-  return <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">{children}</label>;
+  return <label className="font-medium text-sm text-on-surface-variant block mb-1">{children}</label>;
 }
 
 function SelectField({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: { value: string; label: string }[] }) {
   return (
     <div>
       <FieldLabel>{label}</FieldLabel>
-      <select value={value} onChange={(e) => onChange(e.target.value)} className="w-full bg-surface-container-low border border-outline-variant px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none">
+      <select value={value} onChange={(e) => onChange(e.target.value)} className="w-full bg-surface-container-low border border-outline-variant/50 px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none">
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
     </div>
@@ -129,7 +129,7 @@ function TextField({ label, value, onChange, placeholder }: { label: string; val
   return (
     <div>
       <FieldLabel>{label}</FieldLabel>
-      <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className="w-full bg-surface-container-low border border-outline-variant px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none" />
+      <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className="w-full bg-surface-container-low border border-outline-variant/50 px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none" />
     </div>
   );
 }
@@ -270,7 +270,7 @@ function CustomExpressionFields({ config, setConfig }: { config: Record<string, 
           onChange={(e) => setConfig("expression", e.target.value)}
           rows={6}
           placeholder={config.language === "python" ? "# Python expression\ndf['new_col'] = df['amount'] * 1.1" : "-- SQL expression\nCASE WHEN amount > 100 THEN 'high' ELSE 'low' END"}
-          className="w-full bg-surface-container-low border border-outline-variant px-2 py-1.5 text-xs font-mono text-on-surface focus:border-primary focus:outline-none resize-none"
+          className="w-full bg-surface-container-low border border-outline-variant/50 px-2 py-1.5 text-xs font-mono text-on-surface focus:border-primary focus:outline-none resize-none"
         />
       </div>
     </>

@@ -76,31 +76,31 @@ export function DomainModelerSidebar() {
   const doneStepNumbers = [1, 2].filter((s) => completedSteps.has(s) || s === currentStep);
 
   return (
-    <aside className="fixed top-0 left-0 bottom-0 z-40 w-[var(--sidenav-width)] flex flex-col bg-surface-container-lowest border-r border-outline-variant shadow-brutalist">
+    <aside className="fixed top-0 left-0 bottom-0 z-40 w-[var(--sidenav-width)] flex flex-col bg-surface-container-lowest">
       {/* App brand */}
-      <div className="flex items-center gap-2 px-4 h-[var(--topbar-height)] shrink-0 border-b border-outline-variant/30">
+      <div className="flex items-center gap-2 px-4 h-[var(--topbar-height)] shrink-0">
         <Icon name="hub" className="text-primary" size={24} />
         <span className="font-headline text-[length:var(--text-headline-md)] font-bold text-on-surface truncate">DataAgentX</span>
       </div>
       {/* Back */}
-      <div className="px-4 py-2 border-b border-outline-variant/30 shrink-0">
+      <div className="px-4 py-2 shrink-0">
         <button type="button" onClick={() => router.push("/overview/dashboard")}
-          className="flex items-center gap-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-primary transition-colors">
+          className="flex items-center gap-2 text-sm text-on-surface-variant hover:text-primary transition-colors">
           <Icon name="arrow_back" size={16} />
           Back
         </button>
       </div>
 
       {/* Branding block */}
-      <div className="px-4 py-4 border-b border-outline-variant/30">
+      <div className="px-4 py-4 bg-surface-container-low">
         <h2 className="text-xl font-bold font-headline text-on-surface tracking-tight">
           Domain Modeler
         </h2>
-        <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mt-0.5">
+        <p className="text-sm text-on-surface-variant mt-0.5">
           Data Model Management
         </p>
         <button type="button" onClick={handleNewModel}
-          className="mt-4 w-full bg-primary text-on-primary font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest py-2 hover:opacity-90 transition-opacity flex items-center justify-center gap-2">
+          className="mt-4 w-full bg-primary text-on-primary font-label font-medium text-[length:var(--text-label-sm)] rounded-full py-2 hover:opacity-90 transition-opacity flex items-center justify-center gap-2">
           <Icon name="add" size={16} />
           New Model
         </button>
@@ -112,19 +112,19 @@ export function DomainModelerSidebar() {
         {/* Models & Run History links */}
         <div className="px-2 pt-3 pb-1 shrink-0">
           <Link href="/models/domain-models"
-            className={`px-4 py-2.5 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+            className={`px-4 py-2.5 flex items-center gap-3 text-sm font-medium transition-colors ${
               pathname === "/models/domain-models"
-                ? "bg-surface-container-low text-primary border-l-4 border-primary"
-                : "text-on-surface hover:bg-surface-container-low border-l-4 border-transparent"
+                ? "bg-primary/10 text-primary rounded-full"
+                : "text-on-surface-variant rounded-full hover:text-on-surface"
             }`}>
             <Icon name="view_module" size={20} filled={pathname === "/models/domain-models"} />
             Models
           </Link>
           <Link href="/models/domain-models/run-history"
-            className={`px-4 py-2.5 mt-1 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+            className={`px-4 py-2.5 mt-1 flex items-center gap-3 text-sm font-medium transition-colors ${
               pathname === "/models/domain-models/run-history"
-                ? "bg-surface-container-low text-primary border-l-4 border-primary"
-                : "text-on-surface hover:bg-surface-container-low border-l-4 border-transparent"
+                ? "bg-primary/10 text-primary rounded-full"
+                : "text-on-surface-variant rounded-full hover:text-on-surface"
             }`}>
             <Icon name="history" size={20} filled={pathname === "/models/domain-models/run-history"} />
             Run History
@@ -134,7 +134,7 @@ export function DomainModelerSidebar() {
         {/* Selected model name — view mode */}
         {showModelNav && selectedModel && (
           <div className="px-4 py-2 border-b border-outline-variant/15 shrink-0">
-            <p className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant mb-0.5">Selected Model</p>
+            <p className="text-xs font-medium text-on-surface-variant mb-0.5">Selected Model</p>
             <h3 className="font-headline font-bold text-sm text-on-surface truncate">{selectedModel.name}</h3>
           </div>
         )}
@@ -143,7 +143,7 @@ export function DomainModelerSidebar() {
         {showWizardNav && creationActive && (
           <div className="border-b border-outline-variant/15 shrink-0">
             <div className="px-4 py-2">
-              <p className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant mb-0.5">
+              <p className="text-xs font-medium text-on-surface-variant mb-0.5">
                 {isEditMode ? "Editing Model" : "Creating Model"}
               </p>
               <h3 className="font-headline font-bold text-sm text-primary truncate">{creationModelName}</h3>
@@ -155,10 +155,10 @@ export function DomainModelerSidebar() {
                   return (
                     <div
                       key={step}
-                      className={`px-4 py-2.5 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+                      className={`px-4 py-2.5 flex items-center gap-3 text-sm font-medium transition-colors ${
                         isCurrentStepActive
-                          ? "bg-surface-container-low text-primary border-l-4 border-primary"
-                          : "text-on-surface border-l-4 border-transparent"
+                          ? "bg-primary/10 text-primary rounded-full"
+                          : "text-on-surface-variant rounded-full"
                       }`}
                     >
                       <Icon name={WIZARD_STEP_ICONS[step] ?? "circle"} size={18} filled={isCurrentStepActive} />
@@ -178,10 +178,10 @@ export function DomainModelerSidebar() {
               const active = isActive(item.href);
               return (
                 <Link key={item.href} href={item.href}
-                  className={`px-4 py-2.5 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+                  className={`px-4 py-2.5 flex items-center gap-3 text-sm font-medium transition-colors ${
                     active
-                      ? "bg-surface-container-low text-primary border-l-4 border-primary"
-                      : "text-on-surface hover:bg-surface-container-low border-l-4 border-transparent"
+                      ? "bg-primary/10 text-primary rounded-full"
+                      : "text-on-surface-variant rounded-full hover:text-on-surface"
                   }`}>
                   <Icon name={item.icon} size={18} filled={active} />
                   {item.label}
@@ -197,15 +197,15 @@ export function DomainModelerSidebar() {
         {/* Bottom links */}
         <div className="border-t border-outline-variant/30 p-2 shrink-0">
           <Link href={`${baseHref}/versioning`}
-            className={`text-on-surface px-4 py-2.5 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
-              pathname.includes("/versioning") ? "bg-surface-container-low text-primary" : "hover:bg-surface-container-low"
+            className={`px-4 py-2.5 flex items-center gap-3 text-sm font-medium transition-colors ${
+              pathname.includes("/versioning") ? "bg-primary/10 text-primary rounded-full" : "text-on-surface-variant rounded-full hover:text-on-surface"
             }`}>
             <Icon name="history_edu" size={18} />
             Versioning
           </Link>
           <Link href={`${baseHref}/docs`}
-            className={`text-on-surface px-4 py-2.5 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
-              pathname.includes("/docs") ? "bg-surface-container-low text-primary" : "hover:bg-surface-container-low"
+            className={`px-4 py-2.5 flex items-center gap-3 text-sm font-medium transition-colors ${
+              pathname.includes("/docs") ? "bg-primary/10 text-primary rounded-full" : "text-on-surface-variant rounded-full hover:text-on-surface"
             }`}>
             <Icon name="menu_book" size={18} />
             Documentation

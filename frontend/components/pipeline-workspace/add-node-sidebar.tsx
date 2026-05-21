@@ -334,7 +334,7 @@ export function AddNodeSidebar() {
             {/* Category Header */}
             <button
               onClick={() => toggleCategory(category.id)}
-              className="w-full flex items-center justify-between px-2 py-2 text-xs font-medium text-gray-600 dark:text-gray-300 uppercase tracking-wide hover:bg-gray-50 dark:hover:bg-gray-800 rounded"
+              className="w-full flex items-center justify-between px-2 py-2 text-xs font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 rounded"
             >
               <span className="flex items-center gap-2">
                 <Icon name={categoryIcons[category.id] ?? "folder"} size={16} className={categoryColors[category.id] ?? "text-gray-500"} />

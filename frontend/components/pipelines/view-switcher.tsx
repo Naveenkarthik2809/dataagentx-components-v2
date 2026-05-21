@@ -15,7 +15,7 @@ export function ViewSwitcher({ view, onChange }: ViewSwitcherProps) {
       <button
         type="button"
         onClick={() => onChange("grid")}
-        className={`px-3 py-2 flex items-center gap-1.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+        className={`px-3 py-2 flex items-center gap-1.5 font-label text-[length:var(--text-label-sm)] transition-colors ${
           view === "grid"
             ? "bg-primary text-on-primary"
             : "text-on-surface-variant hover:bg-surface-container-low"
@@ -28,7 +28,7 @@ export function ViewSwitcher({ view, onChange }: ViewSwitcherProps) {
       <button
         type="button"
         onClick={() => onChange("table")}
-        className={`px-3 py-2 flex items-center gap-1.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+        className={`px-3 py-2 flex items-center gap-1.5 font-label text-[length:var(--text-label-sm)] transition-colors ${
           view === "table"
             ? "bg-primary text-on-primary"
             : "text-on-surface-variant hover:bg-surface-container-low"

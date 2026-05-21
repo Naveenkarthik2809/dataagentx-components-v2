@@ -129,7 +129,7 @@ export default function SchedulingPage() {
         accessorKey: "cron",
         header: "Cron Expression",
         cell: ({ getValue }) => (
-          <code className="font-mono text-[length:var(--text-label-md)] bg-surface-container-high px-1.5 py-0.5">
+          <code className="font-mono text-sm bg-surface-container-high px-1.5 py-0.5">
             {getValue() as string}
           </code>
         ),

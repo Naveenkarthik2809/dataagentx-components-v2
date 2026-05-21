@@ -35,12 +35,9 @@ export function TopBar() {
 
   return (
     <header
-      className="fixed top-0 right-0 z-30 h-[var(--topbar-height)] flex items-center justify-between px-6 border-b border-outline-variant transition-[left] duration-200"
+      className="fixed top-0 right-0 z-30 h-[var(--topbar-height)] flex items-center justify-between px-6 bg-[rgba(255,255,255,0.72)] backdrop-blur-[20px] backdrop-saturate-[180%] border-b border-outline-variant/20 transition-[left] duration-200"
       style={{
         left: leftOffset,
-        backgroundColor: `color-mix(in srgb, var(--color-surface-container-lowest) calc(var(--glass-bg-opacity) * 100%), transparent)`,
-        backdropFilter: `blur(var(--glass-blur))`,
-        WebkitBackdropFilter: `blur(var(--glass-blur))`,
       }}
     >
       {/* Left: breadcrumb + page title */}
@@ -49,7 +46,7 @@ export function TopBar() {
           {/* Breadcrumb trail */}
           {activeSection && (
             <nav aria-label="Breadcrumb">
-              <ol className="flex items-center gap-1 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant leading-tight">
+              <ol className="flex items-center gap-1 font-label text-[length:var(--text-label-sm)] text-on-surface-variant leading-tight">
                 <li>
                   <Link href={activeSection.href} className="hover:text-primary transition-colors">
                     {activeSection.label}

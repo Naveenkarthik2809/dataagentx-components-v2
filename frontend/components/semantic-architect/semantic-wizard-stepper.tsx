@@ -146,15 +146,15 @@ export function SemanticWizardStepper({ currentStep }: SemanticWizardStepperProp
               {i > 0 && <div className="w-2 h-px bg-outline-variant/40 shrink-0" />}
               <button type="button" onClick={() => goToStep(step.num)}
                 className="flex items-center gap-0.5 group shrink-0" title={step.label}>
-                <span className={`w-5 h-5 flex items-center justify-center font-headline font-bold text-[10px] shrink-0 transition-colors ${
+                <span className={`w-5 h-5 flex items-center justify-center font-headline font-bold text-[10px] shrink-0 rounded-full transition-colors ${
                   isActive ? "bg-primary text-on-primary"
-                    : isDone ? "bg-tertiary text-on-primary"
-                    : "bg-surface-container-high text-on-surface-variant group-hover:bg-surface-dim"
+                    : isDone ? "bg-[#34c759]/10 text-[#34c759]"
+                    : "bg-surface-container-low text-on-surface-variant group-hover:bg-surface-dim"
                 }`}>
                   {isDone ? "✓" : step.num}
                 </span>
                 {/* Show label only for active step on small screens, all on xl */}
-                <span className={`font-label text-[9px] uppercase tracking-wider whitespace-nowrap ${
+                <span className={`font-label text-xs font-medium whitespace-nowrap ${
                   isActive ? "text-primary font-bold" : "text-on-surface-variant"
                 }`}>
                   {step.label}
@@ -169,7 +169,7 @@ export function SemanticWizardStepper({ currentStep }: SemanticWizardStepperProp
       <div className="flex items-center gap-1.5 shrink-0">
         {!isFirst && (
           <button type="button" onClick={() => goToStep(currentStep - 1)}
-            className="p-1.5 border border-outline-variant/30 text-on-surface-variant hover:bg-surface-container-low transition-colors"
+            className="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-low transition-colors"
             title="Previous step">
             <Icon name="arrow_back" size={14} />
           </button>
@@ -177,7 +177,7 @@ export function SemanticWizardStepper({ currentStep }: SemanticWizardStepperProp
         {!isLast ? (
           <button type="button" onClick={() => goToStep(currentStep + 1)}
             disabled={wizardStepSaving}
-            className="px-3 py-1.5 bg-primary text-on-primary font-label font-bold text-[10px] uppercase tracking-widest shadow-brutalist flex items-center gap-1 disabled:opacity-60 disabled:cursor-wait">
+            className="px-3 py-1.5 bg-primary text-on-primary font-label font-medium text-sm rounded-full shadow-card flex items-center gap-1 disabled:opacity-60 disabled:cursor-wait">
             {wizardStepSaving
               ? <><Icon name="sync" size={12} className="animate-spin" /> Saving…</>
               : <>Next <Icon name="arrow_forward" size={12} /></>}
@@ -188,7 +188,7 @@ export function SemanticWizardStepper({ currentStep }: SemanticWizardStepperProp
             <button
               type="button"
               onClick={() => setShowVersionPanel((v) => !v)}
-              className="px-3 py-1.5 bg-primary text-on-primary font-label font-bold text-[10px] uppercase tracking-widest shadow-brutalist flex items-center gap-1"
+              className="px-3 py-1.5 bg-primary text-on-primary font-label font-medium text-sm rounded-full shadow-card flex items-center gap-1"
             >
               <Icon name={isEdit ? "save" : "rocket_launch"} size={12} />
               {isEdit ? "Save" : "Deploy"}
@@ -201,7 +201,7 @@ export function SemanticWizardStepper({ currentStep }: SemanticWizardStepperProp
                 <div className="flex items-center justify-between px-4 py-2.5 border-b border-outline-variant/15 bg-surface-container-low">
                   <div className="flex items-center gap-2">
                     <Icon name={isEdit ? "save" : "rocket_launch"} size={14} className="text-primary" />
-                    <span className="font-label text-[10px] uppercase tracking-widest font-bold text-on-surface">
+                    <span className="text-xs font-medium text-on-surface">
                       {isEdit ? "Save Version" : "Deploy Model"}
                     </span>
                   </div>
@@ -217,7 +217,7 @@ export function SemanticWizardStepper({ currentStep }: SemanticWizardStepperProp
                 {/* Version input */}
                 <div className="px-4 py-4 flex flex-col gap-3">
                   <div>
-                    <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant block mb-1.5">
+                    <label className="text-xs font-medium text-on-surface-variant block mb-1.5">
                       Version
                     </label>
                     <input
@@ -236,7 +236,7 @@ export function SemanticWizardStepper({ currentStep }: SemanticWizardStepperProp
                       type="button"
                       onClick={handleConfirmDeploy}
                       disabled={!validateVersionLabel(version)}
-                      className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-primary text-on-primary font-label text-[10px] uppercase tracking-widest font-bold shadow-[2px_2px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-0.5 hover:translate-y-0.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed disabled:translate-x-0 disabled:translate-y-0"
+                      className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-primary text-on-primary font-label text-sm font-medium rounded-full hover:bg-primary/90 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       <Icon name={isEdit ? "save" : "rocket_launch"} size={12} />
                       {isEdit ? "Save" : "Deploy"}
@@ -244,7 +244,7 @@ export function SemanticWizardStepper({ currentStep }: SemanticWizardStepperProp
                     <button
                       type="button"
                       onClick={() => setShowVersionPanel(false)}
-                      className="px-3 py-2 border border-outline-variant/30 text-on-surface-variant font-label text-[10px] uppercase tracking-widest hover:bg-surface-container-low transition-colors"
+                      className="px-3 py-2 text-primary font-medium font-label text-sm hover:bg-surface-container-low rounded-lg transition-colors"
                     >
                       Cancel
                     </button>
@@ -256,7 +256,7 @@ export function SemanticWizardStepper({ currentStep }: SemanticWizardStepperProp
         )}
 
         <button type="button" onClick={() => { resetWizard(); router.push("/models/semantic"); }}
-          className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/5 transition-colors border border-outline-variant/30"
+          className="p-1.5 rounded-lg text-on-surface-variant hover:text-error hover:bg-error/5 transition-colors"
           title="Exit wizard">
           <Icon name="close" size={14} />
         </button>

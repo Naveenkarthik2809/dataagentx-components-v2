@@ -36,7 +36,7 @@ export function StepIndicator({ currentStep, totalSteps, steps }: StepIndicatorP
                   isActive
                     ? "bg-primary text-on-primary"
                     : isDone
-                      ? "bg-tertiary text-on-primary"
+                      ? "bg-[#34c759]/10 text-[#34c759]"
                       : "bg-surface-container-high text-on-surface-variant"
                 }`}
                 aria-label={step.label}

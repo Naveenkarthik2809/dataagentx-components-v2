@@ -120,7 +120,7 @@ export default function ConnectionsPage() {
         <button
           type="button"
           onClick={handleOpenWizard}
-          className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2.5 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
+          className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2.5 font-headline text-sm font-medium rounded-full shadow-card hover:shadow-lg transition-all"
         >
           <Icon name="add" size={20} />
           New Connection
@@ -130,7 +130,7 @@ export default function ConnectionsPage() {
 
       <SourcesSearchFilterBar />
 
-      <h2 className="border-l-4 border-primary pl-3 py-2 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface mb-4">
+      <h2 className="font-headline text-[length:var(--text-headline-md)] font-semibold text-on-surface mb-4">
         Active Connections
       </h2>
 
@@ -169,13 +169,13 @@ export default function ConnectionsPage() {
                 </div>
 
                 {/* Connector type */}
-                <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant uppercase tracking-widest">
+                <span className="font-label text-sm text-on-surface-variant">
                   {source.type ?? source.connectorType ?? "—"}
                 </span>
 
                 {/* Schema count */}
                 <div className="flex items-center justify-between text-on-surface-variant border-t border-outline-variant/15 pt-2 mt-auto">
-                  <span className="font-label text-[length:var(--text-label-sm)]">
+                  <span className="font-label text-sm">
                     <Icon name="schema" size={12} className="inline mr-1" />
                     {(() => {
                       const objs = source.objects ?? [];

@@ -18,7 +18,7 @@ export function StepRules() {
   return (
     <div className="flex h-full min-h-0 flex-1 overflow-hidden">
       {/* Left panel — rule list */}
-      <nav className="flex w-60 shrink-0 flex-col gap-1 overflow-auto border-r border-outline-variant bg-surface p-3">
+      <nav className="flex w-60 shrink-0 flex-col gap-1 overflow-auto bg-surface-container-low p-3">
         {rules.map((rule) => {
           const isActive = rule.status === "active";
           const isFailing = rule.status === "failing";

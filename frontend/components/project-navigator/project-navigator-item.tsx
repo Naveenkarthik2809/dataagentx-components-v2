@@ -28,7 +28,7 @@ function NavigatorStatusBadge({ status }: { status: NavigatorStatus }) {
   const colorClass = STATUS_COLOR_MAP[status] ?? "text-on-surface-variant";
   return (
     <span
-      className={`inline-flex items-center px-1.5 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest ${colorClass}`}
+      className={`inline-flex items-center px-1.5 py-0.5 font-label text-[length:var(--text-label-sm)] ${colorClass}`}
     >
       {status}
     </span>

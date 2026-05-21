@@ -17,7 +17,7 @@ import { Icon } from "@/components/ui/icon";
 import { toast } from "sonner";
 
 const BUTTON_BASE =
-  "px-4 py-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest";
+  "px-4 py-2 font-label text-sm rounded-full";
 
 function StepContent({ step }: { step: number }) {
   switch (step) {
@@ -77,7 +77,7 @@ export default function SemanticArchitectBuilderPage() {
         {/* Back route — with spacing */}
         <Link
           href="/models/semantic"
-          className="flex items-center gap-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-primary hover:underline self-start"
+          className="flex items-center gap-2 font-label text-sm text-primary hover:underline self-start"
         >
           <Icon name="arrow_back" size={16} />
           MODELS / SEMANTIC
@@ -100,11 +100,11 @@ export default function SemanticArchitectBuilderPage() {
               <Icon name="chevron_left" size={16} />
               Previous
             </button>
-            <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+            <span className="font-label text-sm text-on-surface-variant">
               STEP {currentStep} of 7
             </span>
             {draftSavedAt && (
-              <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant ml-4">
+              <span className="font-label text-sm text-on-surface-variant ml-4">
                 Last saved: {new Date(draftSavedAt).toLocaleTimeString()}
               </span>
             )}
@@ -112,7 +112,7 @@ export default function SemanticArchitectBuilderPage() {
 
           <div className="flex items-center gap-2">
             {draftMsg && (
-              <span className="font-label text-[length:var(--text-label-sm)] text-tertiary">{draftMsg}</span>
+              <span className="font-label text-sm text-tertiary">{draftMsg}</span>
             )}
             <button type="button" onClick={handleSaveDraft}
               className={`${BUTTON_BASE} border border-outline-variant bg-surface text-on-surface`}>
@@ -121,13 +121,13 @@ export default function SemanticArchitectBuilderPage() {
             {isLastStep ? (
               <PermissionGate resource="models.semantic" action="execute">
                 <button type="button" onClick={handleDeploy}
-                  className={`${BUTTON_BASE} bg-primary text-on-primary shadow-brutalist`}>
+                  className={`${BUTTON_BASE} bg-primary text-on-primary shadow-card`}>
                   Deploy Model
                 </button>
               </PermissionGate>
             ) : (
               <button type="button" onClick={handleNext}
-                className={`${BUTTON_BASE} bg-primary text-on-primary shadow-brutalist flex items-center gap-1`}>
+                className={`${BUTTON_BASE} bg-primary text-on-primary shadow-card flex items-center gap-1`}>
                 Next
                 <Icon name="chevron_right" size={16} />
               </button>

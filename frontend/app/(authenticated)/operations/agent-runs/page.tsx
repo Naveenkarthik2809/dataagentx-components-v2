@@ -61,7 +61,7 @@ export default function AgentRunsPage() {
         accessorKey: "duration",
         header: "Duration",
         cell: ({ getValue }) => (
-          <code className="font-mono text-[length:var(--text-label-md)]">{getValue() as string}</code>
+          <code className="font-mono text-sm">{getValue() as string}</code>
         ),
       },
       {

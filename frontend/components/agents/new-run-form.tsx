@@ -50,14 +50,14 @@ export function NewRunForm({ onSuccess, onCancel, initialData }: NewRunFormProps
   };
 
   const inputClass =
-    "w-full bg-surface-container-low border-b-2 border-outline px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none";
+    "w-full rounded-lg border border-outline-variant bg-surface px-4 py-3 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none";
   const labelClass =
-    "block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1";
+    "block text-sm font-medium text-on-surface mb-1.5";
 
   return (
     <form onSubmit={handleSubmit} className="max-w-4xl space-y-6">
-      <div className="bg-surface-container-lowest shadow-brutalist p-6 space-y-4">
-        <h2 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface">
+      <div className="bg-surface-container-lowest rounded-lg shadow-card p-6 space-y-4">
+        <h2 className="font-headline text-[length:var(--text-headline-md)] font-semibold text-on-surface">
           Trigger Agent Run
         </h2>
         <div>
@@ -88,10 +88,10 @@ export function NewRunForm({ onSuccess, onCancel, initialData }: NewRunFormProps
       </div>
 
       <div className="flex justify-end gap-3">
-        <button type="button" onClick={onCancel} className="px-6 py-2.5 font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface border border-outline hover:bg-surface-container-high transition-colors">
+        <button type="button" onClick={onCancel} className="px-6 py-2.5 font-label text-[length:var(--text-label-md)] text-primary font-medium hover:bg-surface-container-low rounded-lg transition-colors">
           Cancel
         </button>
-        <button type="submit" className="bg-primary text-on-primary px-6 py-2.5 font-label text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform">
+        <button type="submit" className="bg-primary text-on-primary px-6 py-2.5 font-label text-[length:var(--text-label-md)] font-medium rounded-full shadow-card hover:shadow-lg transition-all">
           {isEdit ? "Save Run" : "Trigger Run"}
         </button>
       </div>

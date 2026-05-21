@@ -103,23 +103,23 @@ export function ColumnMapper() {
       }
     >
       {/* Stats bar */}
-      <div className="flex items-center justify-between px-4 py-2 bg-surface-container-low border-b border-outline-variant">
+      <div className="flex items-center justify-between px-4 py-2 bg-surface-container-low border-b border-outline-variant/50">
         <div className="flex items-center gap-4">
-          <span className="flex items-center gap-1 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-tertiary">
+          <span className="flex items-center gap-1 font-medium text-sm text-tertiary">
             <Icon name="check_circle" size={14} />
             {mappedCount} Mapped
           </span>
-          <span className="flex items-center gap-1 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+          <span className="flex items-center gap-1 font-medium text-sm text-on-surface-variant">
             <Icon name="help" size={14} />
             {unmappedCount} Unmapped
           </span>
         </div>
         <div className="flex items-center gap-2">
-          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Load Type:</span>
+          <span className="font-medium text-sm text-on-surface-variant">Load Type:</span>
           <select
             value={loadType}
             onChange={(e) => setLoadType(e.target.value as typeof loadType)}
-            className="bg-surface-container-lowest border border-outline-variant px-2 py-1 text-sm text-on-surface focus:border-primary focus:outline-none"
+            className="bg-surface-container-lowest border border-outline-variant/50 px-2 py-1 text-sm text-on-surface focus:border-primary focus:outline-none"
           >
             <option value="append">Append</option>
             <option value="overwrite">Overwrite</option>
@@ -131,10 +131,10 @@ export function ColumnMapper() {
       {/* Mapping table */}
       <div className="flex-1 overflow-y-auto">
         {/* Header row */}
-        <div className="grid grid-cols-[1fr_32px_1fr_40px] gap-2 px-4 py-2 bg-surface-container-high border-b border-outline-variant sticky top-0 z-10">
-          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Source Column</span>
+        <div className="grid grid-cols-[1fr_32px_1fr_40px] gap-2 px-4 py-2 bg-surface-container-high border-b border-outline-variant/50 sticky top-0 z-10">
+          <span className="font-medium text-sm text-on-surface-variant">Source Column</span>
           <span />
-          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Destination Column</span>
+          <span className="font-medium text-sm text-on-surface-variant">Destination Column</span>
           <span />
         </div>
 
@@ -173,7 +173,7 @@ export function ColumnMapper() {
                   onChange={(e) => handleSelectDestination(mapping.sourceColumn, e.target.value)}
                   className={`w-full border px-2 py-1.5 text-sm focus:border-primary focus:outline-none transition-colors ${
                     mapping.mapped
-                      ? "bg-surface-container-lowest border-outline-variant text-on-surface"
+                      ? "bg-surface-container-lowest border-outline-variant/50 text-on-surface"
                       : "bg-surface-container-low border-outline-variant/50 text-on-surface-variant"
                   }`}
                 >

@@ -170,14 +170,14 @@ export default function SemanticWizardRulesPage() {
             <button
               type="button"
               onClick={() => { resetForm(); setEditorOpen(true); }}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-xs uppercase tracking-wider"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-xs"
             >
               <Icon name="add" size={16} /> New Rule
             </button>
           </div>
           <div className="p-4 flex flex-col gap-2">
             <div className="flex items-center justify-between mb-2">
-              <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+              <span className="font-label text-sm text-on-surface-variant">
                 Rules
               </span>
               <button type="button" className="text-on-surface-variant hover:text-primary p-1 transition-colors">
@@ -197,14 +197,14 @@ export default function SemanticWizardRulesPage() {
               >
                 <div className="flex items-center justify-between mb-1">
                   <span className="font-bold text-sm text-on-surface">{r.name}</span>
-                  <span className={`px-1.5 py-0.5 font-label text-[10px] uppercase tracking-widest ${statusBadge[r.status]}`}>
+                  <span className={`px-1.5 py-0.5 font-label text-sm ${statusBadge[r.status]}`}>
                     {r.status}
                   </span>
                 </div>
                 <p className="font-body text-xs text-on-surface-variant line-clamp-2 mb-1">
                   {r.description}
                 </p>
-                <span className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
+                <span className="font-label text-sm text-on-surface-variant">
                   {r.targetEntity}
                 </span>
               </button>
@@ -244,7 +244,7 @@ export default function SemanticWizardRulesPage() {
                 <button
                   type="button"
                   onClick={() => { resetForm(); setEditorOpen(true); }}
-                  className="px-6 py-3 bg-primary text-on-primary font-label text-sm uppercase tracking-wider shadow-[3px_3px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-0.5 hover:translate-y-0.5 transition-all"
+                  className="px-6 py-3 bg-primary text-on-primary font-label text-sm font-medium rounded-full hover:bg-primary/90 transition-all"
                 >
                   + New Rule
                 </button>
@@ -264,7 +264,7 @@ export default function SemanticWizardRulesPage() {
                     key={tab.key}
                     type="button"
                     onClick={() => setActiveTab(tab.key)}
-                    className={`flex items-center gap-1.5 px-4 py-3 font-label text-[10px] uppercase tracking-widest border-b-2 -mb-px transition-colors ${
+                    className={`flex items-center gap-1.5 px-4 py-3 font-label text-sm font-medium border-b-2 -mb-px transition-colors ${
                       activeTab === tab.key
                         ? "border-primary text-primary"
                         : "border-transparent text-on-surface-variant hover:text-on-surface"
@@ -302,7 +302,7 @@ export default function SemanticWizardRulesPage() {
 
                 {/* Target Entity */}
                 <div className="mb-6">
-                  <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">
+                  <label className="font-label text-sm text-on-surface-variant block mb-1">
                     Target Entity
                   </label>
                   <select
@@ -325,7 +325,7 @@ export default function SemanticWizardRulesPage() {
                     {/* IF Block */}
                     <div className="mb-6">
                       <div className="flex items-center gap-2 mb-3">
-                        <span className="bg-primary text-on-primary px-3 py-1 font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest">
+                        <span className="bg-primary text-on-primary px-3 py-1 font-label font-medium text-sm rounded-full">
                           IF
                         </span>
                       </div>
@@ -362,13 +362,13 @@ export default function SemanticWizardRulesPage() {
                         <div className="flex gap-2">
                           <button
                             type="button"
-                            className="border border-outline-variant/15 text-on-surface-variant font-label text-[10px] uppercase tracking-widest px-3 py-1 hover:bg-surface-container-high transition-colors"
+                            className="border border-outline-variant/15 text-on-surface-variant font-label text-sm font-medium px-3 py-1 hover:bg-surface-container-high transition-colors"
                           >
                             + AND
                           </button>
                           <button
                             type="button"
-                            className="border border-outline-variant/15 text-on-surface-variant font-label text-[10px] uppercase tracking-widest px-3 py-1 hover:bg-surface-container-high transition-colors"
+                            className="border border-outline-variant/15 text-on-surface-variant font-label text-sm font-medium px-3 py-1 hover:bg-surface-container-high transition-colors"
                           >
                             + OR
                           </button>
@@ -382,7 +382,7 @@ export default function SemanticWizardRulesPage() {
                     {/* THEN Block */}
                     <div>
                       <div className="flex items-center gap-2 mb-3">
-                        <span className="bg-tertiary text-on-primary px-3 py-1 font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest">
+                        <span className="bg-[#34c759]/10 text-[#34c759] px-3 py-1 font-label font-bold text-sm">
                           THEN
                         </span>
                       </div>
@@ -416,7 +416,7 @@ export default function SemanticWizardRulesPage() {
 
                 {activeTab === "sql" && (
                   <div>
-                    <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-2">
+                    <label className="font-label text-sm text-on-surface-variant block mb-2">
                       SQL Expression
                     </label>
                     <textarea
@@ -445,7 +445,7 @@ export default function SemanticWizardRulesPage() {
                 <button
                   type="button"
                   onClick={resetForm}
-                  className="px-6 py-2 border border-outline-variant bg-transparent text-on-surface font-label text-sm uppercase tracking-wider hover:bg-surface-container-low transition-colors"
+                  className="px-6 py-2 border border-outline-variant bg-transparent text-on-surface font-label text-sm hover:bg-surface-container-low transition-colors"
                 >
                   Cancel
                 </button>
@@ -453,7 +453,7 @@ export default function SemanticWizardRulesPage() {
                   <button
                     type="button"
                     onClick={handleDelete}
-                    className="px-6 py-2 border border-outline-variant text-error font-label text-sm uppercase tracking-wider hover:bg-error/5 transition-colors"
+                    className="px-6 py-2 border border-outline-variant text-error font-label text-sm hover:bg-error/5 transition-colors"
                   >
                     Delete
                   </button>
@@ -461,7 +461,7 @@ export default function SemanticWizardRulesPage() {
                 <button
                   type="button"
                   onClick={handleSave}
-                  className="px-8 py-2 bg-primary text-on-primary font-label text-sm uppercase tracking-wider shadow-[4px_4px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-1 hover:translate-y-1 active:translate-x-1 active:translate-y-1 transition-all"
+                  className="px-8 py-2 bg-primary text-on-primary font-label text-sm font-medium rounded-full hover:bg-primary/90 transition-all"
                 >
                   Save Rule
                 </button>

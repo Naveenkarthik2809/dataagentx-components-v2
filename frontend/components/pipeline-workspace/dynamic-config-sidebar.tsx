@@ -380,7 +380,7 @@ function StateTableField({
         <div className="space-y-2">
           {/* Column definitions */}
           <div className="space-y-1.5">
-            <span className="text-xs font-medium text-gray-500 uppercase tracking-wider">Columns</span>
+            <span className="text-xs font-medium text-gray-500r">Columns</span>
             {tableData.columns.map((col, colIndex) => (
               <div key={colIndex} className="flex items-center gap-1.5">
                 <input
@@ -405,7 +405,7 @@ function StateTableField({
           {/* Row data */}
           {tableData.rows.length > 0 && (
             <div className="space-y-1.5">
-              <span className="text-xs font-medium text-gray-500 uppercase tracking-wider">Rows</span>
+              <span className="text-xs font-medium text-gray-500r">Rows</span>
               {tableData.rows.map((row, rowIndex) => (
                 <div key={rowIndex} className="flex items-start gap-1.5 rounded border border-gray-200 bg-gray-50 p-2">
                   <div className="flex-1 min-w-0 space-y-1">
@@ -519,8 +519,8 @@ function ConnectionAuthSection({
   };
 
   return (
-    <div className="space-y-3 border-b border-gray-200 pb-4 mb-4">
-      <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+    <div className="space-y-3 border-b border-outline-variant/30 pb-4 mb-4">
+      <h4 className="text-xs font-semibold text-gray-500">
         Connection
       </h4>
 
@@ -810,8 +810,8 @@ export function DynamicConfigSidebar() {
   // No schema found — fallback message
   if (!schema) {
     return (
-      <div className="flex h-full flex-col border-l border-gray-200 bg-white">
-        <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
+      <div className="flex h-full flex-col bg-surface-container-low rounded-lg">
+        <div className="flex items-center justify-between border-b border-outline-variant/30 px-4 py-3">
           <div>
             <h3 className="text-sm font-semibold text-gray-900">
               {selectedNode.label}
@@ -821,7 +821,7 @@ export function DynamicConfigSidebar() {
           <button
             type="button"
             onClick={() => useWorkspaceStore.getState().deselectAll()}
-            className="p-1 text-gray-400 hover:text-gray-600 transition-colors"
+            className="p-1 rounded-lg text-gray-400 hover:text-gray-600 transition-colors"
             aria-label="Close"
           >
             <Icon name="close" size={18} />
@@ -944,9 +944,9 @@ export function DynamicConfigSidebar() {
         : [];
 
       return (
-        <div className="flex h-full flex-col border-l border-gray-200 bg-white">
+        <div className="flex h-full flex-col bg-surface-container-low rounded-lg">
           {/* Header */}
-          <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
+          <div className="flex items-center justify-between border-b border-outline-variant/30 px-4 py-3">
             <div>
               <h3 className="text-sm font-semibold text-gray-900">
                 {schema.label}
@@ -956,7 +956,7 @@ export function DynamicConfigSidebar() {
             <button
               type="button"
               onClick={() => useWorkspaceStore.getState().deselectAll()}
-              className="p-1 text-gray-400 hover:text-gray-600 transition-colors"
+              className="p-1 rounded-lg text-gray-400 hover:text-gray-600 transition-colors"
               aria-label="Close"
             >
               <Icon name="close" size={18} />
@@ -966,7 +966,7 @@ export function DynamicConfigSidebar() {
           {/* Summary view */}
           <div className="flex-1 overflow-y-auto px-4 py-3">
             <div className="space-y-3">
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+              <h4 className="text-xs font-semiboldr text-gray-500">
                 Source Configuration
               </h4>
               <div className="rounded border border-gray-200 bg-gray-50 p-3 space-y-2">
@@ -1034,9 +1034,9 @@ export function DynamicConfigSidebar() {
   // ── Standard schema-driven form ────────────────────────────────────────────
 
   return (
-    <div className="flex h-full flex-col border-l border-gray-200 bg-white">
+    <div className="flex h-full flex-col bg-surface-container-low rounded-lg">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
+      <div className="flex items-center justify-between border-b border-outline-variant/30 px-4 py-3">
         <div>
           <h3 className="text-sm font-semibold text-gray-900">{schema.label}</h3>
           <p className="text-xs text-gray-500">{selectedNode.type}</p>
@@ -1044,7 +1044,7 @@ export function DynamicConfigSidebar() {
         <button
           type="button"
           onClick={() => useWorkspaceStore.getState().deselectAll()}
-          className="p-1 text-gray-400 hover:text-gray-600 transition-colors"
+          className="p-1 rounded-lg text-gray-400 hover:text-gray-600 transition-colors"
           aria-label="Close"
         >
           <Icon name="close" size={18} />

@@ -83,32 +83,32 @@ export function InspectorPanel() {
   // Start node: no tabs, just show name and type
   if (isStartNode) {
     return (
-      <div className="w-80 border-l border-outline-variant bg-surface-container-lowest flex flex-col shrink-0 overflow-hidden">
+      <div className="w-80 bg-surface-container-low rounded-lg shadow-card flex flex-col shrink-0 overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between px-3 py-2 border-b border-outline-variant">
+        <div className="flex items-center justify-between px-3 py-2 border-b border-outline-variant/30">
           <div className="flex items-center gap-2 min-w-0">
             <Icon name="info" size={16} className="text-on-surface-variant shrink-0" />
-            <span className="font-headline text-[length:var(--text-title-sm)] text-on-surface truncate">
+            <span className="font-medium text-sm text-on-surface truncate">
               {node.label}
             </span>
           </div>
-          <button type="button" onClick={() => toggleInspector()} className="p-1 hover:bg-surface-container-high transition-colors" aria-label="Close inspector">
+          <button type="button" onClick={() => toggleInspector()} className="p-1 rounded-lg hover:bg-surface-container-high transition-colors" aria-label="Close inspector">
             <Icon name="close" size={16} />
           </button>
         </div>
         {/* Simple content: Name + Type only */}
         <div className="flex-1 overflow-y-auto p-3 space-y-4">
           <div>
-            <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Name</label>
+            <label className="font-medium text-sm text-on-surface-variant block mb-1">Name</label>
             <input
               value={node.label}
               onChange={(e) => updateNodeLabel(node.id, e.target.value)}
-              className="w-full bg-surface-container-low border border-outline-variant px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none transition-colors"
+              className="w-full bg-surface-container-low border border-outline-variant/50 rounded-lg px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none transition-colors"
             />
           </div>
           <div>
-            <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Type</label>
-            <span className="px-2 py-1 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+            <label className="font-medium text-sm text-on-surface-variant block mb-1">Type</label>
+            <span className="px-2 py-1 bg-surface-container-high rounded-lg font-medium text-sm text-on-surface-variant">
               {node.type}
             </span>
           </div>
@@ -148,28 +148,28 @@ export function InspectorPanel() {
   };
 
   return (
-    <div className="w-80 border-l border-outline-variant bg-surface-container-lowest flex flex-col shrink-0 overflow-hidden">
+    <div className="w-80 bg-surface-container-low rounded-lg shadow-card flex flex-col shrink-0 overflow-hidden">
       {/* Header */}
-      <div className="flex items-center justify-between px-3 py-2 border-b border-outline-variant">
+      <div className="flex items-center justify-between px-3 py-2 border-b border-outline-variant/30">
         <div className="flex items-center gap-2 min-w-0">
           <Icon name="info" size={16} className="text-on-surface-variant shrink-0" />
-          <span className="font-headline text-[length:var(--text-title-sm)] text-on-surface truncate">
+          <span className="font-medium text-sm text-on-surface truncate">
             {node.label}
           </span>
         </div>
-        <button type="button" onClick={() => toggleInspector()} className="p-1 hover:bg-surface-container-high transition-colors" aria-label="Close inspector">
+        <button type="button" onClick={() => toggleInspector()} className="p-1 rounded-lg hover:bg-surface-container-high transition-colors" aria-label="Close inspector">
           <Icon name="close" size={16} />
         </button>
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b border-outline-variant overflow-x-auto">
+      <div className="flex border-b border-outline-variant/30 overflow-x-auto">
         {tabs.map((tab) => (
           <button
             key={tab.id}
             type="button"
             onClick={() => setActiveTab(tab.id)}
-            className={`flex items-center gap-1 px-2.5 py-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest whitespace-nowrap transition-colors ${
+            className={`flex items-center gap-1 px-2.5 py-2 font-medium text-sm whitespace-nowrap transition-colors ${
               activeTab === tab.id
                 ? "text-primary border-b-2 border-primary"
                 : "text-on-surface-variant hover:text-on-surface"
@@ -259,32 +259,32 @@ function PropertiesTab({ node, updateNodeLabel, updateNodeConfig, onOpenDestinat
   return (
     <div className="space-y-4">
       <div>
-        <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Name</label>
+        <label className="font-medium text-sm text-on-surface-variant block mb-1">Name</label>
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
           onBlur={() => updateNodeLabel(node.id, name)}
-          className="w-full bg-surface-container-low border border-outline-variant px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none transition-colors"
+          className="w-full bg-surface-container-low border border-outline-variant/50 rounded-lg px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none transition-colors"
         />
       </div>
 
       <div>
-        <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Type</label>
-        <span className="px-2 py-1 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+        <label className="font-medium text-sm text-on-surface-variant block mb-1">Type</label>
+        <span className="px-2 py-1 bg-surface-container-high rounded-lg font-medium text-sm text-on-surface-variant">
           {node.type}
         </span>
       </div>
 
       {node.config.database && (
         <div>
-          <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Source</label>
+          <label className="font-medium text-sm text-on-surface-variant block mb-1">Source</label>
           <span className="text-sm text-on-surface">{node.config.database}.{node.config.schema}.{node.config.table}</span>
         </div>
       )}
 
       {/* Source Connection Section (Req 14.1, 14.2, 14.3) */}
       {isSource && (
-        <div className="border border-outline-variant p-3 space-y-2">
+        <div className="bg-surface-container-low rounded-lg p-3 space-y-2">
           <div className="flex items-center gap-2">
             <Icon name="link" size={14} className="text-primary" />
             <span className="font-headline text-sm text-on-surface">Connection Source</span>
@@ -294,7 +294,7 @@ function PropertiesTab({ node, updateNodeLabel, updateNodeConfig, onOpenDestinat
               <div className="flex items-center gap-1.5">
                 <Icon name="database" size={12} className="text-primary" />
                 <span className="text-on-surface">{node.config.database}</span>
-                <span className="px-1.5 py-0.5 bg-surface-container-high font-label text-[10px] uppercase tracking-widest">table</span>
+                <span className="text-xs font-medium rounded-full px-3 py-1 bg-surface-container-high">table</span>
               </div>
               <p>{node.config.schema}.{node.config.table}</p>
             </div>
@@ -304,7 +304,7 @@ function PropertiesTab({ node, updateNodeLabel, updateNodeConfig, onOpenDestinat
           <button
             type="button"
             onClick={() => { toggleInspector(); setSidebarTab("source"); }}
-            className="w-full flex items-center justify-center gap-1.5 px-3 py-2 border border-outline-variant bg-surface-container-lowest font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-primary hover:border-primary transition-colors"
+            className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-surface-container-lowest font-medium text-sm font-medium text-on-surface-variant hover:text-primary hover:bg-surface-container-high transition-colors"
           >
             <Icon name="search" size={14} />
             {node.config.database ? "Change Source" : "Browse Sources"}
@@ -314,7 +314,7 @@ function PropertiesTab({ node, updateNodeLabel, updateNodeConfig, onOpenDestinat
 
       {/* Target Destination Section (Req 14.5) */}
       {(isTarget || isExposure) && (
-        <div className="border border-outline-variant p-3 space-y-2">
+        <div className="bg-surface-container-low rounded-lg p-3 space-y-2">
           <div className="flex items-center gap-2">
             <Icon name="output" size={14} className="text-secondary" />
             <span className="font-headline text-sm text-on-surface">Target Destination</span>
@@ -324,7 +324,7 @@ function PropertiesTab({ node, updateNodeLabel, updateNodeConfig, onOpenDestinat
               <div className="flex items-center gap-1.5">
                 <Icon name="table_chart" size={12} className="text-secondary" />
                 <span className="text-on-surface">{node.config.materialization ?? "table"}</span>
-                <span className="px-1.5 py-0.5 bg-surface-container-high font-label text-[10px] uppercase tracking-widest">{node.config.targetSchema}</span>
+                <span className="text-xs font-medium rounded-full px-3 py-1 bg-surface-container-high">{node.config.targetSchema}</span>
               </div>
             </div>
           ) : (
@@ -333,7 +333,7 @@ function PropertiesTab({ node, updateNodeLabel, updateNodeConfig, onOpenDestinat
           <button
             type="button"
             onClick={() => { toggleInspector(); setSidebarTab("target"); }}
-            className="w-full flex items-center justify-center gap-1.5 px-3 py-2 border border-outline-variant bg-surface-container-lowest font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-secondary hover:border-secondary transition-colors"
+            className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-surface-container-lowest font-medium text-sm font-medium text-on-surface-variant hover:text-secondary hover:bg-surface-container-high transition-colors"
           >
             <Icon name="search" size={14} />
             {node.config.targetSchema ? "Change Target" : "Browse Targets"}
@@ -343,12 +343,12 @@ function PropertiesTab({ node, updateNodeLabel, updateNodeConfig, onOpenDestinat
 
       {node.config.description !== undefined && (
         <div>
-          <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Description</label>
+          <label className="font-medium text-sm text-on-surface-variant block mb-1">Description</label>
           <textarea
             value={node.config.description ?? ""}
             onChange={(e) => updateNodeConfig(node.id, { description: e.target.value })}
             rows={3}
-            className="w-full bg-surface-container-low border border-outline-variant px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none transition-colors resize-none"
+            className="w-full bg-surface-container-low border border-outline-variant/50 rounded-lg px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none transition-colors resize-none"
           />
         </div>
       )}
@@ -356,11 +356,11 @@ function PropertiesTab({ node, updateNodeLabel, updateNodeConfig, onOpenDestinat
       {isTarget && (
         <>
           <div>
-            <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Materialization</label>
+            <label className="font-medium text-sm text-on-surface-variant block mb-1">Materialization</label>
             <select
               value={node.config.materialization ?? "table"}
               onChange={(e) => updateNodeConfig(node.id, { materialization: e.target.value })}
-              className="w-full bg-surface-container-low border border-outline-variant px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none"
+              className="w-full bg-surface-container-low border border-outline-variant/50 rounded-lg px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none"
             >
               <option value="table">Table</option>
               <option value="view">View</option>
@@ -369,11 +369,11 @@ function PropertiesTab({ node, updateNodeLabel, updateNodeConfig, onOpenDestinat
             </select>
           </div>
           <div>
-            <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Target Schema</label>
+            <label className="font-medium text-sm text-on-surface-variant block mb-1">Target Schema</label>
             <select
               value={node.config.targetSchema ?? "staging"}
               onChange={(e) => updateNodeConfig(node.id, { targetSchema: e.target.value })}
-              className="w-full bg-surface-container-low border border-outline-variant px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none"
+              className="w-full bg-surface-container-low border border-outline-variant/50 rounded-lg px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none"
             >
               <option value="raw">Raw</option>
               <option value="staging">Staging</option>
@@ -388,13 +388,13 @@ function PropertiesTab({ node, updateNodeLabel, updateNodeConfig, onOpenDestinat
             <select
               value={nodeMode}
               onChange={(e) => updateNodeConfig(node.id, { nodeMode: e.target.value })}
-              className="w-full bg-surface-container-low border border-outline-variant px-2 py-2 text-sm text-on-surface focus:border-primary focus:outline-none"
+              className="w-full bg-surface-container-low border border-outline-variant/50 px-2 py-2 text-sm text-on-surface focus:border-primary focus:outline-none"
             >
               {nodeModeOptions.map((opt) => (
                 <option key={opt.value} value={opt.value}>{opt.label}</option>
               ))}
             </select>
-            <div className="mt-2 px-3 py-2 bg-surface-container-low border-l-2 border-outline-variant text-xs text-on-surface-variant space-y-0.5">
+            <div className="mt-2 px-3 py-2 bg-surface-container-low border-l-2 border-outline-variant/50 text-xs text-on-surface-variant space-y-0.5">
               <p>• {modeInfo.title}</p>
               <p>• {modeInfo.desc}</p>
               <p className={nodeMode !== "output-only" ? "text-warning font-medium" : ""}>
@@ -422,7 +422,7 @@ function PropertiesTab({ node, updateNodeLabel, updateNodeConfig, onOpenDestinat
               <button
                 type="button"
                 onClick={() => setColumnMapperOpen(true)}
-                className="w-full flex items-center justify-center gap-1.5 px-3 py-2 border border-outline-variant bg-surface-container-lowest font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-on-surface hover:border-primary transition-colors"
+                className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-surface-container-lowest font-medium text-sm font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors"
               >
                 <Icon name="settings" size={14} />
                 Edit Mapping
@@ -442,10 +442,10 @@ function PropertiesTab({ node, updateNodeLabel, updateNodeConfig, onOpenDestinat
 
       {node.config.tags && node.config.tags.length > 0 && (
         <div>
-          <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Tags</label>
+          <label className="font-medium text-sm text-on-surface-variant block mb-1">Tags</label>
           <div className="flex flex-wrap gap-1">
             {node.config.tags.map((tag) => (
-              <span key={tag} className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
+              <span key={tag} className="px-2 py-0.5 bg-surface-container-high rounded-lg font-medium text-sm text-on-surface-variant">
                 {tag}
               </span>
             ))}
@@ -469,17 +469,17 @@ function ColumnsTab({ node, onOpenMapper }: {
       ) : (
         <>
           <div className="flex items-center justify-between">
-            <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+            <span className="font-medium text-sm text-on-surface-variant">
               {columns.length} columns
             </span>
-            <button type="button" onClick={onOpenMapper} className="flex items-center gap-1 text-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest hover:underline">
+            <button type="button" onClick={onOpenMapper} className="flex items-center gap-1 text-primary font-medium text-sm font-medium hover:underline">
               <Icon name="swap_horiz" size={12} />
               Map
             </button>
           </div>
           <div className="space-y-1">
             {columns.map((col) => (
-              <div key={col.name} className="flex items-center justify-between py-1.5 px-2 bg-surface-container-low border-l-2 border-outline-variant">
+              <div key={col.name} className="flex items-center justify-between py-1.5 px-2 bg-surface-container-low border-l-2 border-outline-variant/50">
                 <div className="flex items-center gap-2 min-w-0">
                   {col.isPii && <Icon name="shield" size={12} className="text-error shrink-0" />}
                   <span className="text-sm text-on-surface truncate">{col.name}</span>
@@ -532,19 +532,19 @@ function CodeTab({ node, templateMode, setTemplateMode }: {
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+        <span className="font-medium text-sm text-on-surface-variant">
           Generated {lang}
         </span>
         <div className="flex items-center gap-2">
           {/* SQL / Python toggle */}
-          <div className="flex border border-outline-variant">
+          <div className="flex rounded-lg border border-outline-variant/50 overflow-hidden">
             {(["sql", "python"] as TemplateMode[]).map((mode) => (
               <button
                 key={mode}
                 type="button"
                 onClick={() => !pythonDisabled || mode === "sql" ? setTemplateMode(mode) : undefined}
                 disabled={mode === "python" && pythonDisabled}
-                className={`px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+                className={`px-2 py-0.5 font-medium text-sm font-medium transition-colors ${
                   templateMode === mode
                     ? "bg-primary text-on-primary"
                     : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high"
@@ -557,7 +557,7 @@ function CodeTab({ node, templateMode, setTemplateMode }: {
           <button
             type="button"
             onClick={() => navigator.clipboard.writeText(code)}
-            className="flex items-center gap-1 text-on-surface-variant hover:text-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors"
+            className="flex items-center gap-1 text-on-surface-variant hover:text-primary font-medium text-sm font-medium transition-colors"
           >
             <Icon name="content_copy" size={12} />
             Copy
@@ -569,14 +569,14 @@ function CodeTab({ node, templateMode, setTemplateMode }: {
           Python disabled — {runtimeConfig.label} supports SQL only
         </p>
       )}
-      <pre className="bg-surface-container-low border border-outline-variant p-3 text-xs font-mono text-on-surface overflow-auto max-h-[60vh] whitespace-pre">
+      <pre className="bg-surface-container-low rounded-lg p-3 text-xs font-mono text-on-surface overflow-auto max-h-[60vh] whitespace-pre">
         {code}
       </pre>
       {isTransformOrSource && (
         <button
           type="button"
           onClick={handleTakeToFile}
-          className="w-full flex items-center justify-center gap-1.5 px-3 py-2 border border-primary text-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-primary hover:text-on-primary transition-colors"
+          className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-primary text-primary font-medium text-sm font-medium hover:bg-primary hover:text-on-primary transition-colors"
         >
           <Icon name="description" size={14} />
           Take to File
@@ -602,13 +602,13 @@ function AiTab({ prompt, setPrompt, generating, code, onGenerate, onApply }: {
         onChange={(e) => setPrompt(e.target.value)}
         placeholder="e.g. Join users with orders, deduplicate by email, mask PII columns..."
         rows={4}
-        className="w-full bg-surface-container-low border border-outline-variant px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none transition-colors resize-none"
+        className="w-full bg-surface-container-low border border-outline-variant/50 rounded-lg px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none transition-colors resize-none"
       />
       <button
         type="button"
         onClick={onGenerate}
         disabled={generating || !prompt.trim()}
-        className="w-full flex items-center justify-center gap-1.5 px-3 py-2 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
+        className="w-full flex items-center justify-center gap-1.5 px-3 py-2 bg-primary text-on-primary font-medium text-sm font-medium rounded-full shadow-card hover:shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed"
       >
         <Icon name={generating ? "hourglass_empty" : "auto_awesome"} size={14} className={generating ? "animate-spin" : ""} />
         {generating ? "Generating..." : "Generate Code"}
@@ -616,14 +616,14 @@ function AiTab({ prompt, setPrompt, generating, code, onGenerate, onApply }: {
 
       {code && (
         <>
-          <pre className="bg-surface-container-low border border-outline-variant p-3 text-xs font-mono text-on-surface overflow-auto max-h-48 whitespace-pre">
+          <pre className="bg-surface-container-low rounded-lg p-3 text-xs font-mono text-on-surface overflow-auto max-h-48 whitespace-pre">
             {code}
           </pre>
           {!generating && (
             <button
               type="button"
               onClick={onApply}
-              className="w-full flex items-center justify-center gap-1.5 px-3 py-2 border border-primary text-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-primary hover:text-on-primary transition-colors"
+              className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-primary text-primary font-medium text-sm font-medium hover:bg-primary hover:text-on-primary transition-colors"
             >
               <Icon name="check" size={14} />
               Apply to Node
@@ -728,12 +728,12 @@ function VirtualObjectBuilder({ node, updateNodeConfig }: {
       {/* ── Field Mappings ─────────────────────────────────────── */}
       <div>
         <div className="flex items-center justify-between mb-2">
-          <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Field Mappings</label>
+          <label className="font-medium text-sm text-on-surface-variant">Field Mappings</label>
           <span className="text-xs text-on-surface-variant">{fields.length} fields</span>
         </div>
         <div className="space-y-1 mb-2">
           {fields.map((f, i) => (
-            <div key={i} className="border border-outline-variant">
+            <div key={i} className="bg-surface-container-low rounded-lg overflow-hidden">
               <div className="flex items-center justify-between px-2 py-1.5 text-xs cursor-pointer hover:bg-surface-container-high/50 transition-colors" onClick={() => setEditFieldIdx(editFieldIdx === i ? null : i)}>
                 <div className="flex items-center gap-1.5 min-w-0">
                   <Icon name={editFieldIdx === i ? "expand_more" : "chevron_right"} size={12} className="text-on-surface-variant shrink-0" />
@@ -745,36 +745,36 @@ function VirtualObjectBuilder({ node, updateNodeConfig }: {
                 </div>
               </div>
               {editFieldIdx === i && (
-                <div className="border-t border-outline-variant px-2 py-2 space-y-1.5 bg-surface-container-low/50">
-                  <div><label className="text-[10px] uppercase tracking-widest text-on-surface-variant">Alias</label><input value={f.alias} onChange={(e) => handleUpdateField(i, { alias: e.target.value })} className="w-full bg-surface-container-lowest border border-outline-variant px-2 py-1 text-xs text-on-surface focus:border-primary focus:outline-none" /></div>
+                <div className="border-t border-outline-variant/30 px-2 py-2 space-y-1.5 bg-surface-container-low/50">
+                  <div><label className="text-[10px] text-on-surface-variant">Alias</label><input value={f.alias} onChange={(e) => handleUpdateField(i, { alias: e.target.value })} className="w-full bg-surface-container-lowest border border-outline-variant/50 rounded-lg px-2 py-1 text-xs text-on-surface focus:border-primary focus:outline-none" /></div>
                   <div className="grid grid-cols-2 gap-1">
-                    <div><label className="text-[10px] uppercase tracking-widest text-on-surface-variant">Table</label><select value={f.sourceTable} onChange={(e) => handleUpdateField(i, { sourceTable: e.target.value, sourceField: "" })} className="w-full bg-surface-container-lowest border border-outline-variant px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none">{availableTables.map((t) => <option key={t} value={t}>{t}</option>)}</select></div>
-                    <div><label className="text-[10px] uppercase tracking-widest text-on-surface-variant">Field</label><select value={f.sourceField} onChange={(e) => handleUpdateField(i, { sourceField: e.target.value })} className="w-full bg-surface-container-lowest border border-outline-variant px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none"><option value="">Select…</option>{(tableColumns[f.sourceTable] ?? []).map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
+                    <div><label className="text-[10px] text-on-surface-variant">Table</label><select value={f.sourceTable} onChange={(e) => handleUpdateField(i, { sourceTable: e.target.value, sourceField: "" })} className="w-full bg-surface-container-lowest border border-outline-variant/50 rounded-lg px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none">{availableTables.map((t) => <option key={t} value={t}>{t}</option>)}</select></div>
+                    <div><label className="text-[10px] text-on-surface-variant">Field</label><select value={f.sourceField} onChange={(e) => handleUpdateField(i, { sourceField: e.target.value })} className="w-full bg-surface-container-lowest border border-outline-variant/50 rounded-lg px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none"><option value="">Select…</option>{(tableColumns[f.sourceTable] ?? []).map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
                   </div>
                 </div>
               )}
             </div>
           ))}
         </div>
-        <div className="space-y-1.5 p-2 border border-outline-variant bg-surface-container-low">
-          <input value={newAlias} onChange={(e) => setNewAlias(e.target.value)} placeholder="Alias (e.g. employee_id)" className="w-full bg-surface-container-lowest border border-outline-variant px-2 py-1 text-xs text-on-surface focus:border-primary focus:outline-none" />
+        <div className="space-y-1.5 p-2 rounded-lg bg-surface-container-low">
+          <input value={newAlias} onChange={(e) => setNewAlias(e.target.value)} placeholder="Alias (e.g. employee_id)" className="w-full bg-surface-container-lowest border border-outline-variant/50 rounded-lg px-2 py-1 text-xs text-on-surface focus:border-primary focus:outline-none" />
           <div className="grid grid-cols-2 gap-1">
-            <select value={newTable} onChange={(e) => { setNewTable(e.target.value); setNewField(""); }} className="bg-surface-container-lowest border border-outline-variant px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none">{availableTables.map((t) => <option key={t} value={t}>{t}</option>)}</select>
-            <select value={newField} onChange={(e) => setNewField(e.target.value)} className="bg-surface-container-lowest border border-outline-variant px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none"><option value="">Select field…</option>{(tableColumns[newTable] ?? []).map((c) => <option key={c} value={c}>{c}</option>)}</select>
+            <select value={newTable} onChange={(e) => { setNewTable(e.target.value); setNewField(""); }} className="bg-surface-container-lowest border border-outline-variant/50 rounded-lg px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none">{availableTables.map((t) => <option key={t} value={t}>{t}</option>)}</select>
+            <select value={newField} onChange={(e) => setNewField(e.target.value)} className="bg-surface-container-lowest border border-outline-variant/50 rounded-lg px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none"><option value="">Select field…</option>{(tableColumns[newTable] ?? []).map((c) => <option key={c} value={c}>{c}</option>)}</select>
           </div>
-          <button type="button" onClick={handleAddField} disabled={!newAlias.trim() || !newField} className="w-full flex items-center justify-center gap-1 px-2 py-1 text-xs font-label uppercase tracking-widest border border-outline-variant text-on-surface-variant hover:text-primary hover:border-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed"><Icon name="add" size={12} /> Add Field</button>
+          <button type="button" onClick={handleAddField} disabled={!newAlias.trim() || !newField} className="w-full flex items-center justify-center gap-1 px-2 py-1 text-xs font-label font-medium rounded-lg bg-surface-container-lowest text-on-surface-variant hover:text-primary hover:bg-surface-container-high transition-colors disabled:opacity-40 disabled:cursor-not-allowed"><Icon name="add" size={12} /> Add Field</button>
         </div>
       </div>
 
       {/* ── Joins ──────────────────────────────────────────────── */}
       <div>
         <div className="flex items-center justify-between mb-2">
-          <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Joins</label>
+          <label className="font-medium text-sm text-on-surface-variant">Joins</label>
           <span className="text-xs text-on-surface-variant">{joins.length} joins</span>
         </div>
         <div className="space-y-1 mb-2">
           {joins.map((j, i) => (
-            <div key={i} className="border border-outline-variant">
+            <div key={i} className="bg-surface-container-low rounded-lg overflow-hidden">
               <div className="flex items-center justify-between px-2 py-1.5 text-xs cursor-pointer hover:bg-surface-container-high/50 transition-colors" onClick={() => setEditJoinIdx(editJoinIdx === i ? null : i)}>
                 <div className="flex items-center gap-1.5 min-w-0 truncate">
                   <Icon name={editJoinIdx === i ? "expand_more" : "chevron_right"} size={12} className="text-on-surface-variant shrink-0" />
@@ -784,39 +784,39 @@ function VirtualObjectBuilder({ node, updateNodeConfig }: {
                 <button type="button" onClick={(e) => { e.stopPropagation(); handleRemoveJoin(i); }} className="p-0.5 text-on-surface-variant hover:text-error transition-colors shrink-0" aria-label="Remove"><Icon name="close" size={12} /></button>
               </div>
               {editJoinIdx === i && (
-                <div className="border-t border-outline-variant px-2 py-2 space-y-1.5 bg-surface-container-low/50">
-                  <div><label className="text-[10px] uppercase tracking-widest text-on-surface-variant">Join Type</label><select value={j.joinType} onChange={(e) => handleUpdateJoin(i, { joinType: e.target.value as VirtualObjectJoin["joinType"] })} className="w-full bg-surface-container-lowest border border-outline-variant px-2 py-1 text-xs text-on-surface focus:border-primary focus:outline-none">{joinTypes.map((jt) => <option key={jt} value={jt}>{jt}</option>)}</select></div>
+                <div className="border-t border-outline-variant/30 px-2 py-2 space-y-1.5 bg-surface-container-low/50">
+                  <div><label className="text-[10px] text-on-surface-variant">Join Type</label><select value={j.joinType} onChange={(e) => handleUpdateJoin(i, { joinType: e.target.value as VirtualObjectJoin["joinType"] })} className="w-full bg-surface-container-lowest border border-outline-variant/50 rounded-lg px-2 py-1 text-xs text-on-surface focus:border-primary focus:outline-none">{joinTypes.map((jt) => <option key={jt} value={jt}>{jt}</option>)}</select></div>
                   <div className="grid grid-cols-2 gap-1">
-                    <div><label className="text-[10px] uppercase tracking-widest text-on-surface-variant">From Table</label><select value={j.fromTable} onChange={(e) => handleUpdateJoin(i, { fromTable: e.target.value, fromKey: "" })} className="w-full bg-surface-container-lowest border border-outline-variant px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none">{availableTables.map((t) => <option key={t} value={t}>{t}</option>)}</select></div>
-                    <div><label className="text-[10px] uppercase tracking-widest text-on-surface-variant">From Key</label><select value={j.fromKey} onChange={(e) => handleUpdateJoin(i, { fromKey: e.target.value })} className="w-full bg-surface-container-lowest border border-outline-variant px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none"><option value="">Select…</option>{(tableColumns[j.fromTable] ?? []).map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
+                    <div><label className="text-[10px] text-on-surface-variant">From Table</label><select value={j.fromTable} onChange={(e) => handleUpdateJoin(i, { fromTable: e.target.value, fromKey: "" })} className="w-full bg-surface-container-lowest border border-outline-variant/50 rounded-lg px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none">{availableTables.map((t) => <option key={t} value={t}>{t}</option>)}</select></div>
+                    <div><label className="text-[10px] text-on-surface-variant">From Key</label><select value={j.fromKey} onChange={(e) => handleUpdateJoin(i, { fromKey: e.target.value })} className="w-full bg-surface-container-lowest border border-outline-variant/50 rounded-lg px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none"><option value="">Select…</option>{(tableColumns[j.fromTable] ?? []).map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
                   </div>
                   <div className="grid grid-cols-2 gap-1">
-                    <div><label className="text-[10px] uppercase tracking-widest text-on-surface-variant">To Table</label><select value={j.toTable} onChange={(e) => handleUpdateJoin(i, { toTable: e.target.value, toKey: "" })} className="w-full bg-surface-container-lowest border border-outline-variant px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none">{availableTables.map((t) => <option key={t} value={t}>{t}</option>)}</select></div>
-                    <div><label className="text-[10px] uppercase tracking-widest text-on-surface-variant">To Key</label><select value={j.toKey} onChange={(e) => handleUpdateJoin(i, { toKey: e.target.value })} className="w-full bg-surface-container-lowest border border-outline-variant px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none"><option value="">Select…</option>{(tableColumns[j.toTable] ?? []).map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
+                    <div><label className="text-[10px] text-on-surface-variant">To Table</label><select value={j.toTable} onChange={(e) => handleUpdateJoin(i, { toTable: e.target.value, toKey: "" })} className="w-full bg-surface-container-lowest border border-outline-variant/50 rounded-lg px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none">{availableTables.map((t) => <option key={t} value={t}>{t}</option>)}</select></div>
+                    <div><label className="text-[10px] text-on-surface-variant">To Key</label><select value={j.toKey} onChange={(e) => handleUpdateJoin(i, { toKey: e.target.value })} className="w-full bg-surface-container-lowest border border-outline-variant/50 rounded-lg px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none"><option value="">Select…</option>{(tableColumns[j.toTable] ?? []).map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
                   </div>
                 </div>
               )}
             </div>
           ))}
         </div>
-        <div className="space-y-1.5 p-2 border border-outline-variant bg-surface-container-low">
-          <select value={newJoinType} onChange={(e) => setNewJoinType(e.target.value as VirtualObjectJoin["joinType"])} className="w-full bg-surface-container-lowest border border-outline-variant px-2 py-1 text-xs text-on-surface focus:border-primary focus:outline-none">{joinTypes.map((jt) => <option key={jt} value={jt}>{jt}</option>)}</select>
+        <div className="space-y-1.5 p-2 rounded-lg bg-surface-container-low">
+          <select value={newJoinType} onChange={(e) => setNewJoinType(e.target.value as VirtualObjectJoin["joinType"])} className="w-full bg-surface-container-lowest border border-outline-variant/50 rounded-lg px-2 py-1 text-xs text-on-surface focus:border-primary focus:outline-none">{joinTypes.map((jt) => <option key={jt} value={jt}>{jt}</option>)}</select>
           <div className="grid grid-cols-2 gap-1">
-            <select value={newFromTable} onChange={(e) => setNewFromTable(e.target.value)} className="bg-surface-container-lowest border border-outline-variant px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none">{availableTables.map((t) => <option key={t} value={t}>{t}</option>)}</select>
-            <select value={newFromKey} onChange={(e) => setNewFromKey(e.target.value)} className="bg-surface-container-lowest border border-outline-variant px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none"><option value="">From key…</option>{(tableColumns[newFromTable] ?? []).map((c) => <option key={c} value={c}>{c}</option>)}</select>
+            <select value={newFromTable} onChange={(e) => setNewFromTable(e.target.value)} className="bg-surface-container-lowest border border-outline-variant/50 rounded-lg px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none">{availableTables.map((t) => <option key={t} value={t}>{t}</option>)}</select>
+            <select value={newFromKey} onChange={(e) => setNewFromKey(e.target.value)} className="bg-surface-container-lowest border border-outline-variant/50 rounded-lg px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none"><option value="">From key…</option>{(tableColumns[newFromTable] ?? []).map((c) => <option key={c} value={c}>{c}</option>)}</select>
           </div>
           <div className="grid grid-cols-2 gap-1">
-            <select value={newToTable} onChange={(e) => setNewToTable(e.target.value)} className="bg-surface-container-lowest border border-outline-variant px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none">{availableTables.map((t) => <option key={t} value={t}>{t}</option>)}</select>
-            <select value={newToKey} onChange={(e) => setNewToKey(e.target.value)} className="bg-surface-container-lowest border border-outline-variant px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none"><option value="">To key…</option>{(tableColumns[newToTable] ?? []).map((c) => <option key={c} value={c}>{c}</option>)}</select>
+            <select value={newToTable} onChange={(e) => setNewToTable(e.target.value)} className="bg-surface-container-lowest border border-outline-variant/50 rounded-lg px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none">{availableTables.map((t) => <option key={t} value={t}>{t}</option>)}</select>
+            <select value={newToKey} onChange={(e) => setNewToKey(e.target.value)} className="bg-surface-container-lowest border border-outline-variant/50 rounded-lg px-1 py-1 text-xs text-on-surface focus:border-primary focus:outline-none"><option value="">To key…</option>{(tableColumns[newToTable] ?? []).map((c) => <option key={c} value={c}>{c}</option>)}</select>
           </div>
-          <button type="button" onClick={handleAddJoin} disabled={!newFromKey || !newToKey} className="w-full flex items-center justify-center gap-1 px-2 py-1 text-xs font-label uppercase tracking-widest border border-outline-variant text-on-surface-variant hover:text-primary hover:border-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed"><Icon name="add" size={12} /> Add Join</button>
+          <button type="button" onClick={handleAddJoin} disabled={!newFromKey || !newToKey} className="w-full flex items-center justify-center gap-1 px-2 py-1 text-xs font-label font-medium rounded-lg bg-surface-container-lowest text-on-surface-variant hover:text-primary hover:bg-surface-container-high transition-colors disabled:opacity-40 disabled:cursor-not-allowed"><Icon name="add" size={12} /> Add Join</button>
         </div>
       </div>
 
       {/* ── SQL Preview ────────────────────────────────────────── */}
       <div>
-        <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Resolved SQL Preview</label>
-        <pre className="bg-surface-container-low border border-outline-variant p-2 text-xs font-mono text-on-surface overflow-auto max-h-40 whitespace-pre">{sqlPreview}</pre>
+        <label className="font-medium text-sm text-on-surface-variant block mb-1">Resolved SQL Preview</label>
+        <pre className="bg-surface-container-low rounded-lg p-2 text-xs font-mono text-on-surface overflow-auto max-h-40 whitespace-pre">{sqlPreview}</pre>
       </div>
     </div>
   );
@@ -844,11 +844,11 @@ function SemanticModelInspector({ node }: {
     <div className="space-y-4">
       {/* Version & Status */}
       <div className="flex items-center justify-between">
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+        <span className="font-medium text-sm text-on-surface-variant">
           v{detail.version}
         </span>
-        <span className={`px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest ${
-          detail.status === "ACTIVE" ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"
+        <span className={`px-2 py-0.5 rounded-full font-medium text-sm ${
+          detail.status === "ACTIVE" ? "bg-[#34c759]/10 text-[#34c759]" : "bg-primary/10 text-primary"
         }`}>
           {detail.status}
         </span>
@@ -862,10 +862,10 @@ function SemanticModelInspector({ node }: {
 
       {/* Entity List */}
       <div>
-        <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-2">Entities</label>
+        <label className="font-medium text-sm text-on-surface-variant block mb-2">Entities</label>
         <div className="space-y-2">
           {detail.entities.map((entity) => (
-            <div key={entity.id} className="border border-outline-variant p-2 space-y-1">
+            <div key={entity.id} className="bg-surface-container-low rounded-lg p-2 space-y-1">
               <div className="flex items-center justify-between">
                 <span className="font-headline text-sm text-on-surface">{entity.name}</span>
                 <span className="text-xs text-on-surface-variant">{entity.sourceTables.length} tables</span>
@@ -917,10 +917,10 @@ function DomainModelInspector({ node }: {
     <div className="space-y-3">
       {/* Header info */}
       <div className="flex items-center justify-between">
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+        <span className="font-medium text-sm text-on-surface-variant">
           v{model.version}
         </span>
-        <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+        <span className="px-2 py-0.5 bg-surface-container-high rounded-full font-medium text-sm text-on-surface-variant">
           {model.industry}
         </span>
       </div>
@@ -935,7 +935,7 @@ function DomainModelInspector({ node }: {
       >
         <div className="space-y-2">
           {model.entities.map((entity) => (
-            <div key={entity.id} className="border border-outline-variant p-2 space-y-1">
+            <div key={entity.id} className="bg-surface-container-low rounded-lg p-2 space-y-1">
               <div className="flex items-center justify-between">
                 <span className="font-headline text-sm text-on-surface">{entity.name}</span>
                 <span className="text-xs text-on-surface-variant">{entity.sourceTables.length} tables</span>
@@ -967,21 +967,21 @@ function DomainModelInspector({ node }: {
       >
         <div className="space-y-2">
           {model.events.map((event) => (
-            <div key={event.id} className="border border-outline-variant p-2 space-y-1">
+            <div key={event.id} className="bg-surface-container-low rounded-lg p-2 space-y-1">
               <div className="flex items-center justify-between">
                 <span className="font-headline text-sm text-on-surface">{event.name}</span>
-                <span className={`px-1.5 py-0.5 text-[10px] uppercase tracking-widest ${
-                  event.classification === "business" ? "bg-blue-100 text-blue-700" :
-                  event.classification === "system" ? "bg-purple-100 text-purple-700" :
-                  event.classification === "compliance" ? "bg-red-100 text-red-700" :
-                  "bg-gray-100 text-gray-700"
+                <span className={`text-xs font-medium rounded-full px-3 py-1 ${
+                  event.classification === "business" ? "bg-primary/10 text-primary" :
+                  event.classification === "system" ? "bg-primary/10 text-primary" :
+                  event.classification === "compliance" ? "bg-error/10 text-error" :
+                  "bg-surface-container-low text-on-surface-variant"
                 }`}>
                   {event.classification}
                 </span>
               </div>
               <p className="text-xs text-on-surface-variant">{event.description}</p>
               {/* Trigger Logic */}
-              <div className="mt-1 px-2 py-1 bg-surface-container-low border-l-2 border-primary text-xs">
+              <div className="mt-1 px-2 py-1 bg-surface-container-low rounded-lg border-l-2 border-primary text-xs">
                 <span className="text-on-surface-variant">Trigger: </span>
                 <span className="font-mono text-on-surface">
                   {event.triggerLogic.conditions.map((c) => `${c.field} ${c.operator} ${c.value}`).join(` ${event.triggerLogic.logicalOperator} `)}
@@ -1002,14 +1002,14 @@ function DomainModelInspector({ node }: {
       >
         <div className="space-y-2">
           {model.rules.map((rule) => (
-            <div key={rule.id} className="border border-outline-variant p-2 space-y-1">
+            <div key={rule.id} className="bg-surface-container-low rounded-lg p-2 space-y-1">
               <div className="flex items-center justify-between">
                 <span className="font-headline text-sm text-on-surface">{rule.name}</span>
                 <span className="text-xs text-on-surface-variant">P{rule.priority}</span>
               </div>
               <p className="text-xs text-on-surface-variant">{rule.description}</p>
               {/* Conditions */}
-              <div className="mt-1 px-2 py-1 bg-surface-container-low border-l-2 border-warning text-xs">
+              <div className="mt-1 px-2 py-1 bg-surface-container-low rounded-lg border-l-2 border-warning text-xs">
                 <span className="text-on-surface-variant">Conditions: </span>
                 <span className="font-mono text-on-surface">
                   {rule.conditionGroup.conditions.map((c) => `${c.field} ${c.operator} ${c.value}`).join(` ${rule.conditionGroup.logicalOperator} `)}
@@ -1030,12 +1030,12 @@ function DomainModelInspector({ node }: {
       >
         <div className="space-y-1">
           {model.semanticModels.map((sm) => (
-            <div key={sm.id} className="flex items-center justify-between px-2 py-1.5 border border-outline-variant">
+            <div key={sm.id} className="flex items-center justify-between px-2 py-1.5 bg-surface-container-low rounded-lg">
               <div className="min-w-0">
                 <span className="text-sm text-on-surface block truncate">{sm.name}</span>
                 <span className="text-xs text-on-surface-variant">{sm.description}</span>
               </div>
-              <span className="px-1.5 py-0.5 bg-surface-container-high text-[10px] uppercase tracking-widest text-on-surface-variant shrink-0 ml-2">
+              <span className="text-xs font-medium rounded-full px-3 py-1 bg-surface-container-high text-on-surface-variant shrink-0 ml-2">
                 {sm.type}
               </span>
             </div>
@@ -1057,7 +1057,7 @@ function CollapsibleSection({ title, count, icon, open, onToggle, children }: {
   children: React.ReactNode;
 }) {
   return (
-    <div className="border border-outline-variant">
+    <div className="bg-surface-container-low rounded-lg overflow-hidden">
       <button
         type="button"
         onClick={onToggle}
@@ -1066,7 +1066,7 @@ function CollapsibleSection({ title, count, icon, open, onToggle, children }: {
         <div className="flex items-center gap-2">
           <Icon name={open ? "expand_more" : "chevron_right"} size={14} className="text-on-surface-variant" />
           <Icon name={icon} size={14} className="text-on-surface-variant" />
-          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface">
+          <span className="font-medium text-sm text-on-surface">
             {title}
           </span>
         </div>
@@ -1109,7 +1109,7 @@ function DataPreviewSection({ node }: {
   const columns = Object.keys(sampleRows[0] ?? {});
 
   return (
-    <div className="mt-4 border-t border-outline-variant pt-3">
+    <div className="mt-4 border-t border-outline-variant/50 pt-3">
       <button
         type="button"
         onClick={() => setPreviewOpen(!previewOpen)}
@@ -1118,7 +1118,7 @@ function DataPreviewSection({ node }: {
         <div className="flex items-center gap-2">
           <Icon name={previewOpen ? "expand_more" : "chevron_right"} size={14} className="text-on-surface-variant" />
           <Icon name="table_chart" size={14} className="text-on-surface-variant" />
-          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface">
+          <span className="font-medium text-sm text-on-surface">
             Data Preview
           </span>
         </div>
@@ -1126,12 +1126,12 @@ function DataPreviewSection({ node }: {
       </button>
 
       {previewOpen && (
-        <div className="overflow-auto max-h-60 border border-outline-variant">
+        <div className="overflow-auto max-h-60 border border-outline-variant/50">
           <table className="w-full text-xs">
             <thead>
               <tr className="bg-surface-container-high sticky top-0">
                 {columns.map((col) => (
-                  <th key={col} className="px-2 py-1.5 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant whitespace-nowrap border-b border-outline-variant">
+                  <th key={col} className="px-2 py-1.5 text-left font-medium text-sm text-on-surface-variant whitespace-nowrap border-b border-outline-variant/50">
                     {col}
                   </th>
                 ))}
@@ -1139,7 +1139,7 @@ function DataPreviewSection({ node }: {
             </thead>
             <tbody>
               {sampleRows.map((row, rowIdx) => (
-                <tr key={rowIdx} className="border-b border-outline-variant last:border-b-0 hover:bg-surface-container-low/50">
+                <tr key={rowIdx} className="border-b border-outline-variant/50 last:border-b-0 hover:bg-surface-container-low/50">
                   {columns.map((col) => (
                     <td key={col} className="px-2 py-1 font-mono text-on-surface whitespace-nowrap">
                       {row[col] === null ? (

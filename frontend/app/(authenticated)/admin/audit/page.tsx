@@ -13,7 +13,7 @@ import { useUrlState } from "@/hooks/use-url-state";
 import { useAuditLogsStore } from "@/stores/audit-logs-store";
 import type { AuditLog } from "@/lib/mock/generators";
 
-const actionColors: Record<string, string> = { create: "bg-tertiary text-on-primary", delete: "bg-error text-on-primary", update: "bg-primary text-on-primary", login: "bg-surface-container-high text-on-surface-variant", logout: "bg-surface-container-high text-on-surface-variant", export: "bg-secondary text-on-primary", execute: "bg-primary text-on-primary" };
+const actionColors: Record<string, string> = { create: "bg-[#34c759]/10 text-[#34c759]", delete: "bg-error/10 text-error", update: "bg-primary/10 text-primary", login: "bg-surface-container-low text-on-surface-variant", logout: "bg-surface-container-low text-on-surface-variant", export: "bg-primary/10 text-primary", execute: "bg-primary/10 text-primary" };
 
 const urlSchema = z.object({ page: z.coerce.number().int().positive().default(1), pageSize: z.coerce.number().int().positive().default(12), search: z.string().default(""), action: z.string().default(""), sort: z.string().default("newest") });
 const actionOptions = [{ label: "Create", value: "create" }, { label: "Update", value: "update" }, { label: "Delete", value: "delete" }, { label: "Login", value: "login" }, { label: "Export", value: "export" }];
@@ -47,10 +47,10 @@ export default function AuditPage() {
   const handlePageSizeChange = useCallback((pageSize: number) => setUrlState({ pageSize, page: 1 }), [setUrlState]);
 
   const tableColumns: ColumnDef<AuditLog, unknown>[] = useMemo(() => [
-    { accessorKey: "action", header: "Action", cell: ({ getValue }) => { const a = getValue() as string; return <span className={`px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest ${actionColors[a] ?? ""}`}>{a}</span>; } },
+    { accessorKey: "action", header: "Action", cell: ({ getValue }) => { const a = getValue() as string; return <span className={`px-2 py-0.5 font-label text-sm ${actionColors[a] ?? ""}`}>{a}</span>; } },
     { accessorKey: "resource", header: "Resource" },
     { accessorKey: "userName", header: "User" },
-    { accessorKey: "ipAddress", header: "IP", cell: ({ getValue }) => <code className="font-mono text-[length:var(--text-label-md)]">{getValue() as string}</code> },
+    { accessorKey: "ipAddress", header: "IP", cell: ({ getValue }) => <code className="font-mono text-sm">{getValue() as string}</code> },
     { accessorKey: "details", header: "Details" },
     { accessorKey: "timestamp", header: "Time", cell: ({ getValue }) => new Date(getValue() as string).toLocaleString() },
   ], []);

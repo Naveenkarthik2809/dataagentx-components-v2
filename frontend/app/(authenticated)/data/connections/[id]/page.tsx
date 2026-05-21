@@ -96,7 +96,7 @@ export default function SourceDetailPage() {
     return (
       <div className="p-[var(--content-padding)] flex items-center gap-3 text-on-surface-variant">
         <Icon name="sync" size={20} className="animate-spin" />
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest">Loading connection…</span>
+        <span className="font-label text-sm">Loading connection…</span>
       </div>
     );
   }
@@ -115,7 +115,7 @@ export default function SourceDetailPage() {
     <div className="p-[var(--content-padding)]">
       <div className="flex items-center gap-3 mb-8">
         <StatusBadge status={(source.status === "paused" ? "stopped" : source.status ?? "pending") as StatusType} />
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+        <span className="font-label text-sm text-on-surface-variant">
           {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
           {(source as any).connector_type ?? source.connectorType ?? "—"}
         </span>
@@ -134,24 +134,24 @@ export default function SourceDetailPage() {
       </div>
 
       {/* Schema Browser */}
-      <h2 className="border-l-4 border-primary pl-3 py-2 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface mb-4">
+      <h2 className="font-headline text-[length:var(--text-headline-md)] font-semibold text-on-surface mb-4">
         Schema
       </h2>
-      <div className="bg-surface-container-lowest shadow-brutalist p-4 mb-8 overflow-x-auto">
+      <div className="bg-surface-container-lowest rounded-lg shadow-card p-4 mb-8 overflow-x-auto">
         <table className="w-full border-collapse">
           <thead>
             <tr className="border-b border-outline-variant">
-              <th className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Field</th>
-              <th className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Type</th>
-              <th className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Nullable</th>
+              <th className="px-3 py-2 text-left font-label text-sm text-on-surface-variant">Field</th>
+              <th className="px-3 py-2 text-left font-label text-sm text-on-surface-variant">Type</th>
+              <th className="px-3 py-2 text-left font-label text-sm text-on-surface-variant">Nullable</th>
             </tr>
           </thead>
           <tbody>
             {schemaFields.map((f) => (
               <tr key={f.name} className="border-b border-outline-variant/50">
                 <td className="px-3 py-2 font-mono text-[length:var(--text-body-md)] text-on-surface">{f.name}</td>
-                <td className="px-3 py-2 font-label text-[length:var(--text-label-md)] text-primary">{f.type}</td>
-                <td className="px-3 py-2 font-label text-[length:var(--text-label-sm)] text-on-surface-variant">{f.nullable ? "Yes" : "No"}</td>
+                <td className="px-3 py-2 font-label text-sm text-primary">{f.type}</td>
+                <td className="px-3 py-2 font-label text-sm text-on-surface-variant">{f.nullable ? "Yes" : "No"}</td>
               </tr>
             ))}
           </tbody>
@@ -175,10 +175,10 @@ export default function SourceDetailPage() {
 
 function InfoCard({ label, value, icon }: { label: string; value: string; icon: string }) {
   return (
-    <div className="bg-surface-container-lowest shadow-brutalist p-4 flex items-center gap-3">
+    <div className="bg-surface-container-lowest rounded-lg shadow-card p-4 flex items-center gap-3">
       <Icon name={icon} size={24} className="text-primary" />
       <div className="flex flex-col">
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">{label}</span>
+        <span className="font-label text-sm text-on-surface-variant">{label}</span>
         <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">{value}</span>
       </div>
     </div>

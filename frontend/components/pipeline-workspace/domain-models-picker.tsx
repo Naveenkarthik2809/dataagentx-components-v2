@@ -20,14 +20,14 @@ const industryIcons: Record<IndustryCategory, string> = {
 };
 
 const industryColors: Record<IndustryCategory, string> = {
-  healthcare: "bg-error-container text-on-error-container",
-  insurance: "bg-tertiary-container text-on-tertiary-container",
-  manufacturing: "bg-surface-container-high text-on-surface",
-  retail: "bg-primary-container text-on-primary-container",
-  finance: "bg-secondary-container text-on-secondary-container",
-  logistics: "bg-tertiary-container text-on-tertiary-container",
-  energy: "bg-error-container text-on-error-container",
-  telecommunications: "bg-primary-container text-on-primary-container",
+  healthcare: "bg-error/10 text-error",
+  insurance: "bg-primary/10 text-primary",
+  manufacturing: "bg-surface-container-low text-on-surface-variant",
+  retail: "bg-primary/10 text-primary",
+  finance: "bg-primary/10 text-primary",
+  logistics: "bg-primary/10 text-primary",
+  energy: "bg-error/10 text-error",
+  telecommunications: "bg-primary/10 text-primary",
 };
 
 export function DomainModelsPicker() {
@@ -54,14 +54,14 @@ export function DomainModelsPicker() {
   return (
     <div className="flex flex-col h-full">
       {/* Filters */}
-      <div className="p-3 space-y-2 border-b border-outline-variant">
+      <div className="p-3 space-y-2 border-b border-outline-variant/50">
         <div className="flex gap-2">
           <select
             value={selectedIndustry}
             onChange={(e) =>
               setSelectedIndustry(e.target.value as IndustryCategory | "")
             }
-            className="flex-1 border border-outline-variant bg-surface-container-lowest px-2 py-1.5 text-[length:var(--text-body-md)] text-on-surface font-label focus:outline-none focus:border-primary"
+            className="flex-1 border border-outline-variant/50 bg-surface-container-lowest px-2 py-1.5 text-[length:var(--text-body-md)] text-on-surface font-label focus:outline-none focus:border-primary"
             aria-label="Filter by industry"
           >
             <option value="">All Industries</option>
@@ -77,7 +77,7 @@ export function DomainModelsPicker() {
           placeholder="Search domain models…"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          className="w-full border border-outline-variant bg-surface-container-lowest px-2 py-1.5 text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant font-label focus:outline-none focus:border-primary"
+          className="w-full border border-outline-variant/50 bg-surface-container-lowest px-2 py-1.5 text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant font-label focus:outline-none focus:border-primary"
           aria-label="Search domain models"
         />
       </div>
@@ -87,7 +87,7 @@ export function DomainModelsPicker() {
         {models.length === 0 && (
           <div className="flex flex-col items-center justify-center gap-3 py-16 text-on-surface-variant">
             <Icon name="search_off" size={48} className="opacity-40" />
-            <span className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest">
+            <span className="font-medium text-sm">
               No models found
             </span>
           </div>
@@ -98,7 +98,7 @@ export function DomainModelsPicker() {
             key={model.id}
             draggable
             onDragStart={(e) => handleDragStart(e, model.name)}
-            className="border border-outline-variant p-3 flex flex-col gap-2 hover:bg-surface-container-high transition-colors cursor-grab active:cursor-grabbing shadow-brutalist-soft"
+            className="border border-outline-variant/50 p-3 flex flex-col gap-2 hover:bg-surface-container-high transition-colors cursor-grab active:cursor-grabbing shadow-card"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0 flex-1">

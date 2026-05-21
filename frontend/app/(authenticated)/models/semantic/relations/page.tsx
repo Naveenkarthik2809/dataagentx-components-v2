@@ -383,7 +383,7 @@ function EntityCard({ side, entityName, selectedCol, entities, columns, onSelect
   return (
     <div className={`flex-1 min-w-[140px] h-full flex flex-col border-2 ${entityName ? accent : "border-outline-variant/30"} bg-white transition-all`}>
       {/* Side label — inline strip, never clipped */}
-      <div className={`${accentBg} text-white px-2 py-1 font-label text-[8px] uppercase tracking-widest shrink-0`}>
+      <div className={`${accentBg} text-white px-2 py-1 font-label text-[8px] shrink-0`}>
         {isSource ? "Source Entity" : "Target Entity"}
       </div>
 
@@ -430,7 +430,7 @@ function EntityCard({ side, entityName, selectedCol, entities, columns, onSelect
       <div className="flex-1 overflow-y-auto overflow-x-hidden">
         {entityName && columns.length > 0 ? (
           <div className="flex flex-col">
-            <div className="px-2 py-1.5 bg-gray-50 border-b border-outline-variant/10 font-label text-[8px] uppercase tracking-widest text-gray-400 flex items-center justify-between">
+            <div className="px-2 py-1.5 bg-gray-50 border-b border-outline-variant/10 font-label text-[8px] text-gray-400 flex items-center justify-between">
               <span>{columns.length} columns</span>
               <span className={`${accentText} text-[8px]`}>click to set {isSource ? "PK" : "FK"}</span>
             </div>
@@ -487,7 +487,7 @@ function ConnectorPanel({ cardinality, joinType, primaryKey, foreignKey, sourceN
             <span className="bg-secondary/10 text-secondary px-1 py-0.5 border border-secondary/20 truncate max-w-[52px]" title={foreignKey}>{foreignKey}</span>
           </div>
         ) : (
-          <p className="text-[8px] text-gray-400 uppercase tracking-wider">
+          <p className="text-[8px] text-gray-400">
             {!primaryKey && !foreignKey ? "Click columns to map keys" : !primaryKey ? "Pick source key" : "Pick target key"}
           </p>
         )}
@@ -517,16 +517,16 @@ function ConnectorPanel({ cardinality, joinType, primaryKey, foreignKey, sourceN
 
       {/* Join type selector */}
       <div className="w-full flex flex-col gap-1">
-        <p className="text-[7px] text-gray-400 uppercase tracking-wider text-center mb-0.5">Join Type</p>
+        <p className="text-[7px] text-gray-400 text-center mb-0.5">Join Type</p>
         {JOIN_TYPES.map((jt) => (
           <button
             key={jt.value}
             type="button"
             onClick={() => onSetJoinType(jt.value)}
             title={jt.desc}
-            className={`w-full flex items-center gap-1 px-2 py-1 text-[9px] font-label uppercase tracking-wider transition-all border
+            className={`w-full flex items-center gap-1 px-2 py-1 text-sm font-label font-medium transition-all border
               ${joinType === jt.value
-                ? "bg-primary/10 border-primary/30 text-primary font-bold"
+                ? "bg-primary/10 border-primary/30 text-primary font-semibold"
                 : "border-gray-100 text-gray-400 hover:border-gray-200 hover:text-gray-600"
               }`}
           >
@@ -732,7 +732,7 @@ export default function SemanticWizardRelationsPage() {
             <button
               type="button"
               onClick={handleAdd}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-xs uppercase tracking-wider"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-xs"
             >
               <Icon name="add" size={16} /> Add Relationship
             </button>
@@ -756,8 +756,8 @@ export default function SemanticWizardRelationsPage() {
                       {r.targetEntity}
                     </div>
                     <div className="flex items-center gap-1.5 mt-1">
-                      <span className="font-mono text-[9px] bg-primary/10 text-primary px-1 py-0.5 border border-primary/20">{r.cardinality}</span>
-                      <span className="font-label text-[9px] uppercase text-gray-400">{r.joinType}</span>
+                      <span className="font-mono text-xs bg-primary/10 text-primary px-1 py-0.5 border border-primary/20">{r.cardinality}</span>
+                      <span className="text-xs font-medium text-gray-400">{r.joinType}</span>
                       {r.primaryKey && r.foreignKey && (
                         <span className="font-mono text-[8px] text-gray-400">{r.primaryKey}·{r.foreignKey}</span>
                       )}
@@ -799,7 +799,7 @@ export default function SemanticWizardRelationsPage() {
                   type="button"
                   onClick={handleConfirm}
                   disabled={!canSave}
-                  className={`ml-auto px-6 py-1.5 font-label text-xs uppercase tracking-wider transition-all
+                  className={`ml-auto px-6 py-1.5 font-label text-xs transition-all
                     ${canSave
                       ? "bg-primary text-on-primary shadow-[3px_3px_0px_0px_rgba(99,102,241,0.25)] hover:shadow-none hover:translate-x-0.5 hover:translate-y-0.5"
                       : "bg-gray-100 text-gray-300 cursor-not-allowed"
@@ -872,7 +872,7 @@ export default function SemanticWizardRelationsPage() {
                   Foreign key
                 </span>
                 {canSave && !Object.keys(validationErrors).length && (
-                  <span className="ml-auto text-green-600 font-bold uppercase tracking-wider">Ready to save ✓</span>
+                  <span className="ml-auto text-green-600 font-bold">Ready to save ✓</span>
                 )}
               </div>
 
@@ -897,7 +897,7 @@ export default function SemanticWizardRelationsPage() {
                 <button
                   type="button"
                   onClick={handleAdd}
-                  className="px-5 py-2 bg-primary text-on-primary font-label text-xs uppercase tracking-wider"
+                  className="px-5 py-2 bg-primary text-on-primary font-label text-xs font-medium rounded-full"
                 >
                   + Add Relationship
                 </button>
@@ -920,7 +920,7 @@ export default function SemanticWizardRelationsPage() {
                 </div>
               </div>
               <div className="px-4 py-2.5 border-b border-outline-variant/15 bg-[#f9fafb] shrink-0">
-                <h3 className="font-label text-xs font-bold uppercase tracking-widest text-gray-800">
+                <h3 className="font-label text-xs font-bold text-gray-800">
                   Entity Relationship Topology
                 </h3>
               </div>

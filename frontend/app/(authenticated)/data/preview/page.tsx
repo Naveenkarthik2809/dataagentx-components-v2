@@ -75,7 +75,7 @@ export default function PreviewPage() {
         cell: ({ getValue }) => {
           const t = getValue() as string;
           return (
-            <span className={`font-label text-[length:var(--text-label-md)] uppercase tracking-widest ${typeColors[t] ?? ""}`}>
+            <span className={`font-label text-sm ${typeColors[t] ?? ""}`}>
               {t.replace(/_/g, " ")}
             </span>
           );

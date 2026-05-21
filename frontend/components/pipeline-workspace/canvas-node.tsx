@@ -154,7 +154,7 @@ export function CanvasNodeComponent({ node, zoom }: CanvasNodeProps) {
         className="w-full flex flex-col items-center cursor-move"
       >
         {/* Label */}
-        <span className="font-headline text-[length:var(--text-label-sm)] text-on-surface truncate max-w-full text-center mb-1">
+        <span className="font-medium text-sm text-on-surface truncate max-w-full text-center mb-1">
           {node.label}
         </span>
 
@@ -166,15 +166,15 @@ export function CanvasNodeComponent({ node, zoom }: CanvasNodeProps) {
           style={{
             width: 96,
             height: 96,
-            borderRadius: 12,
-            border: node.selected ? "2px solid var(--color-primary)" : "2px solid var(--color-outline-variant)",
+            borderRadius: 18,
+            border: node.selected ? "2px solid var(--color-primary)" : "2px solid color-mix(in srgb, var(--color-outline-variant) 50%, transparent)",
             background: "var(--color-surface-container-lowest)",
           }}
         >
           {/* Left connector */}
           {showLeftConnector && (
             <div
-              className="absolute -left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 bg-surface-container-highest border-2 border-outline-variant hover:border-primary hover:bg-primary-container cursor-crosshair transition-colors z-30"
+              className="absolute -left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 bg-surface-container-highest border-2 border-outline-variant/50 hover:border-primary hover:bg-primary/10 cursor-crosshair transition-colors z-30"
               style={{ borderRadius: "50%" }}
               onMouseDown={(e) => handleConnectorMouseDown(e, "left")}
               onMouseUp={handleConnectorMouseUp}
@@ -203,7 +203,7 @@ export function CanvasNodeComponent({ node, zoom }: CanvasNodeProps) {
           {/* Right connector */}
           {showRightConnector && (
             <div
-              className="absolute -right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 bg-surface-container-highest border-2 border-outline-variant hover:border-primary hover:bg-primary-container cursor-crosshair transition-colors z-30"
+              className="absolute -right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 bg-surface-container-highest border-2 border-outline-variant/50 hover:border-primary hover:bg-primary/10 cursor-crosshair transition-colors z-30"
               style={{ borderRadius: "50%" }}
               onMouseDown={(e) => handleConnectorMouseDown(e, "right")}
               onMouseUp={handleConnectorMouseUp}
@@ -215,7 +215,7 @@ export function CanvasNodeComponent({ node, zoom }: CanvasNodeProps) {
         </div>
 
         {/* Type label */}
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mt-1">
+        <span className="font-medium text-sm text-on-surface-variant mt-1">
           {shape.typeLabel}
         </span>
       </button>
@@ -227,7 +227,7 @@ export function CanvasNodeComponent({ node, zoom }: CanvasNodeProps) {
           e.stopPropagation();
           useWorkspaceStore.getState().removeNode(node.id);
         }}
-        className="absolute -top-2 -right-2 w-5 h-5 bg-error text-on-error flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-30"
+        className="absolute -top-2 -right-2 w-5 h-5 bg-error text-on-error rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-30"
         aria-label={`Delete ${node.label}`}
       >
         <Icon name="close" size={12} />

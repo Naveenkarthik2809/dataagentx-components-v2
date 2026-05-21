@@ -670,7 +670,7 @@ export function CreateTableWizard({
             <button
               type="button"
               onClick={handleImportSourceSchema}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium rounded border border-green-300 text-green-700 bg-green-50 hover:bg-green-100 transition-colors"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium rounded border border-[#34c759]/30 text-[#34c759] bg-[#34c759]/10 hover:bg-[#34c759]/20 transition-colors"
             >
               <Icon name="download" size={16} />
               Import Source Schema
@@ -851,9 +851,9 @@ export function CreateTableWizard({
   // ── Main Render ───────────────────────────────────────────────────────────
 
   return (
-    <div className="flex h-full flex-col border-l border-gray-200 bg-white">
+    <div className="flex h-full flex-col bg-surface-container-low rounded-lg">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
+      <div className="flex items-center justify-between border-b border-outline-variant/30 px-4 py-3">
         <div>
           <h3 className="text-sm font-semibold text-gray-900">Create Table</h3>
           <p className="text-xs text-gray-500">DDL — create-table</p>
@@ -861,7 +861,7 @@ export function CreateTableWizard({
         <button
           type="button"
           onClick={() => deselectAll()}
-          className="p-1 text-gray-400 hover:text-gray-600 transition-colors"
+          className="p-1 rounded-lg text-gray-400 hover:text-gray-600 transition-colors"
           aria-label="Close"
         >
           <Icon name="close" size={18} />

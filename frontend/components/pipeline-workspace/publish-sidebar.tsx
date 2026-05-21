@@ -198,7 +198,7 @@ export function PublishSidebar({ isOpen, onClose }: PublishSidebarProps) {
   return (
     <div
       ref={panelRef}
-      className={`absolute top-0 right-0 z-40 h-full bg-surface-container-lowest border-l border-outline-variant shadow-lg flex flex-col transition-transform duration-300 ease-in-out ${
+      className={`absolute top-0 right-0 z-40 h-full bg-surface-container-lowest border-l border-outline-variant/50 shadow-lg flex flex-col transition-transform duration-300 ease-in-out ${
         isOpen ? "translate-x-0" : "translate-x-full"
       }`}
       style={{ width: `${PANEL_WIDTH}px` }}
@@ -206,7 +206,7 @@ export function PublishSidebar({ isOpen, onClose }: PublishSidebarProps) {
       aria-label="Publish sidebar"
     >
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant/50">
         <h2 className="text-sm font-semibold text-on-surface">
           Publish Changes
         </h2>
@@ -221,7 +221,7 @@ export function PublishSidebar({ isOpen, onClose }: PublishSidebarProps) {
 
       {/* GitHub config info */}
       {hasGitHubConfig ? (
-        <div className="px-4 py-2 border-b border-outline-variant bg-surface-container">
+        <div className="px-4 py-2 border-b border-outline-variant/50 bg-surface-container">
           <div className="flex items-center gap-1.5 text-xs text-on-surface-variant">
             <Icon name="account_tree" size={14} />
             <span className="truncate">
@@ -232,7 +232,7 @@ export function PublishSidebar({ isOpen, onClose }: PublishSidebarProps) {
           </div>
         </div>
       ) : (
-        <div className="px-4 py-3 border-b border-outline-variant bg-error-container/30">
+        <div className="px-4 py-3 border-b border-outline-variant/50 bg-error/10">
           <p className="text-xs text-error">
             No GitHub integration configured. Go to Settings → Integrations to
             connect your repository.
@@ -242,8 +242,8 @@ export function PublishSidebar({ isOpen, onClose }: PublishSidebarProps) {
 
       {/* Success banner */}
       {publishSuccess && lastCommit && (
-        <div className="px-4 py-2 border-b border-outline-variant bg-green-50 dark:bg-green-900/20">
-          <div className="flex items-center gap-2 text-xs text-green-700 dark:text-green-400">
+        <div className="px-4 py-2 border-b border-outline-variant/50 bg-[#34c759]/10">
+          <div className="flex items-center gap-2 text-xs text-[#34c759]">
             <Icon name="check_circle" size={16} />
             <span>
               Pushed successfully — {lastCommit.sha.slice(0, 7)}
@@ -254,7 +254,7 @@ export function PublishSidebar({ isOpen, onClose }: PublishSidebarProps) {
 
       {/* Error banner */}
       {(publishError || githubError) && !publishSuccess && (
-        <div className="px-4 py-2 border-b border-outline-variant bg-error-container/30">
+        <div className="px-4 py-2 border-b border-outline-variant/50 bg-error/10">
           <p className="text-xs text-error">
             {publishError || githubError}
           </p>
@@ -265,7 +265,7 @@ export function PublishSidebar({ isOpen, onClose }: PublishSidebarProps) {
       <div className="flex-1 overflow-y-auto px-4 py-3">
         {/* Stage All / Unstage All */}
         <div className="flex items-center justify-between mb-3">
-          <span className="text-xs font-medium text-on-surface-variant uppercase tracking-wide">
+          <span className="text-xs font-medium text-on-surface-variant">
             Changed Files ({modifiedFiles.length})
           </span>
           {modifiedFiles.length > 0 && (
@@ -302,7 +302,7 @@ export function PublishSidebar({ isOpen, onClose }: PublishSidebarProps) {
                   checked={stagedFiles.includes(file.path)}
                   onChange={() => handleToggleStage(file.path)}
                   disabled={isCommitting}
-                  className="h-4 w-4 rounded border-outline-variant text-primary focus:ring-primary cursor-pointer disabled:opacity-50"
+                  className="h-4 w-4 rounded border-outline-variant/50 text-primary focus:ring-primary cursor-pointer disabled:opacity-50"
                   aria-label={`Stage ${file.path}`}
                 />
                 <Icon
@@ -332,7 +332,7 @@ export function PublishSidebar({ isOpen, onClose }: PublishSidebarProps) {
       </div>
 
       {/* Commit message and action */}
-      <div className="border-t border-outline-variant px-4 py-3 space-y-3">
+      <div className="border-t border-outline-variant/50 px-4 py-3 space-y-3">
         <div>
           <label
             htmlFor="commit-message"
@@ -347,7 +347,7 @@ export function PublishSidebar({ isOpen, onClose }: PublishSidebarProps) {
             placeholder="Describe your changes..."
             rows={3}
             disabled={isCommitting}
-            className="w-full px-3 py-2 text-sm border border-outline-variant rounded bg-surface-container-lowest text-on-surface placeholder:text-on-surface-variant/60 focus:border-primary focus:outline-none resize-none disabled:opacity-50"
+            className="w-full px-3 py-2 text-sm border border-outline-variant/50 rounded bg-surface-container-lowest text-on-surface placeholder:text-on-surface-variant/60 focus:border-primary focus:outline-none resize-none disabled:opacity-50"
           />
         </div>
 

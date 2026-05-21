@@ -19,8 +19,8 @@ export function ActionBuilder() {
     <div className="flex gap-6">
       {/* Left: Execution Sequence */}
       <div className="flex-1">
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-4 block">
-          EXECUTION SEQUENCE
+        <span className="text-sm font-medium text-on-surface-variant mb-4 block">
+          Execution Sequence
         </span>
 
         <div className="flex flex-col gap-4">
@@ -35,10 +35,10 @@ export function ActionBuilder() {
 
           {/* Add action placeholder */}
           <div className="flex gap-4 items-start">
-            <div className="w-10 h-10 border-2 border-dashed border-outline-variant flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 border border-dashed border-outline-variant/30 flex items-center justify-center shrink-0 rounded-lg">
               <Icon name="add" size={20} className="text-on-surface-variant" />
             </div>
-            <div className="flex-1 border-2 border-dashed border-outline-variant p-6 flex items-center justify-center">
+            <div className="flex-1 border border-dashed border-outline-variant/30 p-6 flex items-center justify-center rounded-lg">
               <span className="font-body text-[length:var(--text-body-md)] text-on-surface-variant">
                 Drag action here or click to add
               </span>
@@ -49,8 +49,8 @@ export function ActionBuilder() {
 
       {/* Right: Action Library */}
       <div className="w-72 shrink-0">
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-4 block">
-          ACTION LIBRARY
+        <span className="text-sm font-medium text-on-surface-variant mb-4 block">
+          Action Library
         </span>
         <ActionLibraryPanel onAddAction={addAction} />
       </div>

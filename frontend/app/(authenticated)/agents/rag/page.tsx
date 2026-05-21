@@ -126,7 +126,7 @@ export default function RagPage() {
           {filteredAndSorted.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-3 py-16 text-on-surface-variant">
               <Icon name="folder_open" size={48} className="opacity-40" />
-              <span className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest">
+              <span className="font-label text-sm">
                 No collections found
               </span>
             </div>

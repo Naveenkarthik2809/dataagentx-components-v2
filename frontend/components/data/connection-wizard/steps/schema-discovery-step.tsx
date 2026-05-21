@@ -76,7 +76,7 @@ export function SchemaDiscoveryStep() {
         {fullMetadataRevalidating && (
           <div className="flex items-center gap-1.5 shrink-0 px-2 py-1 bg-surface-container-low border border-outline-variant/30 text-on-surface-variant">
             <Icon name="sync" size={13} className="animate-spin text-primary" />
-            <span className="font-label text-[10px] uppercase tracking-widest">Refreshing</span>
+            <span className="text-xs font-medium">Refreshing</span>
           </div>
         )}
       </div>

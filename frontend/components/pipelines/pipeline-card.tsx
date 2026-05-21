@@ -10,10 +10,10 @@ interface PipelineCardProps {
 }
 
 const statusColorMap: Record<string, string> = {
-  active: "bg-green-100 text-green-800 border border-green-300",
-  paused: "bg-surface-container-high text-on-surface",
-  failed: "bg-error text-on-primary",
-  draft: "bg-amber-100 text-amber-800 border border-amber-300",
+  active: "bg-[#34c759]/10 text-[#34c759]",
+  paused: "bg-surface-container-low text-on-surface-variant",
+  failed: "bg-error/10 text-error",
+  draft: "bg-primary/10 text-primary",
 };
 
 const statusIconMap: Record<string, string> = {
@@ -32,15 +32,15 @@ const statusLabelMap: Record<string, string> = {
 
 export function PipelineCard({ pipeline, onOpen, onDelete }: PipelineCardProps) {
   return (
-    <article className="bg-surface-container-lowest border border-outline-variant shadow-sm p-4 flex flex-col">
+    <article className="bg-surface-container-lowest border border-transparent rounded-lg shadow-card hover:shadow-lg transition-all p-4 flex flex-col">
       <div className="flex items-center gap-2 mb-3">
-        <div className="w-9 h-9 bg-surface-container-low flex items-center justify-center shrink-0 border border-outline-variant/15">
+        <div className="w-9 h-9 bg-surface-container-low flex items-center justify-center shrink-0 border border-transparent">
           <Icon name={statusIconMap[pipeline.status] ?? "hub"} size={20} className="text-primary" filled />
         </div>
         <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface tracking-tight truncate flex-1 min-w-0">
           {pipeline.name}
         </h3>
-        <span className={`px-1.5 py-0.5 font-label text-[9px] font-bold uppercase tracking-wider shrink-0 ${statusColorMap[pipeline.status] ?? ""}`}>
+        <span className={`text-xs font-medium rounded-full px-3 py-1 shrink-0 ${statusColorMap[pipeline.status] ?? ""}`}>
           {statusLabelMap[pipeline.status] ?? pipeline.status}
         </span>
         <button type="button" onClick={onOpen} className="text-on-surface-variant hover:text-primary p-0.5 shrink-0 transition-colors" aria-label="Open pipeline">

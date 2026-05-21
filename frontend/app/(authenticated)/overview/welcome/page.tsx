@@ -16,18 +16,18 @@ const popularBlueprints = [
 ];
 
 const quickActions = [
-  { label: "Create Pipeline", icon: "add_circle", href: "/pipelines/builder", color: "bg-primary text-on-primary" },
-  { label: "Add Connection", icon: "database", href: "/data/connections", color: "bg-secondary text-on-primary" },
-  { label: "Add Semantic Model", icon: "schema", href: "/models/semantic/builder", color: "bg-tertiary-container text-on-primary" },
-  { label: "Add Domain Model", icon: "category", href: "/models/domain-models", color: "bg-primary-container text-on-primary-container" },
-  { label: "Deploy Agent", icon: "smart_toy", href: "/agents/builder", color: "bg-primary text-on-primary" },
-  { label: "View Reports", icon: "assessment", href: "/reports/explorer", color: "bg-secondary text-on-primary" },
+  { label: "Create Pipeline", icon: "add_circle", href: "/pipelines/builder", color: "bg-primary/10 text-primary" },
+  { label: "Add Connection", icon: "database", href: "/data/connections", color: "bg-primary/10 text-primary" },
+  { label: "Add Semantic Model", icon: "schema", href: "/models/semantic/builder", color: "bg-primary/10 text-primary" },
+  { label: "Add Domain Model", icon: "category", href: "/models/domain-models", color: "bg-primary/10 text-primary" },
+  { label: "Deploy Agent", icon: "smart_toy", href: "/agents/builder", color: "bg-primary/10 text-primary" },
+  { label: "View Reports", icon: "assessment", href: "/reports/explorer", color: "bg-primary/10 text-primary" },
 ];
 
 const tagColors: Record<string, string> = {
-  Pipeline: "bg-primary text-on-primary",
-  "Semantic Model": "bg-tertiary-container text-on-primary",
-  "Domain Model": "bg-secondary text-on-primary",
+  Pipeline: "bg-primary/10 text-primary",
+  "Semantic Model": "bg-primary/10 text-primary",
+  "Domain Model": "bg-primary/10 text-primary",
 };
 
 export default function WelcomePage() {
@@ -59,7 +59,7 @@ export default function WelcomePage() {
       {/* ── Hero Section ── */}
       <div className="flex flex-col items-center justify-center min-h-[50vh] gap-10">
         <div className="flex flex-col items-center gap-3">
-          <span className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface-variant">
+          <span className="font-label text-sm text-on-surface-variant">
             Welcome back
           </span>
           <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface text-center leading-tight">
@@ -68,7 +68,7 @@ export default function WelcomePage() {
         </div>
 
         {/* Natural-language input */}
-        <div className="flex items-center w-full max-w-2xl bg-surface-container-lowest border-b-2 border-outline shadow-brutalist focus-within:border-primary transition-colors">
+        <div className="flex items-center w-full max-w-2xl bg-surface-container-lowest border-b-2 border-outline rounded-lg shadow-card focus-within:border-primary transition-colors">
           <input
             type="text"
             value={query}
@@ -91,7 +91,7 @@ export default function WelcomePage() {
 
         {/* Popular blueprints */}
         <div className="flex flex-col items-center gap-4 w-full max-w-2xl">
-          <span className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface-variant">
+          <span className="font-label text-sm text-on-surface-variant">
             Popular Blueprints
           </span>
           <div className="flex flex-wrap justify-center gap-2">
@@ -100,7 +100,7 @@ export default function WelcomePage() {
                 key={bp}
                 type="button"
                 onClick={() => setQuery(bp)}
-                className="px-3 py-1.5 bg-surface-container-high font-label text-[length:var(--text-label-md)] text-on-surface-variant hover:bg-primary hover:text-on-primary transition-colors"
+                className="px-3 py-1.5 bg-surface-container-high font-label text-sm text-on-surface-variant hover:bg-primary hover:text-on-primary transition-colors"
               >
                 {bp}
               </button>
@@ -111,7 +111,7 @@ export default function WelcomePage() {
 
       {/* ── Quick Actions ── */}
       <div className="mt-12 mb-8 max-w-5xl mx-auto">
-        <h2 className="border-l-4 border-primary pl-3 py-2 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface mb-4">
+        <h2 className="font-headline text-[length:var(--text-headline-md)] font-semibold text-on-surface mb-4">
           Quick Actions
         </h2>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
@@ -124,7 +124,7 @@ export default function WelcomePage() {
               <span className={`flex items-center justify-center w-11 h-11 ${action.color} transition-transform group-hover:scale-110`}>
                 <Icon name={action.icon} size={24} />
               </span>
-              <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface text-center leading-snug">
+              <span className="font-label text-sm text-on-surface text-center leading-snug">
                 {action.label}
               </span>
             </a>
@@ -145,7 +145,7 @@ export default function WelcomePage() {
             <button
               type="button"
               onClick={() => router.push("/overview/dashboard")}
-              className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-primary hover:text-on-surface transition-colors flex items-center gap-1"
+              className="font-label text-sm text-primary hover:text-on-surface transition-colors flex items-center gap-1"
             >
               View all
               <Icon name="arrow_forward" size={16} />
@@ -165,7 +165,7 @@ export default function WelcomePage() {
                         <Icon name={activity.icon} size={20} className="text-primary" />
                       </span>
                       <span
-                        className={`px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest ${tagColors[activity.tag] ?? "bg-surface-container-high text-on-surface-variant"}`}
+                        className={`px-2 py-0.5 font-label text-sm ${tagColors[activity.tag] ?? "bg-surface-container-high text-on-surface-variant"}`}
                       >
                         {activity.tag}
                       </span>
@@ -184,13 +184,13 @@ export default function WelcomePage() {
                 </div>
 
                 <div className="flex items-center justify-between mt-5 pt-4 border-t border-outline-variant">
-                  <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+                  <span className="font-label text-sm text-on-surface-variant">
                     {activity.updatedAt}
                   </span>
                   <button
                     type="button"
                     onClick={() => router.push(activity.href)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-transform hover:-translate-y-0.5 active:translate-y-0"
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-primary text-on-primary font-label text-sm font-medium rounded-full hover:bg-primary/90 transition-colors"
                   >
                     Open
                     <Icon name="arrow_forward" size={14} />

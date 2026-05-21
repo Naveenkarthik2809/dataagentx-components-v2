@@ -28,7 +28,7 @@ export function NavigationControls({
         <button
           type="button"
           onClick={onBack}
-          className="flex items-center gap-2 px-4 py-2.5 border border-outline-variant/30 text-on-surface-variant font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-surface-container-low transition-colors"
+          className="flex items-center gap-2 px-4 py-2.5 text-primary font-medium font-label text-[length:var(--text-label-sm)] hover:bg-surface-container-low rounded-lg transition-colors"
         >
           <Icon name="arrow_back" size={16} />
           Back
@@ -43,7 +43,7 @@ export function NavigationControls({
           type="button"
           onClick={onSubmit}
           disabled={!canGoNext}
-          className="flex items-center gap-2 px-5 py-2.5 bg-primary text-on-primary font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist hover:shadow-none hover:translate-x-0.5 hover:translate-y-0.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed disabled:translate-x-0 disabled:translate-y-0 disabled:shadow-brutalist"
+          className="flex items-center gap-2 px-5 py-2.5 bg-primary text-on-primary font-label font-medium text-[length:var(--text-label-sm)] rounded-full shadow-card hover:shadow-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed"
         >
           <Icon name="check" size={16} />
           Submit
@@ -53,7 +53,7 @@ export function NavigationControls({
           type="button"
           onClick={onNext}
           disabled={!canGoNext}
-          className="flex items-center gap-2 px-5 py-2.5 bg-primary text-on-primary font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist hover:shadow-none hover:translate-x-0.5 hover:translate-y-0.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed disabled:translate-x-0 disabled:translate-y-0 disabled:shadow-brutalist"
+          className="flex items-center gap-2 px-5 py-2.5 bg-primary text-on-primary font-label font-medium text-[length:var(--text-label-sm)] rounded-full shadow-card hover:shadow-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed"
         >
           Next
           <Icon name="arrow_forward" size={16} />

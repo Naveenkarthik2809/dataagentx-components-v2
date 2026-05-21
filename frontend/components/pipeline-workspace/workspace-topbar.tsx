@@ -135,7 +135,7 @@ export function WorkspaceTopBar() {
   return (
     <div className="shrink-0">
       {/* ── Row 1: Main topbar ──────────────────────────────────────────── */}
-      <div className="h-11 md:h-12 lg:h-14 flex items-center justify-between px-2 md:px-4 lg:px-6 border-b border-outline-variant bg-surface-container-lowest">
+      <div className="h-11 md:h-12 lg:h-14 flex items-center justify-between px-2 md:px-4 lg:px-6 border-b border-outline-variant/50 bg-surface-container-lowest">
         {/* Left section */}
         <div className="flex items-center gap-2 md:gap-3 lg:gap-4 min-w-0">
           {/* Back to Pipelines */}
@@ -202,12 +202,12 @@ export function WorkspaceTopBar() {
               </button>
             )}
             {isDraft && (
-              <span className="px-1.5 py-0.5 bg-secondary-container text-on-secondary-container font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest shrink-0">
+              <span className="text-xs font-medium rounded-full px-3 py-1 bg-surface-container-low text-on-surface-variant shrink-0">
                 Draft
               </span>
             )}
             {!isDraft && (
-              <span className="px-1.5 py-0.5 bg-tertiary-container text-on-tertiary-container font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest shrink-0">
+              <span className="text-xs font-medium rounded-full px-3 py-1 bg-[#34c759]/10 text-[#34c759] shrink-0">
                 Active
               </span>
             )}
@@ -220,10 +220,10 @@ export function WorkspaceTopBar() {
           <button
             type="button"
             onClick={() => setSidebarTab("schemas")}
-            className={`flex items-center gap-1 md:gap-1.5 px-1.5 py-0.5 md:px-2.5 md:py-1 lg:px-3 lg:py-1.5 border font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+            className={`flex items-center gap-1 md:gap-1.5 px-1.5 py-0.5 md:px-2.5 md:py-1 lg:px-3 lg:py-1.5 border rounded-lg font-medium text-sm transition-colors ${
               sidebarOpen && sidebarTab === "schemas"
                 ? "border-primary bg-primary/10 text-primary"
-                : "border-outline-variant text-on-surface-variant hover:text-on-surface hover:border-primary"
+                : "border-outline-variant/50 text-on-surface-variant hover:text-on-surface hover:border-primary"
             }`}
           >
             <Icon name="storage" size={14} />
@@ -233,7 +233,7 @@ export function WorkspaceTopBar() {
           {/* Runtime Environment — locked after initial selection */}
           <div className="relative">
             <div
-              className="flex items-center gap-1 md:gap-1.5 px-1.5 py-0.5 md:px-2.5 md:py-1 lg:px-3 lg:py-1.5 border border-outline-variant font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant/60 cursor-not-allowed"
+              className="flex items-center gap-1 md:gap-1.5 px-1.5 py-0.5 md:px-2.5 md:py-1 lg:px-3 lg:py-1.5 border border-outline-variant/50 rounded-lg font-medium text-sm text-on-surface-variant/60 cursor-not-allowed"
               title="Runtime is locked — set during pipeline creation"
               aria-label={`Runtime: ${runtimeLabel} (locked)`}
             >
@@ -247,7 +247,7 @@ export function WorkspaceTopBar() {
           <div className="relative hidden md:block">
             <button
               type="button"
-              className="flex items-center gap-1.5 px-2.5 py-1 lg:px-3 lg:py-1.5 border border-outline-variant font-label text-[length:var(--text-label-sm)] tracking-widest text-on-surface-variant/50 cursor-not-allowed"
+              className="flex items-center gap-1.5 px-2.5 py-1 lg:px-3 lg:py-1.5 border border-outline-variant/50 rounded-lg font-medium text-sm text-on-surface-variant/50 cursor-not-allowed"
             >
               <Icon name="fork_right" size={14} />
               {branch}
@@ -259,7 +259,7 @@ export function WorkspaceTopBar() {
           <button
             type="button"
             onClick={() => handleStartExecution("dry-run")}
-            className="flex items-center gap-1 md:gap-1.5 px-2 py-1 md:px-3 md:py-1.5 lg:px-4 lg:py-2 border border-outline-variant font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-on-surface hover:border-primary transition-colors"
+            className="flex items-center gap-1 md:gap-1.5 px-2 py-1 md:px-3 md:py-1.5 lg:px-4 lg:py-2 border border-outline-variant/50 rounded-lg font-medium text-sm text-on-surface-variant hover:text-on-surface hover:border-primary transition-colors"
           >
             <Icon name="science" size={14} />
             <span className="hidden sm:inline">Dry Run</span>
@@ -269,7 +269,7 @@ export function WorkspaceTopBar() {
           <button
             type="button"
             onClick={() => handleStartExecution("run")}
-            className="flex items-center gap-1 md:gap-1.5 px-2 py-1 md:px-3 md:py-1.5 lg:px-4 lg:py-2 bg-primary text-on-primary font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
+            className="flex items-center gap-1 md:gap-1.5 px-2 py-1 md:px-3 md:py-1.5 lg:px-4 lg:py-2 bg-primary text-on-primary font-medium text-sm rounded-full shadow-card hover:shadow-lg transition-all"
           >
             <Icon name="play_arrow" size={14} />
             Run{selectedCount > 0 ? ` (${selectedCount})` : ""}
@@ -279,7 +279,7 @@ export function WorkspaceTopBar() {
           <button
             type="button"
             onClick={() => setPublishSidebarOpen(true)}
-            className="flex items-center gap-1 md:gap-1.5 px-2 py-1 md:px-3 md:py-1.5 lg:px-4 lg:py-2 border border-primary text-primary font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-primary hover:text-on-primary transition-colors"
+            className="flex items-center gap-1 md:gap-1.5 px-2 py-1 md:px-3 md:py-1.5 lg:px-4 lg:py-2 border border-primary text-primary font-medium text-sm rounded-full hover:bg-primary hover:text-on-primary transition-colors"
           >
             <Icon name="cloud_upload" size={14} />
             <span className="hidden sm:inline">Publish</span>
@@ -289,9 +289,9 @@ export function WorkspaceTopBar() {
 
       {/* Toast — portal to body so it's above everything */}
       {toast && typeof document !== "undefined" && createPortal(
-        <div className="fixed top-5 right-6 z-[99999] flex items-center gap-2 px-5 py-3 bg-primary text-on-primary shadow-brutalist">
+        <div className="fixed top-5 right-6 z-[99999] flex items-center gap-2 px-5 py-3 bg-primary text-on-primary rounded-lg shadow-card">
           <Icon name="info" size={16} className="shrink-0" />
-          <span className="font-label text-sm whitespace-nowrap">{toast}</span>
+          <span className="text-sm whitespace-nowrap">{toast}</span>
         </div>,
         document.body,
       )}

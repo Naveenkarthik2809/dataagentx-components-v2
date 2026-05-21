@@ -15,7 +15,7 @@ import { useAdminStore } from "@/stores/admin-store";
 import type { User } from "@/lib/mock/generators";
 
 const statusMap: Record<string, StatusType> = { active: "healthy", inactive: "stopped", suspended: "failed" };
-const roleColors: Record<string, string> = { admin: "bg-error-container text-on-error-container", editor: "bg-primary text-on-primary", viewer: "bg-surface-container-high text-on-surface-variant" };
+const roleColors: Record<string, string> = { admin: "bg-error/10 text-error", editor: "bg-primary/10 text-primary", viewer: "bg-surface-container-low text-on-surface-variant" };
 
 const urlSchema = z.object({ page: z.coerce.number().int().positive().default(1), pageSize: z.coerce.number().int().positive().default(12), search: z.string().default(""), role: z.string().default(""), sort: z.string().default("name") });
 const roleOptions = [{ label: "Admin", value: "admin" }, { label: "Editor", value: "editor" }, { label: "Viewer", value: "viewer" }];
@@ -52,7 +52,7 @@ export default function UsersPage() {
   const tableColumns: ColumnDef<User, unknown>[] = useMemo(() => [
     { accessorKey: "name", header: "Name" },
     { accessorKey: "email", header: "Email" },
-    { accessorKey: "role", header: "Role", cell: ({ getValue }) => { const r = getValue() as string; return <span className={`px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest ${roleColors[r] ?? ""}`}>{r}</span>; } },
+    { accessorKey: "role", header: "Role", cell: ({ getValue }) => { const r = getValue() as string; return <span className={`px-2 py-0.5 font-label text-sm ${roleColors[r] ?? ""}`}>{r}</span>; } },
     { accessorKey: "lastLoginAt", header: "Last Login", cell: ({ getValue }) => new Date(getValue() as string).toLocaleDateString() },
     { accessorKey: "status", header: "Status", cell: ({ getValue }) => { const s = getValue() as string; return <StatusBadge status={statusMap[s] ?? "pending"} label={s} />; } },
   ], []);

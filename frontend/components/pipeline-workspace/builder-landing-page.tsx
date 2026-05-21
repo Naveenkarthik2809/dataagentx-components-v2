@@ -73,11 +73,11 @@ function CreatePipelineForm() {
   const inputClass =
     "w-full bg-surface-container-low border-b-2 border-outline px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none";
   const labelClass =
-    "block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1";
+    "block font-medium text-sm text-on-surface-variant mb-1";
 
   return (
-    <div className="bg-surface-container-lowest shadow-brutalist p-6 space-y-4">
-      <h2 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface">
+    <div className="bg-surface-container-lowest shadow-card p-6 space-y-4">
+      <h2 className="font-semibold text-lg text-on-surface">
         Create Pipeline
       </h2>
 
@@ -165,7 +165,7 @@ function CreatePipelineForm() {
           type="button"
           onClick={handleCreate}
           disabled={!form.name.trim()}
-          className="bg-primary text-on-primary px-6 py-2.5 font-label text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform disabled:opacity-50 disabled:pointer-events-none"
+          className="bg-primary text-on-primary px-6 py-2.5 font-medium text-sm font-medium rounded-full shadow-card hover:shadow-lg transition-all disabled:opacity-50 disabled:pointer-events-none"
         >
           Create Pipeline
         </button>
@@ -215,7 +215,7 @@ function PipelineListTable() {
     <>
       {/* Header row: title + search */}
       <div className="flex items-center justify-between mb-4">
-        <h2 className="border-l-4 border-primary pl-3 py-2 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface">
+        <h2 className="font-semibold text-lg text-on-surface">
           Pipelines
         </h2>
         <div className="relative">
@@ -229,7 +229,7 @@ function PipelineListTable() {
             placeholder="Search pipelines…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="pl-8 pr-3 py-1.5 w-64 bg-surface-container-low border border-outline-variant font-body text-[length:var(--text-body-sm)] text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none transition-colors"
+            className="pl-8 pr-3 py-1.5 w-64 bg-surface-container-low border border-outline-variant/50 font-body text-[length:var(--text-body-sm)] text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none transition-colors"
           />
         </div>
       </div>

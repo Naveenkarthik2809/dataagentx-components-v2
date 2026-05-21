@@ -40,13 +40,13 @@ export function EntityMapTab({ model }: EntityMapTabProps) {
           <button
             type="button"
             onClick={handleAddTable}
-            className="flex items-center gap-1 bg-primary text-on-primary px-4 py-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist"
+            className="flex items-center gap-1 bg-primary text-on-primary px-4 py-2 font-label text-[length:var(--text-label-sm)] font-medium rounded-full shadow-card"
           >
             <Icon name="add" size={18} />
             ADD TABLE
           </button>
         </div>
-        <div className="bg-surface-container-lowest shadow-brutalist p-4 flex flex-col gap-3">
+        <div className="bg-surface-container-lowest rounded-lg shadow-card p-4 flex flex-col gap-3">
           {sourceTables.map((table) => (
             <SourceTableCard
               key={table.id}
@@ -70,7 +70,7 @@ export function EntityMapTab({ model }: EntityMapTabProps) {
           </h3>
           <button
             type="button"
-            className="flex items-center gap-1 border-2 border-outline text-on-surface px-4 py-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest hover:border-primary hover:text-primary transition-colors"
+            className="flex items-center gap-1 text-on-surface px-4 py-2 text-sm font-medium rounded-lg hover:bg-surface-container-low hover:text-primary transition-colors"
           >
             <Icon name="link" size={18} />
             LINK

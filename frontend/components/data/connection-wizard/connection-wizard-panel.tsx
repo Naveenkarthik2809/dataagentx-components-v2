@@ -58,7 +58,7 @@ function StepContent({ step }: { step: WizardStep }) {
                 {step}
               </span>
             </div>
-            <p className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface-variant">
+            <p className="text-sm font-medium text-on-surface-variant">
               {label}
             </p>
             <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant mt-2">

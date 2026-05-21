@@ -84,7 +84,7 @@ export function SelectFilter({
 }: SelectFilterProps) {
   return (
     <div className={`flex flex-col gap-1 ${className}`}>
-      <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+      <label className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
         {label}
       </label>
       <select
@@ -132,7 +132,7 @@ export function MultiSelectFilter({
 
   return (
     <div className={`flex flex-col gap-1 ${className}`}>
-      <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+      <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
         {label}
       </span>
       <div className="flex flex-wrap gap-1.5">
@@ -143,7 +143,7 @@ export function MultiSelectFilter({
               key={opt.value}
               type="button"
               onClick={() => toggle(opt.value)}
-              className={`px-2.5 py-1 font-label text-[length:var(--text-label-md)] uppercase tracking-widest transition-colors ${
+              className={`px-2.5 py-1 font-label text-[length:var(--text-label-md)] transition-colors ${
                 selected
                   ? "bg-primary text-on-primary"
                   : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest"
@@ -179,7 +179,7 @@ export function DateRangeFilter({
 }: DateRangeFilterProps) {
   return (
     <div className={`flex flex-col gap-1 ${className}`}>
-      <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+      <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
         {label}
       </span>
       <div className="flex items-center gap-2">

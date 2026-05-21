@@ -48,7 +48,7 @@ export function AICopilotDrawer() {
 
   return (
     <aside
-      className="fixed top-[var(--topbar-height)] right-0 bottom-0 w-[var(--copilot-width)] z-20 flex flex-col bg-surface-container shadow-brutalist-left border-l border-outline-variant dark:backdrop-blur-[var(--glass-blur)]"
+      className="fixed top-[var(--topbar-height)] right-0 bottom-0 w-[var(--copilot-width)] z-20 flex flex-col bg-surface-container shadow-card border-l border-outline-variant dark:backdrop-blur-[var(--glass-blur)]"
       style={{
         // Glassmorphism in Obsidian mode handled via dark: classes
       }}
@@ -93,7 +93,7 @@ export function AICopilotDrawer() {
           <div className="space-y-4">
             {/* Suggested queries */}
             <div>
-              <h3 className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-2">
+              <h3 className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant mb-2">
                 Suggested Queries
               </h3>
               <div className="space-y-1.5">
@@ -111,7 +111,7 @@ export function AICopilotDrawer() {
 
             {/* Historical context */}
             <div>
-              <h3 className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-2">
+              <h3 className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant mb-2">
                 Recent Conversations
               </h3>
               <div className="space-y-2">

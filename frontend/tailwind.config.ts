@@ -59,11 +59,11 @@ const config: Config = {
         mono: ["var(--font-mono)"],
       },
       borderRadius: {
-        DEFAULT: "0px",
-        sm: "0px",
-        md: "0px",
-        lg: "0px",
-        xl: "0px",
+        DEFAULT: "12px",
+        sm: "8px",
+        md: "12px",
+        lg: "18px",
+        xl: "22px",
         full: "9999px",
       },
       boxShadow: {

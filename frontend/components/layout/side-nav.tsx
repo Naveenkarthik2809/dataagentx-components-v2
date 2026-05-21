@@ -56,7 +56,7 @@ export function SideNav() {
 
   return (
     <aside
-      className={`fixed top-0 left-0 bottom-0 z-40 flex flex-col bg-surface-container-low border-r border-outline-variant transition-[width] duration-200 ${
+      className={`fixed top-0 left-0 bottom-0 z-40 flex flex-col bg-surface-container-low border-r border-outline-variant/30 transition-[width] duration-200 ${
         collapsed ? "w-[var(--sidenav-collapsed-width)]" : "w-[var(--sidenav-width)]"
       }`}
     >
@@ -88,7 +88,7 @@ export function SideNav() {
         {systemItems.length > 0 && (
           <>
             {!collapsed ? (
-              <div className="px-3 pt-4 pb-1 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+              <div className="px-3 pt-4 pb-1 text-sm font-medium text-on-surface-variant">
                 System
               </div>
             ) : (
@@ -125,7 +125,7 @@ export function SideNav() {
         className="border-t border-outline-variant px-3 py-3 flex items-center gap-3 hover:bg-surface-dim transition-colors"
         title={collapsed ? user?.name ?? "Profile" : undefined}
       >
-        <div className="w-8 h-8 bg-primary text-on-primary flex items-center justify-center font-label text-[length:var(--text-label-sm)] font-bold shrink-0">
+        <div className="w-8 h-8 bg-primary text-on-primary flex items-center justify-center text-sm font-medium shrink-0">
           {initials}
         </div>
         {!collapsed && (
@@ -176,8 +176,8 @@ function NavItemRow({
         title={collapsed ? item.label : undefined}
         className={`flex items-center gap-3 px-3 py-2 transition-colors ${
           active
-            ? "bg-surface-dim text-primary border-l-[4px] border-primary"
-            : "text-on-surface-variant hover:bg-surface-dim hover:text-on-surface border-l-[4px] border-transparent"
+            ? "text-primary font-semibold"
+            : "text-on-surface-variant hover:text-on-surface"
         }`}
       >
         <Icon name={item.icon} size={20} filled={active} />

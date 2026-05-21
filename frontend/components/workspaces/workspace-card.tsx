@@ -27,7 +27,7 @@ export function WorkspaceCard({ workspace, isActive }: WorkspaceCardProps) {
     workspace.resources.domainModels.length;
 
   return (
-    <article className={`bg-surface-container-lowest shadow-sm flex flex-col ${isActive ? "border-2 border-primary" : "border border-outline-variant/30"}`}>
+    <article className={`bg-surface-container-lowest rounded-lg shadow-card hover:shadow-lg transition-all flex flex-col ${isActive ? "border-2 border-primary" : "border border-transparent"}`}>
       {/* Body */}
       <div className="p-3 flex flex-col flex-1">
         {/* Title row: name + view link on the same line */}
@@ -49,7 +49,7 @@ export function WorkspaceCard({ workspace, isActive }: WorkspaceCardProps) {
         {(regionLabel || workspace.sourceStorage) && (
           <div className="flex items-center gap-2 mb-2">
             {regionLabel && (
-              <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant truncate">
+              <span className="text-xs font-medium rounded-full px-3 py-1 bg-surface-container-high text-on-surface-variant truncate">
                 {regionLabel}
               </span>
             )}
@@ -78,7 +78,7 @@ export function WorkspaceCard({ workspace, isActive }: WorkspaceCardProps) {
             {totalResources} resources
           </span>
           {isActive && (
-            <span className="px-2 py-0.5 bg-primary text-on-primary font-label text-[10px] font-bold uppercase tracking-wider">
+            <span className="text-xs font-medium rounded-full px-3 py-1 bg-primary text-on-primary">
               Active
             </span>
           )}

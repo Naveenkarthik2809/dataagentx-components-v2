@@ -57,7 +57,7 @@ export function RelationConfigurator({ relationship }: RelationConfiguratorProps
             key={tab.key}
             type="button"
             onClick={() => setActiveTab(tab.key)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 font-label text-[length:var(--text-label-sm)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 font-label text-[length:var(--text-label-sm)] rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
               activeTab === tab.key
                 ? "bg-primary text-on-primary"
                 : "bg-surface-container-low text-on-surface-variant hover:text-on-surface"
@@ -75,7 +75,7 @@ export function RelationConfigurator({ relationship }: RelationConfiguratorProps
           <div className="flex flex-col gap-6">
             {/* Entity cards with cardinality badge */}
             <div className="flex items-center gap-4">
-              <div className="flex-1 border border-outline-variant bg-surface-container-lowest p-4 shadow-brutalist">
+              <div className="flex-1 border border-outline-variant/30 bg-surface-container-lowest p-4 rounded-lg shadow-card">
                 <div className="flex items-center gap-2">
                   <Icon name="table_chart" size={20} className="text-primary" />
                   <select
@@ -100,7 +100,7 @@ export function RelationConfigurator({ relationship }: RelationConfiguratorProps
                 ))}
               </select>
 
-              <div className="flex-1 border border-outline-variant bg-surface-container-lowest p-4 shadow-brutalist">
+              <div className="flex-1 border border-outline-variant/30 bg-surface-container-lowest p-4 rounded-lg shadow-card">
                 <div className="flex items-center gap-2">
                   <Icon name="table_chart" size={20} className="text-primary" />
                   <select

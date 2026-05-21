@@ -66,7 +66,7 @@ export function DataPreviewDrawer({ open, onClose, title, filterKey }: DataPrevi
         cell: ({ getValue }) => {
           const t = getValue() as string;
           return (
-            <span className={`font-label text-[length:var(--text-label-md)] uppercase tracking-widest ${typeColors[t] ?? ""}`}>
+            <span className={`text-xs font-medium rounded-full px-3 py-1 ${typeColors[t] ?? ""}`}>
               {t.replace(/_/g, " ")}
             </span>
           );

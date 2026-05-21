@@ -31,7 +31,7 @@ export function PipelineSidebar() {
 
   return (
     <aside
-      className={`fixed top-0 left-0 bottom-0 z-40 flex flex-col bg-surface-container-lowest border-r border-outline-variant shadow-brutalist transition-all duration-200 ease-in-out overflow-hidden ${
+      className={`fixed top-0 left-0 bottom-0 z-40 flex flex-col bg-surface-container-lowest border-r border-outline-variant/30 transition-all duration-200 ease-in-out overflow-hidden ${
         collapsed ? "w-[56px]" : "w-[var(--sidenav-width)]"
       }`}
     >
@@ -48,7 +48,7 @@ export function PipelineSidebar() {
         <button
           type="button"
           onClick={() => router.push("/overview/dashboard")}
-          className={`flex items-center gap-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-primary transition-colors ${collapsed ? "justify-center" : ""}`}
+          className={`flex items-center gap-2 text-sm font-medium text-on-surface-variant hover:text-primary transition-colors ${collapsed ? "justify-center" : ""}`}
           title={collapsed ? "Back" : undefined}
         >
           <Icon name="arrow_back" size={16} />
@@ -63,13 +63,13 @@ export function PipelineSidebar() {
             <h2 className="text-xl font-bold font-headline text-on-surface tracking-tight">
               Pipelines
             </h2>
-            <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mt-1">
+            <p className="text-sm font-medium text-on-surface-variant mt-1">
               Data Integration Hub
             </p>
             <button
               type="button"
               onClick={handleNewPipeline}
-              className="mt-6 w-full bg-primary text-on-primary font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest py-3 hover:opacity-90 transition-opacity flex items-center justify-center gap-2"
+              className="mt-6 w-full bg-primary text-on-primary text-sm font-medium py-3 hover:opacity-90 transition-opacity flex items-center justify-center gap-2"
             >
               <Icon name="add" size={18} />
               New Project
@@ -97,12 +97,12 @@ export function PipelineSidebar() {
               key={item.href}
               href={item.href}
               title={collapsed ? item.label : undefined}
-              className={`py-3 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+              className={`py-3 flex items-center gap-3 text-sm font-medium transition-colors ${
                 collapsed ? "px-2 justify-center" : "px-4"
               } ${
                 active
-                  ? "bg-surface-container-low text-primary border-l-4 border-primary"
-                  : "text-on-surface hover:bg-surface-container-low border-l-4 border-transparent"
+                  ? "text-primary font-semibold"
+                  : "text-on-surface-variant hover:text-on-surface"
               }`}
             >
               <Icon name={item.icon} size={20} filled={active} />
@@ -116,7 +116,7 @@ export function PipelineSidebar() {
         <Link
           href="/pipelines/builder?mode=canvas"
           title={collapsed ? "Builder" : undefined}
-          className={`text-on-surface py-3 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-surface-container-low transition-colors ${
+          className={`text-on-surface py-3 flex items-center gap-3 text-sm font-medium hover:bg-surface-container-low transition-colors ${
             collapsed ? "px-2 justify-center" : "px-4"
           }`}
         >
@@ -129,7 +129,7 @@ export function PipelineSidebar() {
         <button
           type="button"
           onClick={() => toggleCollapse("pipelines")}
-          className="w-full py-2 flex items-center justify-center font-label text-[length:var(--text-label-sm)] text-on-surface-variant hover:text-primary transition-colors"
+          className="w-full py-2 flex items-center justify-center text-sm text-on-surface-variant hover:text-primary transition-colors"
           title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
         >

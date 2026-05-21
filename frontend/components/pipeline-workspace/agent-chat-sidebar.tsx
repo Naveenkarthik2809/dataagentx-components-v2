@@ -46,16 +46,16 @@ export function AgentChatSidebar() {
   };
 
   return (
-    <div className="w-full h-full border-r border-outline-variant bg-surface-container-lowest flex flex-col overflow-hidden">
+    <div className="w-full h-full border-r border-outline-variant/50 bg-surface-container-lowest flex flex-col overflow-hidden">
       {/* Header */}
-      <div className="flex items-center justify-between px-3 py-2 border-b border-outline-variant">
+      <div className="flex items-center justify-between px-3 py-2 border-b border-outline-variant/50">
         <div className="flex items-center gap-2">
           <Icon name="smart_toy" size={18} className="text-primary" />
-          <span className="font-headline text-[length:var(--text-title-sm)] text-on-surface uppercase tracking-widest">
+          <span className="font-medium text-sm text-on-surface">
             D.Ai
           </span>
           {planMode && (
-            <span className="px-1.5 py-0.5 bg-primary/10 text-primary text-[10px] font-label uppercase tracking-widest">
+            <span className="text-xs font-medium rounded-full px-3 py-1 bg-primary/10 text-primary">
               Plan
             </span>
           )}
@@ -74,7 +74,7 @@ export function AgentChatSidebar() {
       <div className="flex-1 overflow-y-auto px-3 py-3 space-y-3">
         {messages.length === 0 && !isTyping && (
           <div className="flex flex-col gap-2 py-6 px-1">
-            <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-2">
+            <p className="font-medium text-sm text-on-surface-variant mb-2">
               Try asking
             </p>
             {agentChatSuggestedQuestions.map((q) => (
@@ -82,7 +82,7 @@ export function AgentChatSidebar() {
                 key={q}
                 type="button"
                 onClick={() => handleSuggestedClick(q)}
-                className="w-full text-left px-3 py-2.5 border border-outline-variant bg-surface-container-lowest text-sm text-on-surface hover:border-primary hover:bg-primary/5 transition-colors"
+                className="w-full text-left px-3 py-2.5 border border-outline-variant/50 bg-surface-container-lowest text-sm text-on-surface hover:border-primary hover:bg-primary/5 transition-colors"
               >
                 {q}
               </button>
@@ -98,7 +98,7 @@ export function AgentChatSidebar() {
               className={`max-w-[85%] px-3 py-2 text-sm ${
                 msg.role === "user"
                   ? "bg-primary text-on-primary"
-                  : "bg-surface-container-high text-on-surface border border-outline-variant"
+                  : "bg-surface-container-high text-on-surface border border-outline-variant/50"
               }`}
             >
               <p className="whitespace-pre-wrap break-words">{msg.content}</p>
@@ -115,7 +115,7 @@ export function AgentChatSidebar() {
         {/* Typing indicator */}
         {isTyping && (
           <div className="flex justify-start">
-            <div className="bg-surface-container-high border border-outline-variant px-3 py-2 flex items-center gap-1">
+            <div className="bg-surface-container-high border border-outline-variant/50 px-3 py-2 flex items-center gap-1">
               <span className="w-2 h-2 bg-on-surface-variant/50 rounded-full animate-bounce" style={{ animationDelay: "0ms" }} />
               <span className="w-2 h-2 bg-on-surface-variant/50 rounded-full animate-bounce" style={{ animationDelay: "150ms" }} />
               <span className="w-2 h-2 bg-on-surface-variant/50 rounded-full animate-bounce" style={{ animationDelay: "300ms" }} />

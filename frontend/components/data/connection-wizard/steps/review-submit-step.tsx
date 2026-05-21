@@ -90,7 +90,7 @@ export function ReviewSubmitStep() {
       <div className="mb-6">
         <label
           htmlFor="connection-name"
-          className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1"
+          className="block font-label text-[length:var(--text-label-sm)] text-on-surface-variant mb-1"
         >
           Connection Name <span className="text-error">*</span>
         </label>
@@ -100,7 +100,7 @@ export function ReviewSubmitStep() {
           value={connectionName}
           onChange={(e) => setConnectionName(e.target.value)}
           placeholder={`${selectedConnector?.name ?? ""} Connection`}
-          className="w-full bg-surface-container-low border-b-2 border-outline px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none"
+          className="w-full rounded-lg border border-outline-variant bg-surface px-4 py-3 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none"
         />
       </div>
 

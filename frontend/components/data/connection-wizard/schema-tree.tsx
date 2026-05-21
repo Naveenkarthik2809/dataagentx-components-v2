@@ -36,12 +36,12 @@ function ColumnRow({ column }: { column: SourceColumn }) {
         {column.dataType}
       </span>
       {column.nullable && (
-        <span className="px-1.5 py-0.5 text-[10px] font-label font-medium bg-surface-container-high text-on-surface-variant border border-outline-variant/30">
+        <span className="text-xs font-medium rounded-full px-3 py-1 bg-surface-container-high text-on-surface-variant border border-outline-variant/30">
           NULL
         </span>
       )}
       {column.isPrimaryKey && (
-        <span className="px-1.5 py-0.5 text-[10px] font-label font-medium bg-primary/10 text-primary border border-primary/30">
+        <span className="text-xs font-medium rounded-full px-3 py-1 bg-primary/10 text-primary border border-primary/30">
           PK
         </span>
       )}

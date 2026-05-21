@@ -42,17 +42,17 @@ export function StepValidation() {
           {!topoExpanded && (
             <div className="w-64 shrink-0 space-y-4">
               {/* Validation Status */}
-              <div className="border border-outline-variant bg-surface-container-lowest p-4 shadow-brutalist">
+              <div className="border border-outline-variant/30 bg-surface-container-lowest p-4 rounded-lg shadow-card">
                 <div className="flex items-center gap-2">
                   <span className={`h-3 w-3 rounded-sm ${valid ? "bg-green-600" : "bg-error"}`} />
-                  <h3 className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface">
+                  <h3 className="text-sm font-medium text-on-surface">
                     Validation Status
                   </h3>
                 </div>
                 <p className={`mt-2 font-headline text-[length:var(--text-headline-sm)] ${valid ? "text-green-600" : "text-error"}`}>
                   {valid ? "Passed" : "Failed"}
                 </p>
-                <p className="mt-1 text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+                <p className="mt-1 text-xs text-on-surface-variant">
                   {pending.length} errors · {warningCount} warnings
                 </p>
                 {!valid && (
@@ -68,8 +68,8 @@ export function StepValidation() {
               </div>
 
               {/* Model Statistics */}
-              <div className="border border-outline-variant bg-surface-container-lowest p-4 shadow-brutalist">
-                <h3 className="mb-3 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface">
+              <div className="border border-outline-variant/30 bg-surface-container-lowest p-4 rounded-lg shadow-card">
+                <h3 className="mb-3 text-sm font-medium text-on-surface">
                   Model Statistics
                 </h3>
                 <div className="space-y-2">
@@ -82,7 +82,7 @@ export function StepValidation() {
                     { label: "Validation Rules", value: rules.length },
                   ].map(({ label, value }) => (
                     <div key={label} className="flex items-center justify-between border-b border-outline-variant pb-1.5 last:border-b-0 last:pb-0">
-                      <span className="text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">{label}</span>
+                      <span className="text-xs text-on-surface-variant">{label}</span>
                       <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">{value}</span>
                     </div>
                   ))}

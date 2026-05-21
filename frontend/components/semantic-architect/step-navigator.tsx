@@ -18,12 +18,12 @@ export function StepNavigator() {
         const accessible = isStepAccessible(step);
 
         let className =
-          "flex items-center gap-2 px-3 py-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+          "flex items-center gap-2 px-3 py-1 font-label text-[length:var(--text-label-sm)] transition-colors rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
 
         if (isActive) {
           className += " bg-primary text-on-primary";
         } else if (isCompleted) {
-          className += " bg-surface-container-high text-on-surface";
+          className += " bg-surface-container-low text-on-surface-variant";
         } else if (!accessible) {
           className += " bg-surface-container-low text-on-surface-variant/40 cursor-not-allowed";
         } else {

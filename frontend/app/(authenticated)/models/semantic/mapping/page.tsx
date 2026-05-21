@@ -395,7 +395,7 @@ export default function SemanticWizardMappingPage() {
                 <div key={tbl.table} className="mb-4">
                   <div
                     onClick={() => setSelectedTable(tbl.table)}
-                    className={`flex items-center gap-2 font-label text-xs font-bold uppercase tracking-widest mb-2 p-2 cursor-pointer overflow-hidden transition-colors ${
+                    className={`flex items-center gap-2 font-label text-xs font-bold mb-2 p-2 cursor-pointer overflow-hidden transition-colors ${
                       selectedTable === tbl.table
                         ? "bg-primary/10 text-primary"
                         : "bg-surface-container-low text-on-surface hover:bg-surface-container"
@@ -535,7 +535,7 @@ export default function SemanticWizardMappingPage() {
                 <button
                   type="button"
                   onClick={() => setMappingEditorOpen(true)}
-                  className="flex items-center gap-2 px-5 py-2.5 bg-primary text-on-primary font-label text-sm uppercase tracking-wider shadow-[3px_3px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-0.5 hover:translate-y-0.5 transition-all shrink-0"
+                  className="flex items-center gap-2 px-5 py-2.5 bg-primary text-on-primary font-label text-sm font-medium rounded-full hover:bg-primary/90 transition-all shrink-0"
                 >
                   <Icon name="add" size={16} /> Add Mapping
                 </button>
@@ -547,11 +547,11 @@ export default function SemanticWizardMappingPage() {
                   <table className="w-full">
                     <thead>
                       <tr className="bg-surface-container-low border-b border-outline-variant/15">
-                        <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Source Column</th>
-                        <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Business Name</th>
-                        <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Data Type</th>
-                        <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Governance</th>
-                        <th className="p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant text-right">Actions</th>
+                        <th className="text-left p-3 font-label text-xs text-on-surface-variant">Source Column</th>
+                        <th className="text-left p-3 font-label text-xs text-on-surface-variant">Business Name</th>
+                        <th className="text-left p-3 font-label text-xs text-on-surface-variant">Data Type</th>
+                        <th className="text-left p-3 font-label text-xs text-on-surface-variant">Governance</th>
+                        <th className="p-3 font-label text-xs text-on-surface-variant text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -579,7 +579,7 @@ export default function SemanticWizardMappingPage() {
                           <td className="p-3">
                             <div className="flex gap-1 flex-wrap">
                               {(m.governanceTags ?? []).map((tag) => (
-                                <span key={tag} className="px-1.5 py-0.5 bg-error/10 text-error font-label text-[8px] uppercase tracking-widest">
+                                <span key={tag} className="px-1.5 py-0.5 bg-error/10 text-error font-label text-[8px]">
                                   {tag}
                                 </span>
                               ))}
@@ -628,7 +628,7 @@ export default function SemanticWizardMappingPage() {
             {/* Enable/Disable toggle */}
             {form.sourceColumn && (
               <div className="flex items-center justify-end gap-3 px-2">
-                <span className="font-label text-xs uppercase tracking-widest text-on-surface-variant">
+                <span className="font-label text-xs text-on-surface-variant">
                   {isColumnEnabled(form.sourceColumn.split(".")[0], form.sourceColumn.split(".").slice(1).join(".")) ? "Enabled" : "Disabled"}
                 </span>
                 <button
@@ -665,7 +665,7 @@ export default function SemanticWizardMappingPage() {
                 <div className="flex items-center border-b border-outline-variant/15 px-4">
                   <div className="flex items-center gap-2 flex-1 py-3">
                     <Icon name="schema" size={16} className="text-primary" />
-                    <span className="font-label text-xs uppercase tracking-widest text-on-surface">
+                    <span className="font-label text-xs text-on-surface">
                       {editingId ? "Editing Column" : form.sourceColumn ? form.sourceColumn : "New Mapping"}
                     </span>
                   </div>
@@ -675,7 +675,7 @@ export default function SemanticWizardMappingPage() {
                     { key: "ai" as const, label: "AI Assistant", icon: "auto_awesome" },
                   ]).map((tab) => (
                     <button key={tab.key} type="button" onClick={() => setActiveTab(tab.key)}
-                      className={`flex items-center gap-1.5 px-4 py-3 font-label text-[10px] uppercase tracking-widest border-b-2 -mb-px transition-colors ${
+                      className={`flex items-center gap-1.5 px-4 py-3 font-label text-sm font-medium border-b-2 -mb-px transition-colors ${
                         activeTab === tab.key ? "border-primary text-primary" : "border-transparent text-on-surface-variant hover:text-on-surface"
                       }`}>
                       <Icon name={tab.icon} size={14} /> {tab.label}
@@ -690,12 +690,12 @@ export default function SemanticWizardMappingPage() {
                     <div className="bg-surface-container-low border border-outline-variant/15 p-6 flex flex-col gap-4">
                       <div className="flex items-center gap-2">
                         <Icon name="auto_awesome" size={18} className="text-primary" />
-                        <h4 className="font-label text-sm uppercase tracking-widest text-on-surface">AI Assistant</h4>
+                        <h4 className="font-label text-sm text-on-surface">AI Assistant</h4>
                       </div>
                       <p className="font-body text-sm text-on-surface-variant">Describe the mapping you want and let AI generate the SQL expression and properties.</p>
                       <textarea placeholder="e.g. Map the email column as a PII-tagged dimension with partial masking..."
                         className="w-full bg-surface-container-lowest border-b-2 border-outline focus:border-primary font-body text-sm p-3 outline-none min-h-[120px] resize-none transition-colors" />
-                      <button type="button" className="self-start flex items-center gap-2 px-4 py-2 bg-primary text-on-primary font-label text-xs uppercase tracking-wider">
+                      <button type="button" className="self-start flex items-center gap-2 px-4 py-2 bg-primary text-on-primary font-label text-xs font-medium rounded-full">
                         <Icon name="auto_awesome" size={14} /> Generate
                       </button>
                     </div>
@@ -704,7 +704,7 @@ export default function SemanticWizardMappingPage() {
                   {/* SQL tab: focused expression editor */}
                   {activeTab === "sql" && (
                     <div>
-                      <label className="font-label text-xs uppercase tracking-widest text-outline mb-2 flex justify-between">
+                      <label className="font-label text-xs text-outline mb-2 flex justify-between">
                         <span>SQL Expression</span>
                         <span className="text-primary cursor-pointer hover:underline">Format Code</span>
                       </label>
@@ -724,22 +724,22 @@ export default function SemanticWizardMappingPage() {
                   {activeTab === "visual" && <div>
                     <div className="flex items-center gap-2 mb-4">
                       <Icon name="code" size={18} className="text-primary" />
-                      <h3 className="font-label text-sm uppercase tracking-widest text-on-surface">Custom Calculation</h3>
+                      <h3 className="font-label text-sm text-on-surface">Custom Calculation</h3>
                     </div>
                     <div className="flex flex-col gap-6">
                     {/* Source entity indicator */}
                     {form.sourceColumn && (
                       <div className="flex items-center gap-2 px-3 py-2 bg-surface-container-low border-l-4 border-primary">
                         <Icon name="table_chart" size={16} className="text-primary shrink-0" />
-                        <span className="font-label text-xs uppercase tracking-widest text-on-surface-variant">Source:</span>
-                        <span className="font-label text-xs uppercase tracking-widest text-primary font-bold truncate">{form.sourceColumn}</span>
+                        <span className="font-label text-xs text-on-surface-variant">Source:</span>
+                        <span className="font-label text-xs text-primary font-bold truncate">{form.sourceColumn}</span>
                       </div>
                     )}
 
                     {/* Editable column name for custom columns */}
                     {editingCustomCol && (
                       <div>
-                        <label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Column Name (in schema)</label>
+                        <label className="font-label text-xs text-outline block mb-2">Column Name (in schema)</label>
                         <input type="text"
                           value={(customColumns[editingCustomCol.table] ?? [])[editingCustomCol.index] ?? ""}
                           onChange={(e) => handleCustomColNameChange(e.target.value)}
@@ -750,7 +750,7 @@ export default function SemanticWizardMappingPage() {
 
                     <div className="grid grid-cols-2 gap-6">
                       <div>
-                        <label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Attribute Definition</label>
+                        <label className="font-label text-xs text-outline block mb-2">Attribute Definition</label>
                         <input type="text" value={form.businessName}
                           onChange={(e) => setForm((p) => ({ ...p, businessName: e.target.value }))}
                           placeholder="e.g. Net Revenue"
@@ -760,7 +760,7 @@ export default function SemanticWizardMappingPage() {
                         )}
                       </div>
                       <div>
-                        <label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Data Type</label>
+                        <label className="font-label text-xs text-outline block mb-2">Data Type</label>
                         <select value={form.dataType}
                           onChange={(e) => setForm((p) => ({ ...p, dataType: e.target.value }))}
                           className={`w-full bg-surface-container-low border-0 border-b-2 ${validationErrors.dataType ? "border-error" : "border-outline"} focus:border-primary px-3 py-2 font-body text-sm outline-none transition-colors appearance-none`}>
@@ -774,7 +774,7 @@ export default function SemanticWizardMappingPage() {
 
                     {/* SQL Expression with line numbers */}
                     <div>
-                      <label className="font-label text-xs uppercase tracking-widest text-outline mb-2 flex justify-between">
+                      <label className="font-label text-xs text-outline mb-2 flex justify-between">
                         <span>SQL Expression</span>
                         <span className="text-primary cursor-pointer hover:underline">Format Code</span>
                       </label>
@@ -798,16 +798,16 @@ export default function SemanticWizardMappingPage() {
                   <div className="border-t border-surface-container-high pt-6">
                     <div className="flex items-center gap-2 mb-4">
                       <Icon name="gavel" size={18} className="text-primary" />
-                      <h3 className="font-label text-sm uppercase tracking-widest text-on-surface">Governance</h3>
+                      <h3 className="font-label text-sm text-on-surface">Governance</h3>
                     </div>
                     <div className="flex flex-col gap-6">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                       <div>
-                        <label className="font-label text-xs uppercase tracking-widest text-outline block mb-4">Governance Tags</label>
+                        <label className="font-label text-xs text-outline block mb-4">Governance Tags</label>
                         <div className="flex flex-wrap gap-2">
                           {GOV_TAGS.map((tag) => (
                             <button key={tag} type="button" onClick={() => toggleTag(tag)}
-                              className={`px-3 py-1.5 font-label text-xs uppercase tracking-widest transition-colors ${
+                              className={`px-3 py-1.5 font-label text-xs transition-colors ${
                                 form.governanceTags.includes(tag)
                                   ? "bg-surface-container-low border border-primary text-primary"
                                   : "border border-outline-variant/30 hover:bg-surface-container"
@@ -822,7 +822,7 @@ export default function SemanticWizardMappingPage() {
                       </div>
                       <div className="flex flex-col gap-6">
                         <div>
-                          <label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Retention Policy</label>
+                          <label className="font-label text-xs text-outline block mb-2">Retention Policy</label>
                           <select value={form.retentionPolicy}
                             onChange={(e) => setForm((p) => ({ ...p, retentionPolicy: e.target.value }))}
                             className={`w-full bg-surface-container-low border-0 border-b-2 ${validationErrors.retentionPolicy ? "border-error" : "border-outline"} focus:border-primary px-3 py-2 font-body text-sm outline-none transition-colors appearance-none`}>
@@ -833,7 +833,7 @@ export default function SemanticWizardMappingPage() {
                           )}
                         </div>
                         <div>
-                          <label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Access Level</label>
+                          <label className="font-label text-xs text-outline block mb-2">Access Level</label>
                           <select value={form.accessLevel}
                             onChange={(e) => setForm((p) => ({ ...p, accessLevel: e.target.value }))}
                             className={`w-full bg-surface-container-low border-0 border-b-2 ${validationErrors.accessLevel ? "border-error" : "border-outline"} focus:border-primary px-3 py-2 font-body text-sm outline-none transition-colors appearance-none`}>
@@ -850,12 +850,12 @@ export default function SemanticWizardMappingPage() {
                       <div className="flex items-center justify-between mb-4">
                         <div className="flex items-center gap-2">
                           <Icon name="visibility_off" size={18} className="text-primary" />
-                          <h4 className="font-label text-sm uppercase tracking-widest text-on-surface">Column Masking</h4>
+                          <h4 className="font-label text-sm text-on-surface">Column Masking</h4>
                         </div>
                         <button
                           type="button"
                           onClick={() => { resetMaskingForm(); setShowMaskingForm(true); }}
-                          className="px-3 py-1.5 border border-outline-variant/30 text-on-surface font-label text-xs uppercase tracking-widest hover:bg-surface-container transition-colors"
+                          className="px-3 py-1.5 border border-outline-variant/30 text-on-surface font-label text-xs hover:bg-surface-container transition-colors"
                         >
                           Add Masking
                         </button>
@@ -880,7 +880,7 @@ export default function SemanticWizardMappingPage() {
                           <div className="grid grid-cols-1 md:grid-cols-5 gap-3 mb-3">
                             {/* Entity first so the column select can populate */}
                             <div>
-                              <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Entity</label>
+                              <label className="font-label text-xs text-on-surface-variant block mb-1">Entity</label>
                               <select
                                 value={maskingForm.entity}
                                 onChange={(e) => setMaskingForm((p) => ({ ...p, entity: e.target.value, column: "" }))}
@@ -892,7 +892,7 @@ export default function SemanticWizardMappingPage() {
                             </div>
                             {/* Column — populated from the selected entity's columns */}
                             <div>
-                              <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Column</label>
+                              <label className="font-label text-xs text-on-surface-variant block mb-1">Column</label>
                               <select
                                 value={maskingForm.column}
                                 onChange={(e) => setMaskingForm((p) => ({ ...p, column: e.target.value }))}
@@ -906,7 +906,7 @@ export default function SemanticWizardMappingPage() {
                               </select>
                             </div>
                             <div>
-                              <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Data Type</label>
+                              <label className="font-label text-xs text-on-surface-variant block mb-1">Data Type</label>
                               <select
                                 value={maskingForm.dataType}
                                 onChange={(e) => setMaskingForm((p) => ({ ...p, dataType: e.target.value }))}
@@ -917,7 +917,7 @@ export default function SemanticWizardMappingPage() {
                               </select>
                             </div>
                             <div>
-                              <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Pattern</label>
+                              <label className="font-label text-xs text-on-surface-variant block mb-1">Pattern</label>
                               <select
                                 value={maskingForm.pattern}
                                 onChange={(e) => setMaskingForm((p) => ({ ...p, pattern: e.target.value }))}
@@ -928,7 +928,7 @@ export default function SemanticWizardMappingPage() {
                               </select>
                             </div>
                             <div>
-                              <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Exempt Roles</label>
+                              <label className="font-label text-xs text-on-surface-variant block mb-1">Exempt Roles</label>
                               <input
                                 type="text"
                                 value={maskingForm.exemptRoles}
@@ -953,7 +953,7 @@ export default function SemanticWizardMappingPage() {
                                   className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${maskingForm.enabled ? "translate-x-4" : "translate-x-0"}`}
                                 />
                               </span>
-                              <span className="font-label text-xs uppercase tracking-widest text-on-surface-variant">
+                              <span className="font-label text-xs text-on-surface-variant">
                                 {maskingForm.enabled ? "Enabled" : "Disabled"}
                               </span>
                             </button>
@@ -961,14 +961,14 @@ export default function SemanticWizardMappingPage() {
                               <button
                                 type="button"
                                 onClick={handleSaveMasking}
-                                className="bg-primary text-on-primary font-label text-sm uppercase tracking-widest font-bold px-5 py-2 shadow-[2px_2px_0px_0px_rgba(196,197,216,0.3)]"
+                                className="bg-primary text-on-primary font-label text-sm font-medium rounded-full px-5 py-2"
                               >
                                 {editingMaskingId ? "Update" : "Save"} Masking
                               </button>
                               <button
                                 type="button"
                                 onClick={resetMaskingForm}
-                                className="border border-outline-variant/15 text-on-surface font-label text-sm uppercase tracking-widest px-4 py-2 hover:bg-surface-container-low transition-colors"
+                                className="border border-outline-variant/15 text-on-surface font-label text-sm px-4 py-2 hover:bg-surface-container-low transition-colors"
                               >
                                 Cancel
                               </button>
@@ -981,12 +981,12 @@ export default function SemanticWizardMappingPage() {
                         <table className="w-full">
                           <thead>
                             <tr className="border-b border-outline-variant/15">
-                              <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Entity.Column</th>
-                              <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Data Type</th>
-                              <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Masking Pattern</th>
-                              <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Exempt Roles</th>
-                              <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Enabled</th>
-                              <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Actions</th>
+                              <th className="text-left p-3 font-label text-xs text-on-surface-variant">Entity.Column</th>
+                              <th className="text-left p-3 font-label text-xs text-on-surface-variant">Data Type</th>
+                              <th className="text-left p-3 font-label text-xs text-on-surface-variant">Masking Pattern</th>
+                              <th className="text-left p-3 font-label text-xs text-on-surface-variant">Exempt Roles</th>
+                              <th className="text-left p-3 font-label text-xs text-on-surface-variant">Enabled</th>
+                              <th className="text-left p-3 font-label text-xs text-on-surface-variant">Actions</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -1044,14 +1044,14 @@ export default function SemanticWizardMappingPage() {
                       <button
                         type="button"
                         onClick={resetForm}
-                        className="px-6 py-2 border border-outline-variant bg-transparent text-on-surface font-label text-sm uppercase tracking-wider hover:bg-surface-container-low transition-colors"
+                        className="px-6 py-2 border border-outline-variant bg-transparent text-on-surface font-label text-sm hover:bg-surface-container-low transition-colors"
                       >
                         Cancel
                       </button>
                       <button
                         type="button"
                         onClick={handleSave}
-                        className="px-8 py-2 bg-primary text-on-primary font-label text-sm uppercase tracking-wider shadow-[4px_4px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-1 hover:translate-y-1 active:translate-x-1 active:translate-y-1 transition-all"
+                        className="px-8 py-2 bg-primary text-on-primary font-label text-sm font-medium rounded-full hover:bg-primary/90 transition-all"
                       >
                         {editingId ? "Update Column" : "Save Column"}
                       </button>
@@ -1081,7 +1081,7 @@ export default function SemanticWizardMappingPage() {
                             <div className="font-headline font-bold text-md text-on-surface">
                               {m.businessName}
                             </div>
-                            <div className="font-label text-xs uppercase tracking-widest text-outline">
+                            <div className="font-label text-xs text-outline">
                               {m.sqlExpression || m.sourceColumn}
                             </div>
                           </div>

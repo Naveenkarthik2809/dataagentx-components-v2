@@ -76,7 +76,7 @@ export default function AgentsMonitoringPage() {
               key={status}
               type="button"
               onClick={() => setStatusFilter(status)}
-              className={`px-4 py-2 border-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+              className={`px-4 py-2 border-2 font-label text-sm transition-colors ${
                 statusFilter === status
                   ? "border-primary bg-surface-container-low text-primary"
                   : "border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:border-outline"
@@ -100,26 +100,26 @@ export default function AgentsMonitoringPage() {
       </div>
 
       {/* Runs table */}
-      <div className="bg-surface-container-lowest shadow-brutalist p-5">
-        <h2 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface mb-4">
+      <div className="bg-surface-container-lowest shadow-card p-5">
+        <h2 className="font-headline text-[length:var(--text-headline-md)] font-semibold text-on-surface mb-4">
           Agent Runs ({filteredRuns.length})
         </h2>
         <div className="overflow-x-auto">
           <table className="w-full border-collapse">
             <thead>
               <tr className="border-b border-outline-variant">
-                <th className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Status</th>
-                <th className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Agent</th>
-                <th className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Duration</th>
-                <th className="px-3 py-2 text-right font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Tokens</th>
-                <th className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Timestamp</th>
+                <th className="px-3 py-2 text-left font-label text-sm text-on-surface-variant">Status</th>
+                <th className="px-3 py-2 text-left font-label text-sm text-on-surface-variant">Agent</th>
+                <th className="px-3 py-2 text-left font-label text-sm text-on-surface-variant">Duration</th>
+                <th className="px-3 py-2 text-right font-label text-sm text-on-surface-variant">Tokens</th>
+                <th className="px-3 py-2 text-left font-label text-sm text-on-surface-variant">Timestamp</th>
               </tr>
             </thead>
             <tbody>
               {filteredRuns.slice(0, 20).map((run) => (
                 <tr key={run.id} className="border-b border-outline-variant/50 hover:bg-surface-container-low">
                   <td className="px-3 py-2">
-                    <span className={`inline-flex items-center gap-1 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest ${statusColor(run.status)}`}>
+                    <span className={`inline-flex items-center gap-1 font-label text-sm ${statusColor(run.status)}`}>
                       <Icon name={statusIcon(run.status)} size={14} />
                       {run.status}
                     </span>

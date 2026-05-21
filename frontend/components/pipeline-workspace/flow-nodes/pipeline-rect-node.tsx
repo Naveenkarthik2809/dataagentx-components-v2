@@ -115,7 +115,7 @@ function PipelineRectNodeComponent({
             alignItems: "center",
             gap: 2,
             background: "var(--color-surface-container-lowest)",
-            border: "1px solid var(--color-outline-variant)",
+            border: "1px solid color-mix(in srgb, var(--color-outline-variant) 50%, transparent)",
             borderRadius: 6,
             padding: "3px 4px",
             boxShadow: "0 2px 8px rgba(0,0,0,0.1)",
@@ -252,10 +252,10 @@ function PipelineRectNodeComponent({
           alignItems: "center",
           width: 180,
           height: 48,
-          borderRadius: 8,
+          borderRadius: 18,
           border: selected
             ? "2px solid var(--color-primary)"
-            : "1.5px solid var(--color-outline-variant)",
+            : "1.5px solid color-mix(in srgb, var(--color-outline-variant) 50%, transparent)",
           background: "var(--color-surface-container-lowest)",
           boxShadow: selected
             ? "0 0 0 2px var(--color-primary)"
@@ -291,9 +291,9 @@ function PipelineRectNodeComponent({
         >
           <span
             style={{
-              fontFamily: "var(--font-headline)",
-              fontSize: 12,
-              fontWeight: 600,
+              fontFamily: "var(--font-body)",
+              fontSize: 14,
+              fontWeight: 500,
               color: "var(--color-on-surface)",
               overflow: "hidden",
               textOverflow: "ellipsis",
@@ -308,8 +308,7 @@ function PipelineRectNodeComponent({
               fontFamily: "var(--font-label)",
               fontSize: 10,
               color: "var(--color-on-surface-variant)",
-              textTransform: "uppercase",
-              letterSpacing: "0.05em",
+              fontWeight: 500,
               lineHeight: 1.3,
               overflow: "hidden",
               textOverflow: "ellipsis",

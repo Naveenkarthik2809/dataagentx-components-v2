@@ -42,17 +42,17 @@ export default function SemanticModelTablesPage() {
     <div className="p-[var(--content-padding)]">
       <header className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-6 border-b border-outline-variant/15 pb-6 mb-8">
         <div>
-          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-primary block mb-1">
+          <span className="font-label text-sm text-primary block mb-1">
             {model.name}
           </span>
           <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface">Source Tables</h1>
         </div>
         <div className="flex items-center gap-3">
-          <span className="bg-surface-container-high px-3 py-1.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant flex items-center gap-2">
+          <span className="bg-surface-container-high px-3 py-1.5 font-label text-sm text-on-surface-variant flex items-center gap-2">
             <Icon name="commit" size={16} /> {model.version}
           </span>
           <button type="button" onClick={handleEdit}
-            className="flex items-center gap-2 bg-primary text-on-primary px-5 py-2 font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist">
+            className="flex items-center gap-2 bg-primary text-on-primary px-5 py-2 font-label font-medium text-sm rounded-full shadow-card">
             <Icon name="edit" size={16} /> Edit Tables
           </button>
         </div>
@@ -62,7 +62,7 @@ export default function SemanticModelTablesPage() {
         <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface">
           Selected Tables ({tables.length})
         </h3>
-        <div className="bg-surface-container-lowest shadow-brutalist p-4 flex flex-col gap-3 border border-outline-variant/15">
+        <div className="bg-surface-container-lowest shadow-card p-4 flex flex-col gap-3 border border-outline-variant/15">
           {tables.map((table) => (
             <div key={table.id} className="flex items-center justify-between p-4 border border-outline-variant/15 bg-surface-container-lowest hover:border-outline-variant/40 transition-colors">
               <div className="flex items-center gap-4">
@@ -71,7 +71,7 @@ export default function SemanticModelTablesPage() {
                 </div>
                 <div>
                   <h4 className="font-bold text-sm text-on-surface">{table.name}</h4>
-                  <p className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
+                  <p className="font-label text-sm text-on-surface-variant">
                     {table.schema} · {table.connectionName} · {table.columnCount} cols · {table.rows} rows
                   </p>
                 </div>
@@ -89,7 +89,7 @@ export default function SemanticModelTablesPage() {
                 No tables selected yet.
               </p>
               <button type="button" onClick={handleEdit}
-                className="bg-primary text-on-primary px-5 py-2 font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist">
+                className="bg-primary text-on-primary px-5 py-2 font-label font-medium text-sm rounded-full shadow-card">
                 Select Tables
               </button>
             </div>

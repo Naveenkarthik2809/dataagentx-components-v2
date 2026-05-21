@@ -49,14 +49,14 @@ export function DomainModelHeader({ model }: DomainModelHeaderProps) {
     <div>
       <div className="flex items-center gap-2 mb-2">
         {model.tags[0] && (
-          <span className="bg-primary text-on-primary px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase">
+          <span className="bg-primary text-on-primary px-2 py-0.5 font-label text-[length:var(--text-label-sm)] font-medium rounded-full">
             {model.tags[0]}
           </span>
         )}
-        <span className="bg-surface-container-high text-on-surface-variant px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase">
+        <span className="bg-surface-container-high text-on-surface-variant px-2 py-0.5 text-xs font-medium rounded-full">
           ■ ACTIVE MODEL
         </span>
-        <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant uppercase tracking-widest ml-2">
+        <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant ml-2">
           V{model.version}
         </span>
       </div>

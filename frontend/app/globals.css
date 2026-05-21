@@ -19,71 +19,71 @@
   /* ---- Layout tokens ---- */
   --sidenav-width: 16rem;
   --sidenav-collapsed-width: 4rem;
-  --topbar-height: 4rem;
+  --topbar-height: 3rem;
   --copilot-width: 20rem;
-  --content-padding: 15px;
+  --content-padding: 24px;
 
-  /* ---- Alabaster color tokens ---- */
-  --color-surface: #F8F9FA;
-  --color-surface-container-low: #F3F4F5;
-  --color-surface-container: #EDEEEF;
-  --color-surface-container-high: #E7E8E9;
-  --color-surface-container-highest: #E1E3E4;
-  --color-surface-container-lowest: #FFFFFF;
-  --color-surface-dim: #D9DADB;
-  --color-surface-bright: #F8F9FA;
-  --color-surface-variant: #E1E3E4;
-  --color-surface-tint: #254CE4;
-  --color-primary: #0038D1;
-  --color-primary-container: #2F54EB;
-  --color-on-primary: #FFFFFF;
-  --color-on-primary-container: #DEE1FF;
-  --color-on-surface: #191C1D;
-  --color-on-surface-variant: #444655;
-  --color-on-background: #191C1D;
-  --color-outline: #747687;
-  --color-outline-variant: #C4C5D8;
-  --color-error: #BA1A1A;
-  --color-error-container: #FFDAD6;
-  --color-on-error: #FFFFFF;
-  --color-on-error-container: #93000A;
-  --color-secondary: #4D5A9B;
-  --color-secondary-container: #ABB7FF;
-  --color-on-secondary-container: #1B2678;
-  --color-tertiary: #8B2D00;
-  --color-tertiary-container: #B33D00;
-  --color-on-tertiary-container: #FFDBC9;
-  --color-inverse-surface: #2E3132;
-  --color-inverse-on-surface: #F0F1F2;
-  --color-inverse-primary: #B9C3FF;
+  /* ---- Apple color tokens ---- */
+  --color-surface: #ffffff;
+  --color-surface-container-low: #f5f5f7;
+  --color-surface-container: #f5f5f7;
+  --color-surface-container-high: #e8e8ed;
+  --color-surface-container-highest: #d2d2d7;
+  --color-surface-container-lowest: #ffffff;
+  --color-surface-dim: #e8e8ed;
+  --color-surface-bright: #ffffff;
+  --color-surface-variant: #f5f5f7;
+  --color-surface-tint: #0071e3;
+  --color-primary: #0071e3;
+  --color-primary-container: #147ce5;
+  --color-on-primary: #ffffff;
+  --color-on-primary-container: #ffffff;
+  --color-on-surface: #1d1d1f;
+  --color-on-surface-variant: #6e6e73;
+  --color-on-background: #1d1d1f;
+  --color-outline: #d2d2d7;
+  --color-outline-variant: #e8e8ed;
+  --color-error: #de071c;
+  --color-error-container: #fef0f0;
+  --color-on-error: #ffffff;
+  --color-on-error-container: #de071c;
+  --color-secondary: #1d1d1f;
+  --color-secondary-container: #f5f5f7;
+  --color-on-secondary-container: #1d1d1f;
+  --color-tertiary: #bf4800;
+  --color-tertiary-container: #fff4ed;
+  --color-on-tertiary-container: #bf4800;
+  --color-inverse-surface: #1d1d1f;
+  --color-inverse-on-surface: #f5f5f7;
+  --color-inverse-primary: #2997ff;
 
   /* ---- Shadow tokens — Alabaster ---- */
-  --shadow-brutalist: 0 2px 8px rgba(0, 0, 0, 0.1);
-  --shadow-brutalist-soft: 4px 4px 0px 0px rgba(196, 197, 216, 0.25);
-  --shadow-brutalist-left: -8px 0px 0px 0px rgba(196, 197, 216, 0.2);
-  --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.1);
+  --shadow-brutalist: 0 4px 24px rgba(0, 0, 0, 0.04);
+  --shadow-brutalist-soft: 0 2px 12px rgba(0, 0, 0, 0.03);
+  --shadow-brutalist-left: 0 2px 12px rgba(0, 0, 0, 0.03);
+  --shadow-card: 0 4px 24px rgba(0, 0, 0, 0.06);
   --shadow-ambient: none;
-  --shadow-error: 8px 8px 0px 0px #FFDAD6;
+  --shadow-error: 0 4px 16px rgba(222, 7, 28, 0.1);
 
   /* ---- Glassmorphism tokens — Alabaster ---- */
-  --glass-bg-opacity: 0.8;
+  --glass-bg-opacity: 0.72;
   --glass-blur: 20px;
 
   /* ---- Font tokens ---- */
-  --font-headline: 'Space Grotesk', sans-serif;
-  --font-body: 'Manrope', sans-serif;
-  --font-label: 'Manrope', sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
+  --font-headline: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-body: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-label: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: 'SF Mono', 'JetBrains Mono', 'Fira Code', monospace;
 
   /* ---- Typography scale tokens ---- */
-  --text-display-lg: 3.5rem;
-  --text-headline-lg: 2.5rem;
+  --text-display-lg: 4rem;
+  --text-headline-lg: 3rem;
   --text-headline-md: 1.75rem;
-  --text-title-md: 1.125rem;
-  --text-body-lg: 1.125rem;
-  --text-body-md: 1rem;
+  --text-title-md: 1.3125rem;
+  --text-body-lg: 1.1875rem;
+  --text-body-md: 1.0625rem;
   --text-label-md: 0.75rem;
-  --text-label-sm: 0.625rem;
+  --text-label-sm: 0.6875rem;
 }
 
 /* ============================================================
@@ -91,29 +91,29 @@
    ============================================================ */
 
 .dark {
-  /* ---- Obsidian color token overrides ---- */
-  --color-surface: #131316;
-  --color-surface-container-low: #1B1B1E;
-  --color-surface-container: #1F1F22;
-  --color-surface-container-high: #2A2A2D;
-  --color-surface-container-highest: #353538;
-  --color-surface-container-lowest: #0E0E11;
-  --color-surface-dim: #131316;
-  --color-surface-bright: #39393C;
-  --color-surface-variant: #444655;
-  --color-on-surface: #E4E1E6;
-  --color-on-background: #E4E1E6;
-  --color-primary: #C0C1FF;
-  --color-primary-container: #4848FB;
-  --color-outline-variant: #444655;
+  /* ---- Apple dark mode color token overrides ---- */
+  --color-surface: #000000;
+  --color-surface-container-low: #1c1c1e;
+  --color-surface-container: #2c2c2e;
+  --color-surface-container-high: #3a3a3c;
+  --color-surface-container-highest: #48484a;
+  --color-surface-container-lowest: #000000;
+  --color-surface-dim: #1c1c1e;
+  --color-surface-bright: #2c2c2e;
+  --color-surface-variant: #2c2c2e;
+  --color-on-surface: #f5f5f7;
+  --color-on-background: #f5f5f7;
+  --color-primary: #2997ff;
+  --color-primary-container: #0071e3;
+  --color-outline-variant: #3a3a3c;
 
   /* ---- Shadow tokens — Obsidian ---- */
-  --shadow-brutalist: 0 2px 8px rgba(228, 225, 230, 0.08);
-  --shadow-brutalist-soft: 0px 0px 20px 0px rgba(228, 225, 230, 0.02);
-  --shadow-brutalist-left: -4px 0px 20px 0px rgba(228, 225, 230, 0.04);
-  --shadow-card: 0 2px 8px rgba(228, 225, 230, 0.08);
-  --shadow-ambient: 0px 0px 40px 0px rgba(228, 225, 230, 0.04);
-  --shadow-error: 0px 0px 20px 0px rgba(186, 26, 26, 0.3);
+  --shadow-brutalist: 0 4px 24px rgba(0, 0, 0, 0.3);
+  --shadow-brutalist-soft: 0 2px 12px rgba(0, 0, 0, 0.2);
+  --shadow-brutalist-left: 0 2px 12px rgba(0, 0, 0, 0.2);
+  --shadow-card: 0 4px 24px rgba(0, 0, 0, 0.3);
+  --shadow-ambient: none;
+  --shadow-error: 0 4px 16px rgba(222, 7, 28, 0.2);
 
   /* ---- Glassmorphism tokens — Obsidian ---- */
   --glass-bg-opacity: 0.6;
@@ -164,12 +164,12 @@ body {
 
 /* ---- Page heading weight — matches Stitch design spec ---- */
 h1 {
-  font-weight: 900;
+  font-weight: 600;
 }
 
 ::selection {
-  background-color: var(--color-primary-container);
-  color: var(--color-on-primary);
+  background-color: rgba(0, 113, 227, 0.2);
+  color: inherit;
 }
 
 /* ============================================================

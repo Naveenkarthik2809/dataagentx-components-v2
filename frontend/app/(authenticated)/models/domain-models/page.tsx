@@ -138,14 +138,14 @@ export default function DomainModelsListingPage() {
         <div className="mb-4 flex items-center gap-3 bg-primary/10 border-l-4 border-primary px-4 py-3">
           <Icon name="edit_note" size={20} className="text-primary shrink-0" />
           <div className="flex-1">
-            <span className="font-label text-[length:var(--text-label-sm)] text-on-surface">
+            <span className="font-label text-sm text-on-surface">
               You have an unsaved draft — <span className="font-bold">{draftModelName}</span> · Last saved {new Date(draftSavedAt).toLocaleString()}
             </span>
           </div>
           <button
             type="button"
             onClick={() => router.push(stepHrefs[draftStep - 1])}
-            className="px-4 py-2 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shrink-0"
+            className="px-4 py-2 bg-primary text-on-primary font-label text-sm font-medium rounded-full shrink-0"
           >
             Continue Draft
           </button>

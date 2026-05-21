@@ -74,7 +74,7 @@ export function RuleBuilder({ rule }: RuleBuilderProps) {
             role="tab"
             aria-selected={ruleActiveTab === tab.key}
             onClick={() => setRuleActiveTab(tab.key)}
-            className={`px-4 py-2 font-label text-[length:var(--text-label-sm)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+            className={`px-4 py-2 font-label text-[length:var(--text-label-sm)] rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
               ruleActiveTab === tab.key
                 ? "bg-primary text-on-primary"
                 : "bg-surface-container-low text-on-surface-variant"

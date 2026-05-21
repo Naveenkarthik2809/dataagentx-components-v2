@@ -76,7 +76,7 @@ export default function ReportExplorerPage() {
       {/* Controls */}
       <div className="flex flex-wrap items-end gap-4 mb-6">
         <div>
-          <label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">
+          <label className="block font-label text-sm text-on-surface-variant mb-1">
             Dataset
           </label>
           <select
@@ -91,14 +91,14 @@ export default function ReportExplorerPage() {
         </div>
 
         <div>
-          <span className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">
+          <span className="block font-label text-sm text-on-surface-variant mb-1">
             Columns
           </span>
           <div className="flex gap-2">
             {allColumns.map((col) => (
               <label key={col} className="flex items-center gap-1.5 px-2 py-1 bg-surface-container-low cursor-pointer">
                 <input type="checkbox" checked={visibleCols.includes(col)} onChange={() => toggleCol(col)} />
-                <span className="font-label text-[length:var(--text-label-sm)] text-on-surface">{col}</span>
+                <span className="font-label text-sm text-on-surface">{col}</span>
               </label>
             ))}
           </div>

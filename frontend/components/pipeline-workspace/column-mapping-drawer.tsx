@@ -144,9 +144,9 @@ export function ColumnMappingDrawer({
       />
 
       {/* Modal */}
-      <div className="relative bg-surface-container-lowest border border-outline-variant shadow-brutalist w-full max-w-4xl max-h-[85vh] flex flex-col">
+      <div className="relative bg-surface-container-lowest border border-outline-variant/50 shadow-card w-full max-w-4xl max-h-[85vh] flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant/50">
           <div className="flex items-center gap-2">
             <Icon name="view_column" size={20} className="text-primary" />
             <h2 className="font-headline text-[length:var(--text-title-md)] text-on-surface">
@@ -164,8 +164,8 @@ export function ColumnMappingDrawer({
         </div>
 
         {/* Use Grid Variable toggle */}
-        <div className="flex items-center gap-2 px-4 py-2 border-b border-outline-variant">
-          <label className="flex items-center gap-2 cursor-pointer text-on-surface-variant font-label text-[length:var(--text-label-sm)]">
+        <div className="flex items-center gap-2 px-4 py-2 border-b border-outline-variant/50">
+          <label className="flex items-center gap-2 cursor-pointer text-on-surface-variant font-medium text-sm">
             <input
               type="checkbox"
               checked={useGridVariable}
@@ -179,14 +179,14 @@ export function ColumnMappingDrawer({
         {/* Dual-list body */}
         <div className="flex-1 flex items-stretch gap-0 overflow-hidden p-4">
           {/* Left panel — Available columns */}
-          <div className="flex-1 flex flex-col border border-outline-variant rounded-sm overflow-hidden">
-            <div className="px-3 py-2 bg-surface-container-low border-b border-outline-variant">
-              <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant uppercase tracking-widest">
+          <div className="flex-1 flex flex-col border border-outline-variant/50 rounded-sm overflow-hidden">
+            <div className="px-3 py-2 bg-surface-container-low border-b border-outline-variant/50">
+              <span className="font-medium text-sm text-on-surface-variant">
                 Load columns
               </span>
             </div>
-            <div className="px-3 py-2 border-b border-outline-variant">
-              <div className="flex items-center gap-1 border border-outline-variant rounded-sm px-2 py-1">
+            <div className="px-3 py-2 border-b border-outline-variant/50">
+              <div className="flex items-center gap-1 border border-outline-variant/50 rounded-sm px-2 py-1">
                 <Icon name="search" size={16} className="text-on-surface-variant" />
                 <input
                   type="text"
@@ -266,14 +266,14 @@ export function ColumnMappingDrawer({
           </div>
 
           {/* Right panel — Selected columns */}
-          <div className="flex-1 flex flex-col border border-outline-variant rounded-sm overflow-hidden">
-            <div className="px-3 py-2 bg-surface-container-low border-b border-outline-variant">
-              <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant uppercase tracking-widest">
+          <div className="flex-1 flex flex-col border border-outline-variant/50 rounded-sm overflow-hidden">
+            <div className="px-3 py-2 bg-surface-container-low border-b border-outline-variant/50">
+              <span className="font-medium text-sm text-on-surface-variant">
                 Selected Load columns
               </span>
             </div>
-            <div className="px-3 py-2 border-b border-outline-variant">
-              <div className="flex items-center gap-1 border border-outline-variant rounded-sm px-2 py-1">
+            <div className="px-3 py-2 border-b border-outline-variant/50">
+              <div className="flex items-center gap-1 border border-outline-variant/50 rounded-sm px-2 py-1">
                 <Icon name="search" size={16} className="text-on-surface-variant" />
                 <input
                   type="text"
@@ -313,18 +313,18 @@ export function ColumnMappingDrawer({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-3 px-4 py-3 border-t border-outline-variant">
+        <div className="flex items-center justify-end gap-3 px-4 py-3 border-t border-outline-variant/50">
           <button
             type="button"
             onClick={onCancel}
-            className="px-4 py-2 border border-outline-variant font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-on-surface transition-colors"
+            className="px-4 py-2 border border-outline-variant/50 font-medium text-sm text-on-surface-variant hover:text-on-surface transition-colors"
           >
             Cancel
           </button>
           <button
             type="button"
             onClick={() => onSave(selected)}
-            className="px-4 py-2 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
+            className="px-4 py-2 bg-primary text-on-primary font-medium text-sm font-medium rounded-full shadow-card hover:shadow-lg transition-all"
           >
             Save
           </button>
@@ -353,7 +353,7 @@ function TransferButton({
       onClick={onClick}
       title={title}
       disabled={disabled}
-      className="w-8 h-8 flex items-center justify-center border border-outline-variant rounded-sm text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+      className="w-8 h-8 flex items-center justify-center border border-outline-variant/50 rounded-sm text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent"
     >
       <Icon name={icon} size={18} />
     </button>

@@ -65,13 +65,13 @@ export function AITransformDrawer() {
             onChange={(e) => setPrompt(e.target.value)}
             placeholder="e.g., Remove duplicate records based on email, keeping the most recent entry..."
             rows={6}
-            className="w-full bg-surface-container-low border border-outline-variant px-3 py-2 text-sm text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none resize-none font-body"
+            className="w-full bg-surface-container-low border border-outline-variant/50 px-3 py-2 text-sm text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none resize-none font-body"
           />
           <button
             type="button"
             onClick={handleTransform}
             disabled={!prompt.trim()}
-            className="flex items-center justify-center gap-2 px-4 py-2.5 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none disabled:translate-y-0 disabled:translate-x-0"
+            className="flex items-center justify-center gap-2 px-4 py-2.5 bg-primary text-on-primary font-medium text-sm font-medium rounded-full shadow-card hover:shadow-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Icon name="auto_awesome" size={16} />
             Transform
@@ -107,18 +107,18 @@ export function AITransformDrawer() {
           </div>
 
           {/* Result card */}
-          <div className="border border-outline-variant bg-surface-container-low p-3 space-y-3">
+          <div className="border border-outline-variant/50 bg-surface-container-low p-3 space-y-3">
             <div>
-              <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Name</span>
+              <span className="font-medium text-sm text-on-surface-variant block mb-1">Name</span>
               <span className="text-sm text-on-surface font-headline">{result.name}</span>
             </div>
             <div>
-              <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Description</span>
+              <span className="font-medium text-sm text-on-surface-variant block mb-1">Description</span>
               <span className="text-xs text-on-surface-variant">{result.description}</span>
             </div>
             <div>
-              <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Generated SQL</span>
-              <pre className="bg-surface-container-highest p-2 text-xs text-on-surface font-mono overflow-x-auto whitespace-pre-wrap border border-outline-variant">
+              <span className="font-medium text-sm text-on-surface-variant block mb-1">Generated SQL</span>
+              <pre className="bg-surface-container-highest p-2 text-xs text-on-surface font-mono overflow-x-auto whitespace-pre-wrap border border-outline-variant/50">
                 {result.code}
               </pre>
             </div>
@@ -129,7 +129,7 @@ export function AITransformDrawer() {
             <button
               type="button"
               onClick={handleReset}
-              className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 border border-outline-variant font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-on-surface hover:border-primary transition-colors"
+              className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-primary font-medium font-medium text-sm hover:bg-surface-container-low rounded-lg transition-colors"
             >
               <Icon name="refresh" size={14} />
               Retry
@@ -137,7 +137,7 @@ export function AITransformDrawer() {
             <button
               type="button"
               onClick={handleAccept}
-              className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
+              className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-primary text-on-primary font-medium text-sm font-medium rounded-full shadow-card hover:shadow-lg transition-all"
             >
               <Icon name="check" size={14} />
               OK — Add to Canvas

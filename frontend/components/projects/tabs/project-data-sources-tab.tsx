@@ -22,14 +22,14 @@ export function ProjectDataSourcesTab() {
               data: { type: source.type, connectionStatus: "Connected" },
             })
           }
-          className="bg-surface-container-lowest shadow-brutalist p-5 flex items-center gap-4 text-left w-full hover:ring-2 hover:ring-primary/30 transition-all"
+          className="bg-surface-container-lowest rounded-lg shadow-card p-5 flex items-center gap-4 text-left w-full hover:shadow-lg transition-all"
         >
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-3 mb-1">
               <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">
                 {source.name}
               </span>
-              <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+              <span className="text-xs font-medium rounded-full px-3 py-1 bg-surface-container-low text-on-surface-variant">
                 {source.type}
               </span>
             </div>
