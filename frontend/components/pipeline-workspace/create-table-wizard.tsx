@@ -7,6 +7,7 @@ import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import { useSchemaDiscoveryStore } from "@/stores/schema-discovery-store";
 import { ColumnEditorModal } from "./column-editor-modal";
 import { mockSchemaTree } from "./source-config-wizard";
+import { WorkspaceModal, ModalCancelButton, ModalPrimaryButton } from "./workspace-modal";
 import type { ColumnDef } from "@/lib/pipeline-workspace/types";
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -85,6 +86,8 @@ export function CreateTableWizard({
   const [showSourceTablePicker, setShowSourceTablePicker] = useState(false);
   const [pickerSelectedTables, setPickerSelectedTables] = useState<string[]>([]);
   const [columnModalOpen, setColumnModalOpen] = useState(false);
+  const [pkPickerOpen, setPkPickerOpen] = useState(false);
+  const [ckPickerOpen, setCkPickerOpen] = useState(false);
 
   const createTableMode = (currentConfig.createTableMode as "select-existing" | "create-new") ?? "create-new";
   const columns = (currentConfig.createTableColumns as ColumnDef[]) ?? [];
@@ -95,6 +98,8 @@ export function CreateTableWizard({
   const ddlCollation = (currentConfig.ddlCollation as string) ?? "";
   const primaryKeys = (currentConfig.primaryKeys as string) ?? "";
   const clusteringKeys = (currentConfig.clusteringKeys as string) ?? "";
+  const dataRetention = (currentConfig.dataRetention as string) ?? "";
+  const tableComment = (currentConfig.comment as string) ?? "";
   const ifNotExists = (currentConfig.ifNotExists as boolean) ?? true;
 
   // Derive mapped count from workspace store column mappings
@@ -446,13 +451,26 @@ export function CreateTableWizard({
         database: effectiveDatabase,
         schema,
         tableName: tableName.trim(),
-        columns: columns.map((c) => ({
-          name: c.name,
-          data_type: c.type,
-          nullable: c.nullable ?? true,
-        })),
+        columns: columns.map((c) => {
+          const col = c as unknown as Record<string, unknown>;
+          return {
+            name: c.name,
+            data_type: c.type,
+            nullable: c.nullable ?? true,
+            ...(col.size ? { precision: String(col.size) } : {}),
+            ...(col.precision ? { scale: String(col.precision) } : {}),
+            ...(col.defaultValue ? { default: String(col.defaultValue) } : {}),
+            ...(col.notNull ? { unique: false } : {}),
+            unique: col.unique === true || col.unique === "Yes",
+            ...(col.maskingPolicy ? { masking_policy: String(col.maskingPolicy) } : {}),
+          };
+        }),
         tableType: tableType,
         ifNotExists: ifNotExists,
+        primaryKeys: primaryKeys || undefined,
+        clusteringKeys: clusteringKeys || undefined,
+        dataRetention: dataRetention ? Number(dataRetention) : undefined,
+        comment: tableComment || undefined,
       },
       discoveryContext,
     );
@@ -473,7 +491,7 @@ export function CreateTableWizard({
     } else {
       setDdlError(result.error ?? "Failed to create table");
     }
-  }, [tableName, schema, effectiveDatabase, columns, tableType, ifNotExists, createTableOnRuntime, discoveryContext, addUserCreatedTable, onFieldChange, refetchSchemaTree]);
+  }, [tableName, schema, effectiveDatabase, columns, tableType, ifNotExists, primaryKeys, clusteringKeys, dataRetention, tableComment, createTableOnRuntime, discoveryContext, addUserCreatedTable, onFieldChange, refetchSchemaTree]);
 
   const tableSavedToSchema = (currentConfig.tableSavedToSchema as boolean) ?? false;
 
@@ -740,28 +758,199 @@ export function CreateTableWizard({
         />
       </div>
 
-      {/* Primary Keys */}
+      {/* Primary Keys — single-select modal */}
       <div className="space-y-1">
         <label className="block text-xs font-medium text-gray-700">Primary Keys</label>
+        <div className="relative">
+          <input
+            type="text"
+            value={primaryKeys}
+            readOnly
+            placeholder={columns.length > 0 ? "Click ⚙ to select" : "Define columns first"}
+            className="w-full rounded border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none cursor-pointer"
+            onClick={() => columns.length > 0 && setPkPickerOpen(true)}
+          />
+          <button
+            type="button"
+            disabled={columns.length === 0}
+            onClick={() => setPkPickerOpen(true)}
+            className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-blue-600 disabled:opacity-30 transition-colors"
+          >
+            <Icon name="settings" size={14} />
+          </button>
+        </div>
+      </div>
+
+      {/* Clustering Keys — multi-select modal */}
+      <div className="space-y-1">
+        <label className="block text-xs font-medium text-gray-700">Clustering Keys</label>
+        <div className="relative">
+          <input
+            type="text"
+            value={clusteringKeys}
+            readOnly
+            placeholder={columns.length > 0 ? "Click ⚙ to select" : "Define columns first"}
+            className="w-full rounded border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none cursor-pointer"
+            onClick={() => columns.length > 0 && setCkPickerOpen(true)}
+          />
+          <button
+            type="button"
+            disabled={columns.length === 0}
+            onClick={() => setCkPickerOpen(true)}
+            className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-blue-600 disabled:opacity-30 transition-colors"
+          >
+            <Icon name="settings" size={14} />
+          </button>
+        </div>
+      </div>
+
+      {/* Primary Key picker — single-select (radio) */}
+      <WorkspaceModal
+        open={pkPickerOpen}
+        onClose={() => setPkPickerOpen(false)}
+        title="Select Primary Key"
+        icon="key"
+        iconColor="text-primary"
+        maxWidth="max-w-md"
+        footer={
+          <>
+            <ModalCancelButton onClick={() => setPkPickerOpen(false)} />
+            <ModalPrimaryButton onClick={() => setPkPickerOpen(false)}>Apply</ModalPrimaryButton>
+          </>
+        }
+      >
+        <div className="flex-1 overflow-y-auto px-4 py-3 space-y-1">
+          <p className="text-xs text-gray-500 mb-3">Select one column as the primary key.</p>
+          {columns.map((col) => {
+            const isSelected = primaryKeys.trim() === col.name;
+            return (
+              <label
+                key={col.name}
+                className="flex items-center gap-3 px-2 py-2 hover:bg-surface-container-low rounded cursor-pointer"
+              >
+                <input
+                  type="radio"
+                  name="primary-key"
+                  checked={isSelected}
+                  onChange={() => onFieldChange("primaryKeys", col.name)}
+                  className="w-4 h-4 accent-primary shrink-0"
+                />
+                <span className="text-sm text-on-surface flex-1">{col.name}</span>
+                <span className="text-xs text-on-surface-variant font-mono shrink-0">{col.type}</span>
+              </label>
+            );
+          })}
+        </div>
+      </WorkspaceModal>
+
+      {/* Clustering Keys picker — multi-select (checkboxes) */}
+      <WorkspaceModal
+        open={ckPickerOpen}
+        onClose={() => setCkPickerOpen(false)}
+        title="Select Clustering Keys"
+        icon="sort"
+        iconColor="text-primary"
+        maxWidth="max-w-md"
+        footer={
+          <>
+            <ModalCancelButton onClick={() => setCkPickerOpen(false)} />
+            <ModalPrimaryButton onClick={() => setCkPickerOpen(false)}>Apply</ModalPrimaryButton>
+          </>
+        }
+      >
+        <div className="flex-1 overflow-y-auto px-4 py-3 space-y-1">
+          {/* Select all / deselect all */}
+          <div className="flex items-center gap-3 pb-2 border-b border-gray-100 mb-2">
+            <input
+              type="checkbox"
+              id="ck-select-all"
+              checked={
+                clusteringKeys.split(",").map((s) => s.trim()).filter(Boolean).length === columns.length
+              }
+              onChange={(e) => {
+                onFieldChange("clusteringKeys", e.target.checked ? columns.map((c) => c.name).join(", ") : "");
+              }}
+              className="w-4 h-4 accent-primary"
+            />
+            <label htmlFor="ck-select-all" className="text-xs font-semibold text-on-surface-variant uppercase tracking-wider cursor-pointer">
+              {clusteringKeys.split(",").map((s) => s.trim()).filter(Boolean).length === columns.length
+                ? "Deselect All"
+                : "Select All"}
+            </label>
+            <span className="ml-auto text-xs text-on-surface-variant">
+              {clusteringKeys.split(",").map((s) => s.trim()).filter(Boolean).length}/{columns.length} selected
+            </span>
+          </div>
+          {columns.map((col) => {
+            const selected = clusteringKeys.split(",").map((s) => s.trim()).filter(Boolean).includes(col.name);
+            return (
+              <label
+                key={col.name}
+                className="flex items-center gap-3 px-2 py-2 hover:bg-surface-container-low rounded cursor-pointer"
+              >
+                <input
+                  type="checkbox"
+                  checked={selected}
+                  onChange={(e) => {
+                    const current = clusteringKeys.split(",").map((s) => s.trim()).filter(Boolean);
+                    const next = e.target.checked
+                      ? [...current, col.name]
+                      : current.filter((c) => c !== col.name);
+                    onFieldChange("clusteringKeys", next.join(", "));
+                  }}
+                  className="w-4 h-4 accent-primary shrink-0"
+                />
+                <span className="text-sm text-on-surface flex-1">{col.name}</span>
+                <span className="text-xs text-on-surface-variant font-mono shrink-0">{col.type}</span>
+              </label>
+            );
+          })}
+        </div>
+      </WorkspaceModal>
+
+      {/* Data Retention Time in Days */}
+      <div className="space-y-1">
+        <label className="block text-xs font-medium text-gray-700">
+          Data Retention Time in Days <span className="text-gray-400 font-normal">(optional)</span>
+        </label>
         <input
-          type="text"
-          value={primaryKeys}
-          onChange={(e) => onFieldChange("primaryKeys", e.target.value)}
-          placeholder="e.g. id, composite_key"
+          type="number"
+          value={dataRetention}
+          onChange={(e) => onFieldChange("dataRetention", e.target.value)}
+          placeholder="e.g. 7"
+          min={0}
+          max={90}
           className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
         />
       </div>
 
-      {/* Clustering Keys */}
+      {/* Comment */}
       <div className="space-y-1">
-        <label className="block text-xs font-medium text-gray-700">Clustering Keys</label>
+        <label className="block text-xs font-medium text-gray-700">
+          Comment <span className="text-gray-400 font-normal">(optional)</span>
+        </label>
         <input
           type="text"
-          value={clusteringKeys}
-          onChange={(e) => onFieldChange("clusteringKeys", e.target.value)}
-          placeholder="e.g. created_at, region"
+          value={tableComment}
+          onChange={(e) => onFieldChange("comment", e.target.value)}
+          placeholder="e.g. Customer master data"
           className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
         />
+      </div>
+
+      {/* Masking Policy */}
+      <div className="space-y-1">
+        <label className="block text-xs font-medium text-gray-700">
+          Masking Policy <span className="text-gray-400 font-normal">(optional)</span>
+        </label>
+        <input
+          type="text"
+          value={(currentConfig.maskingPolicy as string) ?? ""}
+          onChange={(e) => onFieldChange("maskingPolicy", e.target.value)}
+          placeholder="e.g. pii_mask_policy"
+          className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+        />
+        <p className="text-xs text-gray-400">Snowflake masking policy name to apply to this table</p>
       </div>
 
       {/* IF NOT EXISTS */}

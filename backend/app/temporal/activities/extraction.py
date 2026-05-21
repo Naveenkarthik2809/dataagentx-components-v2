@@ -185,6 +185,9 @@ async def extract_and_stage_batch(params: dict[str, Any]) -> BatchResult:
     cursor_state = params.get("cursor_state")
     batch_size = params["batch_size"]
 
+    # Use custom_query if provided (from Configure step), otherwise default SELECT *
+    custom_query = params.get("custom_query", "")
+
     # For stateless activities without cursor_column, use OFFSET to skip already-processed rows
     if not cursor_column and batch_num > 0:
         cursor_state = {"offset": batch_num * batch_size}
@@ -196,6 +199,7 @@ async def extract_and_stage_batch(params: dict[str, Any]) -> BatchResult:
         batch_size=batch_size,
         cursor_column=cursor_column,
         cursor_state=cursor_state,
+        custom_query=custom_query,
     )
 
     try:
@@ -312,13 +316,19 @@ async def load_to_target(params: dict[str, Any]) -> LoadResult:
             else:
                 stage_ref = stage_name
 
+            # Support both key naming conventions:
+            # - "destinationColumn" (from source node config / old format)
+            # - "targetColumn" (from mapping node config / new format)
+            def _get_target_col(m: dict) -> str:
+                return m.get("destinationColumn") or m.get("targetColumn") or ""
+
             target_cols = ", ".join(
-                f'"{m["destinationColumn"]}"' for m in active_mappings
-                if m.get("destinationColumn")
+                f'"{_get_target_col(m)}"' for m in active_mappings
+                if _get_target_col(m)
             )
             source_exprs = ", ".join(
                 f'$1:"{m["sourceColumn"]}"::VARCHAR' for m in active_mappings
-                if m.get("destinationColumn")
+                if _get_target_col(m)
             )
 
             if target_cols and source_exprs:

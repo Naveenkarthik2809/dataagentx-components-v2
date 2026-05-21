@@ -27,7 +27,12 @@ export type NodeType =
   | "rules"
   | "import"
   | "destination"
-  | "custom";
+  | "custom"
+  | "table-input"
+  | "multi-table-input"
+  | "table-output"
+  | "rewrite-table"
+  | "table-update";
 
 export type DdlSubtype = "create-table" | "alter-table" | "drop-table";
 
@@ -187,6 +192,14 @@ export interface NodeConfig {
   tags?: string[];
   code?: string;
   codeLanguage?: "sql" | "python";
+  // Generated code (persisted by forward-sync after template engine runs)
+  generatedCode?: {
+    sql: string;
+    python: string;
+    yaml: string;
+    json: string;
+    snowsql: string;
+  };
 }
 
 export interface ColumnDef {

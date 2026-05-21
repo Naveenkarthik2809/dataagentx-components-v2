@@ -368,6 +368,7 @@ class PostgresConnector(BaseConnector):
         *,
         cursor_column: Optional[str] = None,
         cursor_state: Optional[dict[str, Any]] = None,
+        custom_query: Optional[str] = None,
     ) -> Any:
         """
         Open a server-side named cursor for keyset-based batch extraction.
@@ -378,6 +379,8 @@ class PostgresConnector(BaseConnector):
 
         If cursor_column is None, no ORDER BY is applied and keyset pagination
         is disabled (simple sequential scan).
+
+        If custom_query is provided, it overrides the default SELECT * FROM schema.table.
         """
         conn = self._get_connection(config)
         # Use a named server-side cursor for memory efficiency
@@ -388,7 +391,41 @@ class PostgresConnector(BaseConnector):
         # Build the extraction query
         qualified_table = f'"{schema_name}"."{table_name}"'
 
-        if cursor_column:
+        if custom_query:
+            # Use custom query from Configure step (supports data selection, filters, limits)
+            if cursor_column:
+                # Keyset pagination with custom query as subquery
+                last_value = None
+                if cursor_state and cursor_state.get("last_value") is not None:
+                    last_value = cursor_state["last_value"]
+
+                quoted_col = f'"{cursor_column}"'
+
+                if last_value is not None:
+                    query = (
+                        f"SELECT * FROM ({custom_query}) AS _cq "
+                        f"WHERE {quoted_col} > %s "
+                        f"ORDER BY {quoted_col} ASC"
+                    )
+                    cursor.execute(query, (last_value,))
+                else:
+                    query = (
+                        f"SELECT * FROM ({custom_query}) AS _cq "
+                        f"ORDER BY {quoted_col} ASC"
+                    )
+                    cursor.execute(query)
+            else:
+                # No cursor column — use OFFSET if provided
+                offset = 0
+                if cursor_state and cursor_state.get("offset") is not None:
+                    offset = cursor_state["offset"]
+
+                if offset > 0:
+                    query = f"SELECT * FROM ({custom_query}) AS _cq LIMIT {batch_size} OFFSET {offset}"
+                else:
+                    query = custom_query
+                cursor.execute(query)
+        elif cursor_column:
             # Keyset pagination with ORDER BY
             last_value = None
             if cursor_state and cursor_state.get("last_value") is not None:

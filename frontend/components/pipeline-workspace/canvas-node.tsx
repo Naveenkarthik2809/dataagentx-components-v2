@@ -31,9 +31,19 @@ const transformIcons: Partial<Record<TransformSubtype, string>> = {
 function getShapeConfig(node: CanvasNodeType): ShapeConfig {
   switch (node.type) {
     case "source":
-      return { icon: "database", gradient: "linear-gradient(135deg, #42a5f5, #1e88e5)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Source" };
+      return { icon: "database", gradient: "linear-gradient(135deg, #42a5f5, #1e88e5)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Bridge" };
     case "source-table":
       return { icon: "table_chart", gradient: "linear-gradient(135deg, #42a5f5, #1e88e5)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Bridge" };
+    case "table-input":
+      return { icon: "table_view", gradient: "linear-gradient(135deg, #42a5f5, #1e88e5)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Bridge" };
+    case "multi-table-input":
+      return { icon: "table_chart", gradient: "linear-gradient(135deg, #42a5f5, #1565c0)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Bridge" };
+    case "table-output":
+      return { icon: "output", gradient: "linear-gradient(135deg, #ef5350, #b71c1c)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Table Output" };
+    case "rewrite-table":
+      return { icon: "table_rows", gradient: "linear-gradient(135deg, #f57c00, #e65100)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Rewrite Table" };
+    case "table-update":
+      return { icon: "edit_note", gradient: "linear-gradient(135deg, #fbc02d, #f57f17)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Table Update" };
     case "transform":
       return { icon: node.config.transformType ? (transformIcons[node.config.transformType] ?? "transform") : "transform", gradient: "linear-gradient(135deg, #26c6da, #00897b)", borderRadius: "14px", typeLabel: node.config.transformType?.replace(/-/g, " ") ?? "Transform" };
     case "model":

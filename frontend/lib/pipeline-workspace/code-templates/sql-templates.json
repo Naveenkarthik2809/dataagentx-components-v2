@@ -71,7 +71,7 @@
   "logic_table_iterator": "-- Table Iterator: {{label}}\n-- Iterates over each row in the input table\nSELECT * FROM source_data;",
   "tp_pivot": "-- Pivot: {{label}}\nSELECT *\nFROM source_data\nPIVOT (\n  {{pivot_agg_function}}({{pivot_value_column}})\n  FOR {{pivot_column}} IN ({{pivot_values_sql}})\n) AS pivoted;",
   "tp_unpivot": "-- Unpivot: {{label}}\nSELECT *\nFROM source_data\nUNPIVOT (\n  {{unpivot_value_column}} FOR {{unpivot_name_column}} IN ({{unpivot_columns_sql}})\n) AS unpivoted;",
-  "ddl_create_table": "CREATE TABLE IF NOT EXISTS {{schema_sql}}.{{table_name_sql}} (\n  {{column_definitions_sql}}\n);",
+  "ddl_create_table": "{{create_prefix}}{{table_type_clause}} TABLE{{if_not_exists_clause}} {{schema_sql}}.{{table_name_sql}} (\n  {{column_definitions_sql}}{{primary_key_clause}}\n){{clustering_clause}}{{collation_clause}}{{retention_clause}}{{table_comment_clause}}{{masking_policy_clause}};",
   "ddl_alter_table": "ALTER TABLE {{schema_sql}}.{{table_name_sql}}\n  {{alter_operations_sql}};",
   "ddl_drop_table": "DROP TABLE IF EXISTS {{schema_sql}}.{{table_name_sql}};",
   "ddl_truncate": "TRUNCATE TABLE {{schema_sql}}.{{table_name_sql}};",

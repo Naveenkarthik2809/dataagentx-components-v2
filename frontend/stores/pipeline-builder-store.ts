@@ -1065,6 +1065,13 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
           targetProject?.default_runtime_id,
           targetPipeline?.runtime,
         ),
+        // Close sidebar and deselect everything when switching tabs
+        selectedNodeIds: new Set<string>(),
+        configSidebarOpen: false,
+        inspectorOpen: false,
+        inspectorNodeId: null,
+        sidebarOpen: false,
+        filterBuilderOpen: false,
       });
     },
 

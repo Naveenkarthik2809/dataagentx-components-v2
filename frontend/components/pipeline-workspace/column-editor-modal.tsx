@@ -22,6 +22,7 @@ interface ModalColumn extends ColumnDef {
   notNull: boolean;
   unique: boolean;
   comment: string;
+  maskingPolicy: string;
 }
 
 function toModalColumns(cols: ColumnDef[]): ModalColumn[] {
@@ -35,6 +36,7 @@ function toModalColumns(cols: ColumnDef[]): ModalColumn[] {
       notNull: mc.notNull ?? false,
       unique: mc.unique ?? false,
       comment: mc.comment ?? (c.description ?? ""),
+      maskingPolicy: mc.maskingPolicy ?? "",
     };
   });
 }
@@ -113,7 +115,7 @@ export function ColumnEditorModal({ open, columns, onSave, onClose }: ColumnEdit
   };
   const handleDragEnd = () => { dragFromIdx.current = null; };
 
-  const totalCols = 10; // drag + name + type + precision + scale + default + notnull + unique + comment + remove
+  const totalCols = 11; // drag + name + type + precision + scale + default + notnull + unique + comment + masking policy + remove
 
   return (
     <WorkspaceModal
@@ -145,6 +147,7 @@ export function ColumnEditorModal({ open, columns, onSave, onClose }: ColumnEdit
               <Th>Not Null</Th>
               <Th>Unique</Th>
               <Th>Comment</Th>
+              <Th>Masking Policy</Th>
               {/* Remove col */}
               <th className="w-8 px-2 py-2.5" />
             </tr>
@@ -268,6 +271,19 @@ export function ColumnEditorModal({ open, columns, onSave, onClose }: ColumnEdit
                     placeholder="Enter value"
                     className="w-full border border-outline-variant bg-surface-container-lowest px-2 py-1 text-sm text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none min-w-[100px]"
                   />
+                </td>
+
+                {/* Masking Policy */}
+                <td className="py-2 pr-2">
+                  <select
+                    value={row.maskingPolicy ?? ""}
+                    onChange={(e) => updateRow(idx, "maskingPolicy", e.target.value)}
+                    className="w-full border border-outline-variant bg-surface-container-lowest px-2 py-1 text-sm text-on-surface focus:border-primary focus:outline-none min-w-[100px]"
+                  >
+                    <option value="">None</option>
+                    <option value="full_mask">Full Mask</option>
+                    <option value="partial_mask">Partial Mask</option>
+                  </select>
                 </td>
 
                 {/* Remove */}

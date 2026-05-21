@@ -45,10 +45,31 @@ export function MappingNodeConfig({ nodeId, config }: MappingNodeConfigProps) {
   const connections = useWorkspaceStore((s) => s.connections);
   const nodes = useWorkspaceStore((s) => s.nodes);
 
+  // Walk up the chain to find the first node that has columns/table info
+  // (skips pass-through transform-pipeline nodes)
   const upstreamNode = useMemo(() => {
-    const inboundConn = connections.find((c) => c.targetNodeId === nodeId);
-    if (!inboundConn) return null;
-    return nodes.find((n) => n.id === inboundConn.sourceNodeId) ?? null;
+    const visited = new Set<string>();
+    let currentId = nodeId;
+    for (let depth = 0; depth < 20; depth++) {
+      if (visited.has(currentId)) break;
+      visited.add(currentId);
+      const inbound = connections.find((c) => c.targetNodeId === currentId);
+      if (!inbound) return null;
+      const node = nodes.find((n) => n.id === inbound.sourceNodeId);
+      if (!node) return null;
+      const cfg = node.config as Record<string, unknown>;
+      const hasTable = !!(
+        (cfg.table as string) || (cfg.tableName as string)
+      );
+      const hasColumns = !!(
+        cfg.createTableColumns || cfg.tableColumns ||
+        (Array.isArray(cfg.columns) && (cfg.columns as unknown[]).length > 0) ||
+        (typeof cfg.columns === "string" && (cfg.columns as string).trim())
+      );
+      if (hasTable || hasColumns) return node;
+      currentId = node.id;
+    }
+    return null;
   }, [connections, nodes, nodeId]);
 
   const upstreamConnector = useMemo(() => {
@@ -77,15 +98,32 @@ export function MappingNodeConfig({ nodeId, config }: MappingNodeConfigProps) {
   const [targetTable, setTargetTable] = useState(savedTargetTable);
 
   // ── Build source table list DIRECTLY from upstream node's saved config ────
-  // The source-config-wizard stores: config.schema, config.table, config.columns
-  // for the selected table. We only show that — no API fetch needed.
+  // Supports multiple upstream node types:
+  //   - source-config-wizard: cfg.schema, cfg.table, cfg.columns
+  //   - DDL create-table:     cfg.schema, cfg.tableName, cfg.createTableColumns
+  //   - table-input:          cfg.schema, cfg.table, cfg.columns (string)
   const sourceSchemaTree = useMemo(() => {
     if (!upstreamNode) return [];
     const cfg = upstreamNode.config as Record<string, unknown>;
 
     const schemaName = (cfg.schema as string) ?? "";
-    const tableName  = (cfg.table as string) ?? "";
-    const rawCols    = (cfg.columns as Array<{ name: string; type: string }>) ?? [];
+
+    // Resolve table name — DDL uses cfg.tableName, others use cfg.table
+    const tableName = (cfg.table as string) || (cfg.tableName as string) || "";
+
+    // Resolve columns — check all possible storage locations:
+    // DDL: cfg.createTableColumns | table-input auto-fetched: cfg.tableColumns
+    // source-wizard: cfg.columns (array) | table-input manual: cfg.columns (string)
+    const rawCols = cfg.createTableColumns
+      ?? cfg.tableColumns
+      ?? (typeof cfg.columns === "string" && cfg.columns
+          ? (cfg.columns as string).split(",").map((c) => ({ name: c.trim(), type: "VARCHAR" }))
+          : cfg.columns)
+      ?? [];
+
+    const columns = Array.isArray(rawCols)
+      ? (rawCols as Array<{ name: string; type: string }>)
+      : [];
 
     if (!schemaName || !tableName) return [];
 
@@ -93,7 +131,7 @@ export function MappingNodeConfig({ nodeId, config }: MappingNodeConfigProps) {
       schemaName,
       tables: [{
         tableName,
-        columns: rawCols.map((c) => ({ name: c.name, data_type: c.type })),
+        columns: columns.map((c) => ({ name: c.name, data_type: c.type ?? "VARCHAR" })),
       }],
     }];
   }, [upstreamNode]);
@@ -116,6 +154,18 @@ export function MappingNodeConfig({ nodeId, config }: MappingNodeConfigProps) {
     const tbl = sc?.tables.find((t) => t.tableName === sourceTable);
     return tbl?.columns ?? [];
   }, [sourceSchemaTree, sourceSchema, sourceTable]);
+
+  // Auto-select the only table when the upstream node has exactly one configured
+  useEffect(() => {
+    if (sourceSchemaTree.length === 1 && sourceSchemaTree[0].tables.length === 1 && !sourceSchema) {
+      const sc = sourceSchemaTree[0];
+      const tbl = sc.tables[0];
+      setSourceSchema(sc.schemaName);
+      setSourceTable(tbl.tableName);
+      updateNodeConfig(nodeId, { sourceSchemaName: sc.schemaName, sourceTableName: tbl.tableName });
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sourceSchemaTree]);
 
   // ── Pipeline runtime context (target) ────────────────────────────────────
   const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
@@ -614,7 +664,8 @@ interface SourceSchemaAccordionProps {
 }
 
 function SourceSchemaAccordion({ schemaName, tables, selectedSchema, selectedTable, onSelectTable }: SourceSchemaAccordionProps) {
-  const [open, setOpen] = useState(schemaName === selectedSchema);
+  // Start open — there is typically only one schema and the user needs to see the tables
+  const [open, setOpen] = useState(true);
   return (
     <div>
       <button

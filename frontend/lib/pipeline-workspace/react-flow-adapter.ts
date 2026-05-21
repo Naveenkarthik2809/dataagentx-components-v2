@@ -33,6 +33,11 @@ const NODE_TYPE_MAP: Record<NodeType, string> = {
   import: "pipelineTransform",
   destination: "pipelineDestination",
   custom: "pipelineTransform",
+  "table-input": "pipelineSourceTable",
+  "multi-table-input": "pipelineSourceTable",
+  "table-output": "pipelineSourceTable",
+  "rewrite-table": "pipelineSourceTable",
+  "table-update": "pipelineSourceTable",
 };
 
 // ── CanvasNode[] → React Flow Node[] ────────────────────────────────────────

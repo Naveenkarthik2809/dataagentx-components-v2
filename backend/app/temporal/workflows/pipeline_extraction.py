@@ -79,6 +79,7 @@ class PipelineExtractionWorkflow:
         runtime_config = params["runtime_config"]
         source_nodes = params.get("source_nodes", [])
         sql_nodes = params.get("sql_nodes", [])
+        mapping_nodes = params.get("mapping_nodes", [])
 
         self._log(
             "start",
@@ -148,6 +149,173 @@ class PipelineExtractionWorkflow:
                     has_failure = True
                     node_results[node_id] = {"status": "failed", "error": str(e)}
                     self._log("sql_failed", f"[{node_id[:8]}] SQL failed: {e}", level="error")
+                    break
+
+        # ─── Execute mapping nodes (COPY INTO from stage) ─────────────────
+        if not has_failure and not self._cancelled and mapping_nodes:
+            # Resolve stage_name from the first source node's result
+            stage_name = ""
+            for src_cfg in source_nodes:
+                src_result = node_results.get(src_cfg["node_id"], {})
+                if src_result.get("stage_name"):
+                    stage_name = src_result["stage_name"]
+                    break
+            if not stage_name and source_nodes:
+                # Fallback: reconstruct stage name from source config
+                stage_name = source_nodes[0].get("stage_name", "")
+
+            for mapping_cfg in mapping_nodes:
+                if self._cancelled:
+                    break
+
+                node_id = mapping_cfg["node_id"]
+                target_table = mapping_cfg.get("target_table", "")
+                column_mappings = mapping_cfg.get("column_mappings", [])
+
+                if not target_table:
+                    self._log(
+                        "mapping_skipped",
+                        f"[{node_id[:8]}] Mapping skipped: no target_table configured",
+                        level="warning",
+                    )
+                    continue
+
+                # If no stage is available (transformation pipelines without source extraction),
+                # use direct INSERT INTO ... SELECT instead of COPY INTO from stage
+                if not stage_name:
+                    self._log(
+                        "mapping_start",
+                        f"[{node_id[:8]}] INSERT INTO {target_table} with {len(column_mappings)} column mappings...",
+                    )
+
+                    try:
+                        # Build INSERT INTO ... SELECT from the source table
+                        source_table = mapping_cfg.get("source_table", "")
+
+                        self._log(
+                            "mapping_debug",
+                            f"[{node_id[:8]}] source_table={source_table}, target_table={target_table}, mappings={column_mappings}",
+                        )
+
+                        if not source_table:
+                            self._log(
+                                "mapping_failed",
+                                f"[{node_id[:8]}] No source table resolved — cannot INSERT INTO {target_table}",
+                                level="error",
+                            )
+                            has_failure = True
+                            node_results[node_id] = {"status": "failed", "error": "No source table resolved for mapping node"}
+                            break
+
+                        # Step 1: Create target table if it doesn't exist
+                        create_sql = f"CREATE TABLE IF NOT EXISTS {target_table} AS SELECT * FROM {source_table} WHERE 1=0;"
+                        try:
+                            await workflow.execute_activity(
+                                "execute_sql_node",
+                                {
+                                    "node_id": f"{node_id}::create",
+                                    "code": create_sql,
+                                    "runtime_type": runtime_type,
+                                    "runtime_config": runtime_config,
+                                },
+                                start_to_close_timeout=timedelta(minutes=5),
+                                retry_policy=RetryPolicy(maximum_attempts=1),
+                            )
+                        except Exception:
+                            pass  # Table may already exist
+
+                        # Step 2: INSERT INTO target SELECT FROM source
+                        if column_mappings:
+                            select_cols = ", ".join(
+                                m.get("sourceColumn", m.get("source_column", "*"))
+                                for m in column_mappings
+                            )
+                            target_cols = ", ".join(
+                                m.get("targetColumn", m.get("target_column", ""))
+                                for m in column_mappings
+                            )
+                            insert_sql = f"INSERT INTO {target_table} ({target_cols})\nSELECT {select_cols} FROM {source_table};"
+                        else:
+                            insert_sql = f"INSERT INTO {target_table}\nSELECT * FROM {source_table};"
+
+                        result = await workflow.execute_activity(
+                            "execute_sql_node",
+                            {
+                                "node_id": node_id,
+                                "code": insert_sql,
+                                "runtime_type": runtime_type,
+                                "runtime_config": runtime_config,
+                            },
+                            start_to_close_timeout=timedelta(minutes=30),
+                            retry_policy=RetryPolicy(maximum_attempts=2),
+                        )
+                        node_results[node_id] = result
+                        self._log(
+                            "mapping_complete",
+                            f"[{node_id[:8]}] INSERT INTO {target_table} complete",
+                        )
+                    except Exception as e:
+                        has_failure = True
+                        error_msg = str(e)
+                        # Try to extract the actual cause from Temporal's ApplicationError
+                        if hasattr(e, 'cause') and e.cause:
+                            error_msg = str(e.cause)
+                        elif hasattr(e, 'message'):
+                            error_msg = e.message
+                        node_results[node_id] = {"status": "failed", "error": error_msg}
+                        self._log(
+                            "mapping_failed",
+                            f"[{node_id[:8]}] INSERT INTO {target_table} FAILED: {error_msg}",
+                            level="error",
+                        )
+                        break
+                    continue
+
+                self._log(
+                    "mapping_start",
+                    f"[{node_id[:8]}] COPY INTO {target_table} with {len(column_mappings)} column mappings...",
+                )
+
+                try:
+                    result = await workflow.execute_activity(
+                        "load_to_target",
+                        {
+                            "stage_name": stage_name,
+                            "target_table": target_table,
+                            "file_format": "parquet",
+                            "runtime_type": runtime_type,
+                            "runtime_config": runtime_config,
+                            "total_rows": node_results.get(source_nodes[0]["node_id"], {}).get("rows_extracted", 0) if source_nodes else 0,
+                            "column_mappings": column_mappings,
+                        },
+                        start_to_close_timeout=timedelta(minutes=30),
+                        retry_policy=RetryPolicy(maximum_attempts=2),
+                    )
+
+                    load_status = result.get("status", "unknown")
+                    rows_loaded = result.get("rows_loaded", 0)
+
+                    if load_status == "failed":
+                        error_msg = result.get("error", "Unknown load error")
+                        self._log(
+                            "mapping_failed",
+                            f"[{node_id[:8]}] COPY INTO {target_table} FAILED: {error_msg}",
+                            level="error",
+                        )
+                        has_failure = True
+                        node_results[node_id] = {"status": "failed", "error": error_msg}
+                        break
+                    else:
+                        self._log(
+                            "mapping_complete",
+                            f"[{node_id[:8]}] COPY INTO {target_table} complete: {rows_loaded:,} rows loaded",
+                        )
+                        node_results[node_id] = {"status": "success", "rows_loaded": rows_loaded}
+
+                except Exception as e:
+                    has_failure = True
+                    node_results[node_id] = {"status": "failed", "error": str(e)}
+                    self._log("mapping_failed", f"[{node_id[:8]}] Mapping failed: {e}", level="error")
                     break
 
         # ─── Update TransferRun status ────────────────────────────────────
@@ -241,6 +409,7 @@ class PipelineExtractionWorkflow:
                     "stage_name": stage_name,
                     "runtime_type": runtime_type,
                     "runtime_config": runtime_config,
+                    "custom_query": source_cfg.get("custom_query", ""),
                 },
                 start_to_close_timeout=timedelta(minutes=10),
                 heartbeat_timeout=timedelta(seconds=120),
@@ -278,7 +447,10 @@ class PipelineExtractionWorkflow:
             batch_num += 1
 
         # 4. Load from stage to target
-        if total_rows > 0 and not self._cancelled:
+        # Skip COPY INTO if target_table is empty — this means a downstream
+        # Mapping node will handle the COPY INTO with column mappings and
+        # its own target table configuration.
+        if total_rows > 0 and not self._cancelled and target_table:
             self._log("load_start", f"COPY INTO {target_table} ({total_rows:,} rows)...")
 
             load_result = await workflow.execute_activity(
@@ -336,6 +508,13 @@ class PipelineExtractionWorkflow:
                 retry_policy=RetryPolicy(maximum_attempts=2),
             )
             self._log("stage_cleanup", f"Stage @{stage_name} cleaned up")
+        elif total_rows > 0 and not self._cancelled and not target_table:
+            # No target_table — data stays staged for downstream Mapping node
+            self._log(
+                "load_skipped",
+                f"COPY INTO skipped (no target_table configured). "
+                f"Data staged at @{stage_name} for downstream mapping node.",
+            )
 
         return {
             "status": "success",
@@ -343,6 +522,7 @@ class PipelineExtractionWorkflow:
             "batches_completed": batch_num,
             "bytes_staged": total_bytes,
             "target_table": target_table,
+            "stage_name": stage_name,
         }
 
     # ─── Internal Helpers ─────────────────────────────────────────────────

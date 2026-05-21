@@ -206,6 +206,18 @@ class TemporalPipelineService:
             if target_database and target_schema and target_table and "." not in target_table:
                 target_table = f"{target_database}.{target_schema}.{target_table}"
 
+            # If target_table is still empty, try to resolve from upstream
+            # Create Table node in the pipeline (common in orchestration flows:
+            # Start → Create Table → Connector → Mapping)
+            if not target_table:
+                target_table = self._resolve_target_from_upstream(
+                    node_id=node["id"],
+                    nodes=nodes,
+                    connections=connections,
+                    component_map=component_map,
+                    runtime_config=runtime.config,
+                )
+
             # Resolve table_name from selectedTables if not directly set
             table_name = cfg.get("table_name")
             if not table_name:
@@ -225,6 +237,41 @@ class TemporalPipelineService:
 
             column_mappings = cfg.get("column_mappings") or cfg.get("columnMappings") or []
 
+            # ── Build extraction query from Configure fields ──
+            mode = cfg.get("mode", "basic")
+            load_type = cfg.get("loadType", "full_load")
+
+            if mode == "advanced":
+                # Advanced mode: use raw SQL query directly
+                custom_query = cfg.get("sqlQuery", "")
+            else:
+                # Basic mode: build SELECT from configured fields
+                data_selection = cfg.get("dataSelection", "")
+                data_source_filter = cfg.get("dataSourceFilter", "")
+                combine_filters = cfg.get("combineFilters", "and")
+                row_limit = cfg.get("rowLimit", "")
+
+                # SELECT clause
+                select_cols = data_selection if data_selection else "*"
+
+                # FROM clause (already resolved as schema_name.table_name)
+                from_table = f"{schema_name}.{table_name}" if schema_name and table_name else table_name
+
+                # WHERE clause
+                where_clause = ""
+                if data_source_filter:
+                    where_clause = f" WHERE {data_source_filter}"
+
+                # LIMIT clause
+                limit_clause = ""
+                if row_limit:
+                    limit_clause = f" LIMIT {row_limit}"
+
+                custom_query = f"SELECT {select_cols} FROM {from_table}{where_clause}{limit_clause}"
+
+            # For incremental loads, cursor handling is done by the extraction activity
+            # The custom_query provides the base query; cursor conditions are appended at runtime
+
             source_node_configs.append({
                 "node_id": node["id"],
                 "connection_id": connection_id,
@@ -239,6 +286,8 @@ class TemporalPipelineService:
                 "max_retries": cfg.get("max_retries") or cfg.get("maxRetries") or 3,
                 "stage_name": stage_name,
                 "column_mappings": column_mappings,
+                "custom_query": custom_query,
+                "load_type": load_type,
             })
 
         # Collect SQL node code
@@ -263,11 +312,340 @@ class TemporalPipelineService:
             base_type = node_def.get("base_type", "")
             if node_type in ("source", "source-table") or base_type.startswith("source-table"):
                 continue
+            # Skip mapping nodes — they need special handling after source
+            # extraction completes (they need the stage_name from the source result)
+            node_data = node_def.get("data", {})
+            node_type_from_data = node_data.get("node_type", "") or node_type
+            if node_type_from_data in ("mapping",):
+                continue
+            # Also skip nodes that have mappingConfig in their component config
+            # (these are mapping nodes regardless of their draft node type)
+            if component and component.config and component.config.get("mappingConfig"):
+                continue
             if component.code:
                 sql_node_configs.append({
                     "node_id": node_id,
                     "code": component.code,
                 })
+
+        # Collect mapping node configs (need stage_name from source extraction)
+        mapping_node_configs = []
+        for node_id in sorted_node_ids:
+            node_def = next((n for n in nodes if n["id"] == node_id), {})
+            node_data = node_def.get("data", {})
+            node_type_from_data = node_data.get("node_type", "") or node_def.get("type", "")
+
+            # Detect mapping nodes by: explicit node_type OR component has mappingConfig
+            component = component_map.get(node_id)
+            is_mapping = node_type_from_data == "mapping"
+            if not is_mapping and component and component.config:
+                is_mapping = bool(component.config.get("mappingConfig"))
+
+            if is_mapping:
+                component = component_map.get(node_id)
+                # Get mapping config from component or node data
+                cfg = {}
+                if component and component.config:
+                    cfg = component.config
+                node_cfg = node_def.get("config", {}) or node_data.get("config", {})
+                cfg = {**cfg, **node_cfg}
+
+                target_database = cfg.get("targetDatabase", "") or cfg.get("target_database", "")
+                target_schema = cfg.get("targetSchema", "") or cfg.get("target_schema", "")
+                target_table_name = cfg.get("targetTable", "") or cfg.get("target_table", "")
+
+                # Build fully qualified target table
+                if target_database and target_schema and target_table_name:
+                    full_target = f"{target_database}.{target_schema}.{target_table_name}"
+                elif target_schema and target_table_name:
+                    full_target = f"{target_schema}.{target_table_name}"
+                else:
+                    full_target = target_table_name
+
+                mapping_config = cfg.get("mappingConfig", {}) or {}
+                mappings = mapping_config.get("mappings", [])
+
+                # Resolve source table from node config fields
+                # The mapping node stores sourceSchemaName + sourceTableName flat on config
+                source_schema_name = cfg.get("sourceSchemaName", "") or cfg.get("sourceSchema", "") or mapping_config.get("sourceSchema", "")
+                source_table_name = cfg.get("sourceTableName", "") or cfg.get("sourceTable", "")
+                source_database = cfg.get("sourceDatabase", "") or cfg.get("source_database", "")
+
+                # If no explicit source database, use the runtime's database
+                if not source_database and runtime and runtime.config:
+                    source_database = runtime.config.get("database", "")
+
+                # Helper: quote identifier if it contains spaces or special chars
+                def _quote_id(name: str) -> str:
+                    if not name:
+                        return name
+                    if " " in name or any(c in name for c in ".-!@#$%"):
+                        return f'"{name}"'
+                    return name
+
+                # Build fully qualified source table with proper quoting
+                quoted_schema = _quote_id(source_schema_name)
+                quoted_table = _quote_id(source_table_name)
+                if source_database and source_schema_name and source_table_name:
+                    full_source = f"{source_database}.{quoted_schema}.{quoted_table}"
+                elif source_schema_name and source_table_name:
+                    full_source = f"{quoted_schema}.{quoted_table}"
+                elif source_table_name:
+                    full_source = quoted_table
+                else:
+                    # Fallback: look for upstream table-input node's table reference
+                    full_source = ""
+                    for conn in connections:
+                        conn_target = conn.get("target") or conn.get("target_node") or conn.get("targetNodeId", "")
+                        conn_source = conn.get("source") or conn.get("source_node") or conn.get("sourceNodeId", "")
+                        if conn_target == node_id and conn_source:
+                            upstream_node = next((n for n in nodes if n["id"] == conn_source), {})
+                            upstream_type = upstream_node.get("type", "")
+                            if upstream_type in ("table-input", "multi-table-input"):
+                                upstream_cfg = upstream_node.get("config", {})
+                                upstream_comp = component_map.get(conn_source)
+                                if upstream_comp and upstream_comp.config:
+                                    upstream_cfg = {**upstream_comp.config, **upstream_cfg}
+                                u_db = upstream_cfg.get("database", "")
+                                u_schema = upstream_cfg.get("schema", "")
+                                u_table = upstream_cfg.get("table", "")
+                                if u_db and u_schema and u_table:
+                                    full_source = f"{u_db}.{u_schema}.{u_table}"
+                                elif u_schema and u_table:
+                                    full_source = f"{u_schema}.{u_table}"
+                                elif u_table:
+                                    full_source = u_table
+                            break
+
+                logger.info(
+                    "Mapping node %s: source_table=%s, target_table=%s, mappings=%d",
+                    node_id[:8], full_source, full_target, len(mappings),
+                )
+
+                mapping_node_configs.append({
+                    "node_id": node_id,
+                    "target_table": full_target,
+                    "source_table": full_source,
+                    "column_mappings": mappings,
+                })
+
+        # Collect run-transformation node configs — load the referenced
+        # transformation pipeline's components and add them as SQL nodes
+        # to execute after the mapping step
+        transformation_sql_nodes = []
+        for node_id in sorted_node_ids:
+            node_def = next((n for n in nodes if n["id"] == node_id), {})
+            node_data = node_def.get("data", {})
+            node_type_from_data = node_data.get("node_type", "") or node_def.get("type", "")
+
+            # Detect run-transformation nodes
+            component = component_map.get(node_id)
+            is_run_transform = node_type_from_data == "run-transformation"
+            if not is_run_transform and component and component.config:
+                is_run_transform = bool(component.config.get("transformationPipelineId"))
+
+            if is_run_transform:
+                # Get the referenced transformation pipeline ID
+                cfg = {}
+                if component and component.config:
+                    cfg = component.config
+                node_cfg = node_def.get("config", {}) or node_data.get("config", {})
+                cfg = {**cfg, **node_cfg}
+
+                transform_pipeline_id = cfg.get("transformationPipelineId", "")
+                if not transform_pipeline_id:
+                    continue
+
+                # Load the referenced transformation pipeline and its components
+                try:
+                    transform_pipeline = (
+                        db.query(Pipeline)
+                        .filter(
+                            Pipeline.id == UUID(transform_pipeline_id),
+                            Pipeline.workspace_id == workspace_id,
+                            Pipeline.deleted_at.is_(None),
+                        )
+                        .first()
+                    )
+                    if not transform_pipeline:
+                        logger.warning(
+                            "Run Transformation: referenced pipeline %s not found",
+                            transform_pipeline_id,
+                        )
+                        continue
+
+                    # Get the transformation pipeline's components
+                    transform_components = (
+                        db.query(PipelineComponent)
+                        .filter(
+                            PipelineComponent.pipeline_id == transform_pipeline.id,
+                            PipelineComponent.workspace_id == workspace_id,
+                            PipelineComponent.deleted_at.is_(None),
+                        )
+                        .all()
+                    )
+
+                    # Get the transformation pipeline's draft for topological ordering
+                    transform_draft = transform_pipeline.drafts[-1] if transform_pipeline.drafts else {}
+                    transform_nodes = transform_draft.get("nodes", [])
+                    transform_connections = transform_draft.get("connections", [])
+
+                    # Build topological order for the transformation pipeline
+                    transform_node_ids = [n["id"] for n in transform_nodes if n.get("type") != "start"]
+                    transform_edges = []
+                    for conn in transform_connections:
+                        src = conn.get("source") or conn.get("source_node")
+                        tgt = conn.get("target") or conn.get("target_node")
+                        if src and tgt:
+                            transform_edges.append((src, tgt))
+
+                    transform_sorted = code_merger._topological_sort(transform_node_ids, transform_edges)
+                    transform_comp_map = {c.node_id: c for c in transform_components}
+
+                    # Helper: quote identifier if it contains spaces or special chars
+                    def _quote_transform_id(name: str) -> str:
+                        if not name:
+                            return name
+                        if " " in name or any(c in name for c in ".-!@#$%"):
+                            return f'"{name}"'
+                        return name
+
+                    # Identify bridge node types in the transformation pipeline
+                    BRIDGE_INPUT_TYPES = ("table-input", "multi-table-input")
+                    BRIDGE_OUTPUT_TYPES = ("table-output", "rewrite-table", "table-update")
+                    BRIDGE_TYPES = BRIDGE_INPUT_TYPES + BRIDGE_OUTPUT_TYPES
+
+                    # Build a type lookup for transformation pipeline nodes
+                    transform_node_type_map = {
+                        n["id"]: n.get("type", "") for n in transform_nodes
+                    }
+
+                    # ── 1. Resolve source table from Table Input bridge node ──
+                    source_table_ref = ""
+                    for t_node in transform_nodes:
+                        t_type = t_node.get("type", "")
+                        if t_type in BRIDGE_INPUT_TYPES:
+                            t_cfg = t_node.get("config", {})
+                            # Also check the component config for this node
+                            t_comp_cfg = transform_comp_map.get(t_node["id"])
+                            if t_comp_cfg and t_comp_cfg.config:
+                                t_cfg = {**t_comp_cfg.config, **t_cfg}
+                            t_db = t_cfg.get("database", "")
+                            t_schema = t_cfg.get("schema", "")
+                            t_table = t_cfg.get("table", "")
+                            # Quote identifiers with spaces
+                            t_schema_q = _quote_transform_id(t_schema)
+                            t_table_q = _quote_transform_id(t_table)
+                            if t_db and t_schema and t_table:
+                                source_table_ref = f"{t_db}.{t_schema_q}.{t_table_q}"
+                            elif t_schema and t_table:
+                                source_table_ref = f"{t_schema_q}.{t_table_q}"
+                            elif t_table:
+                                source_table_ref = t_table_q
+                            break
+
+                    # ── 2. Resolve target table from Table Output bridge node ──
+                    target_table_ref = ""
+                    output_write_mode = "append"
+                    output_node_type = ""
+                    for t_node in transform_nodes:
+                        t_type = t_node.get("type", "")
+                        if t_type in BRIDGE_OUTPUT_TYPES:
+                            output_node_type = t_type
+                            t_cfg = t_node.get("config", {})
+                            t_comp_cfg = transform_comp_map.get(t_node["id"])
+                            if t_comp_cfg and t_comp_cfg.config:
+                                t_cfg = {**t_comp_cfg.config, **t_cfg}
+                            t_db = t_cfg.get("database", "")
+                            t_schema = t_cfg.get("schema", "")
+                            t_table = t_cfg.get("table", "")
+                            output_write_mode = t_cfg.get("writeMode", "append")
+                            # Quote identifiers with spaces
+                            t_schema_q = _quote_transform_id(t_schema)
+                            t_table_q = _quote_transform_id(t_table)
+                            if t_db and t_schema and t_table:
+                                target_table_ref = f"{t_db}.{t_schema_q}.{t_table_q}"
+                            elif t_schema and t_table:
+                                target_table_ref = f"{t_schema_q}.{t_table_q}"
+                            elif t_table:
+                                target_table_ref = t_table_q
+                            break
+
+                    # ── 3. Add transform SQL nodes (skip bridge & start nodes) ──
+                    SKIP_TYPES = BRIDGE_TYPES + ("start", "mapping")
+                    for t_node_id in transform_sorted:
+                        # Skip bridge nodes — they are metadata only
+                        t_node_type = transform_node_type_map.get(t_node_id, "")
+                        if t_node_type in SKIP_TYPES:
+                            continue
+
+                        # Also skip mapping nodes identified by component config
+                        t_comp_check = transform_comp_map.get(t_node_id)
+                        if t_comp_check and t_comp_check.config and t_comp_check.config.get("mappingConfig"):
+                            continue
+
+                        t_comp = transform_comp_map.get(t_node_id)
+                        if not t_comp or not t_comp.code:
+                            continue
+                        # Skip nodes with unresolved template placeholders
+                        if "{{" in t_comp.code:
+                            continue
+
+                        # Resolve `source_data` references: replace with the actual
+                        # table from the Table Input node in the transformation pipeline
+                        resolved_code = t_comp.code
+                        if "source_data" in resolved_code and source_table_ref:
+                            resolved_code = resolved_code.replace("source_data", source_table_ref)
+
+                        transformation_sql_nodes.append({
+                            "node_id": f"{node_id}::{t_node_id}",
+                            "code": resolved_code,
+                        })
+
+                    # ── 4. Generate final SQL for Table Output node ──
+                    if target_table_ref and source_table_ref:
+                        if output_node_type == "rewrite-table":
+                            # Single statement — CREATE OR REPLACE TABLE AS SELECT
+                            transformation_sql_nodes.append({
+                                "node_id": f"{node_id}::table-output",
+                                "code": (
+                                    f"CREATE OR REPLACE TABLE {target_table_ref} "
+                                    f"AS SELECT * FROM {source_table_ref};"
+                                ),
+                            })
+                        else:
+                            # table-output or table-update: two separate statements
+                            # Step 1: Create target table if it doesn't exist
+                            transformation_sql_nodes.append({
+                                "node_id": f"{node_id}::table-output-create",
+                                "code": (
+                                    f"CREATE TABLE IF NOT EXISTS {target_table_ref} "
+                                    f"AS SELECT * FROM {source_table_ref} WHERE 1=0;"
+                                ),
+                            })
+                            # Step 2: Insert data into target table
+                            transformation_sql_nodes.append({
+                                "node_id": f"{node_id}::table-output-insert",
+                                "code": (
+                                    f"INSERT INTO {target_table_ref} "
+                                    f"SELECT * FROM {source_table_ref};"
+                                ),
+                            })
+
+                    logger.info(
+                        "Run Transformation: loaded %d SQL nodes from pipeline %s",
+                        len(transformation_sql_nodes),
+                        transform_pipeline_id[:8],
+                    )
+                except Exception as e:
+                    logger.error(
+                        "Run Transformation: failed to load pipeline %s: %s",
+                        transform_pipeline_id,
+                        str(e),
+                    )
+
+        # Append transformation SQL nodes after the main SQL nodes
+        sql_node_configs.extend(transformation_sql_nodes)
 
         # ─── 5. Start Temporal workflow ───────────────────────────────────
         workflow_id = f"pipeline-{str(pipeline_id)[:8]}-run-{str(transfer_run.id)}"
@@ -280,6 +658,7 @@ class TemporalPipelineService:
             "runtime_config": runtime.config,
             "source_nodes": source_node_configs,
             "sql_nodes": sql_node_configs,
+            "mapping_nodes": mapping_node_configs,
             "sorted_node_ids": sorted_node_ids,
         }
 
@@ -404,3 +783,100 @@ class TemporalPipelineService:
         auth_config = record.auth_config or {}
 
         return auth_config, connector_type
+
+    def _resolve_target_from_upstream(
+        self,
+        node_id: str,
+        nodes: list[dict],
+        connections: list[dict],
+        component_map: dict,
+        runtime_config: dict,
+    ) -> str:
+        """Resolve target_table from upstream Create Table node in the pipeline.
+
+        In orchestration pipelines, the flow is typically:
+        Start → Create Table → Connector → Mapping
+
+        The Create Table node defines the target table that the connector should
+        load data into. This method walks upstream connections to find a
+        create-table node and extracts the target table reference from its config.
+
+        Falls back to building a default target from the runtime config if no
+        upstream Create Table node is found.
+
+        Args:
+            node_id: The current source node's ID.
+            nodes: All nodes from the pipeline draft.
+            connections: All connections from the pipeline draft.
+            component_map: Map of node_id → PipelineComponent.
+            runtime_config: Workspace runtime configuration dict.
+
+        Returns:
+            Fully qualified target table reference, or empty string if unresolvable.
+        """
+        # Build a reverse adjacency map: node_id → list of upstream node_ids
+        upstream_map: dict[str, list[str]] = {}
+        for conn in connections:
+            source = conn.get("source") or conn.get("source_node", "")
+            target = conn.get("target") or conn.get("target_node", "")
+            if source and target:
+                upstream_map.setdefault(target, []).append(source)
+
+        # Build node lookup
+        nodes_by_id = {n["id"]: n for n in nodes}
+
+        # Walk upstream from the current node to find a create-table node
+        visited = set()
+        queue = upstream_map.get(node_id, [])
+
+        while queue:
+            upstream_id = queue.pop(0)
+            if upstream_id in visited:
+                continue
+            visited.add(upstream_id)
+
+            upstream_node = nodes_by_id.get(upstream_id, {})
+            upstream_type = upstream_node.get("type", "")
+            upstream_data = upstream_node.get("data", {})
+            upstream_node_type = upstream_data.get("node_type", "") or upstream_type
+
+            if upstream_node_type in ("create-table", "createTable"):
+                # Found a Create Table node — extract target table from its config
+                upstream_cfg = upstream_node.get("config", {}) or upstream_data.get("config", {})
+
+                # Also check the component config
+                upstream_comp = component_map.get(upstream_id)
+                if upstream_comp and upstream_comp.config:
+                    upstream_cfg = {**upstream_comp.config, **upstream_cfg}
+
+                table_name = (
+                    upstream_cfg.get("table") or
+                    upstream_cfg.get("tableName") or
+                    upstream_cfg.get("target_table") or
+                    upstream_cfg.get("targetTable") or
+                    ""
+                )
+                database = (
+                    upstream_cfg.get("database") or
+                    upstream_cfg.get("targetDatabase") or
+                    runtime_config.get("database", "")
+                )
+                schema = (
+                    upstream_cfg.get("schema") or
+                    upstream_cfg.get("targetSchema") or
+                    runtime_config.get("schema", "PUBLIC")
+                )
+
+                if table_name:
+                    if "." in table_name:
+                        return table_name  # Already fully qualified
+                    if database and schema:
+                        return f"{database}.{schema}.{table_name}"
+                    elif schema:
+                        return f"{schema}.{table_name}"
+                    return table_name
+
+            # Continue walking upstream
+            queue.extend(upstream_map.get(upstream_id, []))
+
+        return ""

@@ -1,5 +1,5 @@
 {
-  "source_table": "-- Snowflake SQL (SnowSQL)\n-- Source: {{connector_label}} ({{connector}})\nSELECT *\nFROM {{schema_sql}}.{{table_name_sql}};",
+  "source_table": "-- Snowflake SQL (SnowSQL)\n-- Source: {{connector_label}} ({{connector}})\nSELECT {{source_columns_sql}}\nFROM {{schema_sql}}.{{table_name_sql}}{{source_where_sql}}{{source_limit_sql}};",
   "dedup": "-- Snowflake SQL (SnowSQL)\nSELECT {{all_columns_sql}}\nFROM source_data\nQUALIFY ROW_NUMBER() OVER (\n  PARTITION BY {{key_columns_sql}}\n  ORDER BY {{dedup_order_sql}}\n) = 1;",
   "typecast": "-- Snowflake SQL (SnowSQL)\nSELECT\n  {{typecast_select_snowsql}}\nFROM source_data;",
   "null": "-- Snowflake SQL (SnowSQL)\nSELECT\n  {{null_select_snowsql}}\nFROM source_data\nWHERE {{null_where_sql}};",
@@ -43,7 +43,7 @@
   "logic_table_iterator": "-- Snowflake SQL (SnowSQL)\n-- Table Iterator: {{label}}\nSELECT * FROM source_data;",
   "tp_pivot": "-- Snowflake SQL (SnowSQL)\n-- Pivot: {{label}}\nSELECT *\nFROM source_data\nPIVOT (\n  {{pivot_agg_function}}({{pivot_value_column}})\n  FOR {{pivot_column}} IN ({{pivot_values_sql}})\n) AS pivoted;",
   "tp_unpivot": "-- Snowflake SQL (SnowSQL)\n-- Unpivot: {{label}}\nSELECT *\nFROM source_data\nUNPIVOT (\n  {{unpivot_value_column}} FOR {{unpivot_name_column}} IN ({{unpivot_columns_sql}})\n) AS unpivoted;",
-  "ddl_create_table": "-- Snowflake SQL (SnowSQL)\nCREATE TABLE IF NOT EXISTS {{schema_sql}}.{{table_name_sql}} (\n  {{column_definitions_sql}}\n)\nCLUSTER BY ({{cluster_keys_sql}});",
+  "ddl_create_table": "-- Snowflake SQL (SnowSQL)\n{{create_prefix}}{{table_type_clause}} TABLE{{if_not_exists_clause}} {{schema_sql}}.{{table_name_sql}} (\n  {{column_definitions_sql}}{{primary_key_clause}}\n){{clustering_clause}}{{collation_clause}}{{retention_clause}}{{table_comment_clause}};",
   "ddl_alter_table": "-- Snowflake SQL (SnowSQL)\nALTER TABLE {{schema_sql}}.{{table_name_sql}}\n  {{alter_operations_sql}};",
   "ddl_drop_table": "-- Snowflake SQL (SnowSQL)\nDROP TABLE IF EXISTS {{schema_sql}}.{{table_name_sql}};",
   "ddl_truncate": "-- Snowflake SQL (SnowSQL)\nTRUNCATE TABLE IF EXISTS {{schema_sql}}.{{table_name_sql}};",
@@ -81,5 +81,17 @@
   "action_update_scalar": "-- Snowflake SQL (SnowSQL)\nSET {{scalar_name}} = {{scalar_value}};",
   "action_powerbi": "-- Snowflake SQL (SnowSQL)\n-- Power BI Write: {{label}}\nSELECT * FROM source_data;",
   "action_tableau": "-- Snowflake SQL (SnowSQL)\n-- Tableau Write: {{label}}\nSELECT * FROM source_data;",
-  "action_visualize": "-- Snowflake SQL (SnowSQL)\n-- Visualize: {{label}}\nSELECT * FROM source_data LIMIT 1000;"
+  "action_visualize": "-- Snowflake SQL (SnowSQL)\n-- Visualize: {{label}}\nSELECT * FROM source_data LIMIT 1000;",
+
+  "table_input": "-- Snowflake SQL (SnowSQL)\n-- Table Input: {{label}}\nSELECT {{all_columns_sql}}\nFROM {{schema_sql}}.{{table_name_sql}};",
+
+  "table_output": "-- Snowflake SQL (SnowSQL)\n-- Table Output: {{label}} — write_mode={{write_mode}}\nINSERT INTO {{schema_sql}}.{{table_name_sql}}\nSELECT * FROM ({{custom_sql}});",
+
+  "rewrite_table": "-- Snowflake SQL (SnowSQL)\n-- Rewrite Table: {{label}}\nCREATE OR REPLACE TABLE {{schema_sql}}.{{table_name_sql}} AS\nSELECT * FROM ({{custom_sql}});",
+
+  "table_update": "-- Snowflake SQL (SnowSQL)\n-- Table Update: {{label}}\nMERGE INTO {{schema_sql}}.{{table_name_sql}} AS {{target_table}}\nUSING ({{custom_sql}}) AS source\nON {{filter_where_sql}}\nWHEN MATCHED THEN UPDATE SET {{merge_update_sql}};",
+
+  "exposure": "-- Snowflake SQL (SnowSQL)\n-- Exposure: {{label}}\nCREATE OR REPLACE VIEW {{schema_sql}}.{{label_snake}} AS\nSELECT * FROM {{schema_sql}}.{{table_name_sql}};",
+
+  "model": "-- Snowflake SQL (SnowSQL)\n-- Model: {{label}}\nCREATE OR REPLACE TABLE {{schema_sql}}.{{label_snake}} AS\nSELECT * FROM {{schema_sql}}.{{table_name_sql}};"
 }

@@ -757,11 +757,27 @@ const createTableSchema: NodeConfigSchema = {
       order: 8,
     },
     {
+      name: "dataRetention",
+      type: "number",
+      label: "Data Retention Time in Days",
+      description: "Number of days Snowflake retains historical data for Time Travel",
+      validation: { required: false },
+      order: 9,
+    },
+    {
+      name: "comment",
+      type: "text",
+      label: "Comment",
+      description: "Human-readable description stored as table metadata",
+      validation: { required: false },
+      order: 10,
+    },
+    {
       name: "ifNotExists",
       type: "boolean",
       label: "IF NOT EXISTS",
       defaultValue: true,
-      order: 9,
+      order: 11,
     },
   ],
 };

@@ -24,6 +24,7 @@ import { PipelineOnboarding } from "@/components/pipelines/pipeline-onboarding";
 import { AgentChatSidebar } from "@/components/pipeline-workspace/agent-chat-sidebar";
 import { ResizablePanel } from "@/components/pipeline-workspace/resizable-panel";
 import { DynamicConfigSidebar } from "@/components/pipeline-workspace/dynamic-config-sidebar";
+import { FilterBuilderPanel } from "@/components/pipeline-workspace/filter-builder-panel";
 import { NodeRunDrawer } from "@/components/pipeline-workspace/node-run-drawer";
 import { PublishSidebar } from "@/components/pipeline-workspace/publish-sidebar";
 import { VariablePanel } from "@/components/pipelines/variable-panel";
@@ -31,6 +32,8 @@ import { PANEL_CONSTRAINTS } from "@/lib/pipeline-workspace/types";
 import { Icon } from "@/components/ui/icon";
 import { useFileSyncStore } from "@/stores/file-sync-store";
 import { initForwardSync } from "@/lib/pipeline-workspace/forward-sync";
+import { generateCodeFromApi } from "@/lib/api/code-generation";
+import { generateAllLanguages } from "@/lib/pipeline-workspace/config-code-engine";
 import { getAgentChatMockResponse } from "@/lib/pipeline-workspace/mock/mock-agent-chat";
 import { AGENT_CHAT_MIN_DELAY, AGENT_CHAT_MAX_DELAY } from "@/lib/pipeline-workspace/constants";
 
@@ -104,28 +107,49 @@ function PipelineWorkspacePage() {
     }
   }, [currentPipeline?.systemRuntimeId, fetchSchemaTree]);
 
-  // Initialize file sync store and forward sync at page level (not just in FileTreeView)
+  // Initialize file sync store when project/pipeline context changes.
+  // Re-initializes the virtual file tree whenever the project switches.
   useEffect(() => {
-    const { fileTree, initializeProject } = useFileSyncStore.getState();
-    const pipelineName = useWorkspaceStore.getState().pipelineName;
-    if (fileTree.name === "") {
-      initializeProject(pipelineName || "My Pipeline Project");
-      const { tabs } = usePipelineBuilderStore.getState();
-      const fsState = useFileSyncStore.getState();
-      const wsState = useWorkspaceStore.getState();
-      for (const tab of tabs) {
-        fsState.addPipelineFolder(tab.id, tab.label);
-      }
-      const activeTab = tabs.find((t) => t.isActive);
-      if (activeTab) {
-        for (const node of wsState.nodes) {
-          if (node.type === "start") continue;
-          useFileSyncStore.getState().addNodeFile(activeTab.id, node.id, node.label, wsState.templateMode || "sql");
-        }
-      }
-      useFileSyncStore.getState().updateReadme(tabs.map((t) => t.label));
+    const { initializeProject } = useFileSyncStore.getState();
+    const wsState = useWorkspaceStore.getState();
+    const { tabs } = usePipelineBuilderStore.getState();
+    const projectName = wsState.projectName || wsState.pipelineName || "My Pipeline Project";
+
+    // Always re-initialize when this effect runs (project/pipeline changed)
+    initializeProject(projectName);
+
+    const fsState = useFileSyncStore.getState();
+    for (const tab of tabs) {
+      fsState.addPipelineFolder(tab.id, tab.label);
     }
-  }, []);
+    const activeTab = tabs.find((t) => t.isActive);
+    if (activeTab) {
+      for (const node of wsState.nodes) {
+        if (node.type === "start") continue;
+        useFileSyncStore.getState().addNodeFile(activeTab.id, node.id, node.label, wsState.templateMode || "sql");
+      }
+
+      // Generate code for all existing nodes asynchronously on load
+      // This ensures restored/loaded nodes always have code in the file view
+      const nodesToCode = wsState.nodes.filter((n) => n.type !== "start");
+      for (const node of nodesToCode) {
+        generateCodeFromApi(node)
+          .then((langs) => {
+            const hasCode = langs.sql || langs.python || langs.yaml || langs.snowsql;
+            return hasCode ? langs : generateAllLanguages(node);
+          })
+          .catch(() => generateAllLanguages(node))
+          .then((langs) => {
+            const selectedLang = useWorkspaceStore.getState().selectedCodeLanguage ?? "sql";
+            useFileSyncStore.getState().updateNodeFileContent(activeTab.id, node.id, langs[selectedLang], langs);
+            if (!node.config.generatedCode) {
+              useWorkspaceStore.getState().updateNodeConfig(node.id, { generatedCode: langs });
+            }
+          });
+      }
+    }
+    useFileSyncStore.getState().updateReadme(tabs.map((t) => t.label));
+  }, [projectId, currentPipelineId]);
 
   // Initialize forward sync (canvas → file tree) at page level
   useEffect(() => {
@@ -296,6 +320,7 @@ function PipelineWorkspacePage() {
         <NodeRunDrawer />
         <DestinationSelector />
         <ColumnMapper />
+        <FilterBuilderPanel />
         <OnboardingOverlay />
 
         {/* Context menu — rendered when right-click triggers it */}

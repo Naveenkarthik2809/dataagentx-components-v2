@@ -1,13 +1,13 @@
 {
-  "source_table": "-- Source: {{connector_label}} ({{connector}})\nSELECT *\nFROM {{schema_sql}}.{{table_name_sql}};",
-  "source_mysql": "-- MySQL Source: {{connector_label}}\n-- Connection: {{connector}}\nSELECT *\nFROM `{{schema_sql}}`.`{{table_name_sql}}`;",
-  "source_postgresql": "-- PostgreSQL Source: {{connector_label}}\n-- Connection: {{connector}}\nSELECT *\nFROM \"{{schema_sql}}\".\"{{table_name_sql}}\";",
-  "source_mssql": "-- MSSQL Source: {{connector_label}}\n-- Connection: {{connector}}\nSELECT *\nFROM [{{schema_sql}}].[{{table_name_sql}}];",
-  "source_oracle": "-- Oracle Source: {{connector_label}}\n-- Connection: {{connector}}\nSELECT *\nFROM {{schema_sql}}.{{table_name_sql}};",
-  "source_mongodb": "-- MongoDB Source: {{connector_label}}\n-- Connection: {{connector}}\n-- Collection: {{table_name_sql}}\ndb.{{table_name_sql}}.find({});",
-  "source_snowflake": "-- Snowflake Source: {{connector_label}}\n-- Connection: {{connector}}\nSELECT *\nFROM {{schema_sql}}.{{table_name_sql}};",
-  "source_bigquery": "-- BigQuery Source: {{connector_label}}\n-- Connection: {{connector}}\nSELECT *\nFROM `{{schema_sql}}.{{table_name_sql}}`;",
-  "source_redshift": "-- Redshift Source: {{connector_label}}\n-- Connection: {{connector}}\nSELECT *\nFROM {{schema_sql}}.{{table_name_sql}};",
+  "source_table": "-- Source: {{connector_label}} ({{connector}})\nSELECT {{source_columns_sql}}\nFROM {{schema_sql}}.{{table_name_sql}}{{source_where_sql}}{{source_limit_sql}};",
+  "source_mysql": "-- MySQL Source: {{connector_label}}\nSELECT {{source_columns_sql}}\nFROM `{{schema_sql}}`.`{{table_name_sql}}`{{source_where_sql}}{{source_limit_sql}};",
+  "source_postgresql": "-- PostgreSQL Source: {{connector_label}}\nSELECT {{source_columns_sql}}\nFROM \"{{schema_sql}}\".\"{{table_name_sql}}\"{{source_where_sql}}{{source_limit_sql}};",
+  "source_mssql": "-- MSSQL Source: {{connector_label}}\nSELECT {{source_columns_sql}}\nFROM [{{schema_sql}}].[{{table_name_sql}}]{{source_where_sql}}{{source_limit_sql}};",
+  "source_oracle": "-- Oracle Source: {{connector_label}}\nSELECT {{source_columns_sql}}\nFROM {{schema_sql}}.{{table_name_sql}}{{source_where_sql}}{{source_limit_sql}};",
+  "source_mongodb": "-- MongoDB Source: {{connector_label}}\n-- Collection: {{table_name_sql}}\ndb.{{table_name_sql}}.find({});",
+  "source_snowflake": "-- Snowflake Source: {{connector_label}}\nSELECT {{source_columns_sql}}\nFROM {{schema_sql}}.{{table_name_sql}}{{source_where_sql}}{{source_limit_sql}};",
+  "source_bigquery": "-- BigQuery Source: {{connector_label}}\nSELECT {{source_columns_sql}}\nFROM `{{schema_sql}}.{{table_name_sql}}`{{source_where_sql}}{{source_limit_sql}};",
+  "source_redshift": "-- Redshift Source: {{connector_label}}\nSELECT {{source_columns_sql}}\nFROM {{schema_sql}}.{{table_name_sql}}{{source_where_sql}}{{source_limit_sql}};",
   "source_synapse": "-- Azure Synapse Source: {{connector_label}}\n-- Connection: {{connector}}\nSELECT *\nFROM [{{schema_sql}}].[{{table_name_sql}}];",
   "source_hana": "-- SAP HANA Source: {{connector_label}}\n-- Connection: {{connector}}\nSELECT *\nFROM \"{{schema_sql}}\".\"{{table_name_sql}}\";",
   "source_databricks": "-- Databricks Source: {{connector_label}}\n-- Connection: {{connector}}\nSELECT *\nFROM {{schema_sql}}.{{table_name_sql}};",
@@ -71,7 +71,7 @@
   "logic_table_iterator": "-- Table Iterator: {{label}}\n-- Iterates over each row in the input table\nSELECT * FROM source_data;",
   "tp_pivot": "-- Pivot: {{label}}\nSELECT *\nFROM source_data\nPIVOT (\n  {{pivot_agg_function}}({{pivot_value_column}})\n  FOR {{pivot_column}} IN ({{pivot_values_sql}})\n) AS pivoted;",
   "tp_unpivot": "-- Unpivot: {{label}}\nSELECT *\nFROM source_data\nUNPIVOT (\n  {{unpivot_value_column}} FOR {{unpivot_name_column}} IN ({{unpivot_columns_sql}})\n) AS unpivoted;",
-  "ddl_create_table": "CREATE TABLE IF NOT EXISTS {{schema_sql}}.{{table_name_sql}} (\n  {{column_definitions_sql}}\n);",
+  "ddl_create_table": "{{create_prefix}}{{table_type_clause}} TABLE{{if_not_exists_clause}} {{schema_sql}}.{{table_name_sql}} (\n  {{column_definitions_sql}}{{primary_key_clause}}\n){{clustering_clause}}{{collation_clause}}{{retention_clause}}{{table_comment_clause}}{{masking_policy_clause}};",
   "ddl_alter_table": "ALTER TABLE {{schema_sql}}.{{table_name_sql}}\n  {{alter_operations_sql}};",
   "ddl_drop_table": "DROP TABLE IF EXISTS {{schema_sql}}.{{table_name_sql}};",
   "ddl_truncate": "TRUNCATE TABLE {{schema_sql}}.{{table_name_sql}};",
@@ -109,5 +109,17 @@
   "action_update_scalar": "-- Update Scalar: {{label}}\nSET {{scalar_name}} = {{scalar_value}};",
   "action_powerbi": "-- Power BI Write: {{label}}\n-- Writes data to Power BI dataset\n-- Dataset: {{powerbi_dataset}}\nSELECT * FROM source_data;",
   "action_tableau": "-- Tableau Write: {{label}}\n-- Publishes data to Tableau Server\n-- Project: {{tableau_project}}\nSELECT * FROM source_data;",
-  "action_visualize": "-- Visualize: {{label}}\n-- Creates inline visualization\nSELECT * FROM source_data\nLIMIT 1000;"
+  "action_visualize": "-- Visualize: {{label}}\n-- Creates inline visualization\nSELECT * FROM source_data\nLIMIT 1000;",
+
+  "table_input": "-- Table Input: {{label}}\nSELECT {{all_columns_sql}}\nFROM {{schema_sql}}.{{table_name_sql}};",
+
+  "table_output": "-- Table Output: {{label}}\n-- Write mode: {{write_mode}}\nINSERT INTO {{schema_sql}}.{{table_name_sql}}\nSELECT * FROM ({{custom_sql}});",
+
+  "rewrite_table": "-- Rewrite Table: {{label}}\nCREATE OR REPLACE TABLE {{schema_sql}}.{{table_name_sql}} AS\nSELECT * FROM ({{custom_sql}});",
+
+  "table_update": "-- Table Update: {{label}}\nMERGE INTO {{schema_sql}}.{{table_name_sql}} AS {{target_table}}\nUSING ({{custom_sql}}) AS source\nON {{filter_where_sql}}\nWHEN MATCHED THEN UPDATE SET {{merge_update_sql}};",
+
+  "exposure": "-- Exposure: {{label}}\n{{ config(\n    materialized='view',\n    tags=['exposure']\n) }}\n\nSELECT *\nFROM {{ ref('{{source_table}}') }}",
+
+  "model": "-- Model: {{label}}\n{{ config(\n    materialized='table',\n    schema='{{schema_sql}}'\n) }}\n\nSELECT *\nFROM {{ ref('{{source_table}}') }}"
 }

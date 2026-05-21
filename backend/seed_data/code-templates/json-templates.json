@@ -81,5 +81,17 @@
   "action_update_scalar": "{\n  \"action\": {\n    \"type\": \"update_scalar\",\n    \"variable\": \"{{scalar_name}}\",\n    \"value\": \"{{scalar_value}}\"\n  }\n}",
   "action_powerbi": "{\n  \"action\": {\n    \"type\": \"powerbi_write\",\n    \"dataset\": \"{{powerbi_dataset}}\"\n  }\n}",
   "action_tableau": "{\n  \"action\": {\n    \"type\": \"tableau_write\",\n    \"project\": \"{{tableau_project}}\"\n  }\n}",
-  "action_visualize": "{\n  \"action\": {\n    \"type\": \"visualize\"\n  }\n}"
+  "action_visualize": "{\n  \"action\": {\n    \"type\": \"visualize\"\n  }\n}",
+
+  "table_input": "{\n  \"node\": {\n    \"type\": \"table_input\",\n    \"label\": \"{{label}}\",\n    \"schema\": \"{{schema}}\",\n    \"table\": \"{{table_name}}\"\n  }\n}",
+
+  "table_output": "{\n  \"node\": {\n    \"type\": \"table_output\",\n    \"label\": \"{{label}}\",\n    \"schema\": \"{{schema}}\",\n    \"table\": \"{{table_name}}\",\n    \"write_mode\": \"{{write_mode}}\"\n  }\n}",
+
+  "rewrite_table": "{\n  \"node\": {\n    \"type\": \"rewrite_table\",\n    \"label\": \"{{label}}\",\n    \"schema\": \"{{schema}}\",\n    \"table\": \"{{table_name}}\"\n  }\n}",
+
+  "table_update": "{\n  \"node\": {\n    \"type\": \"table_update\",\n    \"label\": \"{{label}}\",\n    \"schema\": \"{{schema}}\",\n    \"table\": \"{{table_name}}\",\n    \"join_expression\": \"{{filter_where_sql}}\",\n    \"update_mapping\": \"{{merge_update_sql}}\"\n  }\n}",
+
+  "exposure": "{\n  \"exposure\": {\n    \"name\": \"{{label_snake}}\",\n    \"type\": \"analysis\",\n    \"depends_on\": [\"{{table_name}}\"]\n  }\n}",
+
+  "model": "{\n  \"model\": {\n    \"name\": \"{{label_snake}}\",\n    \"schema\": \"{{schema}}\",\n    \"materialized\": \"table\"\n  }\n}"
 }

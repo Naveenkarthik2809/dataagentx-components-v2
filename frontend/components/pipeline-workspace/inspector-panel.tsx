@@ -11,6 +11,7 @@ import { getSampleRows } from "@/lib/pipeline-workspace/mock/mock-selection-data
 import type { TransformSubtype, TemplateMode, NodeMode, VirtualObjectField, VirtualObjectJoin, RuntimeEnvironment } from "@/lib/pipeline-workspace/types";
 import { RUNTIME_CONFIGS } from "@/lib/pipeline-workspace/types";
 import { generateCode } from "@/lib/pipeline-workspace/config-code-engine";
+import { generateCodeFromApi } from "@/lib/api/code-generation";
 
 type InspectorTab = "properties" | "columns" | "transform" | "code" | "ai";
 
@@ -503,9 +504,31 @@ function CodeTab({ node, templateMode, setTemplateMode }: {
 }) {
   const { setViewMode, navigateToFile, runtimeEnvironment } = useWorkspaceStore();
 
-  // Use config-code-engine to generate code from node config
-  const codeResult = generateCode(node, templateMode);
-  const code = node.config.code ?? codeResult.code;
+  // Fetch generated code from backend API; fall back to local engine while loading
+  const [apiLanguages, setApiLanguages] = useState<Record<string, string> | null>(null);
+  const [codeLoading, setCodeLoading] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setCodeLoading(true);
+    setApiLanguages(null);
+    generateCodeFromApi(node)
+      .then((langs) => {
+        if (!cancelled) setApiLanguages(langs);
+      })
+      .catch(() => {
+        // silently fall through to local engine
+      })
+      .finally(() => {
+        if (!cancelled) setCodeLoading(false);
+      });
+    return () => { cancelled = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [node.id, node.type, JSON.stringify(node.config)]);
+
+  const localResult = generateCode(node, templateMode);
+  const generatedCode = apiLanguages?.[templateMode] ?? localResult.code;
+  const code = node.config.code ?? generatedCode;
   const lang = templateMode === "python" ? "Python" : "SQL";
   const isTransformOrSource = node.type === "transform" || node.type === "source-table" || node.type === "source" || node.type === "model";
 
@@ -568,6 +591,9 @@ function CodeTab({ node, templateMode, setTemplateMode }: {
         <p className="text-xs text-on-surface-variant">
           Python disabled — {runtimeConfig.label} supports SQL only
         </p>
+      )}
+      {codeLoading && !apiLanguages && (
+        <p className="text-xs text-on-surface-variant animate-pulse">Generating…</p>
       )}
       <pre className="bg-surface-container-low border border-outline-variant p-3 text-xs font-mono text-on-surface overflow-auto max-h-[60vh] whitespace-pre">
         {code}

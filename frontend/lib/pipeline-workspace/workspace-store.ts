@@ -358,6 +358,9 @@ interface WorkspaceState {
   // Variables panel visibility
   variablesPanelOpen: boolean;
 
+  // Filter builder panel (Data Source Filter)
+  filterBuilderOpen: boolean;
+
   // User-created tables (synced to schema browser)
   userCreatedTables: Array<{
     database: string;
@@ -488,6 +491,9 @@ interface WorkspaceActions {
   // Variables panel
   setVariablesPanelOpen: (open: boolean) => void;
 
+  // Filter builder panel
+  setFilterBuilderOpen: (open: boolean) => void;
+
   // User-created tables
   addUserCreatedTable: (table: { database: string; schema: string; tableName: string; columns: Array<{ name: string; type: string; nullable?: boolean }> }) => void;
 
@@ -594,6 +600,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
 
   // Variables panel visibility
   variablesPanelOpen: false,
+  filterBuilderOpen: false,
 
   // User-created tables
   userCreatedTables: [],
@@ -1418,6 +1425,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   setPublishSidebarOpen: (open) => set({ publishSidebarOpen: open }),
 
   setVariablesPanelOpen: (open) => set({ variablesPanelOpen: open }),
+  setFilterBuilderOpen: (open) => set({ filterBuilderOpen: open }),
 
   // ── User-Created Tables ───────────────────────────────────────────────────
 

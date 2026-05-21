@@ -265,6 +265,10 @@ export const useFileSyncStore = create<FileSyncStore>((set, get) => ({
     const { fileTree } = get();
     const updatedChildren = (fileTree.children || []).map((child) => {
       if (child.type === "folder" && child.tabId === tabId) {
+        // Guard: skip if a file for this nodeId already exists in the folder
+        const alreadyExists = (child.children || []).some((f) => f.nodeId === nodeId);
+        if (alreadyExists) return child;
+
         const existingNames = (child.children || [])
           .filter((f) => f.type === "file")
           .map((f) => f.name);

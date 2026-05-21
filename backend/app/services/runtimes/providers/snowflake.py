@@ -872,19 +872,67 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
             schema = definition.get("schema", "")
             table_name = definition.get("table_name")
             columns = definition.get("columns", [])
+            table_type = definition.get("table_type", "permanent")
+            if_not_exists = definition.get("if_not_exists", False)
 
             col_defs = []
             for col in columns:
-                col_def = f'"{col["name"]}" {col["data_type"]}'
+                # Build data type with precision/scale (only for types that support it)
+                data_type = col["data_type"]
+                precision = col.get("precision")
+                scale = col.get("scale")
+                # Types that support precision/scale in Snowflake
+                precision_types = {"NUMBER", "NUMERIC", "DECIMAL", "FLOAT", "DOUBLE", "VARCHAR", "CHAR", "STRING", "BINARY", "VARBINARY"}
+                base_type_upper = data_type.upper().split("(")[0]  # Handle if type already has parens
+                if precision and base_type_upper in precision_types:
+                    data_type = f'{data_type}({precision}{f",{scale}" if scale else ""})'
+
+                col_def = f'"{col["name"]}" {data_type}'
                 if not col.get("nullable", True):
                     col_def += " NOT NULL"
                 if col.get("default"):
                     col_def += f" DEFAULT {col['default']}"
+                if col.get("unique"):
+                    col_def += " UNIQUE"
+                if col.get("masking_policy"):
+                    col_def += f' WITH MASKING POLICY {definition.get("database", "")}.{definition.get("schema", "")}.{col["masking_policy"]}'
                 col_defs.append(col_def)
 
             cols_sql = ", ".join(col_defs)
+
+            # Build CREATE prefix
+            create_prefix = "CREATE"
+            table_type_clause = ""
+            if table_type and table_type != "permanent":
+                table_type_clause = f" {table_type.upper()}"
+            if_not_exists_clause = " IF NOT EXISTS" if if_not_exists else ""
+
             fqn = self._build_fqn(db, schema, table_name)
-            return f"CREATE TABLE IF NOT EXISTS {fqn} ({cols_sql})"
+            sql = f"{create_prefix}{table_type_clause} TABLE{if_not_exists_clause} {fqn} ({cols_sql}"
+
+            # Primary key constraint — quote column names to match column definitions
+            primary_keys = definition.get("primary_keys", "")
+            if primary_keys:
+                pk_cols = ", ".join(f'"{pk.strip()}"' for pk in primary_keys.split(","))
+                sql += f", PRIMARY KEY ({pk_cols})"
+            sql += ")"
+
+            # Table-level options
+            clustering_keys = definition.get("clustering_keys", "")
+            if clustering_keys:
+                ck_cols = ", ".join(f'"{ck.strip()}"' for ck in clustering_keys.split(","))
+                sql += f" CLUSTER BY ({ck_cols})"
+            data_retention = definition.get("data_retention")
+            if data_retention is not None:
+                sql += f" DATA_RETENTION_TIME_IN_DAYS = {data_retention}"
+            comment = definition.get("comment", "")
+            if comment:
+                sql += f" COMMENT = '{comment.replace(chr(39), chr(39)+chr(39))}'"
+            masking_policy = definition.get("masking_policy", "")
+            if masking_policy:
+                sql += f" WITH MASKING POLICY {masking_policy}"
+
+            return sql
         else:
             raise ValueError(f"Invalid target '{target}' for CREATE")
 

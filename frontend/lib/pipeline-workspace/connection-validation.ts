@@ -14,10 +14,11 @@ export interface ConnectionRule {
 }
 
 export const COMPATIBLE_CONNECTIONS: ConnectionRule[] = [
-  { sourceTypes: ["start"], targetTypes: ["source", "source-table", "ddl", "custom", "transform", "logic"] },
-  { sourceTypes: ["source", "source-table"], targetTypes: ["transform", "join", "merge", "filter", "aggregate", "destination", "custom", "logic", "ddl"] },
+  { sourceTypes: ["start"], targetTypes: ["source", "source-table", "table-input", "multi-table-input", "ddl", "custom", "transform", "logic"] },
+  { sourceTypes: ["source", "source-table", "table-input", "multi-table-input"], targetTypes: ["transform", "transform-pipeline", "join", "merge", "filter", "aggregate", "destination", "custom", "logic", "ddl", "mapping"] },
   { sourceTypes: ["ddl"], targetTypes: ["source", "source-table", "transform", "custom", "destination", "logic", "ddl"] },
-  { sourceTypes: ["transform", "transform-pipeline"], targetTypes: ["transform", "destination", "custom", "join", "merge", "filter", "aggregate", "logic", "test", "snapshot", "ddl"] },
+  { sourceTypes: ["transform", "transform-pipeline"], targetTypes: ["transform", "transform-pipeline", "destination", "custom", "join", "merge", "filter", "aggregate", "logic", "test", "snapshot", "ddl", "mapping", "table-output", "rewrite-table", "table-update"] },
+  { sourceTypes: ["table-output", "rewrite-table", "table-update"], targetTypes: ["logic", "custom"] },
   { sourceTypes: ["join", "merge", "filter", "aggregate"], targetTypes: ["transform", "destination", "custom", "logic", "ddl"] },
   { sourceTypes: ["custom"], targetTypes: ["transform", "destination", "custom", "logic", "source", "source-table", "ddl"] },
   { sourceTypes: ["logic"], targetTypes: ["source", "source-table", "ddl", "transform", "custom", "destination", "logic"] },

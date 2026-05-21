@@ -6,7 +6,6 @@ import { CodeEditor, type EditorLanguage } from "@/components/ui/code-editor";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { useFileSyncStore } from "@/stores/file-sync-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
-import { initForwardSync } from "@/lib/pipeline-workspace/forward-sync";
 import { LanguageSelector } from "./language-selector";
 import { FolderContextMenu } from "./folder-context-menu";
 import { FileContextMenu } from "./file-context-menu";
@@ -219,18 +218,17 @@ export function FileTreeView() {
   const [renamingPath, setRenamingPath] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState<string>("");
 
-  // Initialize the file sync store project when the component mounts
+  // Initialize the file sync store project when the component mounts (safety fallback).
+  // Primary initialization happens at the page level (builder/page.tsx) on project/pipeline change.
   useEffect(() => {
     if (fileTree.name === "") {
       initializeProject(pipelineName || "My Pipeline Project");
-      // Create folders for existing tabs and add node files for existing canvas nodes
       const { tabs } = usePipelineBuilderStore.getState();
       const fsState = useFileSyncStore.getState();
       const wsState = useWorkspaceStore.getState();
       for (const tab of tabs) {
         fsState.addPipelineFolder(tab.id, tab.label);
       }
-      // Add node files for current canvas nodes into the active tab's folder
       const activeTab = tabs.find((t) => t.isActive);
       if (activeTab) {
         for (const node of wsState.nodes) {
@@ -242,11 +240,8 @@ export function FileTreeView() {
     }
   }, [fileTree.name, initializeProject, pipelineName]);
 
-  // Initialize forward sync (canvas → file tree) subscription
-  useEffect(() => {
-    const unsubscribe = initForwardSync();
-    return unsubscribe;
-  }, []);
+  // Forward sync is initialized at the page level (builder/page.tsx).
+  // Do NOT initialize here to avoid duplicate subscriptions causing duplicate files.
 
   // Auto-expand the root folder when file tree is ready
   useEffect(() => {

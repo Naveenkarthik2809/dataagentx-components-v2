@@ -34,6 +34,7 @@ from app.routers import (
     ai_models,
     audit_logs,
     billing,
+    code_generation,
     code_templates,
     connectors,
     contracts,
@@ -77,6 +78,7 @@ ROUTER_REGISTRY = [
     {"router": projects.router, "prefix": "/api/v1/projects", "tags": ["Projects"]},
     {"router": connectors.router, "prefix": "/api/v1/connectors", "tags": ["Connectors"]},
     {"router": code_templates.router, "prefix": "/api/v1/code-templates", "tags": ["Code Templates"]},
+    {"router": code_generation.router, "prefix": "/api/v1/code-generation", "tags": ["Code Generation"]},
     {"router": data_sources.router, "prefix": "/api/v1/data-sources", "tags": ["Data Sources"]},
     {"router": transfer_runs.router, "prefix": "/api/v1/runs", "tags": ["Transfer Runs"]},
     # ── Pipeline & Agent Domain ──

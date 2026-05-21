@@ -266,6 +266,14 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
     : "*";
   placeholders.all_columns_sql = allColNames;
 
+  // Source node filter / limit / column selection from wizard step 3
+  const _rawFilter = (config as Record<string, unknown>).dataSourceFilter as string || "";
+  const _rawLimit = (config as Record<string, unknown>).rowLimit as string || "";
+  const _rawSelection = (config as Record<string, unknown>).dataSelection as string || "";
+  placeholders.source_where_sql = _rawFilter ? `\nWHERE ${_rawFilter}` : "";
+  placeholders.source_limit_sql = _rawLimit ? `\nLIMIT ${_rawLimit}` : "";
+  placeholders.source_columns_sql = _rawSelection || allColNames || "*";
+
   // Dedup placeholders
   const keyCol = (tc.column as string) || "id";
   const keepRule = (tc.keepStrategy as string) || "first";
@@ -323,18 +331,36 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.standardize_rules_yaml = `- column: ${stdCol}\n          method: ${stdMethod}`;
 
   // PII placeholders
-  const piiCol = (tc.column as string) || "ssn";
-  const piiStrategy = (tc.strategy as string) || "full_mask";
-  if (piiStrategy === "hash") {
-    placeholders.pii_select_sql = `MD5(${piiCol}) AS ${piiCol}_masked, *`;
-    placeholders.pii_select_snowsql = `SHA2(${piiCol}, 256) AS ${piiCol}_masked, *`;
-  } else {
-    placeholders.pii_select_sql = `REPEAT('*', LENGTH(${piiCol})) AS ${piiCol}_masked, *`;
-    placeholders.pii_select_snowsql = `REPEAT('*', LENGTH(${piiCol})) AS ${piiCol}_masked, *`;
+  // Support both legacy singular field (tc.column/tc.strategy) and new multi-select fields (tc.columns/tc.maskingStrategy)
+  const piiColumns = (tc.columns as string[]) || [];
+  const piiCol = piiColumns.length > 0 ? piiColumns[0] : (tc.column as string) || "ssn";
+  const piiStrategy = (tc.maskingStrategy as string) || (tc.strategy as string) || "full_mask";
+
+  // Build multi-column PII select expressions
+  const piiSelectParts: string[] = [];
+  const piiSelectSnowParts: string[] = [];
+  const piiTargetCols = piiColumns.length > 0 ? piiColumns : [piiCol];
+  for (const col of piiTargetCols) {
+    if (piiStrategy === "hash") {
+      piiSelectParts.push(`MD5(${col}) AS ${col}_masked`);
+      piiSelectSnowParts.push(`SHA2(${col}, 256) AS ${col}_masked`);
+    } else if (piiStrategy === "partial_mask") {
+      piiSelectParts.push(`CONCAT(LEFT(${col}, 1), REPEAT('*', LENGTH(${col}) - 2), RIGHT(${col}, 1)) AS ${col}_masked`);
+      piiSelectSnowParts.push(`CONCAT(LEFT(${col}, 1), REPEAT('*', LENGTH(${col}) - 2), RIGHT(${col}, 1)) AS ${col}_masked`);
+    } else {
+      piiSelectParts.push(`REPEAT('*', LENGTH(${col})) AS ${col}_masked`);
+      piiSelectSnowParts.push(`REPEAT('*', LENGTH(${col})) AS ${col}_masked`);
+    }
   }
-  placeholders.pii_rules_py = `("${piiCol}", "${piiStrategy}")`;
-  placeholders.pii_rules_json = `{"column": "${piiCol}", "method": "${piiStrategy}"}`;
-  placeholders.pii_rules_yaml = `- column: ${piiCol}\n          method: ${piiStrategy}`;
+  placeholders.pii_select_sql = piiSelectParts.length > 0
+    ? `${piiSelectParts.join(",\n  ")}, *`
+    : `REPEAT('*', LENGTH(${piiCol})) AS ${piiCol}_masked, *`;
+  placeholders.pii_select_snowsql = piiSelectSnowParts.length > 0
+    ? `${piiSelectSnowParts.join(",\n  ")}, *`
+    : `REPEAT('*', LENGTH(${piiCol})) AS ${piiCol}_masked, *`;
+  placeholders.pii_rules_py = piiTargetCols.map((c) => `("${c}", "${piiStrategy}")`).join(", ");
+  placeholders.pii_rules_json = piiTargetCols.map((c) => `{"column": "${c}", "method": "${piiStrategy}"}`).join(", ");
+  placeholders.pii_rules_yaml = piiTargetCols.map((c) => `- column: ${c}\n          method: ${piiStrategy}`).join("\n        ");
 
   // Filter placeholders
   const filterCol = (tc.column as string) || "status";
@@ -395,7 +421,35 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   // DDL placeholders
   const ddlColumns = config.columns || [];
   placeholders.column_definitions_sql = ddlColumns.length > 0
-    ? ddlColumns.map((c) => `${c.name} ${c.type}${c.nullable === false ? " NOT NULL" : ""}`).join(",\n  ")
+    ? ddlColumns.map((c) => {
+        const col = c as unknown as Record<string, unknown>;
+        let def = `${c.name} ${c.type}`;
+        // Add precision/scale for numeric types (e.g., NUMBER(38,0), DECIMAL(10,2))
+        const precision = col.precision;
+        const scale = col.scale;
+        if (precision) {
+          def = `${c.name} ${c.type}(${precision}${scale ? `,${scale}` : ""})`;
+        }
+        // Add default value
+        const defaultValue = col.defaultValue as string;
+        if (defaultValue) {
+          def += ` DEFAULT ${defaultValue}`;
+        }
+        // NOT NULL constraint
+        if (c.nullable === false || col.notNull === true || col.notNull === "Yes") {
+          def += " NOT NULL";
+        }
+        // UNIQUE constraint
+        if (col.unique === true || col.unique === "Yes") {
+          def += " UNIQUE";
+        }
+        // Masking policy (Snowflake column-level)
+        const colMaskingPolicy = col.maskingPolicy as string;
+        if (colMaskingPolicy) {
+          def += ` WITH MASKING POLICY ${colMaskingPolicy}`;
+        }
+        return def;
+      }).join(",\n  ")
     : "id INTEGER NOT NULL,\n  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP";
   placeholders.column_definitions_py = placeholders.column_definitions_sql;
   placeholders.column_definitions_json = ddlColumns.length > 0
@@ -404,6 +458,36 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.column_definitions_yaml = ddlColumns.length > 0
     ? ddlColumns.map((c) => `- name: ${c.name}\n          type: ${c.type}\n          nullable: ${c.nullable !== false}`).join("\n        ")
     : "- name: id\n          type: INTEGER\n          nullable: false";
+
+  // Create Table DDL options
+  const createMethod = (config as Record<string, unknown>).createMethod as string || "create";
+  const tableType = (config as Record<string, unknown>).tableType as string || "permanent";
+  const ifNotExists = (config as Record<string, unknown>).ifNotExists !== false; // default true
+  const primaryKeys = (config as Record<string, unknown>).primaryKeys as string || "";
+  const clusteringKeys = (config as Record<string, unknown>).clusteringKeys as string || "";
+  const ddlCollation = (config as Record<string, unknown>).ddlCollation as string || "";
+  const dataRetention = (config as Record<string, unknown>).dataRetention as string || "";
+  const tableComment = (config as Record<string, unknown>).comment as string || "";
+
+  // Build CREATE statement prefix
+  let createPrefix = "CREATE";
+  if (createMethod === "create_or_replace") createPrefix = "CREATE OR REPLACE";
+  const tableTypeClause = tableType !== "permanent" ? ` ${tableType.toUpperCase()}` : "";
+  const ifNotExistsClause = ifNotExists && createMethod !== "create_or_replace" ? " IF NOT EXISTS" : "";
+
+  placeholders.create_prefix = createPrefix;
+  placeholders.table_type_clause = tableTypeClause;
+  placeholders.if_not_exists_clause = ifNotExistsClause;
+
+  // Constraints and options
+  placeholders.primary_key_clause = primaryKeys ? `\n  PRIMARY KEY (${primaryKeys})` : "";
+  placeholders.clustering_clause = clusteringKeys ? `\nCLUSTER BY (${clusteringKeys})` : "";
+  placeholders.collation_clause = ddlCollation ? `\nDEFAULT_DDL_COLLATION = '${ddlCollation}'` : "";
+  placeholders.retention_clause = dataRetention ? `\nDATA_RETENTION_TIME_IN_DAYS = ${dataRetention}` : "";
+  placeholders.table_comment_clause = tableComment ? `\nCOMMENT = '${tableComment.replace(/'/g, "''")}'` : "";
+  const maskingPolicy = (config as Record<string, unknown>).maskingPolicy as string || "";
+  placeholders.masking_policy_clause = maskingPolicy ? `\nWITH MASKING POLICY ${maskingPolicy}` : "";
+
   placeholders.alter_operations_sql = "ADD COLUMN new_column VARCHAR(255)";
   placeholders.alter_operations_py = "ADD COLUMN new_column VARCHAR(255)";
   placeholders.alter_operations_json = `{"action": "add_column", "name": "new_column", "type": "VARCHAR(255)"}`;

@@ -7,6 +7,24 @@ import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import { usePipelinesStore } from "@/stores/pipelines-store";
 import type { Pipeline } from "@/lib/pipeline-workspace/types";
 
+// ── Interfaces ──────────────────────────────────────────────────────────────
+
+export interface StateVariableEntry {
+  key: string;
+  value: string;
+}
+
+export interface StateTableValue {
+  columns: string[];
+  rows: string[][];
+}
+
+export interface RunTransformationNodeConfig {
+  transformationPipelineId?: string;
+  stateVariables?: StateVariableEntry[];
+  stateTables?: StateTableValue[];
+}
+
 // ── Props ───────────────────────────────────────────────────────────────────
 
 export interface RunTransformationConfigProps {
@@ -63,9 +81,17 @@ export function RunTransformationConfig({ nodeId }: RunTransformationConfigProps
     return filterTransformationPipelines(source, currentProjectId);
   }, [projectPipelines, allPipelines, currentProjectId]);
 
+  // Current node config typed
+  const config = node?.config as RunTransformationNodeConfig | undefined;
+
   // Current selected transformation pipeline ID from node config
-  const selectedPipelineId =
-    (node?.config as Record<string, unknown>)?.transformationPipelineId as string | undefined;
+  const selectedPipelineId = config?.transformationPipelineId;
+
+  // State variables from config
+  const stateVariables = config?.stateVariables ?? [];
+
+  // State tables from config
+  const stateTables = config?.stateTables ?? [];
 
   // Handle pipeline selection
   const handlePipelineChange = useCallback(
@@ -74,6 +100,85 @@ export function RunTransformationConfig({ nodeId }: RunTransformationConfigProps
     },
     [nodeId, updateNodeConfig],
   );
+
+  // ── State Variables handlers ──────────────────────────────────────────────
+
+  const handleAddVariable = useCallback(() => {
+    updateNodeConfig(nodeId, {
+      stateVariables: [...stateVariables, { key: "", value: "" }],
+    });
+  }, [nodeId, stateVariables, updateNodeConfig]);
+
+  const handleRemoveVariable = useCallback(
+    (index: number) => {
+      updateNodeConfig(nodeId, {
+        stateVariables: stateVariables.filter((_, i) => i !== index),
+      });
+    },
+    [nodeId, stateVariables, updateNodeConfig],
+  );
+
+  const handleUpdateVariable = useCallback(
+    (index: number, field: "key" | "value", val: string) => {
+      const updated = stateVariables.map((entry, i) =>
+        i === index ? { ...entry, [field]: val } : entry,
+      );
+      updateNodeConfig(nodeId, { stateVariables: updated });
+    },
+    [nodeId, stateVariables, updateNodeConfig],
+  );
+
+  // ── State Tables handlers ─────────────────────────────────────────────────
+
+  const handleAddTable = useCallback(() => {
+    updateNodeConfig(nodeId, {
+      stateTables: [...stateTables, { columns: [], rows: [] }],
+    });
+  }, [nodeId, stateTables, updateNodeConfig]);
+
+  const handleRemoveTable = useCallback(
+    (index: number) => {
+      updateNodeConfig(nodeId, {
+        stateTables: stateTables.filter((_, i) => i !== index),
+      });
+    },
+    [nodeId, stateTables, updateNodeConfig],
+  );
+
+  const handleUpdateTable = useCallback(
+    (index: number, value: StateTableValue) => {
+      const updated = stateTables.map((t, i) => (i === index ? value : t));
+      updateNodeConfig(nodeId, { stateTables: updated });
+    },
+    [nodeId, stateTables, updateNodeConfig],
+  );
+
+  // ── Validation ────────────────────────────────────────────────────────────
+
+  const variableErrors = useMemo(() => {
+    const errors: string[] = [];
+    const names = stateVariables.map((v) => v.key);
+    stateVariables.forEach((v, i) => {
+      if (!v.key.trim()) {
+        errors.push(`Variable ${i + 1}: name is required`);
+      }
+    });
+    const duplicates = names.filter((n, i) => n.trim() && names.indexOf(n) !== i);
+    if (duplicates.length > 0) {
+      errors.push(`Duplicate variable names: ${[...new Set(duplicates)].join(", ")}`);
+    }
+    return errors;
+  }, [stateVariables]);
+
+  const tableErrors = useMemo(() => {
+    const errors: string[] = [];
+    stateTables.forEach((table, i) => {
+      if (table.columns.length === 0) {
+        errors.push(`Table ${i + 1}: at least one column is required`);
+      }
+    });
+    return errors;
+  }, [stateTables]);
 
   // ── Render ──────────────────────────────────────────────────────────────
 
@@ -152,6 +257,257 @@ export function RunTransformationConfig({ nodeId }: RunTransformationConfigProps
           </div>
         </div>
       )}
+
+      {/* State Variables Section */}
+      <div className="space-y-2">
+        <h4 className="text-xs font-semibold text-gray-700">State Variables</h4>
+        <p className="text-xs text-gray-500">
+          Define state variables as key-value pairs (e.g. NAME=VALUE). Add multiple entries for each variable.
+        </p>
+
+        {stateVariables.length > 0 && (
+          <div className="space-y-2">
+            {stateVariables.map((variable, index) => (
+              <div key={index} className="flex items-center gap-2">
+                <input
+                  type="text"
+                  placeholder="Variable name"
+                  value={variable.key}
+                  onChange={(e) => handleUpdateVariable(index, "key", e.target.value)}
+                  className="flex-1 rounded border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+                <input
+                  type="text"
+                  placeholder="Value"
+                  value={variable.value}
+                  onChange={(e) => handleUpdateVariable(index, "value", e.target.value)}
+                  className="flex-1 rounded border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleRemoveVariable(index)}
+                  className="flex items-center justify-center rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                  aria-label={`Remove variable ${variable.key || index + 1}`}
+                >
+                  <Icon name="close" size={16} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={handleAddVariable}
+          className="flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-700"
+        >
+          <Icon name="add" size={14} />
+          Add variable
+        </button>
+
+        {variableErrors.length > 0 && (
+          <div className="space-y-1">
+            {variableErrors.map((error, i) => (
+              <p key={i} className="text-xs text-red-600">
+                {error}
+              </p>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* State Tables Section */}
+      <div className="space-y-2">
+        <h4 className="text-xs font-semibold text-gray-700">State Tables</h4>
+        <p className="text-xs text-gray-500">
+          Define state tables with columns and row data based on state variables
+        </p>
+
+        {stateTables.length > 0 && (
+          <div className="space-y-4">
+            {stateTables.map((table, tableIndex) => (
+              <div
+                key={tableIndex}
+                className="rounded border border-gray-200 bg-gray-50 p-3 space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-gray-700">
+                    Table {tableIndex + 1}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveTable(tableIndex)}
+                    className="flex items-center justify-center rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                    aria-label={`Remove table ${tableIndex + 1}`}
+                  >
+                    <Icon name="close" size={16} />
+                  </button>
+                </div>
+
+                {/* Columns */}
+                <div className="space-y-1.5">
+                  <span className="text-xs font-medium text-gray-600">COLUMNS</span>
+                  {table.columns.length > 0 && (
+                    <div className="space-y-1">
+                      {table.columns.map((col, colIndex) => (
+                        <div key={colIndex} className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            placeholder="Column name"
+                            value={col}
+                            onChange={(e) => {
+                              const newColumns = [...table.columns];
+                              newColumns[colIndex] = e.target.value;
+                              handleUpdateTable(tableIndex, {
+                                ...table,
+                                columns: newColumns,
+                              });
+                            }}
+                            className="flex-1 rounded border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const newColumns = table.columns.filter(
+                                (_, i) => i !== colIndex,
+                              );
+                              const newRows = table.rows.map((row) =>
+                                row.filter((_, i) => i !== colIndex),
+                              );
+                              handleUpdateTable(tableIndex, {
+                                columns: newColumns,
+                                rows: newRows,
+                              });
+                            }}
+                            className="flex items-center justify-center rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                            aria-label={`Remove column ${col || colIndex + 1}`}
+                          >
+                            <Icon name="close" size={16} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const newColumns = [...table.columns, ""];
+                      const newRows = table.rows.map((row) => [...row, ""]);
+                      handleUpdateTable(tableIndex, {
+                        columns: newColumns,
+                        rows: newRows,
+                      });
+                    }}
+                    className="flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-700"
+                  >
+                    <Icon name="add" size={14} />
+                    Add column
+                  </button>
+                </div>
+
+                {/* Rows */}
+                {table.columns.length > 0 && (
+                  <div className="space-y-1.5">
+                    <span className="text-xs font-medium text-gray-600">ROWS</span>
+                    {table.rows.length > 0 && (
+                      <div className="space-y-1">
+                        {/* Column headers */}
+                        <div className="flex items-center gap-2">
+                          {table.columns.map((col, colIndex) => (
+                            <span
+                              key={colIndex}
+                              className="flex-1 text-xs font-medium text-gray-500 truncate px-1"
+                            >
+                              {col || `Col ${colIndex + 1}`}
+                            </span>
+                          ))}
+                          <span className="w-7" />
+                        </div>
+                        {/* Row data */}
+                        {table.rows.map((row, rowIndex) => (
+                          <div key={rowIndex} className="flex items-center gap-2">
+                            {row.map((cell, cellIndex) => (
+                              <input
+                                key={cellIndex}
+                                type="text"
+                                placeholder=""
+                                value={cell}
+                                onChange={(e) => {
+                                  const newRows = table.rows.map((r, ri) =>
+                                    ri === rowIndex
+                                      ? r.map((c, ci) =>
+                                          ci === cellIndex ? e.target.value : c,
+                                        )
+                                      : r,
+                                  );
+                                  handleUpdateTable(tableIndex, {
+                                    ...table,
+                                    rows: newRows,
+                                  });
+                                }}
+                                className="flex-1 rounded border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                              />
+                            ))}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const newRows = table.rows.filter(
+                                  (_, i) => i !== rowIndex,
+                                );
+                                handleUpdateTable(tableIndex, {
+                                  ...table,
+                                  rows: newRows,
+                                });
+                              }}
+                              className="flex items-center justify-center rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                              aria-label={`Remove row ${rowIndex + 1}`}
+                            >
+                              <Icon name="close" size={16} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const newRow = table.columns.map(() => "");
+                        handleUpdateTable(tableIndex, {
+                          ...table,
+                          rows: [...table.rows, newRow],
+                        });
+                      }}
+                      className="flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-700"
+                    >
+                      <Icon name="add" size={14} />
+                      Add row
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={handleAddTable}
+          className="flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-700"
+        >
+          <Icon name="add" size={14} />
+          Add Table
+        </button>
+
+        {tableErrors.length > 0 && (
+          <div className="space-y-1">
+            {tableErrors.map((error, i) => (
+              <p key={i} className="text-xs text-red-600">
+                {error}
+              </p>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

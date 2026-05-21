@@ -11,6 +11,7 @@ import {
   type DynamicFormRendererHandle,
 } from "@/components/data/connection-wizard/dynamic-form-renderer";
 import type { AuthField } from "@/lib/mock/generators/connection-wizard";
+import { WorkspaceModal, ModalCancelButton, ModalPrimaryButton } from "@/components/pipeline-workspace/workspace-modal";
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -45,7 +46,7 @@ export interface SourceConfigWizardProps {
 }
 
 interface WizardStage {
-  id: 1 | 2 | 3;
+  id: 1 | 2 | 3 | 4;
   label: string;
   icon: string;
 }
@@ -55,7 +56,8 @@ interface WizardStage {
 const STAGES: WizardStage[] = [
   { id: 1, label: "Configure Auth", icon: "lock" },
   { id: 2, label: "Discover Schemas", icon: "schema" },
-  { id: 3, label: "Preview", icon: "preview" },
+  { id: 3, label: "Configure", icon: "settings" },
+  { id: 4, label: "Preview", icon: "preview" },
 ];
 
 /** Backward-compatible export used by create-table-wizard */
@@ -89,7 +91,7 @@ export function SourceConfigWizard({
 
 
   // ── Local State ─────────────────────────────────────────────────────────
-  const [stage, setStage] = useState<1 | 2 | 3>(1);
+  const [stage, setStage] = useState<1 | 2 | 3 | 4>(1);
   const [authConfig, setAuthConfig] = useState<Record<string, unknown>>(
     (currentConfig.authConfig as Record<string, unknown>) ?? {},
   );
@@ -100,6 +102,8 @@ export function SourceConfigWizard({
   const [expandedSchemas, setExpandedSchemas] = useState<Set<string>>(new Set());
   const [showExistingConnections, setShowExistingConnections] = useState(true);
   const [schemaData, setSchemaData] = useState<SchemaEntry[]>([]);
+  const [columnPickerOpen, setColumnPickerOpen] = useState(false);
+  const [pickerSelectedCols, setPickerSelectedCols] = useState<string[]>([]);
 
   const formRef = useRef<DynamicFormRendererHandle>(null);
 
@@ -356,23 +360,24 @@ export function SourceConfigWizard({
       <div className="flex-1 overflow-y-auto px-4 py-3 space-y-4">
         {stage === 1 && renderStage1()}
         {stage === 2 && renderStage2()}
-        {stage === 3 && renderPreview()}
+        {stage === 3 && renderConfigure()}
+        {stage === 4 && renderPreview()}
       </div>
 
       {/* Navigation Footer */}
       <div className="flex items-center justify-between px-4 py-3 border-t border-outline-variant bg-surface-container-lowest">
         <button
           type="button"
-          onClick={() => setStage((prev) => (prev > 1 ? ((prev - 1) as 1 | 2 | 3) : prev))}
+          onClick={() => setStage((prev) => (prev > 1 ? ((prev - 1) as 1 | 2 | 3 | 4) : prev))}
           disabled={stage === 1}
           className="px-3 py-1.5 text-xs font-label text-on-surface-variant border border-outline-variant hover:bg-surface-container-high disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
         >
           Back
         </button>
-        {stage < 3 ? (
+        {stage < 4 ? (
           <button
             type="button"
-            onClick={() => setStage((prev) => (prev < 3 ? ((prev + 1) as 1 | 2 | 3) : prev))}
+            onClick={() => setStage((prev) => (prev < 4 ? ((prev + 1) as 1 | 2 | 3 | 4) : prev))}
             disabled={!canAdvance}
             className="px-3 py-1.5 text-xs font-label text-on-primary bg-primary hover:bg-primary/90 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
           >
@@ -548,6 +553,250 @@ export function SourceConfigWizard({
   }
 
   // ── Stage 3: Preview ──────────────────────────────────────────────────
+  function renderConfigure() {
+    const loadType = (currentConfig.loadType as string) ?? "full_load";
+    const mode = (currentConfig.mode as string) ?? "basic";
+    const dataSelection = (currentConfig.dataSelection as string) ?? "";
+    const dataSourceFilter = (currentConfig.dataSourceFilter as string) ?? "";
+    const combineFilters = (currentConfig.combineFilters as string) ?? "and";
+    const rowLimit = (currentConfig.rowLimit as string) ?? "";
+    const sqlQuery = (currentConfig.sqlQuery as string) ?? "";
+    const isBasic = mode === "basic";
+
+    // Derive columns from the tables selected in step 2
+    // selectedTables contains IDs like "schema.table" or just table IDs
+    const columnsForTable: SchemaColumn[] = [];
+    for (const schema of schemaData) {
+      for (const table of schema.tables) {
+        if (selectedTables.includes(table.id)) {
+          for (const col of table.columns) {
+            if (!columnsForTable.some((c) => c.name === col.name)) {
+              columnsForTable.push(col);
+            }
+          }
+        }
+      }
+    }
+
+    const SelectRow = ({ value, onChange, disabled, placeholder, children }: {
+      value: string; onChange: (v: string) => void; disabled?: boolean;
+      placeholder: string; children: React.ReactNode;
+    }) => (
+      <div className="relative">
+        <select
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          disabled={disabled}
+          className="w-full appearance-none border border-outline-variant bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface focus:border-primary focus:outline-none disabled:opacity-50"
+        >
+          <option value="">{placeholder}</option>
+          {children}
+        </select>
+        <Icon name="expand_more" size={16} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant" />
+      </div>
+    );
+
+    return (
+      <div className="space-y-4">
+        {/* Load Type */}
+        <div className="space-y-1.5">
+          <label className="block text-xs font-label uppercase tracking-widest text-on-surface-variant">Load Type</label>
+          <SelectRow value={loadType} onChange={(v) => onFieldChange("loadType", v)} placeholder="">
+            <option value="full_load">Full Load</option>
+            <option value="incremental">Incremental</option>
+          </SelectRow>
+        </div>
+
+        {/* Mode */}
+        <div className="space-y-1.5">
+          <label className="block text-xs font-label uppercase tracking-widest text-on-surface-variant">Mode</label>
+          <SelectRow value={mode} onChange={(v) => { onFieldChange("mode", v); }} placeholder="">
+            <option value="basic">Basic</option>
+            <option value="advanced">Advanced</option>
+          </SelectRow>
+        </div>
+
+        {isBasic ? (
+          <>
+            {/* Data Selection — clickable column picker */}
+            <div className="space-y-1.5">
+              <label className="block text-xs font-label uppercase tracking-widest text-on-surface-variant">Data Selection</label>
+              <div className="relative">
+                <input
+                  type="text"
+                  value={dataSelection || (columnsForTable.length > 0 ? columnsForTable.map((c) => c.name).join(", ") : "")}
+                  readOnly
+                  placeholder={columnsForTable.length > 0 ? "Click ⚙ to select columns" : "Select tables in step 2 first"}
+                  onClick={() => {
+                    if (columnsForTable.length > 0) {
+                      // Initialize picker with currently selected columns
+                      const current = dataSelection ? dataSelection.split(",").map((s) => s.trim()).filter(Boolean) : columnsForTable.map((c) => c.name);
+                      setPickerSelectedCols(current);
+                      setColumnPickerOpen(true);
+                    }
+                  }}
+                  className="w-full border border-outline-variant bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none cursor-pointer"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (columnsForTable.length > 0) {
+                      const current = dataSelection ? dataSelection.split(",").map((s) => s.trim()).filter(Boolean) : columnsForTable.map((c) => c.name);
+                      setPickerSelectedCols(current);
+                      setColumnPickerOpen(true);
+                    }
+                  }}
+                  disabled={columnsForTable.length === 0}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-primary transition-colors disabled:opacity-30"
+                  aria-label="Select columns"
+                >
+                  <Icon name="settings" size={14} />
+                </button>
+              </div>
+            </div>
+
+            {/* Column Picker — uses WorkspaceModal (createPortal) so overlay covers the full viewport */}
+            <WorkspaceModal
+              open={columnPickerOpen}
+              onClose={() => setColumnPickerOpen(false)}
+              title="Select Columns"
+              icon="view_column"
+              iconColor="text-primary"
+              maxWidth="max-w-md"
+              footer={
+                <>
+                  <ModalCancelButton onClick={() => setColumnPickerOpen(false)} />
+                  <ModalPrimaryButton
+                    onClick={() => {
+                      const selection = pickerSelectedCols.length === columnsForTable.length
+                        ? ""
+                        : pickerSelectedCols.join(", ");
+                      onFieldChange("dataSelection", selection);
+                      setColumnPickerOpen(false);
+                    }}
+                  >
+                    Apply
+                  </ModalPrimaryButton>
+                </>
+              }
+            >
+              <div className="flex-1 overflow-y-auto px-4 py-3 space-y-1">
+                {/* Select all / deselect all */}
+                <div className="flex items-center gap-3 pb-2 border-b border-gray-100 mb-2">
+                  <input
+                    type="checkbox"
+                    id="src-col-select-all"
+                    checked={pickerSelectedCols.length === columnsForTable.length}
+                    onChange={(e) => setPickerSelectedCols(e.target.checked ? columnsForTable.map((c) => c.name) : [])}
+                    className="w-4 h-4 accent-primary"
+                  />
+                  <label htmlFor="src-col-select-all" className="text-xs font-semibold text-on-surface-variant uppercase tracking-wider cursor-pointer">
+                    {pickerSelectedCols.length === columnsForTable.length ? "Deselect All" : "Select All"}
+                  </label>
+                  <span className="ml-auto text-xs text-on-surface-variant">{pickerSelectedCols.length}/{columnsForTable.length} selected</span>
+                </div>
+                {columnsForTable.map((col) => (
+                  <label key={col.name} className="flex items-center gap-3 px-2 py-1.5 hover:bg-surface-container-low rounded cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={pickerSelectedCols.includes(col.name)}
+                      onChange={(e) => setPickerSelectedCols((prev) =>
+                        e.target.checked ? [...prev, col.name] : prev.filter((n) => n !== col.name)
+                      )}
+                      className="w-4 h-4 accent-primary shrink-0"
+                    />
+                    <span className="text-sm text-on-surface flex-1">{col.name}</span>
+                    <span className="text-xs text-on-surface-variant font-mono shrink-0">{col.type}</span>
+                  </label>
+                ))}
+              </div>
+            </WorkspaceModal>
+
+            {/* Data Source Filter */}
+            <div className="space-y-1.5">
+              <label className="block text-xs font-label uppercase tracking-widest text-on-surface-variant">
+                Data Source Filter <span className="normal-case text-on-surface-variant/60">(optional)</span>
+              </label>
+              <div className="relative">
+                <input
+                  type="text"
+                  value={dataSourceFilter}
+                  readOnly
+                  placeholder="Click ⚙ to configure"
+                  className="w-full border border-outline-variant bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none cursor-pointer"
+                  onClick={() => {
+                    // Persist columns so FilterBuilderPanel can populate its Column dropdown
+                    if (columnsForTable.length > 0) {
+                      onFieldChange("tableColumns", columnsForTable.map((c) => ({ name: c.name, type: c.type })));
+                    }
+                    useWorkspaceStore.getState().setFilterBuilderOpen(true);
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (columnsForTable.length > 0) {
+                      onFieldChange("tableColumns", columnsForTable.map((c) => ({ name: c.name, type: c.type })));
+                    }
+                    useWorkspaceStore.getState().setFilterBuilderOpen(true);
+                  }}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-primary transition-colors"
+                  aria-label="Open filter builder"
+                >
+                  <Icon name="settings" size={14} />
+                </button>
+              </div>
+            </div>
+
+            {/* Combine Filters */}
+            <div className="space-y-1.5">
+              <label className="block text-xs font-label uppercase tracking-widest text-on-surface-variant">
+                Combine Filters <span className="normal-case text-on-surface-variant/60">(optional)</span>
+              </label>
+              <SelectRow value={combineFilters} onChange={(v) => onFieldChange("combineFilters", v)} placeholder="">
+                <option value="and">And</option>
+                <option value="or">Or</option>
+              </SelectRow>
+            </div>
+
+            {/* Row Limit */}
+            <div className="space-y-1.5">
+              <label className="block text-xs font-label uppercase tracking-widest text-on-surface-variant">
+                Row Limit <span className="normal-case text-on-surface-variant/60">(optional)</span>
+              </label>
+              <div className="relative">
+                <input
+                  type="number"
+                  value={rowLimit}
+                  onChange={(e) => onFieldChange("rowLimit", e.target.value)}
+                  placeholder="e.g. 10000"
+                  min={1}
+                  className="w-full border border-outline-variant bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none"
+                />
+                <Icon name="edit" size={14} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant" />
+              </div>
+            </div>
+          </>
+        ) : (
+          /* Advanced — SQL Query */
+          <div className="space-y-1.5">
+            <label className="block text-xs font-label uppercase tracking-widest text-on-surface-variant">SQL Query</label>
+            <div className="relative">
+              <textarea
+                value={sqlQuery}
+                onChange={(e) => onFieldChange("sqlQuery", e.target.value)}
+                placeholder="SELECT * FROM schema.table WHERE ..."
+                rows={6}
+                className="w-full border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none resize-none font-mono"
+              />
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ── Stage 4: Preview ────────────────────────────────────────────────────
   function renderPreview() {
     const selectedTableDetails: SchemaTable[] = [];
     for (const schema of schemaData) {
@@ -558,10 +807,17 @@ export function SourceConfigWizard({
       }
     }
 
+    const loadType = (currentConfig.loadType as string) ?? "full_load";
+    const mode = (currentConfig.mode as string) ?? "basic";
+    const bridgeSchema = (currentConfig.bridgeSchema as string) ?? "";
+    const dataSource = (currentConfig.dataSource as string) ?? "";
+    const sqlQuery = (currentConfig.sqlQuery as string) ?? "";
+
     return (
       <div className="space-y-4">
+        {/* Configuration summary */}
         <div className="space-y-2">
-          <h3 className="text-xs font-label uppercase tracking-widest text-on-surface-variant">Configuration Summary</h3>
+          <h3 className="text-xs font-label uppercase tracking-widest text-on-surface-variant">Summary</h3>
           <div className="border border-outline-variant divide-y divide-outline-variant">
             <div className="flex items-center justify-between px-3 py-2">
               <span className="text-xs text-on-surface-variant">Connector</span>
@@ -575,19 +831,46 @@ export function SourceConfigWizard({
               <span className="text-xs text-on-surface-variant">Source Tables</span>
               <span className="text-sm text-primary font-medium">{selectedTables.length}</span>
             </div>
+            <div className="flex items-center justify-between px-3 py-2">
+              <span className="text-xs text-on-surface-variant">Load Type</span>
+              <span className="text-sm text-on-surface">{loadType === "full_load" ? "Full Load" : "Incremental"}</span>
+            </div>
+            <div className="flex items-center justify-between px-3 py-2">
+              <span className="text-xs text-on-surface-variant">Mode</span>
+              <span className="text-sm text-on-surface capitalize">{mode}</span>
+            </div>
+            {mode === "basic" && bridgeSchema && (
+              <div className="flex items-center justify-between px-3 py-2">
+                <span className="text-xs text-on-surface-variant">Schema</span>
+                <span className="text-sm font-mono text-on-surface">{bridgeSchema}</span>
+              </div>
+            )}
+            {mode === "basic" && dataSource && (
+              <div className="flex items-center justify-between px-3 py-2">
+                <span className="text-xs text-on-surface-variant">Data Source</span>
+                <span className="text-sm font-mono text-on-surface">{dataSource}</span>
+              </div>
+            )}
+            {mode === "advanced" && sqlQuery && (
+              <div className="px-3 py-2 space-y-1">
+                <span className="text-xs text-on-surface-variant">SQL Query</span>
+                <pre className="mt-1 text-xs font-mono text-on-surface bg-surface-container-high px-2 py-1.5 overflow-x-auto whitespace-pre-wrap">{sqlQuery}</pre>
+              </div>
+            )}
           </div>
         </div>
 
+        {/* Selected tables */}
         {selectedTableDetails.length > 0 && (
           <div className="space-y-2">
-            <h3 className="text-xs font-label uppercase tracking-widest text-on-surface-variant">Selected Source Tables</h3>
+            <h3 className="text-xs font-label uppercase tracking-widest text-on-surface-variant">Selected Tables</h3>
             <div className="border border-outline-variant max-h-[300px] overflow-y-auto divide-y divide-outline-variant">
               {selectedTableDetails.map((table) => (
                 <div key={table.id} className="px-3 py-2">
                   <div className="flex items-center gap-2 mb-1">
                     <Icon name="table_chart" size={14} className="text-primary" />
                     <span className="text-sm text-on-surface font-medium">{table.name}</span>
-                    <span className="text-xs text-on-surface-variant ml-auto">{table.columns.length} column{table.columns.length !== 1 ? "s" : ""}</span>
+                    <span className="text-xs text-on-surface-variant ml-auto">{table.columns.length} col{table.columns.length !== 1 ? "s" : ""}</span>
                   </div>
                   <div className="flex flex-wrap gap-1 pl-5">
                     {table.columns.map((col) => (

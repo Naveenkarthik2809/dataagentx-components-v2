@@ -81,5 +81,17 @@
   "action_update_scalar": "version: 2\n\nactions:\n  - type: update_scalar\n    variable: {{scalar_name}}\n    value: {{scalar_value}}",
   "action_powerbi": "version: 2\n\nactions:\n  - type: powerbi_write\n    dataset: {{powerbi_dataset}}",
   "action_tableau": "version: 2\n\nactions:\n  - type: tableau_write\n    project: {{tableau_project}}",
-  "action_visualize": "version: 2\n\nactions:\n  - type: visualize"
+  "action_visualize": "version: 2\n\nactions:\n  - type: visualize",
+
+  "table_input": "version: 2\n\nnodes:\n  - type: table_input\n    label: {{label}}\n    schema: {{schema}}\n    table: {{table_name}}",
+
+  "table_output": "version: 2\n\nnodes:\n  - type: table_output\n    label: {{label}}\n    schema: {{schema}}\n    table: {{table_name}}\n    write_mode: {{write_mode}}",
+
+  "rewrite_table": "version: 2\n\nnodes:\n  - type: rewrite_table\n    label: {{label}}\n    schema: {{schema}}\n    table: {{table_name}}",
+
+  "table_update": "version: 2\n\nnodes:\n  - type: table_update\n    label: {{label}}\n    schema: {{schema}}\n    table: {{table_name}}\n    join_expression: {{filter_where_sql}}",
+
+  "exposure": "version: 2\n\nexposures:\n  - name: {{label_snake}}\n    type: analysis\n    maturity: medium\n    depends_on:\n      - ref('{{table_name}}')",
+
+  "model": "version: 2\n\nmodels:\n  - name: {{label_snake}}\n    description: {{label}}\n    config:\n      materialized: table\n      schema: {{schema}}"
 }

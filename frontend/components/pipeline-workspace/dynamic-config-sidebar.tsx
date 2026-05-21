@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useEffect, useState } from "react";
+import React, { useMemo, useEffect, useState, useRef } from "react";
+import { useConnectionIntrospectionStore } from "@/stores/connection-introspection-store";
+import { useSchemaDiscoveryStore } from "@/stores/schema-discovery-store";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import type { ConfigField, ConditionalVisibility } from "@/lib/pipeline-workspace/types";
@@ -12,6 +14,7 @@ import {
   getRuntimeTables,
 } from "@/lib/pipeline-workspace/mock/node-configs-mock";
 import { SourceConfigWizard } from "@/components/pipeline-workspace/source-config-wizard";
+import { WorkspaceModal, ModalCancelButton, ModalPrimaryButton } from "@/components/pipeline-workspace/workspace-modal";
 import { CreateTableWizard } from "@/components/pipeline-workspace/create-table-wizard";
 import { MappingNodeConfig } from "@/components/pipeline-workspace/mapping-node-config";
 import { RunTransformationConfig } from "@/components/pipeline-workspace/run-transformation-config";
@@ -35,36 +38,74 @@ const DYNAMIC_COLUMN_FIELDS = new Set([
 ]);
 
 /**
- * Resolves column options from the first upstream node's output schema.
- * Returns an array of { label, value } options for column selector fields.
- * Returns empty array when no upstream node is connected.
+ * Extracts column options from a single node's config.
+ * Returns null when the node holds no column information (pass-through node).
  */
-function resolveUpstreamColumns(nodeId: string): Array<{ label: string; value: string }> {
-  const { getUpstreamNodes } = useWorkspaceStore.getState();
-  const upstreamNodes = getUpstreamNodes(nodeId);
+function extractColumnsFromNode(cfg: Record<string, unknown>): Array<{ label: string; value: string }> | null {
+  const rawColumns =
+    (cfg.createTableColumns as unknown) ??  // DDL create-table
+    (cfg.tableColumns as unknown) ??        // table-input auto-fetched
+    (cfg.columns as unknown) ??             // source-config-wizard / generic
+    null;
 
-  if (upstreamNodes.length === 0) return [];
-
-  // Use the first upstream node's columns
-  const upstream = upstreamNodes[0];
-  const columns =
-    upstream.config.columns ??
-    upstream.config.createTableColumns ??
-    [];
-
-  // Also check selectedColumns (flattened from Record<string, string[]>)
-  if (columns.length === 0 && upstream.config.selectedColumns) {
-    const allCols = Object.values(upstream.config.selectedColumns).flat();
-    return allCols.map((col) => ({
-      label: col,
-      value: col,
-    }));
+  if (rawColumns === null || rawColumns === undefined) {
+    // Check selectedColumns fallback
+    if (cfg.selectedColumns) {
+      const allCols = Object.values(cfg.selectedColumns as Record<string, string[]>).flat();
+      if (allCols.length > 0) return allCols.map((col) => ({ label: col, value: col }));
+    }
+    return null;
   }
 
-  return (columns as Array<{ name: string }>).map((col) => ({
-    label: col.name,
-    value: col.name,
-  }));
+  // Comma-separated string (table-input manual field)
+  if (typeof rawColumns === "string" && rawColumns.trim()) {
+    return rawColumns
+      .split(",")
+      .map((c) => c.trim())
+      .filter(Boolean)
+      .map((name) => ({ label: name, value: name }));
+  }
+
+  if (Array.isArray(rawColumns) && rawColumns.length > 0) {
+    return (rawColumns as Array<{ name: string }>)
+      .filter((col) => col && typeof col.name === "string")
+      .map((col) => ({ label: col.name, value: col.name }));
+  }
+
+  return null;
+}
+
+/**
+ * Resolves column options by walking up the node chain until a source with
+ * columns is found. This lets transform-pipeline chains inherit columns from
+ * the original Table Input / source-table node.
+ */
+function resolveUpstreamColumns(nodeId: string): Array<{ label: string; value: string }> {
+  const { nodes, connections } = useWorkspaceStore.getState();
+  const visited = new Set<string>();
+
+  // BFS/walk upstream
+  let currentId = nodeId;
+  for (let depth = 0; depth < 20; depth++) {
+    if (visited.has(currentId)) break;
+    visited.add(currentId);
+
+    const inbound = connections.find((c) => c.targetNodeId === currentId);
+    if (!inbound) break;
+
+    const upstream = nodes.find((n) => n.id === inbound.sourceNodeId);
+    if (!upstream) break;
+
+    const cfg = upstream.config as Record<string, unknown>;
+    const cols = extractColumnsFromNode(cfg);
+
+    if (cols && cols.length > 0) return cols;
+
+    // Pass-through node (transform-pipeline etc.) — keep walking up
+    currentId = upstream.id;
+  }
+
+  return [];
 }
 
 // ── Visibility Evaluation ───────────────────────────────────────────────────
@@ -196,6 +237,411 @@ function MultiSelectField({
           {opt.label}
         </label>
       ))}
+    </div>
+  );
+}
+
+// ── Shared helpers for destination node configs ───────────────────────────────
+
+function buildSourceQuery(nodeId: string): string {
+  const { nodes, connections } = useWorkspaceStore.getState();
+  const visited = new Set<string>();
+  let currentId = nodeId;
+  for (let depth = 0; depth < 20; depth++) {
+    if (visited.has(currentId)) break;
+    visited.add(currentId);
+    const inbound = connections.find((c) => c.targetNodeId === currentId);
+    if (!inbound) break;
+    const upstream = nodes.find((n) => n.id === inbound.sourceNodeId);
+    if (!upstream) break;
+    const cfg = upstream.config as Record<string, unknown>;
+    const schema = (cfg.schema as string) ?? "";
+    const table = (cfg.table as string) ?? (cfg.tableName as string) ?? "";
+    if (schema && table) return `SELECT * FROM ${schema}.${table}`;
+    currentId = upstream.id;
+  }
+  return "SELECT * FROM source_data";
+}
+
+interface DestNodeConfigProps {
+  nodeId: string; label: string; currentConfig: Record<string, unknown>;
+  onFieldChange: (f: string, v: unknown) => void; onClose: () => void;
+}
+
+// ── TableOutputConfig ─────────────────────────────────────────────────────────
+
+function TableOutputConfig({ nodeId, label, currentConfig, onFieldChange, onClose }: DestNodeConfigProps) {
+  const schemaTree = useSchemaDiscoveryStore((s) => s.schemaTree);
+  const fetchSchemaTree = useSchemaDiscoveryStore((s) => s.fetchSchemaTree);
+  const cachedColumns = useSchemaDiscoveryStore((s) => s.columns);
+  const fetchTableColumns = useSchemaDiscoveryStore((s) => s.fetchTableColumns);
+  const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
+  const pipelines = usePipelineBuilderStore((s) => s.pipelines);
+
+  const discoveryCtx = useMemo(() => {
+    const p = pipelines.find((p) => p.id === currentPipelineId);
+    return p?.systemRuntimeId ? { runtimeId: p.systemRuntimeId } : {};
+  }, [pipelines, currentPipelineId]);
+
+  useEffect(() => { if (schemaTree.length === 0) fetchSchemaTree(discoveryCtx); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const previewSql = !!(currentConfig.preview_sql);
+  const database = (currentConfig.database as string) ?? "";
+  const schema = (currentConfig.schema as string) ?? "";
+  const table = (currentConfig.table as string) ?? "";
+  const fixDataTypes = (currentConfig.fix_data_types as string) ?? "no";
+  const columnMapping = (currentConfig.column_mapping as string) ?? "";
+  const orderBy = (currentConfig.order_by as string) ?? "";
+  const writeMode = (currentConfig.write_mode as string) ?? "append";
+
+  const dbNode = schemaTree.find((d) => d.name === database) ?? schemaTree[0];
+  const dbValue = database || dbNode?.name || "";
+  const schemaNode = dbNode?.schemas.find((s) => s.name === schema) ?? dbNode?.schemas[0];
+  const schemaValue = schema || schemaNode?.name || "";
+  const tables = schemaNode?.tables ?? [];
+
+  const sourceQuery = useMemo(() => buildSourceQuery(nodeId), [nodeId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const previewSQL = writeMode === "truncate"
+    ? `TRUNCATE TABLE ${schemaValue}.${table};\nINSERT INTO ${schemaValue}.${table}\nSELECT * FROM (${sourceQuery})${orderBy ? ` ORDER BY ${orderBy}` : ""}`
+    : `INSERT INTO ${schemaValue}.${table}\nSELECT * FROM (${sourceQuery})${orderBy ? ` ORDER BY ${orderBy}` : ""}`;
+
+  const SelectWrapper = ({ children }: { children: React.ReactNode }) => (
+    <div className="relative">{children}<Icon name="expand_more" size={16} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-gray-400" /></div>
+  );
+
+  return (
+    <div className="flex flex-col h-full border-l border-gray-200 bg-white">
+      <SidebarHeader label={label} subLabel="Table Output" onClose={onClose} />
+      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+        {/* Preview SQL toggle */}
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Preview SQL</span>
+          <button type="button" onClick={() => onFieldChange("preview_sql", !previewSql)}
+            className={`relative w-10 h-5 rounded-full transition-colors ${previewSql ? "bg-blue-600" : "bg-gray-300"}`}>
+            <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${previewSql ? "translate-x-5 left-0.5" : "left-0.5"}`} />
+          </button>
+        </div>
+        {previewSql && (
+          <pre className="bg-gray-50 border border-gray-200 p-2 text-xs font-mono text-gray-700 overflow-auto max-h-40 whitespace-pre-wrap">{previewSQL}</pre>
+        )}
+
+        {/* Database */}
+        <SidebarField label="Database">
+          <SelectWrapper>
+            <select value={dbValue} onChange={(e) => { onFieldChange("database", e.target.value); onFieldChange("schema", ""); onFieldChange("table", ""); }}
+              className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none">
+              <option value="">[Environment Default]</option>
+              {schemaTree.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}
+            </select>
+          </SelectWrapper>
+          {dbValue && <SidebarSubValue>{dbValue}</SidebarSubValue>}
+        </SidebarField>
+
+        {/* Schema */}
+        <SidebarField label="Schema">
+          <SelectWrapper>
+            <select value={schemaValue} onChange={(e) => { onFieldChange("schema", e.target.value); onFieldChange("table", ""); }}
+              disabled={!dbNode}
+              className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none disabled:opacity-50">
+              <option value="">[Environment Default]</option>
+              {(dbNode?.schemas ?? []).map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
+            </select>
+          </SelectWrapper>
+          {schemaValue && <SidebarSubValue>{schemaValue}</SidebarSubValue>}
+        </SidebarField>
+
+        {/* Target Table */}
+        <SidebarField label="Target Table">
+          <SelectWrapper>
+            <select value={table} onChange={(e) => { onFieldChange("table", e.target.value); const v = e.target.value; if (v && dbValue && schemaValue) { const k = `${dbValue}.${schemaValue}.${v}`; if (!cachedColumns[k]) fetchTableColumns(dbValue, schemaValue, v, discoveryCtx); } }}
+              disabled={!schemaNode}
+              className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none disabled:opacity-50">
+              <option value=""></option>
+              {tables.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
+            </select>
+          </SelectWrapper>
+        </SidebarField>
+
+        {/* Fix data type mismatches */}
+        <SidebarField label="Fix data type mismatches">
+          <SelectWrapper>
+            <select value={fixDataTypes} onChange={(e) => onFieldChange("fix_data_types", e.target.value)}
+              className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none">
+              <option value="no">No</option>
+              <option value="yes">Yes</option>
+            </select>
+          </SelectWrapper>
+        </SidebarField>
+
+        {/* Column mapping */}
+        <SidebarField label="Column mapping">
+          <div className="relative">
+            <input type="text" value={columnMapping} onChange={(e) => onFieldChange("column_mapping", e.target.value)}
+              placeholder="e.g. target_col=source_col, ..."
+              className="w-full border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none" />
+            <Icon name="settings" size={14} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-gray-400" />
+          </div>
+        </SidebarField>
+
+        {/* Order by */}
+        <SidebarField label="Order by" optional>
+          <SidebarTextInput value={orderBy} onChange={(v) => onFieldChange("order_by", v)} placeholder="e.g. created_at DESC" icon="edit" />
+        </SidebarField>
+
+        {/* Write mode */}
+        <SidebarField label="Write mode">
+          <SelectWrapper>
+            <select value={writeMode} onChange={(e) => onFieldChange("write_mode", e.target.value)}
+              className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none">
+              <option value="append">Append</option>
+              <option value="truncate">Truncate</option>
+            </select>
+          </SelectWrapper>
+        </SidebarField>
+
+      </div>
+      <SidebarSaveBtn onClick={onClose} />
+    </div>
+  );
+}
+
+// ── RewriteTableConfig ────────────────────────────────────────────────────────
+
+function RewriteTableConfig({ nodeId, label, currentConfig, onFieldChange, onClose }: DestNodeConfigProps) {
+  const schemaTree = useSchemaDiscoveryStore((s) => s.schemaTree);
+  const fetchSchemaTree = useSchemaDiscoveryStore((s) => s.fetchSchemaTree);
+  const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
+  const pipelines = usePipelineBuilderStore((s) => s.pipelines);
+
+  const discoveryCtx = useMemo(() => {
+    const p = pipelines.find((p) => p.id === currentPipelineId);
+    return p?.systemRuntimeId ? { runtimeId: p.systemRuntimeId } : {};
+  }, [pipelines, currentPipelineId]);
+
+  useEffect(() => { if (schemaTree.length === 0) fetchSchemaTree(discoveryCtx); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const previewSql = !!(currentConfig.preview_sql);
+  const database = (currentConfig.database as string) ?? "";
+  const schema = (currentConfig.schema as string) ?? "";
+  const table = (currentConfig.table as string) ?? "";
+  const orderBy = (currentConfig.order_by as string) ?? "";
+
+  const dbNode = schemaTree.find((d) => d.name === database) ?? schemaTree[0];
+  const dbValue = database || dbNode?.name || "";
+  const schemaNode = dbNode?.schemas.find((s) => s.name === schema) ?? dbNode?.schemas[0];
+  const schemaValue = schema || schemaNode?.name || "";
+
+  const sourceQuery = useMemo(() => buildSourceQuery(nodeId), [nodeId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const previewSQL = `CREATE OR REPLACE TABLE ${schemaValue}.${table} AS\nSELECT * FROM (${sourceQuery})${orderBy ? ` ORDER BY ${orderBy}` : ""}`;
+
+  const SelectWrapper = ({ children }: { children: React.ReactNode }) => (
+    <div className="relative">{children}<Icon name="expand_more" size={16} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-gray-400" /></div>
+  );
+
+  return (
+    <div className="flex flex-col h-full border-l border-gray-200 bg-white">
+      <SidebarHeader label={label} subLabel="Rewrite Table" onClose={onClose} />
+      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+        {/* Preview SQL */}
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Preview SQL</span>
+          <button type="button" onClick={() => onFieldChange("preview_sql", !previewSql)}
+            className={`relative w-10 h-5 rounded-full transition-colors ${previewSql ? "bg-blue-600" : "bg-gray-300"}`}>
+            <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${previewSql ? "translate-x-5 left-0.5" : "left-0.5"}`} />
+          </button>
+        </div>
+        {previewSql && <pre className="bg-gray-50 border border-gray-200 p-2 text-xs font-mono text-gray-700 overflow-auto max-h-40 whitespace-pre-wrap">{previewSQL}</pre>}
+
+        {/* Database */}
+        <SidebarField label="Database">
+          <SelectWrapper>
+            <select value={dbValue} onChange={(e) => { onFieldChange("database", e.target.value); onFieldChange("schema", ""); onFieldChange("table", ""); }}
+              className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none">
+              <option value="">[Environment Default]</option>
+              {schemaTree.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}
+            </select>
+          </SelectWrapper>
+          {dbValue && <SidebarSubValue>{dbValue}</SidebarSubValue>}
+        </SidebarField>
+
+        {/* Schema */}
+        <SidebarField label="Schema">
+          <SelectWrapper>
+            <select value={schemaValue} onChange={(e) => { onFieldChange("schema", e.target.value); onFieldChange("table", ""); }} disabled={!dbNode}
+              className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none disabled:opacity-50">
+              <option value="">[Environment Default]</option>
+              {(dbNode?.schemas ?? []).map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
+            </select>
+          </SelectWrapper>
+          {schemaValue && <SidebarSubValue>{schemaValue}</SidebarSubValue>}
+        </SidebarField>
+
+        {/* Target table — text input (can be a new table name) */}
+        <SidebarField label="Target table">
+          <SidebarTextInput value={table} onChange={(v) => onFieldChange("table", v)} placeholder="e.g. TEAM_PERFORMANCE_SUMMARY" icon="edit" />
+        </SidebarField>
+
+        {/* Order by */}
+        <SidebarField label="Order by" optional>
+          <SidebarTextInput value={orderBy} onChange={(v) => onFieldChange("order_by", v)} placeholder="e.g. created_at DESC" icon="settings" />
+        </SidebarField>
+
+      </div>
+      <SidebarSaveBtn onClick={onClose} />
+    </div>
+  );
+}
+
+// ── TableUpdateConfig ─────────────────────────────────────────────────────────
+
+function TableUpdateConfig({ nodeId, label, currentConfig, onFieldChange, onClose }: DestNodeConfigProps) {
+  const schemaTree = useSchemaDiscoveryStore((s) => s.schemaTree);
+  const fetchSchemaTree = useSchemaDiscoveryStore((s) => s.fetchSchemaTree);
+  const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
+  const pipelines = usePipelineBuilderStore((s) => s.pipelines);
+
+  const discoveryCtx = useMemo(() => {
+    const p = pipelines.find((p) => p.id === currentPipelineId);
+    return p?.systemRuntimeId ? { runtimeId: p.systemRuntimeId } : {};
+  }, [pipelines, currentPipelineId]);
+
+  useEffect(() => { if (schemaTree.length === 0) fetchSchemaTree(discoveryCtx); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const previewSql = !!(currentConfig.preview_sql);
+  const database = (currentConfig.database as string) ?? "";
+  const schema = (currentConfig.schema as string) ?? "";
+  const table = (currentConfig.table as string) ?? "";
+  const targetAlias = (currentConfig.target_alias as string) ?? "target";
+  const sourceAlias = (currentConfig.source_alias as string) ?? "input";
+  const joinExpression = (currentConfig.join_expression as string) ?? "";
+  const whenMatched = (currentConfig.when_matched as string) ?? "";
+  const updateMapping = (currentConfig.update_mapping as string) ?? "";
+  const includeNotMatched = (currentConfig.include_not_matched as string) === "yes";
+
+  const dbNode = schemaTree.find((d) => d.name === database) ?? schemaTree[0];
+  const dbValue = database || dbNode?.name || "";
+  const schemaNode = dbNode?.schemas.find((s) => s.name === schema) ?? dbNode?.schemas[0];
+  const schemaValue = schema || schemaNode?.name || "";
+  const tables = schemaNode?.tables ?? [];
+
+  const sourceQuery = useMemo(() => buildSourceQuery(nodeId), [nodeId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const notMatchedClause = includeNotMatched ? `\nWHEN NOT MATCHED THEN INSERT VALUES (...)` : "";
+  const previewSQL = `MERGE INTO ${schemaValue}.${table} AS ${targetAlias}\nUSING (${sourceQuery}) AS ${sourceAlias}\nON ${joinExpression || "<join condition>"}\nWHEN MATCHED${whenMatched ? ` AND ${whenMatched}` : ""} THEN UPDATE SET ${updateMapping || "<update mapping>"}${notMatchedClause}`;
+
+  const SelectWrapper = ({ children }: { children: React.ReactNode }) => (
+    <div className="relative">{children}<Icon name="expand_more" size={16} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-gray-400" /></div>
+  );
+
+  return (
+    <div className="flex flex-col h-full border-l border-gray-200 bg-white">
+      <SidebarHeader label={label} subLabel="Table Update" onClose={onClose} />
+      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+        {/* Preview SQL */}
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Preview SQL</span>
+          <button type="button" onClick={() => onFieldChange("preview_sql", !previewSql)}
+            className={`relative w-10 h-5 rounded-full transition-colors ${previewSql ? "bg-blue-600" : "bg-gray-300"}`}>
+            <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${previewSql ? "translate-x-5 left-0.5" : "left-0.5"}`} />
+          </button>
+        </div>
+        {previewSql && <pre className="bg-gray-50 border border-gray-200 p-2 text-xs font-mono text-gray-700 overflow-auto max-h-40 whitespace-pre-wrap">{previewSQL}</pre>}
+
+        {/* Database */}
+        <SidebarField label="Database">
+          <SelectWrapper>
+            <select value={dbValue} onChange={(e) => { onFieldChange("database", e.target.value); onFieldChange("schema", ""); onFieldChange("table", ""); }}
+              className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none">
+              <option value="">[Environment Default]</option>
+              {schemaTree.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}
+            </select>
+          </SelectWrapper>
+          {dbValue && <SidebarSubValue>{dbValue}</SidebarSubValue>}
+        </SidebarField>
+
+        {/* Schema */}
+        <SidebarField label="Schema">
+          <SelectWrapper>
+            <select value={schemaValue} onChange={(e) => { onFieldChange("schema", e.target.value); onFieldChange("table", ""); }} disabled={!dbNode}
+              className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none disabled:opacity-50">
+              <option value="">[Environment Default]</option>
+              {(dbNode?.schemas ?? []).map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
+            </select>
+          </SelectWrapper>
+          {schemaValue && <SidebarSubValue>{schemaValue}</SidebarSubValue>}
+        </SidebarField>
+
+        {/* Target Table */}
+        <SidebarField label="Target table">
+          <SelectWrapper>
+            <select value={table} onChange={(e) => onFieldChange("table", e.target.value)} disabled={!schemaNode}
+              className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none disabled:opacity-50">
+              <option value=""></option>
+              {tables.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
+            </select>
+          </SelectWrapper>
+        </SidebarField>
+
+        {/* Target alias */}
+        <SidebarField label="Target alias">
+          <SidebarTextInput value={targetAlias} onChange={(v) => onFieldChange("target_alias", v)} placeholder="target" icon="edit" />
+        </SidebarField>
+
+        {/* Source alias */}
+        <SidebarField label="Source alias">
+          <SidebarTextInput value={sourceAlias} onChange={(v) => onFieldChange("source_alias", v)} placeholder="input" icon="edit" />
+        </SidebarField>
+
+        {/* Join expression */}
+        <SidebarField label="Join expression">
+          <div className="relative">
+            <input type="text" value={joinExpression} onChange={(e) => onFieldChange("join_expression", e.target.value)}
+              placeholder={`e.g. ${targetAlias}.id = ${sourceAlias}.id`}
+              className="w-full border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none" />
+            <Icon name="settings" size={14} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-gray-400" />
+          </div>
+        </SidebarField>
+
+        {/* When matched (optional) */}
+        <SidebarField label="When matched" optional>
+          <div className="relative">
+            <input type="text" value={whenMatched} onChange={(e) => onFieldChange("when_matched", e.target.value)}
+              placeholder="e.g. target.status != 'deleted'"
+              className="w-full border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none" />
+            <Icon name="settings" size={14} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-gray-400" />
+          </div>
+        </SidebarField>
+
+        {/* Update mapping */}
+        <SidebarField label="Update mapping">
+          <div className="relative">
+            <input type="text" value={updateMapping} onChange={(e) => onFieldChange("update_mapping", e.target.value)}
+              placeholder={`e.g. ${targetAlias}.name = ${sourceAlias}.name`}
+              className="w-full border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none" />
+            <Icon name="settings" size={14} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-gray-400" />
+          </div>
+        </SidebarField>
+
+        {/* Include not matched */}
+        <SidebarField label="Include not matched">
+          <SelectWrapper>
+            <select value={includeNotMatched ? "yes" : "no"} onChange={(e) => onFieldChange("include_not_matched", e.target.value)}
+              className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none">
+              <option value="no">No</option>
+              <option value="yes">Yes</option>
+            </select>
+          </SelectWrapper>
+        </SidebarField>
+
+        {/* Execute */}
+        {execSuccess && <p className="text-xs text-green-600 bg-green-50 border border-green-200 px-3 py-2 rounded">✓ Update executed successfully</p>}
+        {execError && <p className="text-xs text-red-600 bg-red-50 border border-red-200 px-3 py-2 rounded">{execError}</p>}
+        <button type="button" onClick={handleExecute} disabled={!table || !joinExpression || !updateMapping || executing}
+          className="w-full flex items-center justify-center gap-2 rounded bg-yellow-600 px-4 py-2 text-sm font-medium text-white hover:bg-yellow-700 disabled:opacity-40">
+          {executing ? <><Icon name="hourglass_empty" size={14} className="animate-spin" />Executing...</> : <><Icon name="edit_note" size={14} />Execute Update</>}
+        </button>
+      </div>
+      <SidebarSaveBtn onClick={onClose} />
     </div>
   );
 }
@@ -756,8 +1202,9 @@ export function DynamicConfigSidebar() {
     return config;
   }, [selectedNode, sortedFields]);
 
-  // Determine if this is a DDL/Transaction node that needs runtime-aware options
-  const isDdlOrTransaction = selectedNode?.type === "ddl" || selectedNode?.type === "transaction";
+  // Determine if this node needs runtime-aware database/schema/table options
+  const isDdlOrTransaction = selectedNode?.type === "ddl" || selectedNode?.type === "transaction"
+    || selectedNode?.type === "table-input" || selectedNode?.type === "multi-table-input";
 
   // Get runtime-aware options for DDL fields
   const runtimeDatabaseOptions = useMemo(
@@ -793,6 +1240,10 @@ export function DynamicConfigSidebar() {
     if (field.name === "schema" && field.type === "select") {
       return { ...field, options: runtimeSchemaOptions };
     }
+    // table-input uses field name "table" for the target table select
+    if (field.name === "table" && field.type === "select" && runtimeTableOptions.length > 0) {
+      return { ...field, options: runtimeTableOptions };
+    }
     // For Alter Table, Drop Table, Truncate Table — show existing tables as select
     const subtype = currentConfig.subtype as string | undefined;
     if (
@@ -813,11 +1264,18 @@ export function DynamicConfigSidebar() {
   }, [selectedNodeId, nodes, connections]);
 
   const getFieldWithDynamicColumnOptions = (field: ConfigField): ConfigField => {
-    if (
-      DYNAMIC_COLUMN_FIELDS.has(field.name) &&
-      Array.isArray(field.options) &&
-      field.options.length === 0
-    ) {
+    if (upstreamColumnOptions.length === 0) return field;
+
+    const isSelectType = field.type === "select" || field.type === "multi-select";
+    const hasNoOptions = !field.options || (Array.isArray(field.options) && field.options.length === 0);
+
+    // Named column fields (explicit list)
+    const isKnownColumnField = DYNAMIC_COLUMN_FIELDS.has(field.name);
+
+    // Field name contains "column" (catches targetColumns, sourceColumns, piiColumns, etc.)
+    const nameHasColumn = field.name.toLowerCase().includes("column");
+
+    if (isSelectType && hasNoOptions && (isKnownColumnField || nameHasColumn)) {
       return { ...field, options: upstreamColumnOptions };
     }
     return field;
@@ -916,6 +1374,76 @@ export function DynamicConfigSidebar() {
     );
   }
 
+  // Handle field value change — defined here so bridge-node checks below can use it
+  const handleFieldChange = (fieldName: string, value: unknown) => {
+    updateNodeConfig(selectedNodeId, { [fieldName]: value });
+  };
+
+  // ── Table Input ──────────────────────────────────────────────────────────────
+  if (selectedNode.type === "table-input") {
+    return (
+      <TableInputConfig
+        nodeId={selectedNodeId}
+        label={selectedNode.label}
+        currentConfig={currentConfig}
+        onFieldChange={handleFieldChange}
+        onClose={() => useWorkspaceStore.getState().deselectAll()}
+      />
+    );
+  }
+
+  // ── Multi Table Input ─────────────────────────────────────────────────────────
+  if (selectedNode.type === "multi-table-input") {
+    return (
+      <MultiTableInputConfig
+        nodeId={selectedNodeId}
+        label={selectedNode.label}
+        currentConfig={currentConfig}
+        onFieldChange={handleFieldChange}
+        onClose={() => useWorkspaceStore.getState().deselectAll()}
+      />
+    );
+  }
+
+  // ── Table Output ──────────────────────────────────────────────────────────────
+  if (selectedNode.type === "table-output") {
+    return (
+      <TableOutputConfig
+        nodeId={selectedNodeId}
+        label={selectedNode.label}
+        currentConfig={currentConfig}
+        onFieldChange={handleFieldChange}
+        onClose={() => useWorkspaceStore.getState().deselectAll()}
+      />
+    );
+  }
+
+  // ── Rewrite Table ─────────────────────────────────────────────────────────────
+  if (selectedNode.type === "rewrite-table") {
+    return (
+      <RewriteTableConfig
+        nodeId={selectedNodeId}
+        label={selectedNode.label}
+        currentConfig={currentConfig}
+        onFieldChange={handleFieldChange}
+        onClose={() => useWorkspaceStore.getState().deselectAll()}
+      />
+    );
+  }
+
+  // ── Table Update ──────────────────────────────────────────────────────────────
+  if (selectedNode.type === "table-update") {
+    return (
+      <TableUpdateConfig
+        nodeId={selectedNodeId}
+        label={selectedNode.label}
+        currentConfig={currentConfig}
+        onFieldChange={handleFieldChange}
+        onClose={() => useWorkspaceStore.getState().deselectAll()}
+      />
+    );
+  }
+
   // No schema found — fallback message
   if (!schema) {
     return (
@@ -944,11 +1472,6 @@ export function DynamicConfigSidebar() {
       </div>
     );
   }
-
-  // Handle field value change
-  const handleFieldChange = (fieldName: string, value: unknown) => {
-    updateNodeConfig(selectedNodeId, { [fieldName]: value });
-  };
 
   // Check if a field should be visible based on visibleWhen condition
   const isFieldVisible = (field: ConfigField): boolean => {
@@ -1053,66 +1576,15 @@ export function DynamicConfigSidebar() {
         : [];
 
       return (
-        <div className="flex h-full flex-col border-l border-gray-200 bg-white">
-          {/* Header */}
-          <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
-            <div>
-              <h3 className="text-sm font-semibold text-gray-900">
-                {schema.label}
-              </h3>
-              <p className="text-xs text-gray-500">{selectedNode.type}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => useWorkspaceStore.getState().deselectAll()}
-              className="p-1 text-gray-400 hover:text-gray-600 transition-colors"
-              aria-label="Close"
-            >
-              <Icon name="close" size={18} />
-            </button>
-          </div>
-
-          {/* Summary view */}
-          <div className="flex-1 overflow-y-auto px-4 py-3">
-            <div className="space-y-3">
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-                Source Configuration
-              </h4>
-              <div className="rounded border border-gray-200 bg-gray-50 p-3 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs text-gray-500">Connector</span>
-                  <span className="text-xs font-medium text-gray-900">
-                    {connectorName}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-xs text-gray-500">Tables Selected</span>
-                  <span className="text-xs font-medium text-gray-900">
-                    {selectedTables.length}
-                  </span>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleFieldChange("wizardCompleted", false)}
-                className="w-full rounded border border-blue-300 bg-blue-50 px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
-              >
-                Edit Configuration
-              </button>
-            </div>
-          </div>
-
-          {/* Save button at the bottom */}
-          <div className="border-t border-gray-200 px-4 py-3">
-            <button
-              type="button"
-              onClick={() => useWorkspaceStore.getState().deselectAll()}
-              className="w-full rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
-            >
-              Save
-            </button>
-          </div>
-        </div>
+        <BridgeNodeConfigSummary
+          nodeLabel={schema.label}
+          nodeType={selectedNode.type}
+          connectorName={connectorName}
+          selectedTablesCount={selectedTables.length}
+          currentConfig={currentConfig}
+          onFieldChange={handleFieldChange}
+          onClose={() => useWorkspaceStore.getState().deselectAll()}
+        />
       );
     }
 
@@ -1276,6 +1748,611 @@ export function DynamicConfigSidebar() {
           type="button"
           onClick={() => useWorkspaceStore.getState().deselectAll()}
           className="w-full rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+        >
+          Save
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ── Shared helpers ────────────────────────────────────────────────────────────
+
+function SidebarHeader({ label, subLabel, onClose }: { label: string; subLabel: string; onClose: () => void }) {
+  return (
+    <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3 shrink-0">
+      <div>
+        <h3 className="text-sm font-semibold text-gray-900">{label}</h3>
+        <p className="text-xs text-gray-500 uppercase tracking-wider">{subLabel}</p>
+      </div>
+      <button type="button" onClick={onClose} className="p-1 text-gray-400 hover:text-gray-600 transition-colors" aria-label="Close">
+        <Icon name="close" size={18} />
+      </button>
+    </div>
+  );
+}
+
+function SidebarField({ label, optional, children }: { label: string; optional?: boolean; children: React.ReactNode }) {
+  return (
+    <div className="space-y-1.5">
+      <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider">
+        {label}
+        {optional && <span className="ml-1 text-gray-400 normal-case font-normal">(optional)</span>}
+      </label>
+      {children}
+    </div>
+  );
+}
+
+function SidebarSelect({ value, onChange, disabled, children }: {
+  value: string; onChange: (v: string) => void; disabled?: boolean; children: React.ReactNode;
+}) {
+  return (
+    <div className="relative">
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        disabled={disabled}
+        className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none disabled:bg-gray-50 disabled:text-gray-400"
+      >
+        {children}
+      </select>
+      <Icon name="expand_more" size={16} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-gray-400" />
+    </div>
+  );
+}
+
+function SidebarTextInput({ value, onChange, placeholder, icon }: {
+  value: string; onChange: (v: string) => void; placeholder?: string; icon?: string;
+}) {
+  return (
+    <div className="relative">
+      <input
+        type="text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="w-full border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none"
+      />
+      {icon && <Icon name={icon} size={14} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-gray-400" />}
+    </div>
+  );
+}
+
+function SidebarSubValue({ children }: { children: React.ReactNode }) {
+  return <p className="text-xs text-orange-500 font-mono mt-0.5">{children}</p>;
+}
+
+function SidebarSaveBtn({ onClick }: { onClick: () => void }) {
+  return (
+    <div className="border-t border-gray-200 px-4 py-3 shrink-0">
+      <button type="button" onClick={onClick} className="w-full rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none">
+        Save
+      </button>
+    </div>
+  );
+}
+
+// ── TableInputConfig ──────────────────────────────────────────────────────────
+
+function TableInputConfig({ nodeId, label, currentConfig, onFieldChange, onClose }: {
+  nodeId: string; label: string; currentConfig: Record<string, unknown>;
+  onFieldChange: (f: string, v: unknown) => void; onClose: () => void;
+}) {
+  const schemaTree = useSchemaDiscoveryStore((s) => s.schemaTree);
+  const fetchSchemaTree = useSchemaDiscoveryStore((s) => s.fetchSchemaTree);
+  const cachedColumns = useSchemaDiscoveryStore((s) => s.columns);
+  const fetchTableColumns = useSchemaDiscoveryStore((s) => s.fetchTableColumns);
+  const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
+  const pipelines = usePipelineBuilderStore((s) => s.pipelines);
+
+  const discoveryCtx = useMemo(() => {
+    const p = pipelines.find((p) => p.id === currentPipelineId);
+    return p?.systemRuntimeId ? { runtimeId: p.systemRuntimeId } : {};
+  }, [pipelines, currentPipelineId]);
+
+  useEffect(() => {
+    if (schemaTree.length === 0) fetchSchemaTree(discoveryCtx);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const previewSql = !!(currentConfig.preview_sql ?? currentConfig.previewSql);
+  const database = (currentConfig.database as string) ?? "";
+  const schema = (currentConfig.schema as string) ?? "";
+  const table = (currentConfig.table as string) ?? "";
+  const columnNames = (currentConfig.columns as string) ?? "";
+  const timeOffset = (currentConfig.time_offset as string) ?? "";
+
+  const dbNode = schemaTree.find((d) => d.name === database) ?? schemaTree[0];
+  const dbValue = database || dbNode?.name || "";
+  const schemaNode = dbNode?.schemas.find((s) => s.name === schema) ?? dbNode?.schemas[0];
+  const schemaValue = schema || schemaNode?.name || "";
+  const tables = schemaNode?.tables ?? [];
+
+  // Column picker state
+  const [columnPickerOpen, setColumnPickerOpen] = useState(false);
+  const allTableCols: Array<{ name: string; type: string }> = Array.isArray(currentConfig.tableColumns)
+    ? (currentConfig.tableColumns as Array<{ name: string; type: string }>)
+    : [];
+  const selectedColNames = columnNames ? columnNames.split(",").map((c) => c.trim()).filter(Boolean) : allTableCols.map((c) => c.name);
+  const [pickerSelected, setPickerSelected] = useState<string[]>(selectedColNames);
+
+  // Sync picker when modal opens
+  const handleOpenPicker = () => {
+    const current = columnNames ? columnNames.split(",").map((c) => c.trim()).filter(Boolean) : allTableCols.map((c) => c.name);
+    setPickerSelected(current.length > 0 ? current : allTableCols.map((c) => c.name));
+    setColumnPickerOpen(true);
+  };
+
+  const handleSavePicker = () => {
+    onFieldChange("columns", pickerSelected.join(", "));
+    setColumnPickerOpen(false);
+  };
+
+  return (
+    <div className="flex flex-col h-full border-l border-gray-200 bg-white">
+      <SidebarHeader label={label} subLabel="Bridge" onClose={onClose} />
+      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+        {/* Preview SQL toggle */}
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Preview SQL</span>
+          <button
+            type="button"
+            onClick={() => onFieldChange("preview_sql", !previewSql)}
+            className={`relative w-10 h-5 rounded-full transition-colors ${previewSql ? "bg-blue-600" : "bg-gray-300"}`}
+            aria-label="Toggle Preview SQL"
+          >
+            <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${previewSql ? "translate-x-5 left-0.5" : "left-0.5"}`} />
+          </button>
+        </div>
+
+        {/* Database */}
+        <SidebarField label="Database">
+          <SidebarSelect value={dbValue} onChange={(v) => { onFieldChange("database", v); onFieldChange("schema", ""); onFieldChange("table", ""); }}>
+            <option value="">[Environment Default]</option>
+            {schemaTree.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}
+          </SidebarSelect>
+          {dbValue && <SidebarSubValue>{dbValue}</SidebarSubValue>}
+        </SidebarField>
+
+        {/* Schema */}
+        <SidebarField label="Schema">
+          <SidebarSelect value={schemaValue} onChange={(v) => { onFieldChange("schema", v); onFieldChange("table", ""); }} disabled={!dbNode}>
+            <option value="">[Environment Default]</option>
+            {(dbNode?.schemas ?? []).map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
+          </SidebarSelect>
+          {schemaValue && <SidebarSubValue>{schemaValue}</SidebarSubValue>}
+        </SidebarField>
+
+        {/* Target Table */}
+        <SidebarField label="Target Table">
+          <SidebarSelect
+            value={table}
+            onChange={(v) => {
+              onFieldChange("table", v);
+              // Auto-fetch columns and cache them on the node for downstream use
+              if (v && dbValue && schemaValue) {
+                const colKey = `${dbValue}.${schemaValue}.${v}`;
+                if (!cachedColumns[colKey]) {
+                  fetchTableColumns(dbValue, schemaValue, v, discoveryCtx).then(() => {
+                    const fetched = useSchemaDiscoveryStore.getState().columns[colKey] ?? [];
+                    if (fetched.length > 0) {
+                      onFieldChange("tableColumns", fetched.map((c) => ({ name: c.name, type: c.data_type })));
+                    }
+                  });
+                } else {
+                  const fetched = cachedColumns[colKey] ?? [];
+                  if (fetched.length > 0) {
+                    onFieldChange("tableColumns", fetched.map((c) => ({ name: c.name, type: c.data_type })));
+                  }
+                }
+              }
+            }}
+            disabled={!schemaNode}
+          >
+            <option value=""></option>
+            {tables.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
+          </SidebarSelect>
+        </SidebarField>
+
+        {/* Column Names */}
+        <SidebarField label="Column Names">
+          <div className="relative">
+            <input
+              type="text"
+              value={columnNames}
+              readOnly
+              placeholder={table ? "Click ⚙ to select columns (all by default)" : "Select a table first"}
+              className="w-full border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none cursor-pointer"
+              onClick={table ? handleOpenPicker : undefined}
+            />
+            <button
+              type="button"
+              onClick={table ? handleOpenPicker : undefined}
+              disabled={!table}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-blue-600 disabled:opacity-30 transition-colors"
+              aria-label="Select columns"
+            >
+              <Icon name="settings" size={14} />
+            </button>
+          </div>
+        </SidebarField>
+
+        {/* Column picker modal */}
+        <WorkspaceModal
+          open={columnPickerOpen}
+          onClose={() => setColumnPickerOpen(false)}
+          title="Select Columns"
+          icon="view_column"
+          iconColor="text-primary"
+          maxWidth="max-w-md"
+          footer={
+            <>
+              <ModalCancelButton onClick={() => setColumnPickerOpen(false)} />
+              <ModalPrimaryButton onClick={handleSavePicker}>Apply</ModalPrimaryButton>
+            </>
+          }
+        >
+          <div className="flex-1 overflow-y-auto px-4 py-3 space-y-1">
+            {allTableCols.length === 0 ? (
+              <p className="text-sm text-gray-400 py-4 text-center">No columns found. Select a table first.</p>
+            ) : (
+              <>
+                {/* Select all / deselect all */}
+                <div className="flex items-center gap-3 pb-2 border-b border-gray-100 mb-2">
+                  <input
+                    type="checkbox"
+                    id="col-select-all"
+                    checked={pickerSelected.length === allTableCols.length}
+                    onChange={(e) => setPickerSelected(e.target.checked ? allTableCols.map((c) => c.name) : [])}
+                    className="w-4 h-4 accent-blue-600"
+                  />
+                  <label htmlFor="col-select-all" className="text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer">
+                    {pickerSelected.length === allTableCols.length ? "Deselect All" : "Select All"}
+                  </label>
+                  <span className="ml-auto text-xs text-gray-400">{pickerSelected.length}/{allTableCols.length} selected</span>
+                </div>
+                {allTableCols.map((col) => (
+                  <label key={col.name} className="flex items-center gap-3 px-2 py-1.5 hover:bg-gray-50 rounded cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={pickerSelected.includes(col.name)}
+                      onChange={(e) => setPickerSelected((prev) =>
+                        e.target.checked ? [...prev, col.name] : prev.filter((n) => n !== col.name)
+                      )}
+                      className="w-4 h-4 accent-blue-600 shrink-0"
+                    />
+                    <span className="text-sm text-gray-900 flex-1">{col.name}</span>
+                    <span className="text-xs text-gray-400 font-mono shrink-0">{col.type}</span>
+                  </label>
+                ))}
+              </>
+            )}
+          </div>
+        </WorkspaceModal>
+
+        {/* Time offset */}
+        <SidebarField label="Time offset" optional>
+          <SidebarTextInput
+            value={timeOffset}
+            onChange={(v) => onFieldChange("time_offset", v)}
+            icon="edit"
+          />
+        </SidebarField>
+      </div>
+      <SidebarSaveBtn onClick={onClose} />
+    </div>
+  );
+}
+
+// ── MultiTableInputConfig ─────────────────────────────────────────────────────
+
+function MultiTableInputConfig({ nodeId, label, currentConfig, onFieldChange, onClose }: {
+  nodeId: string; label: string; currentConfig: Record<string, unknown>;
+  onFieldChange: (f: string, v: unknown) => void; onClose: () => void;
+}) {
+  const schemaTree = useSchemaDiscoveryStore((s) => s.schemaTree);
+  const fetchSchemaTree = useSchemaDiscoveryStore((s) => s.fetchSchemaTree);
+  const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
+  const pipelines = usePipelineBuilderStore((s) => s.pipelines);
+
+  const discoveryCtx = useMemo(() => {
+    const p = pipelines.find((p) => p.id === currentPipelineId);
+    return p?.systemRuntimeId ? { runtimeId: p.systemRuntimeId } : {};
+  }, [pipelines, currentPipelineId]);
+
+  useEffect(() => {
+    if (schemaTree.length === 0) fetchSchemaTree(discoveryCtx);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const previewSql = !!(currentConfig.preview_sql ?? currentConfig.previewSql);
+  const database = (currentConfig.database as string) ?? "";
+  const schema = (currentConfig.schema as string) ?? "";
+  const patternType = (currentConfig.pattern_type as string) ?? "like";
+  const pattern = (currentConfig.pattern as string) ?? "";
+  const castTypes = !!(currentConfig.cast_types);
+  const addSourceTable = !!(currentConfig.add_source_table);
+  const columns = (currentConfig.columns as string) ?? "";
+
+  const dbNode = schemaTree.find((d) => d.name === database) ?? schemaTree[0];
+  const dbValue = database || dbNode?.name || "";
+  const schemaNode = dbNode?.schemas.find((s) => s.name === schema) ?? dbNode?.schemas[0];
+  const schemaValue = schema || schemaNode?.name || "";
+
+  return (
+    <div className="flex flex-col h-full border-l border-gray-200 bg-white">
+      <SidebarHeader label={label} subLabel="Bridge" onClose={onClose} />
+      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+        {/* Preview SQL toggle */}
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Preview SQL</span>
+          <button
+            type="button"
+            onClick={() => onFieldChange("preview_sql", !previewSql)}
+            className={`relative w-10 h-5 rounded-full transition-colors ${previewSql ? "bg-blue-600" : "bg-gray-300"}`}
+            aria-label="Toggle Preview SQL"
+          >
+            <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${previewSql ? "translate-x-5 left-0.5" : "left-0.5"}`} />
+          </button>
+        </div>
+
+        {/* Database */}
+        <SidebarField label="Database">
+          <SidebarSelect value={dbValue} onChange={(v) => { onFieldChange("database", v); onFieldChange("schema", ""); }}>
+            <option value="">[Environment Default]</option>
+            {schemaTree.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}
+          </SidebarSelect>
+          {dbValue && <SidebarSubValue>{dbValue}</SidebarSubValue>}
+        </SidebarField>
+
+        {/* Schema */}
+        <SidebarField label="Schema">
+          <SidebarSelect value={schemaValue} onChange={(v) => onFieldChange("schema", v)} disabled={!dbNode}>
+            <option value="">[Environment Default]</option>
+            {(dbNode?.schemas ?? []).map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
+          </SidebarSelect>
+          {schemaValue && <SidebarSubValue>{schemaValue}</SidebarSubValue>}
+        </SidebarField>
+
+        {/* Pattern Type */}
+        <SidebarField label="Pattern type">
+          <SidebarSelect value={patternType} onChange={(v) => onFieldChange("pattern_type", v)}>
+            <option value="like">Like</option>
+            <option value="regex">Regex</option>
+            <option value="prefix">Prefix</option>
+          </SidebarSelect>
+        </SidebarField>
+
+        {/* Pattern */}
+        <SidebarField label="Pattern">
+          <SidebarTextInput
+            value={pattern}
+            onChange={(v) => onFieldChange("pattern", v)}
+            placeholder="e.g. SALES_%"
+            icon="edit"
+          />
+        </SidebarField>
+
+        {/* Cast Types */}
+        <SidebarField label="Cast types">
+          <SidebarSelect value={castTypes ? "yes" : "no"} onChange={(v) => onFieldChange("cast_types", v === "yes")}>
+            <option value="no">No</option>
+            <option value="yes">Yes</option>
+          </SidebarSelect>
+        </SidebarField>
+
+        {/* Add Source Table */}
+        <SidebarField label="Add source table">
+          <SidebarSelect value={addSourceTable ? "yes" : "no"} onChange={(v) => onFieldChange("add_source_table", v === "yes")}>
+            <option value="no">No</option>
+            <option value="yes">Yes</option>
+          </SidebarSelect>
+        </SidebarField>
+
+        {/* Columns */}
+        <SidebarField label="Columns">
+          <SidebarTextInput
+            value={columns}
+            onChange={(v) => onFieldChange("columns", v)}
+            placeholder="Leave empty for SELECT *"
+            icon="settings"
+          />
+        </SidebarField>
+      </div>
+      <SidebarSaveBtn onClick={onClose} />
+    </div>
+  );
+}
+
+// ── BridgeNodeConfigSummary ──────────────────────────────────────────────────
+
+// Shared accordion shell for Connect / Configure steps
+function StepAccordion({
+  step,
+  title,
+  completed,
+  open,
+  onToggle,
+  children,
+}: {
+  step: number;
+  title: string;
+  completed: boolean;
+  open: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="border-b border-gray-200 bg-white">
+      <button
+        type="button"
+        onClick={onToggle}
+        className="w-full flex items-center justify-between px-4 py-3 hover:bg-gray-50 transition-colors"
+      >
+        <div className="flex items-center gap-3">
+          <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${completed ? "bg-green-500 text-white" : "bg-gray-200 text-gray-600"}`}>
+            {completed ? <Icon name="check" size={14} /> : step}
+          </div>
+          <span className="text-sm font-semibold text-gray-900">{title}</span>
+        </div>
+        <Icon name={open ? "expand_less" : "expand_more"} size={18} className="text-gray-400 shrink-0" />
+      </button>
+      {open && <div className="px-4 pb-4 pt-2 space-y-4">{children}</div>}
+    </div>
+  );
+}
+
+function ConfigField({
+  label,
+  required,
+  children,
+}: {
+  label: string;
+  required?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <label className="block text-sm font-medium text-gray-700">
+        {label}
+        {required && <span className="ml-0.5 text-red-500">*</span>}
+      </label>
+      {children}
+    </div>
+  );
+}
+
+function BridgeNodeConfigSummary({
+  nodeLabel,
+  nodeType,
+  connectorName,
+  selectedTablesCount,
+  currentConfig,
+  onFieldChange,
+  onClose,
+}: {
+  nodeLabel: string;
+  nodeType: string;
+  connectorName: string;
+  selectedTablesCount: number;
+  currentConfig: Record<string, unknown>;
+  onFieldChange: (field: string, value: unknown) => void;
+  onClose: () => void;
+}) {
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [configOpen, setConfigOpen] = useState(true);
+
+  // Introspection store for live schema + table data
+  const {
+    schemas,
+    schemasLoading,
+    fetchSchemas,
+    tables,
+    tablesLoading,
+    fetchTables,
+    tableMetadata,
+    fetchTableMetadata,
+  } = useConnectionIntrospectionStore();
+
+  const setFilterBuilderOpen = useWorkspaceStore((s) => s.setFilterBuilderOpen);
+
+  // Derive connector type and auth config from the saved wizard config
+  const connectorType = (currentConfig.type as string) || (currentConfig.connector as string) || "";
+  const authConfig = (currentConfig.authConfig as Record<string, unknown>) || {};
+
+  const loadType = (currentConfig.loadType as string) ?? "full_load";
+  const mode = (currentConfig.mode as string) ?? "basic";
+  const selectedSchema = (currentConfig.bridgeSchema as string) ?? "";
+  const dataSource = (currentConfig.dataSource as string) ?? "";
+  const dataSelection = (currentConfig.dataSelection as string) ?? "";
+  const dataSourceFilter = (currentConfig.dataSourceFilter as string) ?? "";
+  const combineFilters = (currentConfig.combineFilters as string) ?? "and";
+  const rowLimit = (currentConfig.rowLimit as string) ?? "";
+  const sqlQuery = (currentConfig.sqlQuery as string) ?? "";
+
+  const isBasic = mode === "basic";
+  const configComplete = isBasic ? !!dataSource : !!sqlQuery;
+
+  // Fetch schemas when Configure step opens
+  const fetchedSchemas = useRef(false);
+  useEffect(() => {
+    if (configOpen && isBasic && !fetchedSchemas.current && connectorType && Object.keys(authConfig).length > 0) {
+      fetchedSchemas.current = true;
+      fetchSchemas(connectorType, authConfig);
+    }
+  }, [configOpen, isBasic, connectorType, authConfig, fetchSchemas]);
+
+  // Fetch tables when schema is chosen
+  const prevSchema = useRef("");
+  useEffect(() => {
+    if (isBasic && selectedSchema && selectedSchema !== prevSchema.current && connectorType && Object.keys(authConfig).length > 0) {
+      prevSchema.current = selectedSchema;
+      fetchTables(connectorType, authConfig, selectedSchema);
+    }
+  }, [isBasic, selectedSchema, connectorType, authConfig, fetchTables]);
+
+  // Fetch column metadata when table is chosen — populate dataSelection
+  const prevTable = useRef("");
+  useEffect(() => {
+    if (isBasic && selectedSchema && dataSource && dataSource !== prevTable.current && connectorType && Object.keys(authConfig).length > 0) {
+      prevTable.current = dataSource;
+      fetchTableMetadata(connectorType, authConfig, selectedSchema, dataSource);
+    }
+  }, [isBasic, selectedSchema, dataSource, connectorType, authConfig, fetchTableMetadata]);
+
+  // Auto-populate Data Selection with column names when metadata loads
+  useEffect(() => {
+    if (tableMetadata && tableMetadata.table_name === dataSource && !dataSelection) {
+      const cols = tableMetadata.columns.map((c) => c.column_name).join(", ");
+      if (cols) onFieldChange("dataSelection", cols);
+    }
+  }, [tableMetadata, dataSource, dataSelection, onFieldChange]);
+
+  const SelectWrapper = ({ children }: { children: React.ReactNode }) => (
+    <div className="relative">{children}<Icon name="expand_more" size={16} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-gray-400" /></div>
+  );
+
+  return (
+    <div className="flex h-full flex-col border-l border-gray-200 bg-white">
+      {/* Header */}
+      <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
+        <div>
+          <h3 className="text-sm font-semibold text-gray-900">{nodeLabel}</h3>
+          <p className="text-xs text-gray-500">{nodeType}</p>
+        </div>
+        <button type="button" onClick={onClose} className="p-1 text-gray-400 hover:text-gray-600 transition-colors" aria-label="Close">
+          <Icon name="close" size={18} />
+        </button>
+      </div>
+
+      {/* Steps */}
+      <div className="flex-1 overflow-y-auto">
+        {/* Step 1 — Connect */}
+        <StepAccordion step={1} title="Connect" completed open={connectOpen} onToggle={() => setConnectOpen((v) => !v)}>
+          <div className="space-y-2 text-sm">
+            <div className="flex justify-between"><span className="text-gray-500">Connector</span><span className="font-medium text-gray-900">{connectorName}</span></div>
+            <div className="flex justify-between"><span className="text-gray-500">Tables</span><span className="font-medium text-gray-900">{selectedTablesCount}</span></div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onFieldChange("wizardCompleted", false)}
+            className="w-full rounded border border-blue-300 bg-blue-50 px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100"
+          >
+            Edit Connection
+          </button>
+        </StepAccordion>
+
+        {/* Step 2 — Configure (fields are in the wizard step 3) */}
+        {/* Configuration is done during the wizard flow — no separate accordion needed */}
+      </div>
+
+      {/* Save */}
+      <div className="border-t border-gray-200 px-4 py-3">
+        <button
+          type="button"
+          onClick={onClose}
+          className="w-full rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none"
         >
           Save
         </button>

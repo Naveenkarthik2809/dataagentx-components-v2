@@ -109,5 +109,17 @@
   "action_update_scalar": "def execute(context: dict) -> dict:\n    \"\"\"Update Scalar: {{label}}\"\"\"\n    context[\"{{scalar_name}}\"] = {{scalar_value_py}}\n    return context",
   "action_powerbi": "import pandas as pd\n\ndef execute(df: pd.DataFrame) -> None:\n    \"\"\"Power BI Write: {{label}}\"\"\"\n    # Push data to Power BI dataset\n    pass",
   "action_tableau": "import pandas as pd\n\ndef execute(df: pd.DataFrame) -> None:\n    \"\"\"Tableau Write: {{label}}\"\"\"\n    # Publish to Tableau Server\n    pass",
-  "action_visualize": "import pandas as pd\nimport matplotlib.pyplot as plt\n\ndef execute(df: pd.DataFrame) -> None:\n    \"\"\"Visualize: {{label}}\"\"\"\n    df.plot()\n    plt.title(\"{{label}}\")\n    plt.tight_layout()"
+  "action_visualize": "import pandas as pd\nimport matplotlib.pyplot as plt\n\ndef execute(df: pd.DataFrame) -> None:\n    \"\"\"Visualize: {{label}}\"\"\"\n    df.plot()\n    plt.title(\"{{label}}\")\n    plt.tight_layout()",
+
+  "table_input": "import pandas as pd\n\ndef read_table(connection) -> pd.DataFrame:\n    \"\"\"Table Input: {{label}}\"\"\"\n    return pd.read_sql('SELECT {{all_columns_sql}} FROM {{schema_py}}.{{table_name_py}}', connection)",
+
+  "table_output": "import pandas as pd\n\ndef write_table(df: pd.DataFrame, connection) -> None:\n    \"\"\"Table Output: {{label}} — write_mode={{write_mode}}\"\"\"\n    df.to_sql('{{table_name_py}}', connection, schema='{{schema_py}}', if_exists='append', index=False)",
+
+  "rewrite_table": "import pandas as pd\n\ndef rewrite_table(df: pd.DataFrame, connection) -> None:\n    \"\"\"Rewrite Table: {{label}}\"\"\"\n    df.to_sql('{{table_name_py}}', connection, schema='{{schema_py}}', if_exists='replace', index=False)",
+
+  "table_update": "import pandas as pd\n\ndef update_table(source_df: pd.DataFrame, connection) -> None:\n    \"\"\"Table Update: {{label}}\"\"\"\n    # MERGE: update existing rows where join key matches\n    # Override join logic as needed\n    source_df.to_sql('{{table_name_py}}_stage', connection, schema='{{schema_py}}', if_exists='replace', index=False)",
+
+  "exposure": "import pandas as pd\n\ndef exposure(connection) -> pd.DataFrame:\n    \"\"\"Exposure: {{label}}\"\"\"\n    return pd.read_sql('SELECT * FROM {{schema_py}}.{{table_name_py}}', connection)",
+
+  "model": "import pandas as pd\n\ndef model(connection) -> pd.DataFrame:\n    \"\"\"Model: {{label}}\"\"\"\n    return pd.read_sql('SELECT * FROM {{schema_py}}.{{table_name_py}}', connection)"
 }
