@@ -428,6 +428,7 @@ export interface ExecutionMetrics {
   rowsTransformed: number;
   rowsLoaded: number;
   stepDurations: Array<{ step: string; durationMs: number }>;
+  variableResults?: Record<string, unknown>;
 }
 
 // ── Pipeline (Full Interface) ────────────────────────────────────────────────

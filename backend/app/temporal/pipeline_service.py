@@ -304,32 +304,383 @@ class TemporalPipelineService:
                 edges.append((source, target))
         sorted_node_ids = code_merger._topological_sort(node_ids, edges)
 
+        # Bridge node types — they are data-flow descriptors, not standalone SQL.
+        # Their SQL is only meaningful when chained into a final CTE-based write.
+        BRIDGE_INPUT_TYPES = ("table-input", "multi-table-input")
+        BRIDGE_OUTPUT_TYPES = ("table-output", "rewrite-table", "table-update")
+        BRIDGE_TYPES = BRIDGE_INPUT_TYPES + BRIDGE_OUTPUT_TYPES
+
+        # Track bridge nodes found at the top level of this pipeline
+        direct_bridge_input: dict = {}   # {node_id: node_def}
+        direct_bridge_output: dict = {}  # {node_id: (node_def, component)}
+        # Track run-transformation nodes inlined into the bridge CTE so the
+        # run-transformation handler below doesn't execute them a second time
+        bridge_inlined_run_transforms: set = set()
+
+        def _quote(name: str) -> str:
+            """Quote an identifier to preserve case and handle reserved words.
+            Snowflake (and most SQL databases) uppercase unquoted identifiers,
+            so we always quote to preserve the configured casing exactly.
+            """
+            if not name:
+                return name
+            # Already quoted
+            if name.startswith('"') and name.endswith('"'):
+                return name
+            return f'"{name}"'
+
         for node_id in sorted_node_ids:
-            component = component_map.get(node_id)
-            if not component:
-                continue
-            # Skip source nodes (handled above)
+            # Resolve node metadata first — bridge nodes don't need a component record
             node_def = next((n for n in nodes if n["id"] == node_id), {})
             node_type = node_def.get("type", "")
             base_type = node_def.get("base_type", "")
-            if node_type in ("source", "source-table") or base_type.startswith("source-table"):
-                continue
-            # Skip mapping nodes — they need special handling after source
-            # extraction completes (they need the stage_name from the source result)
             node_data = node_def.get("data", {})
             node_type_from_data = node_data.get("node_type", "") or node_type
+
+            # Bridge input nodes: register from draft config; component is optional
+            if node_type in BRIDGE_INPUT_TYPES:
+                direct_bridge_input[node_id] = node_def
+                continue
+
+            # Bridge output nodes: register from draft config; component is optional
+            if node_type in BRIDGE_OUTPUT_TYPES:
+                component = component_map.get(node_id)
+                direct_bridge_output[node_id] = (node_def, component)
+                continue
+
+            # All remaining nodes require a component record
+            component = component_map.get(node_id)
+            if not component:
+                continue
+
+            # Skip source nodes (handled above)
+            if node_type in ("source", "source-table") or base_type.startswith("source-table"):
+                continue
+            # Skip mapping nodes — they need the stage_name from the source result
             if node_type_from_data in ("mapping",):
                 continue
             # Also skip nodes that have mappingConfig in their component config
-            # (these are mapping nodes regardless of their draft node type)
-            if component and component.config and component.config.get("mappingConfig"):
+            if component.config and component.config.get("mappingConfig"):
                 continue
+
+            # Detect transform-pipeline / run-transformation nodes — their stub
+            # code ("SELECT 1") must NOT be used directly in the bridge CTE;
+            # instead inline the sub-pipeline's actual SQL.
+            is_run_transform = node_type_from_data in ("run-transformation", "transform-pipeline")
+            _nd_cfg = {**node_def.get("config", {}), **node_data.get("config", {})}
+            if not is_run_transform:
+                _comp_cfg = component.config if component else {}
+                is_run_transform = bool(
+                    _nd_cfg.get("transformationPipelineId")
+                    or (_comp_cfg or {}).get("transformationPipelineId")
+                )
+
+            if is_run_transform:
+                cfg = {**(component.config or {}), **_nd_cfg}
+                transform_pipeline_id = (
+                    cfg.get("transformationPipelineId")
+                    or cfg.get("pipelineId")
+                    or ""
+                )
+                if transform_pipeline_id:
+                    try:
+                        t_pipeline = (
+                            db.query(Pipeline)
+                            .filter(
+                                Pipeline.id == UUID(transform_pipeline_id),
+                                Pipeline.workspace_id == workspace_id,
+                                Pipeline.deleted_at.is_(None),
+                            )
+                            .first()
+                        )
+                        if not t_pipeline:
+                            logger.warning("transform-pipeline %s: sub-pipeline %s not found",
+                                           node_id, transform_pipeline_id)
+                        else:
+                            t_comps = (
+                                db.query(PipelineComponent)
+                                .filter(
+                                    PipelineComponent.pipeline_id == t_pipeline.id,
+                                    PipelineComponent.workspace_id == workspace_id,
+                                    PipelineComponent.deleted_at.is_(None),
+                                )
+                                .all()
+                            )
+                            t_draft = t_pipeline.drafts[-1] if t_pipeline.drafts else {}
+                            t_nodes = t_draft.get("nodes", [])
+                            t_conns = t_draft.get("connections", [])
+                            t_ids = [n["id"] for n in t_nodes if n.get("type") != "start"]
+                            t_edges = [
+                                (c.get("source") or c.get("source_node"),
+                                 c.get("target") or c.get("target_node"))
+                                for c in t_conns
+                                if (c.get("source") or c.get("source_node"))
+                                and (c.get("target") or c.get("target_node"))
+                            ]
+                            t_sorted = code_merger._topological_sort(t_ids, t_edges)
+                            # Build lookup by node_id; fall back to draft node config.code
+                            t_comp_map = {c.node_id: c for c in t_comps}
+                            logger.info(
+                                "transform-pipeline %s: sub-pipeline %s has %d nodes, %d components",
+                                node_id, transform_pipeline_id, len(t_nodes), len(t_comps),
+                            )
+                            _BRIDGE_SKIP = (
+                                "table-input", "multi-table-input",
+                                "table-output", "rewrite-table", "table-update",
+                                "start", "mapping",
+                            )
+                            for t_nid in t_sorted:
+                                t_node = next((n for n in t_nodes if n["id"] == t_nid), {})
+                                t_type = t_node.get("type", "")
+                                if t_type in _BRIDGE_SKIP:
+                                    continue
+                                t_comp = t_comp_map.get(t_nid)
+                                # Primary: use saved component code
+                                t_code = t_comp.code if (t_comp and t_comp.code) else None
+                                # Fallback: read code from the node's draft config
+                                if not t_code:
+                                    t_node_cfg = t_node.get("config", {})
+                                    t_code = t_node_cfg.get("code") or t_node_cfg.get("sql") or None
+                                if not t_code:
+                                    logger.info(
+                                        "transform-pipeline: sub-node %s (type=%s) has no code, skipping",
+                                        t_nid, t_type,
+                                    )
+                                    continue
+                                if "{{" in t_code:
+                                    logger.info(
+                                        "transform-pipeline: sub-node %s has unresolved placeholders, skipping",
+                                        t_nid,
+                                    )
+                                    continue
+                                sql_node_configs.append({
+                                    "node_id": f"{node_id}::{t_nid}",
+                                    "node_name": self._resolve_node_name(node_def, node_type_from_data, component),
+                                    "code": t_code,
+                                    "post_processing": {},
+                                })
+                                logger.info("transform-pipeline: inlined sub-node %s code (len=%d)", t_nid, len(t_code))
+                    except Exception as e:
+                        logger.warning("Failed to inline run-transformation %s: %s", transform_pipeline_id, e)
+                bridge_inlined_run_transforms.add(node_id)
+                continue  # never use the stub code
+
             if component.code:
+                # Merge node postProcessing from both component config and draft node config
+                node_cfg = node_def.get("config", {})
+                comp_cfg = component.config or {}
+                post_proc = node_cfg.get("postProcessing") or comp_cfg.get("postProcessing") or {}
                 sql_node_configs.append({
                     "node_id": node_id,
                     "node_name": self._resolve_node_name(node_def, node_type, component),
                     "code": component.code,
+                    "post_processing": post_proc,
                 })
+
+        # ── Direct-pipeline bridge chain ──────────────────────────────────
+        # Determine runtime type for generating runtime-appropriate write SQL
+        bridge_runtime_type = (runtime.runtime_type if runtime else "snowflake").lower()
+
+        def _bridge_write_sql(
+            runtime_type: str,
+            output_type: str,
+            write_mode: str,
+            target: str,
+            select_sql: str,
+            order_by: str = "",
+        ) -> list[dict]:
+            """
+            Generate write statement(s) for the bridge output node.
+            Returns a list of {node_id, code} dicts (some modes need multiple statements).
+
+            Supported runtime_types: snowflake, bigquery, databricks,
+            postgresql, redshift, mysql, and any unknown (falls back to ANSI SQL).
+            """
+            order_clause = f" ORDER BY {order_by}" if order_by else ""
+
+            # ── rewrite-table: recreate the whole table ──────────────────────
+            if output_type == "rewrite-table":
+                if runtime_type in ("snowflake", "bigquery", "databricks"):
+                    sql = f"CREATE OR REPLACE TABLE {target} AS\n{select_sql}{order_clause};"
+                elif runtime_type in ("postgresql", "redshift"):
+                    sql = (
+                        f"DROP TABLE IF EXISTS {target};\n"
+                        f"CREATE TABLE {target} AS\n{select_sql}{order_clause};"
+                    )
+                else:
+                    # Generic ANSI: attempt CREATE OR REPLACE (widely supported)
+                    sql = f"CREATE OR REPLACE TABLE {target} AS\n{select_sql}{order_clause};"
+                return [{"id": "bridge::rewrite", "code": sql}]
+
+            # ── table-output / table-update: append or truncate+reload ───────
+            stmts = []
+            # Ensure target table exists (CTAS with no rows)
+            if runtime_type in ("snowflake", "bigquery", "databricks"):
+                stmts.append({
+                    "id": "bridge::create",
+                    "code": f"CREATE TABLE IF NOT EXISTS {target} AS\n{select_sql} WHERE 1=0;",
+                })
+            elif runtime_type in ("postgresql", "redshift"):
+                stmts.append({
+                    "id": "bridge::create",
+                    "code": f"CREATE TABLE IF NOT EXISTS {target} AS\n{select_sql} WHERE 1=0;",
+                })
+            else:
+                stmts.append({
+                    "id": "bridge::create",
+                    "code": f"CREATE TABLE IF NOT EXISTS {target} AS\n{select_sql} WHERE 1=0;",
+                })
+            if write_mode == "truncate":
+                stmts.append({"id": "bridge::truncate", "code": f"TRUNCATE TABLE {target};"})
+            stmts.append({
+                "id": "bridge::insert",
+                "code": f"INSERT INTO {target}\n{select_sql}{order_clause};",
+            })
+            return stmts
+
+        # When bridge input/output nodes appear directly in the top-level
+        # pipeline (not nested inside a run-transformation), we build a single
+        # CTE-chained SQL that reads from the source, applies all transforms,
+        # and writes to the target — replacing the individual SQL stubs.
+        if direct_bridge_input and direct_bridge_output:
+            # 1. Resolve source table ref from the first bridge input node
+            source_table_ref = ""
+            for bi_id, bi_node in direct_bridge_input.items():
+                bi_cfg = bi_node.get("config", {})
+                bi_comp = component_map.get(bi_id)
+                if bi_comp and bi_comp.config:
+                    bi_cfg = {**bi_comp.config, **bi_cfg}
+                bi_db     = _quote(bi_cfg.get("database", ""))
+                bi_schema = _quote(bi_cfg.get("schema", ""))
+                bi_table  = _quote(bi_cfg.get("table", ""))
+                if bi_db and bi_schema and bi_table:
+                    source_table_ref = f"{bi_db}.{bi_schema}.{bi_table}"
+                elif bi_schema and bi_table:
+                    source_table_ref = f"{bi_schema}.{bi_table}"
+                elif bi_table:
+                    source_table_ref = bi_table
+                break
+
+            # 2. Resolve target table ref and write config from the first bridge output node
+            target_table_ref = ""
+            output_node_type = ""
+            output_write_mode = "append"
+            output_order_by = ""
+            output_col_mapping: list[dict] = []
+            output_node_name = ""
+            for bo_id, (bo_node, bo_comp) in direct_bridge_output.items():
+                output_node_type = bo_node.get("type", "")
+                bo_cfg = bo_node.get("config", {})
+                if bo_comp and bo_comp.config:
+                    bo_cfg = {**bo_comp.config, **bo_cfg}
+                bo_db     = _quote(bo_cfg.get("database", ""))
+                bo_schema = _quote(bo_cfg.get("schema", ""))
+                bo_table  = _quote(bo_cfg.get("table", ""))
+                output_write_mode = bo_cfg.get("write_mode") or bo_cfg.get("writeMode") or "append"
+                output_order_by   = bo_cfg.get("order_by") or bo_cfg.get("orderBy") or ""
+                raw_pairs = bo_cfg.get("column_mapping_pairs") or bo_cfg.get("columnMappingPairs") or []
+                output_col_mapping = raw_pairs if isinstance(raw_pairs, list) else []
+                output_node_name = self._resolve_node_name(bo_node, output_node_type, bo_comp)
+                if bo_db and bo_schema and bo_table:
+                    target_table_ref = f"{bo_db}.{bo_schema}.{bo_table}"
+                elif bo_schema and bo_table:
+                    target_table_ref = f"{bo_schema}.{bo_table}"
+                elif bo_table:
+                    target_table_ref = bo_table
+                break
+
+            bi_node_cfg = next(iter(direct_bridge_input.values()), {}).get("config", {})
+            logger.info(
+                "[bridge] source=%r  target=%r  transforms=%d  "
+                "table-input db=%r schema=%r table=%r",
+                source_table_ref, target_table_ref, len(sql_node_configs),
+                bi_node_cfg.get("database"), bi_node_cfg.get("schema"), bi_node_cfg.get("table"),
+            )
+            if sql_node_configs:
+                logger.info("[bridge] transform SQL[0] (before replace):\n%s", sql_node_configs[0]["code"][:400])
+
+            if source_table_ref and target_table_ref:
+                # 3. Replace 'source_data' placeholders in each transform SQL with
+                #    the actual source table reference
+                for cfg_entry in sql_node_configs:
+                    if "source_data" in cfg_entry["code"] and source_table_ref:
+                        cfg_entry["code"] = cfg_entry["code"].replace("source_data", source_table_ref)
+
+                # 4. Build SELECT clause (column mapping if configured, else *)
+                if output_col_mapping:
+                    select_cols = ", ".join(
+                        f'{p["source"]} AS {p["target"]}'
+                        for p in output_col_mapping
+                        if p.get("source") and p.get("target")
+                    ) or "*"
+                else:
+                    select_cols = "*"
+                # 5. Wrap transform SQL nodes into a CTE chain
+                raw_transform_nodes = list(sql_node_configs)
+                sql_node_configs.clear()
+
+                if raw_transform_nodes:
+                    cte_parts = []
+                    for i, t in enumerate(raw_transform_nodes):
+                        sql = t["code"].rstrip(";").strip()
+                        cte_name = f"__step_{i}"
+                        if i > 0:
+                            sql = sql.replace(source_table_ref, f"__step_{i - 1}")
+                        cte_parts.append(f"{cte_name} AS (\n  {sql}\n)")
+                    last_step = f"__step_{len(cte_parts) - 1}"
+                    cte_block = "WITH " + ",\n".join(cte_parts)
+                    final_sel = f"SELECT {select_cols} FROM {last_step}"
+                else:
+                    cte_block = ""
+                    final_sel = f"SELECT {select_cols} FROM {source_table_ref}"
+
+                def _write_sql(where: str = "") -> str:
+                    base = f"{cte_block}\n{final_sel}" if cte_block else final_sel
+                    return f"{base}{' ' + where if where else ''}"
+
+                # Collect postProcessing config from the bridge output node
+                bo_post_proc: dict = {}
+                for bo_id_pp, (bo_node_pp, bo_comp_pp) in direct_bridge_output.items():
+                    bo_nd_cfg = bo_node_pp.get("config", {})
+                    bo_cp_cfg = (bo_comp_pp.config or {}) if bo_comp_pp else {}
+                    bo_post_proc = bo_nd_cfg.get("postProcessing") or bo_cp_cfg.get("postProcessing") or {}
+                    break
+
+                # 6. Collect names of inlined transform nodes for display in live logs
+                transform_names = [t["node_name"] for t in raw_transform_nodes if t.get("node_name")]
+                source_node_name = next(
+                    (self._resolve_node_name(n, n.get("type", ""), component_map.get(n["id"]))
+                     for n in direct_bridge_input.values()),
+                    "Table Input",
+                )
+
+                # 7. Generate runtime-appropriate write statement(s)
+                write_stmts = _bridge_write_sql(
+                    runtime_type=bridge_runtime_type,
+                    output_type=output_node_type,
+                    write_mode=output_write_mode,
+                    target=target_table_ref,
+                    select_sql=_write_sql(),
+                    order_by=output_order_by,
+                )
+                for i, ws in enumerate(write_stmts):
+                    sql_node_configs.append({
+                        "node_id": ws["id"],
+                        "node_name": output_node_name,
+                        "code": ws["code"],
+                        "target_table": target_table_ref,
+                        # Only last statement gets post_processing (variable capture)
+                        "post_processing": bo_post_proc if i == len(write_stmts) - 1 else {},
+                        # Metadata for live-log display — not used in execution
+                        "bridge_steps": [
+                            {"role": "source", "name": source_node_name, "ref": source_table_ref},
+                            *[{"role": "transform", "name": n} for n in transform_names],
+                            {"role": "sink", "name": output_node_name, "ref": target_table_ref},
+                        ] if i == 0 else [],
+                    })
+
+                final_sql = sql_node_configs[0]["code"] if sql_node_configs else ""
+                logger.info("[bridge] Final SQL:\n%s", final_sql[:800])
 
         # Collect mapping node configs (need stage_name from source extraction)
         mapping_node_configs = []
@@ -442,21 +793,30 @@ class TemporalPipelineService:
             node_data = node_def.get("data", {})
             node_type_from_data = node_data.get("node_type", "") or node_def.get("type", "")
 
-            # Detect run-transformation nodes
+            # Detect transform-pipeline / run-transformation nodes
             component = component_map.get(node_id)
-            is_run_transform = node_type_from_data == "run-transformation"
-            if not is_run_transform and component and component.config:
-                is_run_transform = bool(component.config.get("transformationPipelineId"))
+            is_run_transform = node_type_from_data in ("run-transformation", "transform-pipeline")
+            _nd_cfg2 = {**node_def.get("config", {}), **node_data.get("config", {})}
+            if not is_run_transform:
+                _comp_cfg2 = component.config if component else {}
+                is_run_transform = bool(
+                    _nd_cfg2.get("transformationPipelineId")
+                    or (_comp_cfg2 or {}).get("transformationPipelineId")
+                )
 
             if is_run_transform:
-                # Get the referenced transformation pipeline ID
-                cfg = {}
-                if component and component.config:
-                    cfg = component.config
-                node_cfg = node_def.get("config", {}) or node_data.get("config", {})
-                cfg = {**cfg, **node_cfg}
+                # Skip nodes already inlined into the direct bridge chain CTE
+                if node_id in bridge_inlined_run_transforms:
+                    continue
 
-                transform_pipeline_id = cfg.get("transformationPipelineId", "")
+                # Get the referenced transformation pipeline ID
+                cfg = {**(component.config if component else {}), **_nd_cfg2}
+
+                transform_pipeline_id = (
+                    cfg.get("transformationPipelineId")
+                    or cfg.get("pipelineId")
+                    or ""
+                )
                 if not transform_pipeline_id:
                     continue
 

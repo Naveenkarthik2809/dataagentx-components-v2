@@ -146,6 +146,19 @@ class PipelineExtractionWorkflow:
 
                 node_id = sql_cfg["node_id"]
                 label = self._node_label(sql_cfg)
+
+                # Log individual bridge steps (source \u2192 transforms \u2192 sink) before execution
+                for step in sql_cfg.get("bridge_steps", []):
+                    role = step.get("role", "")
+                    name = step.get("name", "")
+                    ref  = step.get("ref", "")
+                    if role == "source":
+                        self._log("bridge_read",  f"{name} \u2014 Reading from {ref}", node_name=name)
+                    elif role == "transform":
+                        self._log("bridge_transform", f"{name} \u2014 Applying transform", node_name=name)
+                    elif role == "sink":
+                        self._log("bridge_write", f"{name} \u2014 Writing to {ref}", node_name=name)
+
                 self._log(
                     "sql_start",
                     f"{label} \u2014 Executing SQL...",
@@ -161,11 +174,29 @@ class PipelineExtractionWorkflow:
                             "code": sql_cfg["code"],
                             "runtime_type": runtime_type,
                             "runtime_config": runtime_config,
+                            "target_table": sql_cfg.get("target_table", ""),
+                            "post_processing": sql_cfg.get("post_processing", {}),
                         },
                         start_to_close_timeout=timedelta(minutes=30),
                         retry_policy=RetryPolicy(maximum_attempts=2),
                     )
                     node_results[node_id] = result
+
+                    # Log post-processing variable results if any were resolved
+                    var_results = result.get("variable_results", {})
+                    if var_results:
+                        var_summary = ", ".join(
+                            f"{k}=[{len(v)} rows]" if isinstance(v, list)
+                            else f"{k}={v.get('value', '?') if isinstance(v, dict) else v}"
+                            for k, v in var_results.items()
+                        )
+                        self._log(
+                            "post_processing",
+                            f"{label} \u2014 Variables updated: {var_summary}",
+                            node_name=sql_cfg.get("node_name"),
+                            node_id=node_id,
+                        )
+
                     self._log(
                         "sql_complete",
                         f"{label} \u2014 Completed successfully",

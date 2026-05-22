@@ -474,11 +474,14 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
           durationMs: (n.duration_ms as number) ?? 0,
         }));
 
+        const variableResults = raw.variable_results as Record<string, unknown> | undefined;
+
         const metrics: ExecutionMetrics = {
           rowsExtracted: totalRows,
           rowsTransformed: totalRows,
           rowsLoaded: totalRows,
           stepDurations,
+          ...(variableResults ? { variableResults } : {}),
         };
 
         set({ executionMetrics: metrics });

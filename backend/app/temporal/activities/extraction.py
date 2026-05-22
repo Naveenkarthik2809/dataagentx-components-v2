@@ -533,10 +533,13 @@ async def execute_sql_node(params: dict[str, Any]) -> dict[str, Any]:
     """
     from app.services.runtimes.factory import get_runtime_provider
 
-    node_id = params["node_id"]
-    code = params["code"]
+    node_id      = params["node_id"]
+    code         = params["code"]
+    target_table = params.get("target_table", "")
+    post_proc    = params.get("post_processing", {}) or {}
 
     activity.logger.info("Executing SQL node %s", node_id)
+    activity.logger.info("SQL code for %s (len=%d):\n%s", node_id, len(code), code)
     activity.heartbeat(f"SQL node {node_id}: executing")
 
     provider = get_runtime_provider(params["runtime_type"], params["runtime_config"])
@@ -546,7 +549,85 @@ async def execute_sql_node(params: dict[str, Any]) -> dict[str, Any]:
         result = provider.execute_query(code)
         query_ids = result if isinstance(result, dict) else {}
         activity.logger.info("SQL node %s complete: %s", node_id, query_ids)
-        return {"status": "success", "node_id": node_id, "query_ids": query_ids}
+
+        # ── Post-processing: update scalar and grid variables ──────────────
+        variable_results: dict = {}
+        scalar_vars = post_proc.get("scalarVariables", []) or []
+        grid_vars   = post_proc.get("gridVariables", []) or []
+
+        for sv in scalar_vars:
+            var_name   = (sv.get("variable") or "").strip()
+            expression = (sv.get("expression") or "").strip()
+            if not var_name or not expression:
+                continue
+            try:
+                # Allow full SELECT or wrap a bare expression
+                sql_upper = expression.upper().lstrip()
+                if sql_upper.startswith("SELECT"):
+                    scalar_sql = expression
+                elif target_table:
+                    scalar_sql = f"SELECT ({expression}) AS _val FROM {target_table} LIMIT 1"
+                else:
+                    scalar_sql = f"SELECT ({expression}) AS _val"
+
+                rows = provider._session.sql(scalar_sql).collect()
+                value = str(rows[0][0]) if rows else None
+                qid = provider._get_last_query_id()
+                variable_results[var_name] = {"type": "scalar", "value": value, "query_id": qid}
+                activity.logger.info("Scalar var %r = %r", var_name, value)
+            except Exception as ve:
+                activity.logger.warning("Scalar variable %r failed: %s", var_name, ve)
+                variable_results[var_name] = {"type": "scalar", "error": str(ve)}
+
+        for gv in grid_vars:
+            var_name  = (gv.get("variable") or "").strip()
+            col_defs  = gv.get("columns") or []   # new format: [{id, name}, ...]
+            data_rows = gv.get("dataRows") or []  # new format: [{id, cells: {colId: val}}, ...]
+            if not var_name:
+                continue
+
+            # New table-editor format: convert columns + dataRows to [{colName: val, ...}, ...]
+            if isinstance(col_defs, list) and col_defs:
+                row_data = []
+                for dr in data_rows:
+                    cells = dr.get("cells") or {}
+                    row_dict = {c["name"]: cells.get(c["id"], "") for c in col_defs if c.get("name")}
+                    row_data.append(row_dict)
+                variable_results[var_name] = row_data
+                activity.logger.info("Grid var %r: %d rows from table editor", var_name, len(row_data))
+                continue
+
+            # Legacy fallback: query from target table using comma-sep columns string
+            columns  = (gv.get("columns") or "*") if isinstance(gv.get("columns"), str) else "*"
+            rows_val = (gv.get("rows") or "").strip() if isinstance(gv.get("rows"), str) else ""
+            if not target_table:
+                activity.logger.warning("Grid variable %r skipped: no target_table", var_name)
+                continue
+            try:
+                limit_clause = f" LIMIT {int(rows_val)}" if rows_val and rows_val.isdigit() else ""
+                grid_sql = f"SELECT {columns} FROM {target_table}{limit_clause}"
+                sf_rows = provider._session.sql(grid_sql).collect()
+                row_data = []
+                for row in sf_rows:
+                    try:
+                        row_data.append(row.as_dict())
+                    except Exception:
+                        try:
+                            row_data.append(dict(zip(row.__fields__, row)))
+                        except Exception:
+                            row_data.append({str(i): v for i, v in enumerate(row)})
+                variable_results[var_name] = row_data
+                activity.logger.info("Grid var %r: %d rows captured from %s", var_name, len(row_data), target_table)
+            except Exception as ve:
+                activity.logger.warning("Grid variable %r failed: %s", var_name, ve)
+                variable_results[var_name] = {"error": str(ve)}
+
+        return {
+            "status": "success",
+            "node_id": node_id,
+            "query_ids": query_ids,
+            "variable_results": variable_results,
+        }
     except Exception as e:
         activity.logger.error("SQL node %s failed: %s", node_id, e)
         raise
@@ -603,10 +684,23 @@ async def update_transfer_run(params: dict[str, Any]) -> dict[str, Any]:
             duration = (transfer_run.completed_at - transfer_run.started_at).total_seconds()
             transfer_run.duration_ms = int(duration * 1000)
 
-        # Merge metrics
+        # Merge metrics — collect all variable results from node results
         metrics = dict(transfer_run.metrics or {})
         metrics["node_results"] = node_results
         metrics["logs"] = logs
+
+        # Aggregate variable results from all nodes into a single map
+        # Grid vars are stored as plain arrays: { "employee_grid": [{...}, {...}] }
+        # Scalar vars are stored as: { "row_count": "5" }
+        all_variable_results: dict = {}
+        for node_result in node_results.values():
+            if isinstance(node_result, dict):
+                for var_name, var_data in (node_result.get("variable_results") or {}).items():
+                    all_variable_results[var_name] = var_data
+        if all_variable_results:
+            metrics["variable_results"] = all_variable_results
+            activity.logger.info("Variable results stored: %s", list(all_variable_results.keys()))
+
         transfer_run.metrics = metrics
         flag_modified(transfer_run, "metrics")
 

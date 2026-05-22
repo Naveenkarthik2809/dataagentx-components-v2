@@ -908,13 +908,20 @@ async def get_execution_metrics(
             },
         }
 
-    return success_response(data=_build_metrics_response(
+    response = _build_metrics_response(
         run_id=transfer_run.id,
         pipeline_id=pipeline_id,
         execution_metrics=execution_metrics,
         cached=True,
         stale_warning=stale_warning,
-    ).model_dump(mode="json"))
+    ).model_dump(mode="json")
+
+    # Include variable_results from post-processing if present
+    variable_results = metrics_data.get("variable_results")
+    if variable_results:
+        response["variable_results"] = variable_results
+
+    return success_response(data=response)
 
 
 def _compute_aggregate_metrics(node_metrics_list: list[dict]) -> dict:
