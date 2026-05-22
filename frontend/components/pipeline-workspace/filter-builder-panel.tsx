@@ -30,25 +30,32 @@ const COMPARATORS = [
   { label: "ILike", value: "ilike" },
 ];
 
-function buildFilterString(rows: FilterRow[]): string {
+function buildFilterString(rows: FilterRow[], combineWith = "And"): string {
+  const joiner = ` ${combineWith.toUpperCase() === "OR" ? "OR" : "AND"} `;
   return rows
     .filter((r) => r.column && r.comparator)
-    .map((r, i) => {
-      const qualifier = i === 0 ? "" : `${r.qualifier} `;
-      const opMap: Record<string, string> = {
-        eq: "=", gt: ">", lt: "<", gte: ">=", lte: "<=",
-        like: "LIKE", ilike: "ILIKE", similar_to: "SIMILAR TO",
-        is_null: "IS NULL", blank: "= ''",
+    .map((r) => {
+      const isNot = r.qualifier === "Not";
+      const opMap: Record<string, [string, string]> = {
+        // [Is op, Not op]
+        eq:         ["=",            "!="],
+        gt:         [">",            "<="],
+        lt:         ["<",            ">="],
+        gte:        [">=",           "<"],
+        lte:        ["<=",           ">"],
+        like:       ["LIKE",         "NOT LIKE"],
+        ilike:      ["ILIKE",        "NOT ILIKE"],
+        similar_to: ["SIMILAR TO",   "NOT SIMILAR TO"],
+        is_null:    ["IS NULL",      "IS NOT NULL"],
+        blank:      ["= ''",         "!= ''"],
       };
-      const op = opMap[r.comparator] ?? "=";
+      const [isOp, notOp] = opMap[r.comparator] ?? ["=", "!="];
+      const op = isNot ? notOp : isOp;
       const noValue = r.comparator === "is_null" || r.comparator === "blank";
-      if (noValue) return `${qualifier}${r.column} ${op}`.trim();
-      const val = (r.comparator === "like" || r.comparator === "ilike" || r.comparator === "similar_to")
-        ? `'${r.value}'`
-        : `'${r.value}'`;
-      return `${qualifier}${r.column} ${op} ${val}`.trim();
+      if (noValue) return `${r.column} ${op}`;
+      return `${r.column} ${op} '${r.value}'`;
     })
-    .join(" ");
+    .join(joiner);
 }
 
 function newRow(): FilterRow {
@@ -104,16 +111,24 @@ export function FilterBuilderPanel() {
     return [];
   })();
 
+  // combineFilters from the wizard step 3 — controls how rows are joined (AND / OR)
+  const configCombineFilters = ((node?.config as Record<string, unknown>)?.combineFilters as string) ?? "And";
+
   const [rows, setRows] = useState<FilterRow[]>(() => {
-    const existing = node?.config?.dataSourceFilter as string | undefined;
-    return existing ? [{ ...newRow(), value: existing }] : [newRow()];
+    const storedRows = (node?.config as Record<string, unknown>)?.dataSourceFilterRows as FilterRow[] | undefined;
+    if (Array.isArray(storedRows) && storedRows.length > 0) return storedRows;
+    return [newRow()];
   });
 
-  // Re-initialise rows when modal opens
+  // Re-initialise rows when modal opens — prefer stored structured rows over raw SQL string
   React.useEffect(() => {
     if (open) {
-      const existing = node?.config?.dataSourceFilter as string | undefined;
-      setRows(existing ? [{ ...newRow(), value: existing }] : [newRow()]);
+      const storedRows = (node?.config as Record<string, unknown>)?.dataSourceFilterRows as FilterRow[] | undefined;
+      if (Array.isArray(storedRows) && storedRows.length > 0) {
+        setRows(storedRows);
+      } else {
+        setRows([newRow()]);
+      }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -128,7 +143,11 @@ export function FilterBuilderPanel() {
 
   const handleSave = () => {
     if (!selectedNodeId) return;
-    updateNodeConfig(selectedNodeId, { dataSourceFilter: buildFilterString(rows) });
+    const validRows = rows.filter((r) => r.column && r.comparator);
+    updateNodeConfig(selectedNodeId, {
+      dataSourceFilter: buildFilterString(validRows, configCombineFilters),
+      dataSourceFilterRows: validRows,
+    });
     setFilterBuilderOpen(false);
   };
 

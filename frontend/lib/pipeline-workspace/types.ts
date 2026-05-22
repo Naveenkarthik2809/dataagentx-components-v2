@@ -420,6 +420,7 @@ export interface LogLine {
   tag: LogTag;
   message: string;
   taskId: string;
+  node_name?: string;  // Friendly node label from backend
 }
 
 export interface ExecutionMetrics {

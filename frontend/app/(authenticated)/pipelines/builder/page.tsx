@@ -284,6 +284,21 @@ function PipelineWorkspacePage() {
                 </svg>
               </button>
 
+              {/* Variables button */}
+              <button
+                type="button"
+                onClick={() => setVariablesPanelOpen(!variablesPanelOpen)}
+                className={`w-10 h-10 flex items-center justify-center border shadow-brutalist transition-colors ${
+                  variablesPanelOpen
+                    ? "bg-primary text-on-primary border-primary"
+                    : "border-outline-variant bg-surface-container-lowest/90 hover:bg-surface-container-high"
+                }`}
+                aria-label="Variables"
+                title="Variables"
+              >
+                <Icon name="data_object" size={20} />
+              </button>
+
             </div>
             )}
 

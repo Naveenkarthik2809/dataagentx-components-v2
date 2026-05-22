@@ -208,6 +208,7 @@ function startLogStream(
               tag: parsed.tag ?? parsed.state ?? "INFO",
               message: parsed.message ?? parsed.state ?? JSON.stringify(parsed),
               taskId: parsed.node_id ?? parsed.taskId ?? "",
+              node_name: parsed.node_name ?? undefined,
             };
             set((state) => ({ logs: [...state.logs, logLine] }));
           } catch {

@@ -245,27 +245,23 @@ class TemporalPipelineService:
                 # Advanced mode: use raw SQL query directly
                 custom_query = cfg.get("sqlQuery", "")
             else:
-                # Basic mode: build SELECT from configured fields
-                data_selection = cfg.get("dataSelection", "")
-                data_source_filter = cfg.get("dataSourceFilter", "")
-                combine_filters = cfg.get("combineFilters", "and")
-                row_limit = cfg.get("rowLimit", "")
+                # Basic mode: build SELECT from wizard step 3 Configure fields
+                _to_s = lambda v: str(v) if v is not None else ""
+                data_selection = _to_s(cfg.get("dataSelection"))
+                data_source_filter = _to_s(cfg.get("dataSourceFilter"))
+                row_limit = _to_s(cfg.get("rowLimit"))
 
-                # SELECT clause
-                select_cols = data_selection if data_selection else "*"
+                # SELECT clause — comma-separated column names, or * for all
+                select_cols = data_selection.strip() if data_selection.strip() else "*"
 
-                # FROM clause (already resolved as schema_name.table_name)
+                # FROM clause
                 from_table = f"{schema_name}.{table_name}" if schema_name and table_name else table_name
 
-                # WHERE clause
-                where_clause = ""
-                if data_source_filter:
-                    where_clause = f" WHERE {data_source_filter}"
+                # WHERE clause — applied as-is from the filter builder SQL string
+                where_clause = f" WHERE {data_source_filter}" if data_source_filter.strip() else ""
 
-                # LIMIT clause
-                limit_clause = ""
-                if row_limit:
-                    limit_clause = f" LIMIT {row_limit}"
+                # LIMIT clause — row_limit from the Configure step
+                limit_clause = f" LIMIT {row_limit}" if row_limit.strip() else ""
 
                 custom_query = f"SELECT {select_cols} FROM {from_table}{where_clause}{limit_clause}"
 
@@ -274,6 +270,7 @@ class TemporalPipelineService:
 
             source_node_configs.append({
                 "node_id": node["id"],
+                "node_name": self._resolve_node_name(node, node.get("type", "")),
                 "connection_id": connection_id,
                 "connector_type": connector_type,
                 "source_config": source_config,
@@ -325,6 +322,7 @@ class TemporalPipelineService:
             if component.code:
                 sql_node_configs.append({
                     "node_id": node_id,
+                    "node_name": self._resolve_node_name(node_def, node_type),
                     "code": component.code,
                 })
 
@@ -424,6 +422,7 @@ class TemporalPipelineService:
 
                 mapping_node_configs.append({
                     "node_id": node_id,
+                    "node_name": self._resolve_node_name(node_def, node_type_from_data),
                     "target_table": full_target,
                     "source_table": full_source,
                     "column_mappings": mappings,
@@ -547,6 +546,8 @@ class TemporalPipelineService:
                     # ── 2. Resolve target table from Table Output bridge node ──
                     target_table_ref = ""
                     output_write_mode = "append"
+                    output_order_by = ""
+                    output_col_mapping: list[dict] = []
                     output_node_type = ""
                     for t_node in transform_nodes:
                         t_type = t_node.get("type", "")
@@ -559,7 +560,11 @@ class TemporalPipelineService:
                             t_db = t_cfg.get("database", "")
                             t_schema = t_cfg.get("schema", "")
                             t_table = t_cfg.get("table", "")
-                            output_write_mode = t_cfg.get("writeMode", "append")
+                            # Accept both camelCase and snake_case write mode
+                            output_write_mode = t_cfg.get("write_mode") or t_cfg.get("writeMode") or "append"
+                            output_order_by = t_cfg.get("order_by") or t_cfg.get("orderBy") or ""
+                            raw_pairs = t_cfg.get("column_mapping_pairs") or t_cfg.get("columnMappingPairs") or []
+                            output_col_mapping = raw_pairs if isinstance(raw_pairs, list) else []
                             # Quote identifiers with spaces
                             t_schema_q = _quote_transform_id(t_schema)
                             t_table_q = _quote_transform_id(t_table)
@@ -599,37 +604,82 @@ class TemporalPipelineService:
 
                         transformation_sql_nodes.append({
                             "node_id": f"{node_id}::{t_node_id}",
+                            "node_name": self._resolve_node_name(node_def, node_type_from_data),
                             "code": resolved_code,
                         })
 
                     # ── 4. Generate final SQL for Table Output node ──
                     if target_table_ref and source_table_ref:
+                        # Build final SELECT clause from column mapping pairs
+                        if output_col_mapping:
+                            select_cols = ", ".join(
+                                f'{p["source"]} AS {p["target"]}'
+                                for p in output_col_mapping
+                                if p.get("source") and p.get("target")
+                            ) or "*"
+                        else:
+                            select_cols = "*"
+                        order_clause = f" ORDER BY {output_order_by}" if output_order_by else ""
+                        node_name = self._resolve_node_name(node_def, node_type_from_data)
+
+                        # ── Build a CTE chain from standalone transform SELECTs ──
+                        # Each transform node emits a bare SELECT. Wrapping them in CTEs
+                        # chains their outputs so the final INSERT actually uses transformed data
+                        # instead of re-reading from the raw source table.
+                        raw_transform_nodes = list(transformation_sql_nodes)
+                        transformation_sql_nodes.clear()
+
+                        if raw_transform_nodes:
+                            cte_parts = []
+                            for i, t_node in enumerate(raw_transform_nodes):
+                                sql = t_node["code"].rstrip(";").strip()
+                                cte_name = f"__transform_{i}"
+                                # Chain: each step after the first reads from the previous CTE
+                                if i > 0:
+                                    prev_cte = f"__transform_{i - 1}"
+                                    sql = sql.replace(source_table_ref, prev_cte)
+                                cte_parts.append(f"{cte_name} AS (\n  {sql}\n)")
+                            last_cte = f"__transform_{len(cte_parts) - 1}"
+                            cte_block = "WITH " + ",\n".join(cte_parts)
+                            final_select = f"SELECT {select_cols} FROM {last_cte}{order_clause}"
+                        else:
+                            # No transform nodes — read directly from source
+                            cte_block = ""
+                            final_select = f"SELECT {select_cols} FROM {source_table_ref}{order_clause}"
+
+                        def _make_select(where: str = "") -> str:
+                            if cte_block:
+                                base = f"{cte_block}\n{final_select}"
+                            else:
+                                base = final_select
+                            return f"{base}{' ' + where if where else ''}"
+
                         if output_node_type == "rewrite-table":
-                            # Single statement — CREATE OR REPLACE TABLE AS SELECT
                             transformation_sql_nodes.append({
                                 "node_id": f"{node_id}::table-output",
-                                "code": (
-                                    f"CREATE OR REPLACE TABLE {target_table_ref} "
-                                    f"AS SELECT * FROM {source_table_ref};"
-                                ),
+                                "node_name": node_name,
+                                "code": f"CREATE OR REPLACE TABLE {target_table_ref} AS\n{_make_select()};",
                             })
                         else:
-                            # table-output or table-update: two separate statements
-                            # Step 1: Create target table if it doesn't exist
+                            # Create empty table with correct schema derived from transform output
                             transformation_sql_nodes.append({
                                 "node_id": f"{node_id}::table-output-create",
+                                "node_name": node_name,
                                 "code": (
-                                    f"CREATE TABLE IF NOT EXISTS {target_table_ref} "
-                                    f"AS SELECT * FROM {source_table_ref} WHERE 1=0;"
+                                    f"CREATE TABLE IF NOT EXISTS {target_table_ref} AS\n"
+                                    f"{_make_select('WHERE 1=0')};"
                                 ),
                             })
-                            # Step 2: Insert data into target table
+                            if output_write_mode == "truncate":
+                                transformation_sql_nodes.append({
+                                    "node_id": f"{node_id}::table-output-truncate",
+                                    "node_name": node_name,
+                                    "code": f"TRUNCATE TABLE {target_table_ref};",
+                                })
                             transformation_sql_nodes.append({
                                 "node_id": f"{node_id}::table-output-insert",
-                                "code": (
-                                    f"INSERT INTO {target_table_ref} "
-                                    f"SELECT * FROM {source_table_ref};"
-                                ),
+                                "node_name": node_name,
+                                "code": f"INSERT INTO {target_table_ref}\n{_make_select()};",
                             })
 
                     logger.info(
@@ -783,6 +833,46 @@ class TemporalPipelineService:
         auth_config = record.auth_config or {}
 
         return auth_config, connector_type
+
+    def _resolve_node_name(self, node: dict, node_type: str) -> str:
+        """Resolve a human-friendly name for a pipeline node.
+
+        Priority:
+        1. node["data"]["label"] (user-edited label stored in draft)
+        2. node["label"] (top-level label field from CanvasNode)
+        3. Default pattern: "<Type> Node"
+
+        Returns a string truncated to 128 characters.
+        """
+        # Default naming map
+        _DEFAULT_NAMES: dict[str, str] = {
+            "source": "Source Node",
+            "source-table": "Source Node",
+            "sql": "SQL Node",
+            "transform": "SQL Node",
+            "mapping": "Mapping Node",
+            "run-transformation": "Transformation Node",
+        }
+
+        # Priority 1: node["data"]["label"]
+        label = None
+        data = node.get("data")
+        if isinstance(data, dict):
+            label = data.get("label")
+
+        # Priority 2: node["label"]
+        if not label or (isinstance(label, str) and not label.strip()):
+            label = node.get("label")
+
+        # Check if label is usable (non-empty, non-whitespace)
+        if label and isinstance(label, str) and label.strip():
+            resolved = label.strip()
+        else:
+            # Priority 3: Default pattern based on node type
+            resolved = _DEFAULT_NAMES.get(node_type, "Node")
+
+        # Truncate to 128 characters
+        return resolved[:128]
 
     def _resolve_target_from_upstream(
         self,

@@ -517,7 +517,10 @@ export function MappingNodeConfig({ nodeId, config }: MappingNodeConfigProps) {
                   <div className="px-4 py-3">
                     <button
                       type="button"
-                      onClick={() => useWorkspaceStore.getState().deselectAll()}
+                      onClick={() => {
+                        updateNodeConfig(nodeId, { nodeConfigured: true });
+                        useWorkspaceStore.getState().deselectAll();
+                      }}
                       className="w-full py-2 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist hover:opacity-90 transition-opacity"
                     >
                       Save

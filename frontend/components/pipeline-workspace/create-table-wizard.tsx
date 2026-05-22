@@ -514,10 +514,10 @@ export function CreateTableWizard({
 
   const handleSave = useCallback(() => {
     onFieldChange("createTableWizardStage", currentStage);
-    // Save column mappings from workspace store
     const currentMappings = useWorkspaceStore.getState().columnMappings;
     onFieldChange("columnMappings", currentMappings.filter((m) => m.mapped));
     onFieldChange("mappedColumnCount", currentMappings.filter((m) => m.mapped).length);
+    onFieldChange("nodeConfigured", true);
     deselectAll();
   }, [onFieldChange, currentStage, deselectAll]);
 

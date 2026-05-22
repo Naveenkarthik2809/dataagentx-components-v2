@@ -290,9 +290,18 @@ function TableOutputConfig({ nodeId, label, currentConfig, onFieldChange, onClos
   const schema = (currentConfig.schema as string) ?? "";
   const table = (currentConfig.table as string) ?? "";
   const fixDataTypes = (currentConfig.fix_data_types as string) ?? "no";
-  const columnMapping = (currentConfig.column_mapping as string) ?? "";
   const orderBy = (currentConfig.order_by as string) ?? "";
   const writeMode = (currentConfig.write_mode as string) ?? "append";
+
+  // Column mapping stored as array of {source, target} pairs
+  const savedMappings = useMemo(() => {
+    const raw = currentConfig.column_mapping_pairs;
+    if (Array.isArray(raw)) return raw as Array<{ source: string; target: string }>;
+    return [];
+  }, [currentConfig.column_mapping_pairs]);
+
+  const [colMappingOpen, setColMappingOpen] = useState(false);
+  const [pendingRows, setPendingRows] = useState<Array<{ source: string; target: string }>>([{ source: "", target: "" }]);
 
   const dbNode = schemaTree.find((d) => d.name === database) ?? schemaTree[0];
   const dbValue = database || dbNode?.name || "";
@@ -300,8 +309,30 @@ function TableOutputConfig({ nodeId, label, currentConfig, onFieldChange, onClos
   const schemaValue = schema || schemaNode?.name || "";
   const tables = schemaNode?.tables ?? [];
 
-  const sourceQuery = useMemo(() => buildSourceQuery(nodeId), [nodeId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Target columns from selected table
+  const colKey = dbValue && schemaValue && table ? `${dbValue}.${schemaValue}.${table}` : "";
+  const targetColumns: Array<{ name: string; type: string }> = colKey ? (cachedColumns[colKey] ?? []) : [];
 
+  // Source columns from upstream node
+  const sourceColumns = useMemo(() => resolveUpstreamColumns(nodeId), [nodeId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleOpenMapping = () => {
+    if (table && colKey && !cachedColumns[colKey]) {
+      fetchTableColumns(dbValue, schemaValue, table, discoveryCtx);
+    }
+    const initial = savedMappings.length > 0 ? [...savedMappings] : [{ source: "", target: "" }];
+    setPendingRows(initial);
+    setColMappingOpen(true);
+  };
+
+  const handleSaveMapping = () => {
+    const valid = pendingRows.filter((r) => r.source && r.target);
+    onFieldChange("column_mapping_pairs", valid);
+    onFieldChange("column_mapping", valid.map((r) => `${r.target}=${r.source}`).join(", "));
+    setColMappingOpen(false);
+  };
+
+  const sourceQuery = useMemo(() => buildSourceQuery(nodeId), [nodeId]); // eslint-disable-line react-hooks/exhaustive-deps
   const previewSQL = writeMode === "truncate"
     ? `TRUNCATE TABLE ${schemaValue}.${table};\nINSERT INTO ${schemaValue}.${table}\nSELECT * FROM (${sourceQuery})${orderBy ? ` ORDER BY ${orderBy}` : ""}`
     : `INSERT INTO ${schemaValue}.${table}\nSELECT * FROM (${sourceQuery})${orderBy ? ` ORDER BY ${orderBy}` : ""}`;
@@ -354,7 +385,15 @@ function TableOutputConfig({ nodeId, label, currentConfig, onFieldChange, onClos
         {/* Target Table */}
         <SidebarField label="Target Table">
           <SelectWrapper>
-            <select value={table} onChange={(e) => { onFieldChange("table", e.target.value); const v = e.target.value; if (v && dbValue && schemaValue) { const k = `${dbValue}.${schemaValue}.${v}`; if (!cachedColumns[k]) fetchTableColumns(dbValue, schemaValue, v, discoveryCtx); } }}
+            <select value={table}
+              onChange={(e) => {
+                const v = e.target.value;
+                onFieldChange("table", v);
+                if (v && dbValue && schemaValue) {
+                  const k = `${dbValue}.${schemaValue}.${v}`;
+                  if (!cachedColumns[k]) fetchTableColumns(dbValue, schemaValue, v, discoveryCtx);
+                }
+              }}
               disabled={!schemaNode}
               className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none disabled:opacity-50">
               <option value=""></option>
@@ -374,14 +413,20 @@ function TableOutputConfig({ nodeId, label, currentConfig, onFieldChange, onClos
           </SelectWrapper>
         </SidebarField>
 
-        {/* Column mapping */}
+        {/* Column mapping — opens modal */}
         <SidebarField label="Column mapping">
-          <div className="relative">
-            <input type="text" value={columnMapping} onChange={(e) => onFieldChange("column_mapping", e.target.value)}
-              placeholder="e.g. target_col=source_col, ..."
-              className="w-full border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none" />
-            <Icon name="settings" size={14} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-gray-400" />
-          </div>
+          <button
+            type="button"
+            onClick={handleOpenMapping}
+            className="w-full flex items-center justify-between border border-gray-300 bg-white px-3 py-2 text-sm text-left hover:border-blue-400 transition-colors"
+          >
+            <span className={savedMappings.length > 0 ? "text-gray-900" : "text-gray-400"}>
+              {savedMappings.length > 0
+                ? `${savedMappings.length} column${savedMappings.length > 1 ? "s" : ""} mapped`
+                : "Click to configure column mapping…"}
+            </span>
+            <Icon name="settings" size={14} className="text-gray-400 shrink-0" />
+          </button>
         </SidebarField>
 
         {/* Order by */}
@@ -399,9 +444,77 @@ function TableOutputConfig({ nodeId, label, currentConfig, onFieldChange, onClos
             </select>
           </SelectWrapper>
         </SidebarField>
-
       </div>
       <SidebarSaveBtn onClick={onClose} />
+
+      {/* Column Mapping Modal */}
+      <WorkspaceModal
+        open={colMappingOpen}
+        onClose={() => setColMappingOpen(false)}
+        title="Column Mapping"
+        icon="swap_horiz"
+        iconColor="text-primary"
+        maxWidth="max-w-lg"
+        footer={
+          <>
+            <ModalCancelButton onClick={() => setColMappingOpen(false)} />
+            <ModalPrimaryButton onClick={handleSaveMapping} disabled={pendingRows.every((r) => !r.source || !r.target)}>
+              Save
+            </ModalPrimaryButton>
+          </>
+        }
+      >
+        <div className="flex-1 overflow-y-auto">
+          {/* Column headers */}
+          <div className="grid grid-cols-[1fr_24px_1fr_32px] gap-2 px-4 py-2.5 bg-surface-container-high border-b border-outline-variant sticky top-0">
+            <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Source Column</span>
+            <span />
+            <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Target Column</span>
+            <span />
+          </div>
+
+          {/* Mapping rows */}
+          <div className="divide-y divide-outline-variant/50">
+            {pendingRows.map((row, idx) => (
+              <div key={idx} className={`grid grid-cols-[1fr_24px_1fr_32px] gap-2 px-4 py-2.5 items-center ${row.source && row.target ? "bg-primary/5" : ""}`}>
+                <select
+                  value={row.source}
+                  onChange={(e) => setPendingRows((prev) => prev.map((r, i) => i === idx ? { ...r, source: e.target.value } : r))}
+                  className={`w-full border px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none ${row.source ? "border-primary/40 bg-surface-container-lowest" : "border-outline-variant bg-surface-container-low"}`}
+                >
+                  <option value="">Select source…</option>
+                  {sourceColumns.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+                </select>
+                <Icon name="arrow_forward" size={13} className={row.source && row.target ? "text-primary" : "text-on-surface-variant/30"} />
+                <select
+                  value={row.target}
+                  onChange={(e) => setPendingRows((prev) => prev.map((r, i) => i === idx ? { ...r, target: e.target.value } : r))}
+                  className={`w-full border px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none ${row.target ? "border-primary/40 bg-surface-container-lowest" : "border-outline-variant bg-surface-container-low"}`}
+                >
+                  <option value="">Select target…</option>
+                  {targetColumns.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+                </select>
+                <div className="flex justify-center">
+                  {pendingRows.length > 1 ? (
+                    <button type="button" onClick={() => setPendingRows((prev) => prev.filter((_, i) => i !== idx))}
+                      className="p-1 text-on-surface-variant hover:text-error transition-colors">
+                      <Icon name="close" size={14} />
+                    </button>
+                  ) : <span className="w-6" />}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Add row */}
+          <button type="button"
+            onClick={() => setPendingRows((prev) => [...prev, { source: "", target: "" }])}
+            className="w-full flex items-center justify-center gap-2 px-4 py-3 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-primary hover:bg-surface-container-low transition-colors border-t border-dashed border-outline-variant">
+            <Icon name="add" size={15} />
+            Add Column
+          </button>
+        </div>
+      </WorkspaceModal>
     </div>
   );
 }
@@ -431,6 +544,7 @@ function RewriteTableConfig({ nodeId, label, currentConfig, onFieldChange, onClo
   const dbValue = database || dbNode?.name || "";
   const schemaNode = dbNode?.schemas.find((s) => s.name === schema) ?? dbNode?.schemas[0];
   const schemaValue = schema || schemaNode?.name || "";
+  const tables = schemaNode?.tables ?? [];
 
   const sourceQuery = useMemo(() => buildSourceQuery(nodeId), [nodeId]); // eslint-disable-line react-hooks/exhaustive-deps
   const previewSQL = `CREATE OR REPLACE TABLE ${schemaValue}.${table} AS\nSELECT * FROM (${sourceQuery})${orderBy ? ` ORDER BY ${orderBy}` : ""}`;
@@ -477,9 +591,19 @@ function RewriteTableConfig({ nodeId, label, currentConfig, onFieldChange, onClo
           {schemaValue && <SidebarSubValue>{schemaValue}</SidebarSubValue>}
         </SidebarField>
 
-        {/* Target table — text input (can be a new table name) */}
+        {/* Target table — select from existing tables */}
         <SidebarField label="Target table">
-          <SidebarTextInput value={table} onChange={(v) => onFieldChange("table", v)} placeholder="e.g. TEAM_PERFORMANCE_SUMMARY" icon="edit" />
+          <SelectWrapper>
+            <select
+              value={table}
+              onChange={(e) => onFieldChange("table", e.target.value)}
+              disabled={!schemaNode}
+              className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none disabled:opacity-50"
+            >
+              <option value="">Select table…</option>
+              {tables.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
+            </select>
+          </SelectWrapper>
         </SidebarField>
 
         {/* Order by */}
@@ -1338,6 +1462,11 @@ export function DynamicConfigSidebar() {
     return null;
   }
 
+  // Handle field value change
+  const handleFieldChange = (fieldName: string, value: unknown) => {
+    updateNodeConfig(selectedNodeId, { [fieldName]: value });
+  };
+
   // ── Special-case nodes that have dedicated UIs (must be checked BEFORE the
   //    schema guard so they work even when no config-schema row exists in the DB)
 
@@ -1346,6 +1475,18 @@ export function DynamicConfigSidebar() {
     (selectedNode.type === "transform" && selectedNode.config.transformType === "mapping") ||
     selectedNode.type === "mapping"
   ) {
+    if (currentConfig.nodeConfigured) {
+      return (
+        <GenericNodeSummary
+          nodeId={selectedNodeId}
+          nodeLabel="Mapping"
+          nodeType="mapping"
+          currentConfig={currentConfig}
+          onFieldChange={handleFieldChange}
+          onClose={() => useWorkspaceStore.getState().deselectAll()}
+        />
+      );
+    }
     return (
       <div className="flex h-full flex-col bg-surface-container-lowest">
         <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant shrink-0">
@@ -1374,72 +1515,127 @@ export function DynamicConfigSidebar() {
     );
   }
 
-  // Handle field value change — defined here so bridge-node checks below can use it
-  const handleFieldChange = (fieldName: string, value: unknown) => {
-    updateNodeConfig(selectedNodeId, { [fieldName]: value });
-  };
-
   // ── Table Input ──────────────────────────────────────────────────────────────
   if (selectedNode.type === "table-input") {
+    if (currentConfig.nodeConfigured) {
+      return (
+        <GenericNodeSummary
+          nodeId={selectedNodeId}
+          nodeLabel={selectedNode.label}
+          nodeType="table-input"
+          currentConfig={currentConfig}
+          onFieldChange={handleFieldChange}
+          onClose={() => useWorkspaceStore.getState().deselectAll()}
+        />
+      );
+    }
     return (
       <TableInputConfig
         nodeId={selectedNodeId}
         label={selectedNode.label}
         currentConfig={currentConfig}
         onFieldChange={handleFieldChange}
-        onClose={() => useWorkspaceStore.getState().deselectAll()}
+        onClose={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
       />
     );
   }
 
   // ── Multi Table Input ─────────────────────────────────────────────────────────
   if (selectedNode.type === "multi-table-input") {
+    if (currentConfig.nodeConfigured) {
+      return (
+        <GenericNodeSummary
+          nodeId={selectedNodeId}
+          nodeLabel={selectedNode.label}
+          nodeType="multi-table-input"
+          currentConfig={currentConfig}
+          onFieldChange={handleFieldChange}
+          onClose={() => useWorkspaceStore.getState().deselectAll()}
+        />
+      );
+    }
     return (
       <MultiTableInputConfig
         nodeId={selectedNodeId}
         label={selectedNode.label}
         currentConfig={currentConfig}
         onFieldChange={handleFieldChange}
-        onClose={() => useWorkspaceStore.getState().deselectAll()}
+        onClose={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
       />
     );
   }
 
   // ── Table Output ──────────────────────────────────────────────────────────────
   if (selectedNode.type === "table-output") {
+    if (currentConfig.nodeConfigured) {
+      return (
+        <GenericNodeSummary
+          nodeId={selectedNodeId}
+          nodeLabel={selectedNode.label}
+          nodeType="table-output"
+          currentConfig={currentConfig}
+          onFieldChange={handleFieldChange}
+          onClose={() => useWorkspaceStore.getState().deselectAll()}
+        />
+      );
+    }
     return (
       <TableOutputConfig
         nodeId={selectedNodeId}
         label={selectedNode.label}
         currentConfig={currentConfig}
         onFieldChange={handleFieldChange}
-        onClose={() => useWorkspaceStore.getState().deselectAll()}
+        onClose={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
       />
     );
   }
 
   // ── Rewrite Table ─────────────────────────────────────────────────────────────
   if (selectedNode.type === "rewrite-table") {
+    if (currentConfig.nodeConfigured) {
+      return (
+        <GenericNodeSummary
+          nodeId={selectedNodeId}
+          nodeLabel={selectedNode.label}
+          nodeType="rewrite-table"
+          currentConfig={currentConfig}
+          onFieldChange={handleFieldChange}
+          onClose={() => useWorkspaceStore.getState().deselectAll()}
+        />
+      );
+    }
     return (
       <RewriteTableConfig
         nodeId={selectedNodeId}
         label={selectedNode.label}
         currentConfig={currentConfig}
         onFieldChange={handleFieldChange}
-        onClose={() => useWorkspaceStore.getState().deselectAll()}
+        onClose={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
       />
     );
   }
 
   // ── Table Update ──────────────────────────────────────────────────────────────
   if (selectedNode.type === "table-update") {
+    if (currentConfig.nodeConfigured) {
+      return (
+        <GenericNodeSummary
+          nodeId={selectedNodeId}
+          nodeLabel={selectedNode.label}
+          nodeType="table-update"
+          currentConfig={currentConfig}
+          onFieldChange={handleFieldChange}
+          onClose={() => useWorkspaceStore.getState().deselectAll()}
+        />
+      );
+    }
     return (
       <TableUpdateConfig
         nodeId={selectedNodeId}
         label={selectedNode.label}
         currentConfig={currentConfig}
         onFieldChange={handleFieldChange}
-        onClose={() => useWorkspaceStore.getState().deselectAll()}
+        onClose={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
       />
     );
   }
@@ -1577,6 +1773,7 @@ export function DynamicConfigSidebar() {
 
       return (
         <BridgeNodeConfigSummary
+          nodeId={selectedNodeId}
           nodeLabel={schema.label}
           nodeType={selectedNode.type}
           connectorName={connectorName}
@@ -1603,6 +1800,18 @@ export function DynamicConfigSidebar() {
 
   // ── Create-table nodes use the wizard ───────────────────────────────────────
   if (selectedNode.type === "ddl" && selectedNode.config.subtype === "create-table") {
+    if (currentConfig.nodeConfigured) {
+      return (
+        <GenericNodeSummary
+          nodeId={selectedNodeId}
+          nodeLabel={schema?.label ?? "Create Table"}
+          nodeType="ddl"
+          currentConfig={currentConfig}
+          onFieldChange={handleFieldChange}
+          onClose={() => useWorkspaceStore.getState().deselectAll()}
+        />
+      );
+    }
     return (
       <CreateTableWizard
         nodeId={selectedNodeId}
@@ -1619,6 +1828,18 @@ export function DynamicConfigSidebar() {
     selectedNode.type === "custom" &&
     (selectedNode.config as Record<string, unknown>)?.action === "run-transformation"
   ) {
+    if (currentConfig.nodeConfigured) {
+      return (
+        <GenericNodeSummary
+          nodeId={selectedNodeId}
+          nodeLabel="Run Transformation"
+          nodeType="custom"
+          currentConfig={currentConfig}
+          onFieldChange={handleFieldChange}
+          onClose={() => useWorkspaceStore.getState().deselectAll()}
+        />
+      );
+    }
     return (
       <div className="flex h-full flex-col border-l border-gray-200 bg-white">
         {/* Header */}
@@ -1646,7 +1867,7 @@ export function DynamicConfigSidebar() {
         <div className="border-t border-gray-200 px-4 py-3">
           <button
             type="button"
-            onClick={() => useWorkspaceStore.getState().deselectAll()}
+            onClick={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
             className="w-full rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
           >
             Save
@@ -1657,6 +1878,19 @@ export function DynamicConfigSidebar() {
   }
 
   // ── Standard schema-driven form ────────────────────────────────────────────
+
+  if (currentConfig.nodeConfigured) {
+    return (
+      <GenericNodeSummary
+        nodeId={selectedNodeId}
+          nodeLabel={schema.label}
+        nodeType={selectedNode.type}
+        currentConfig={currentConfig}
+        onFieldChange={handleFieldChange}
+        onClose={() => useWorkspaceStore.getState().deselectAll()}
+      />
+    );
+  }
 
   return (
     <div className="flex h-full flex-col border-l border-gray-200 bg-white">
@@ -1746,7 +1980,7 @@ export function DynamicConfigSidebar() {
       <div className="border-t border-gray-200 px-4 py-3">
         <button
           type="button"
-          onClick={() => useWorkspaceStore.getState().deselectAll()}
+          onClick={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
           className="w-full rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
         >
           Save
@@ -2165,6 +2399,256 @@ function MultiTableInputConfig({ nodeId, label, currentConfig, onFieldChange, on
   );
 }
 
+// ── PostProcessingPanel ───────────────────────────────────────────────────────
+
+function PostProcessingField({ label, value, onChange }: {
+  label: string; value: string; onChange: (v: string) => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <label className="block text-sm font-medium text-gray-700">
+        {label} <span className="text-gray-400 font-normal">(optional)</span>
+      </label>
+      <div className="flex items-center gap-2">
+        <input
+          type="text"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="flex-1 border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none"
+        />
+        <button
+          type="button"
+          className="p-1.5 border border-gray-200 text-gray-400 hover:text-gray-600 hover:border-gray-300 transition-colors shrink-0"
+          title="Configure"
+        >
+          <Icon name="settings" size={16} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function PostProcessingPanel({ currentConfig, onFieldChange }: {
+  currentConfig: Record<string, unknown>;
+  onFieldChange: (field: string, value: unknown) => void;
+}) {
+  const pp = (currentConfig.postProcessing as Record<string, string>) ?? {};
+
+  const set = (key: string, value: string) => {
+    onFieldChange("postProcessing", { ...pp, [key]: value });
+  };
+
+  return (
+    <div className="space-y-4">
+      <PostProcessingField
+        label="Additional output message"
+        value={pp.additionalOutputMessage ?? ""}
+        onChange={(v) => set("additionalOutputMessage", v)}
+      />
+      <PostProcessingField
+        label="Update scalar variables"
+        value={pp.updateScalarVariables ?? ""}
+        onChange={(v) => set("updateScalarVariables", v)}
+      />
+      <PostProcessingField
+        label="Update grid variables"
+        value={pp.updateGridVariables ?? ""}
+        onChange={(v) => set("updateGridVariables", v)}
+      />
+    </div>
+  );
+}
+
+// ── GenericNodeSummary ────────────────────────────────────────────────────────
+
+function getNodeSummaryItems(
+  nodeType: string,
+  config: Record<string, unknown>,
+): Array<{ label: string; value: string }> {
+  const items: Array<{ label: string; value: string }> = [];
+  const add = (label: string, value: unknown) => {
+    const str = value ? String(value).trim() : "";
+    if (str) items.push({ label, value: str });
+  };
+
+  if (nodeType === "mapping") {
+    const src = config.sourceSchemaName && config.sourceTableName
+      ? `${config.sourceSchemaName}.${config.sourceTableName}`
+      : (config.sourceTableName as string) ?? "";
+    add("Source", src);
+    add("Target", (config.targetTable as string) ?? "");
+    const mappings = (config.mappingConfig as { mappings?: unknown[] })?.mappings ?? [];
+    if (mappings.length) add("Mappings", `${mappings.length} configured`);
+  } else if (nodeType === "ddl") {
+    add("Table", config.tableName as string);
+    add("Schema", config.schema as string);
+    const cols = Array.isArray(config.createTableColumns) ? (config.createTableColumns as unknown[]).length : 0;
+    if (cols) add("Columns", `${cols} columns`);
+  } else if (nodeType === "table-input" || nodeType === "table-output") {
+    add("Table", config.table as string);
+    add("Schema", config.schema as string);
+  } else if (nodeType === "rewrite-table" || nodeType === "table-update") {
+    add("Table", config.table as string);
+    add("Schema", config.schema as string);
+  } else if (nodeType === "custom") {
+    add("Pipeline", config.transformationPipeline as string);
+  } else {
+    let count = 0;
+    for (const [key, val] of Object.entries(config)) {
+      if (["nodeConfigured", "postProcessing", "generatedCode"].includes(key)) continue;
+      if (typeof val === "string" && val.trim() && count < 3) {
+        items.push({
+          label: key.replace(/([A-Z])/g, " $1").replace(/^./, (s) => s.toUpperCase()),
+          value: val,
+        });
+        count++;
+      }
+    }
+  }
+
+  return items;
+}
+
+// ── Inline node name editor ──────────────────────────────────────────────────
+
+function NodeNameHeader({
+  nodeId,
+  nodeLabel,
+  nodeType,
+  onClose,
+}: {
+  nodeId: string;
+  nodeLabel: string;
+  nodeType: string;
+  onClose: () => void;
+}) {
+  const updateNodeLabel = useWorkspaceStore((s) => s.updateNodeLabel);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(nodeLabel);
+
+  const commit = () => {
+    const trimmed = draft.trim();
+    if (trimmed && trimmed !== nodeLabel) updateNodeLabel(nodeId, trimmed);
+    else setDraft(nodeLabel);
+    setEditing(false);
+  };
+
+  return (
+    <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3 shrink-0">
+      <div className="min-w-0 flex-1 mr-2">
+        {editing ? (
+          <input
+            autoFocus
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commit}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") commit();
+              if (e.key === "Escape") { setDraft(nodeLabel); setEditing(false); }
+            }}
+            className="w-full text-sm font-semibold text-gray-900 border-b border-blue-500 outline-none bg-transparent"
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={() => { setDraft(nodeLabel); setEditing(true); }}
+            className="group flex items-center gap-1.5 text-left w-full"
+            title="Click to rename"
+          >
+            <span className="text-sm font-semibold text-gray-900 truncate">{nodeLabel}</span>
+            <Icon name="edit" size={12} className="text-gray-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+          </button>
+        )}
+        <p className="text-xs text-gray-500 uppercase tracking-wider mt-0.5">{nodeType}</p>
+      </div>
+      <button
+        type="button"
+        onClick={onClose}
+        className="p-1 text-gray-400 hover:text-gray-600 transition-colors shrink-0"
+        aria-label="Close"
+      >
+        <Icon name="close" size={18} />
+      </button>
+    </div>
+  );
+}
+
+function GenericNodeSummary({
+  nodeId,
+  nodeLabel,
+  nodeType,
+  currentConfig,
+  onFieldChange,
+  onClose,
+}: {
+  nodeId: string;
+  nodeLabel: string;
+  nodeType: string;
+  currentConfig: Record<string, unknown>;
+  onFieldChange: (field: string, value: unknown) => void;
+  onClose: () => void;
+}) {
+  const [configOpen, setConfigOpen] = useState(true);
+  const [postOpen, setPostOpen] = useState(false);
+  const summaryItems = getNodeSummaryItems(nodeType, currentConfig);
+
+  return (
+    <div className="flex h-full flex-col border-l border-gray-200 bg-white">
+      <NodeNameHeader nodeId={nodeId} nodeLabel={nodeLabel} nodeType={nodeType} onClose={onClose} />
+
+      {/* Accordions */}
+      <div className="flex-1 overflow-y-auto">
+        <StepAccordion
+          step={1}
+          title="Configuration"
+          completed
+          open={configOpen}
+          onToggle={() => setConfigOpen((v) => !v)}
+        >
+          {summaryItems.length > 0 && (
+            <div className="space-y-2 text-sm mb-3">
+              {summaryItems.map(({ label, value }) => (
+                <div key={label} className="flex justify-between gap-2">
+                  <span className="text-gray-500 shrink-0">{label}</span>
+                  <span className="font-medium text-gray-900 truncate text-right">{value}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => onFieldChange("nodeConfigured", false)}
+            className="w-full rounded border border-blue-300 bg-blue-50 px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100"
+          >
+            Edit Configuration
+          </button>
+        </StepAccordion>
+
+        <StepAccordion
+          step={2}
+          title="Post-processing"
+          completed={false}
+          open={postOpen}
+          onToggle={() => setPostOpen((v) => !v)}
+        >
+          <PostProcessingPanel currentConfig={currentConfig} onFieldChange={onFieldChange} />
+        </StepAccordion>
+      </div>
+
+      {/* Save */}
+      <div className="border-t border-gray-200 px-4 py-3 shrink-0">
+        <button
+          type="button"
+          onClick={onClose}
+          className="w-full rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none"
+        >
+          Save
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // ── BridgeNodeConfigSummary ──────────────────────────────────────────────────
 
 // Shared accordion shell for Connect / Configure steps
@@ -2224,6 +2708,7 @@ function ConfigField({
 }
 
 function BridgeNodeConfigSummary({
+  nodeId,
   nodeLabel,
   nodeType,
   connectorName,
@@ -2232,6 +2717,7 @@ function BridgeNodeConfigSummary({
   onFieldChange,
   onClose,
 }: {
+  nodeId: string;
   nodeLabel: string;
   nodeType: string;
   connectorName: string;
@@ -2242,6 +2728,7 @@ function BridgeNodeConfigSummary({
 }) {
   const [connectOpen, setConnectOpen] = useState(false);
   const [configOpen, setConfigOpen] = useState(true);
+  const [postOpen, setPostOpen] = useState(false);
 
   // Introspection store for live schema + table data
   const {
@@ -2315,20 +2802,11 @@ function BridgeNodeConfigSummary({
 
   return (
     <div className="flex h-full flex-col border-l border-gray-200 bg-white">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
-        <div>
-          <h3 className="text-sm font-semibold text-gray-900">{nodeLabel}</h3>
-          <p className="text-xs text-gray-500">{nodeType}</p>
-        </div>
-        <button type="button" onClick={onClose} className="p-1 text-gray-400 hover:text-gray-600 transition-colors" aria-label="Close">
-          <Icon name="close" size={18} />
-        </button>
-      </div>
+      <NodeNameHeader nodeId={nodeId} nodeLabel={nodeLabel} nodeType={nodeType} onClose={onClose} />
 
-      {/* Steps */}
+      {/* Accordions */}
       <div className="flex-1 overflow-y-auto">
-        {/* Step 1 — Connect */}
+        {/* Connect accordion */}
         <StepAccordion step={1} title="Connect" completed open={connectOpen} onToggle={() => setConnectOpen((v) => !v)}>
           <div className="space-y-2 text-sm">
             <div className="flex justify-between"><span className="text-gray-500">Connector</span><span className="font-medium text-gray-900">{connectorName}</span></div>
@@ -2343,12 +2821,14 @@ function BridgeNodeConfigSummary({
           </button>
         </StepAccordion>
 
-        {/* Step 2 — Configure (fields are in the wizard step 3) */}
-        {/* Configuration is done during the wizard flow — no separate accordion needed */}
+        {/* Post-processing accordion */}
+        <StepAccordion step={2} title="Post-processing" completed={false} open={postOpen} onToggle={() => setPostOpen((v) => !v)}>
+          <PostProcessingPanel currentConfig={currentConfig} onFieldChange={onFieldChange} />
+        </StepAccordion>
       </div>
 
       {/* Save */}
-      <div className="border-t border-gray-200 px-4 py-3">
+      <div className="border-t border-gray-200 px-4 py-3 shrink-0">
         <button
           type="button"
           onClick={onClose}

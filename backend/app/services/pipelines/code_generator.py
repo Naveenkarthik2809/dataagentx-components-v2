@@ -18,6 +18,22 @@ from app.schemas.code_generation import CodeGenerationRequest
 LANGUAGES = ("sql", "python", "yaml", "json", "snowsql")
 
 
+def _to_dict_list(val: Any) -> list[dict]:
+    """Return only the dict items from a list. Non-list or non-dict items are dropped."""
+    if not isinstance(val, list):
+        return []
+    return [item for item in val if isinstance(item, dict)]
+
+
+def _to_str_list(val: Any) -> list[str]:
+    """Return val as a list of strings. CSV strings are split; non-list/non-string → []."""
+    if isinstance(val, list):
+        return [str(v) for v in val if v is not None]
+    if isinstance(val, str) and val.strip():
+        return [s.strip() for s in val.split(",") if s.strip()]
+    return []
+
+
 # ── Template Key Resolution ──────────────────────────────────────────────────
 
 def get_template_key(node_type: str, node_label: str, config: dict[str, Any]) -> str:
@@ -226,8 +242,14 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
     ph["kinesis_stream"] = _str(tc.get("stream"), "my-stream")
     ph["api_endpoint"] = _str(tc.get("endpoint") or tc.get("url"), "https://api.example.com/data")
 
-    # All columns
-    columns: list[dict] = config.get("columns") or []
+    # All columns — normalize: may be an array of objects or a CSV string
+    raw_cols = config.get("columns")
+    if isinstance(raw_cols, list):
+        columns: list[dict] = [c for c in raw_cols if isinstance(c, dict) and c.get("name")]
+    elif isinstance(raw_cols, str) and raw_cols.strip():
+        columns = [{"name": s.strip(), "type": "VARCHAR"} for s in raw_cols.split(",") if s.strip()]
+    else:
+        columns = []
     all_col_names = ", ".join(c["name"] for c in columns) if columns else "*"
     ph["all_columns_sql"] = all_col_names
 
@@ -296,7 +318,7 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
 
     # PII masking
     # Support both legacy singular field (column/strategy) and new multi-select fields (columns/maskingStrategy)
-    pii_columns: list[str] = tc.get("columns") or []
+    pii_columns: list[str] = _to_str_list(tc.get("columns"))
     pii_col = pii_columns[0] if pii_columns else _str(tc.get("column"), "ssn")
     pii_strategy = _str(tc.get("maskingStrategy") or tc.get("strategy"), "full_mask")
 
@@ -400,7 +422,7 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
     )
 
     # DDL
-    ddl_columns: list[dict] = config.get("columns") or []
+    ddl_columns: list[dict] = _to_dict_list(config.get("columns"))
     if ddl_columns:
         def _build_col_def(c: dict) -> str:
             name = c["name"]
@@ -555,8 +577,8 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
     ph["stage_name_sql"] = "my_stage"
 
     # Virtual Object
-    vo_fields: list[dict] = config.get("voFields") or []
-    vo_joins: list[dict] = config.get("voJoins") or []
+    vo_fields: list[dict] = _to_dict_list(config.get("voFields"))
+    vo_joins: list[dict] = _to_dict_list(config.get("voJoins"))
     ph["vo_select_sql"] = (
         ",\n  ".join(f'{f["sourceTable"]}.{f["sourceField"]} AS {f["alias"]}' for f in vo_fields)
         if vo_fields else "*"
@@ -607,7 +629,7 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
     ph["snapshot_updated_at_sql"] = snapshot_updated_at
 
     # Semantic Model
-    semantic_entities: list[dict] = config.get("semanticModelEntities") or []
+    semantic_entities: list[dict] = _to_dict_list(config.get("semanticModelEntities"))
     ph["semantic_entities_sql"] = ", ".join(e["name"] for e in semantic_entities) or "entity1, entity2"
     ph["semantic_entities_py"] = ph["semantic_entities_sql"]
     ph["semantic_entities_json"] = (
@@ -626,9 +648,9 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
     ph["semantic_measures_yaml"] = "[]"
 
     # Domain Model
-    domain_entities: list[dict] = config.get("domainModelEntities") or []
-    domain_events: list[dict] = config.get("domainModelEvents") or []
-    domain_rules: list[dict] = config.get("domainModelRules") or []
+    domain_entities: list[dict] = _to_dict_list(config.get("domainModelEntities"))
+    domain_events: list[dict] = _to_dict_list(config.get("domainModelEvents"))
+    domain_rules: list[dict] = _to_dict_list(config.get("domainModelRules"))
     ph["domain_industry"] = _str(config.get("domainModelIndustry"), "general")
     ph["domain_industry_sql"] = ph["domain_industry"]
     ph["domain_industry_py"] = ph["domain_industry"]

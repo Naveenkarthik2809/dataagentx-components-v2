@@ -168,10 +168,18 @@ export function PipelineRunner() {
     timestamp: log.timestamp,
     tag: log.tag,
     message: log.message,
+    node_name: log.node_name,
   }));
 
   const filteredLogs = logFilter
-    ? allLogs.filter((l) => l.message.toLowerCase().includes(logFilter.toLowerCase()) || l.tag.toLowerCase().includes(logFilter.toLowerCase()))
+    ? allLogs.filter((l) => {
+        const filter = logFilter.toLowerCase();
+        return (
+          l.message.toLowerCase().includes(filter) ||
+          l.tag.toLowerCase().includes(filter) ||
+          (l.node_name?.toLowerCase().includes(filter) ?? false)
+        );
+      })
     : allLogs;
 
   // ── Metrics from execution store ──────────────────────────────────────
@@ -424,7 +432,7 @@ export function PipelineRunner() {
                   <button
                     type="button"
                     onClick={() => {
-                      const text = allLogs.map((l) => `${l.timestamp} [${l.tag}] ${l.message}`).join("\n");
+                      const text = allLogs.map((l) => `${l.timestamp} [${l.tag}]${l.node_name ? ` ${l.node_name}` : ""} ${l.message}`).join("\n");
                       navigator.clipboard.writeText(text);
                     }}
                     className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
@@ -450,6 +458,9 @@ export function PipelineRunner() {
                       <span className="text-on-surface-variant shrink-0 select-none w-24">{line.timestamp}</span>
                       <span className={`shrink-0 w-12 font-bold ${tagColors[line.tag] ?? "text-on-surface-variant"}`}>
                         [{line.tag}]
+                      </span>
+                      <span className="shrink-0 w-36 truncate text-cyan-600 dark:text-cyan-400 font-medium">
+                        {line.node_name ?? ""}
                       </span>
                       <span className="text-on-surface">{line.message}</span>
                     </div>

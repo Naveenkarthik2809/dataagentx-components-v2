@@ -222,6 +222,12 @@ function getTemplateKey(node: CanvasNode): string {
 
 // ── Placeholder Resolution ──────────────────────────────────────────────────
 
+/** Safely coerce any value to a typed array. Non-arrays (including strings) return []. */
+function toArray<T>(val: unknown): T[] {
+  if (Array.isArray(val)) return val as T[];
+  return [];
+}
+
 /**
  * Builds a map of placeholder values from node config.
  * All placeholders are resolved to strings.
@@ -259,8 +265,16 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.kinesis_stream = (tc.stream as string) || "my-stream";
   placeholders.api_endpoint = (tc.endpoint as string) || (tc.url as string) || "https://api.example.com/data";
 
-  // All columns
-  const columns = config.columns || [];
+  // All columns — normalize: config.columns may be an array of objects OR a CSV string
+  const rawCols = config.columns;
+  const columns: Array<{ name: string; type?: string }> = Array.isArray(rawCols)
+    ? rawCols
+        .filter((c) => c && (typeof c === "string" || typeof (c as Record<string, unknown>).name === "string"))
+        .map((c) => (typeof c === "string" ? { name: c as string } : { name: String((c as Record<string, unknown>).name ?? ""), type: String((c as Record<string, unknown>).type ?? "") }))
+        .filter((c) => c.name)
+    : typeof rawCols === "string" && rawCols.trim()
+      ? rawCols.split(",").map((s) => ({ name: s.trim() })).filter((c) => c.name)
+      : [];
   const allColNames = columns.length > 0
     ? columns.map((c) => c.name).join(", ")
     : "*";
@@ -332,7 +346,12 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
 
   // PII placeholders
   // Support both legacy singular field (tc.column/tc.strategy) and new multi-select fields (tc.columns/tc.maskingStrategy)
-  const piiColumns = (tc.columns as string[]) || [];
+  const rawPiiCols = tc.columns;
+  const piiColumns: string[] = Array.isArray(rawPiiCols)
+    ? (rawPiiCols as string[]).filter(Boolean)
+    : typeof rawPiiCols === "string" && rawPiiCols.trim()
+      ? rawPiiCols.split(",").map((s) => s.trim()).filter(Boolean)
+      : [];
   const piiCol = piiColumns.length > 0 ? piiColumns[0] : (tc.column as string) || "ssn";
   const piiStrategy = (tc.maskingStrategy as string) || (tc.strategy as string) || "full_mask";
 
@@ -395,13 +414,20 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.join_condition_sql = `l.${leftKey} = r.${rightKey}`;
 
   // Aggregate placeholders
-  const groupBy = (tc.groupBy as string[]) || (typeof tc.groupBy === "string" && tc.groupBy ? [tc.groupBy as string] : []);
+  const rawGroupBy = tc.groupBy;
+  const groupBy: string[] = Array.isArray(rawGroupBy)
+    ? (rawGroupBy as string[])
+    : typeof rawGroupBy === "string" && rawGroupBy.trim()
+      ? rawGroupBy.split(",").map((s) => s.trim()).filter(Boolean)
+      : [];
   // Support both nested aggregations array and flat aggregateFunction/aggregateColumn fields
   const aggFunc = (tc.aggregateFunction as string) || "";
   const aggCol = (tc.aggregateColumn as string) || "";
   const aggAlias = (tc.alias as string) || "";
-  const aggregations = (tc.aggregations as Array<{ column: string; function: string }>) ||
-    (aggFunc && aggCol ? [{ column: aggCol, function: aggFunc.toUpperCase() }] : [{ column: "amount", function: "SUM" }]);
+  const rawAggregations = tc.aggregations;
+  const aggregations: Array<{ column: string; function: string }> = Array.isArray(rawAggregations) && rawAggregations.length > 0
+    ? (rawAggregations as Array<{ column: string; function: string }>)
+    : aggFunc && aggCol ? [{ column: aggCol, function: aggFunc.toUpperCase() }] : [{ column: "amount", function: "SUM" }];
   const aggSelectParts = [
     ...groupBy,
     ...aggregations.map((a) => {
@@ -419,7 +445,7 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.aggregate_metrics_yaml = aggregations.map((a) => `- function: ${a.function}\n          column: ${a.column}`).join("\n        ");
 
   // DDL placeholders
-  const ddlColumns = config.columns || [];
+  const ddlColumns = toArray<{ name: string; type: string; nullable?: boolean }>(config.columns);
   placeholders.column_definitions_sql = ddlColumns.length > 0
     ? ddlColumns.map((c) => {
         const col = c as unknown as Record<string, unknown>;
@@ -564,8 +590,8 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.stage_name_sql = "my_stage";
 
   // Virtual Object placeholders
-  const voFields = config.voFields || [];
-  const voJoins = config.voJoins || [];
+  const voFields = toArray<{ sourceTable: string; sourceField: string; alias: string }>(config.voFields);
+  const voJoins = toArray<{ joinType: string; fromTable: string; fromKey: string; toTable: string; toKey: string }>(config.voJoins);
   placeholders.vo_select_sql = voFields.length > 0
     ? voFields.map((f) => `${f.sourceTable}.${f.sourceField} AS ${f.alias}`).join(",\n  ")
     : "*";
@@ -609,7 +635,7 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.snapshot_updated_at_sql = snapshotUpdatedAt;
 
   // Semantic Model placeholders
-  const semanticEntities = config.semanticModelEntities || [];
+  const semanticEntities = toArray<{ name: string; description?: string; sourceTables?: Array<{ name: string }> }>(config.semanticModelEntities);
   placeholders.semantic_entities_sql = semanticEntities.map((e) => e.name).join(", ") || "entity1, entity2";
   placeholders.semantic_entities_py = semanticEntities.map((e) => e.name).join(", ") || "entity1, entity2";
   placeholders.semantic_entities_json = semanticEntities.length > 0
@@ -629,9 +655,9 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.semantic_measures_yaml = "[]";
 
   // Domain Model placeholders
-  const domainEntities = config.domainModelEntities || [];
-  const domainEvents = config.domainModelEvents || [];
-  const domainRules = config.domainModelRules || [];
+  const domainEntities = toArray<{ name: string; description?: string; sourceTables?: Array<{ name: string }> }>(config.domainModelEntities);
+  const domainEvents = toArray<{ name: string; classification?: string }>(config.domainModelEvents);
+  const domainRules = toArray<{ name: string; priority?: number }>(config.domainModelRules);
   placeholders.domain_industry = config.domainModelIndustry || "general";
   placeholders.domain_industry_sql = config.domainModelIndustry || "general";
   placeholders.domain_industry_py = config.domainModelIndustry || "general";
@@ -677,7 +703,7 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.limit_count = "1000";
   placeholders.multi_edit_select_sql = allColNames;
   placeholders.multi_rename_select_sql = columns.length > 0
-    ? columns.map((c) => `${c.name} AS ${c.name.toLowerCase()}`).join(",\n  ")
+    ? columns.map((c) => `${c.name} AS ${(c.name ?? "").toLowerCase()}`).join(",\n  ")
     : "* -- rename columns here";
   placeholders.order_by_columns_sql = keyCol;
   placeholders.order_by_columns_py = `"${keyCol}"`;

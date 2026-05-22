@@ -19,6 +19,7 @@ Key features:
 
 from __future__ import annotations
 
+import re
 from datetime import timedelta
 from typing import Any
 
@@ -83,8 +84,9 @@ class PipelineExtractionWorkflow:
 
         self._log(
             "start",
-            f"Pipeline {pipeline_id[:8]} execution started: "
-            f"{len(source_nodes)} source nodes, {len(sql_nodes)} SQL nodes",
+            f"Pipeline execution started: "
+            f"{len(source_nodes)} source nodes, {len(sql_nodes)} SQL nodes, "
+            f"{len(mapping_nodes)} mapping nodes",
         )
 
         node_results: dict[str, Any] = {}
@@ -100,10 +102,13 @@ class PipelineExtractionWorkflow:
             target_table = source_cfg["target_table"]
             stage_name = source_cfg["stage_name"]
 
+            label = self._node_label(source_cfg)
             self._log(
                 "source_start",
-                f"[{node_id[:8]}] Starting extraction: "
-                f"{source_cfg['schema_name']}.{table_name} → {target_table}",
+                f"{label} \u2014 Extracting data from "
+                f"{source_cfg['schema_name']}.{table_name}...",
+                node_name=source_cfg.get("node_name"),
+                node_id=node_id,
             )
 
             try:
@@ -111,15 +116,26 @@ class PipelineExtractionWorkflow:
                     source_cfg, runtime_type, runtime_config, pipeline_id
                 )
                 node_results[node_id] = result
+                rows = result.get("rows_extracted", 0)
                 self._log(
                     "source_complete",
-                    f"[{node_id[:8]}] Extraction complete: "
-                    f"{result.get('rows_extracted', 0):,} rows",
+                    f"{label} \u2014 Extraction complete "
+                    f"({self._format_count(rows)} rows)",
+                    node_name=source_cfg.get("node_name"),
+                    node_id=node_id,
                 )
             except Exception as e:
                 has_failure = True
+                error_desc, full_error = self._format_error(str(e), source_cfg)
                 node_results[node_id] = {"status": "failed", "error": str(e)}
-                self._log("source_failed", f"[{node_id[:8]}] Failed: {e}", level="error")
+                self._log(
+                    "source_failed",
+                    f"{label} \u2014 Failed: {error_desc}",
+                    level="error",
+                    node_name=source_cfg.get("node_name"),
+                    node_id=node_id,
+                    error=full_error,
+                )
                 break  # Stop pipeline on source failure
 
         # ─── Execute SQL nodes ────────────────────────────────────────────
@@ -129,7 +145,13 @@ class PipelineExtractionWorkflow:
                     break
 
                 node_id = sql_cfg["node_id"]
-                self._log("sql_start", f"[{node_id[:8]}] Executing SQL node...")
+                label = self._node_label(sql_cfg)
+                self._log(
+                    "sql_start",
+                    f"{label} \u2014 Executing SQL...",
+                    node_name=sql_cfg.get("node_name"),
+                    node_id=node_id,
+                )
 
                 try:
                     result = await workflow.execute_activity(
@@ -144,11 +166,24 @@ class PipelineExtractionWorkflow:
                         retry_policy=RetryPolicy(maximum_attempts=2),
                     )
                     node_results[node_id] = result
-                    self._log("sql_complete", f"[{node_id[:8]}] SQL execution complete")
+                    self._log(
+                        "sql_complete",
+                        f"{label} \u2014 Completed successfully",
+                        node_name=sql_cfg.get("node_name"),
+                        node_id=node_id,
+                    )
                 except Exception as e:
                     has_failure = True
+                    error_desc, full_error = self._format_error(str(e), sql_cfg)
                     node_results[node_id] = {"status": "failed", "error": str(e)}
-                    self._log("sql_failed", f"[{node_id[:8]}] SQL failed: {e}", level="error")
+                    self._log(
+                        "sql_failed",
+                        f"{label} \u2014 Failed: {error_desc}",
+                        level="error",
+                        node_name=sql_cfg.get("node_name"),
+                        node_id=node_id,
+                        error=full_error,
+                    )
                     break
 
         # ─── Execute mapping nodes (COPY INTO from stage) ─────────────────
@@ -171,12 +206,15 @@ class PipelineExtractionWorkflow:
                 node_id = mapping_cfg["node_id"]
                 target_table = mapping_cfg.get("target_table", "")
                 column_mappings = mapping_cfg.get("column_mappings", [])
+                label = self._node_label(mapping_cfg)
 
                 if not target_table:
                     self._log(
                         "mapping_skipped",
-                        f"[{node_id[:8]}] Mapping skipped: no target_table configured",
+                        f"{label} \u2014 Mapping skipped: no target_table configured",
                         level="warning",
+                        node_name=mapping_cfg.get("node_name"),
+                        node_id=node_id,
                     )
                     continue
 
@@ -185,7 +223,9 @@ class PipelineExtractionWorkflow:
                 if not stage_name:
                     self._log(
                         "mapping_start",
-                        f"[{node_id[:8]}] INSERT INTO {target_table} with {len(column_mappings)} column mappings...",
+                        f"{label} \u2014 Loading data into {target_table}...",
+                        node_name=mapping_cfg.get("node_name"),
+                        node_id=node_id,
                     )
 
                     try:
@@ -194,14 +234,23 @@ class PipelineExtractionWorkflow:
 
                         self._log(
                             "mapping_debug",
-                            f"[{node_id[:8]}] source_table={source_table}, target_table={target_table}, mappings={column_mappings}",
+                            f"{label} \u2014 source_table={source_table}, target_table={target_table}, mappings={column_mappings}",
+                            node_name=mapping_cfg.get("node_name"),
+                            node_id=node_id,
                         )
 
                         if not source_table:
+                            error_desc, full_error = self._format_error(
+                                f"No source table resolved \u2014 cannot load into {target_table}",
+                                mapping_cfg,
+                            )
                             self._log(
                                 "mapping_failed",
-                                f"[{node_id[:8]}] No source table resolved — cannot INSERT INTO {target_table}",
+                                f"{label} \u2014 Failed: {error_desc}",
                                 level="error",
+                                node_name=mapping_cfg.get("node_name"),
+                                node_id=node_id,
+                                error=full_error,
                             )
                             has_failure = True
                             node_results[node_id] = {"status": "failed", "error": "No source table resolved for mapping node"}
@@ -250,9 +299,13 @@ class PipelineExtractionWorkflow:
                             retry_policy=RetryPolicy(maximum_attempts=2),
                         )
                         node_results[node_id] = result
+                        rows_loaded = result.get("rows_loaded", 0) if isinstance(result, dict) else 0
                         self._log(
                             "mapping_complete",
-                            f"[{node_id[:8]}] INSERT INTO {target_table} complete",
+                            f"{label} \u2014 Completed successfully "
+                            f"({self._format_count(rows_loaded)} rows loaded)",
+                            node_name=mapping_cfg.get("node_name"),
+                            node_id=node_id,
                         )
                     except Exception as e:
                         has_failure = True
@@ -262,18 +315,24 @@ class PipelineExtractionWorkflow:
                             error_msg = str(e.cause)
                         elif hasattr(e, 'message'):
                             error_msg = e.message
+                        error_desc, full_error = self._format_error(error_msg, mapping_cfg)
                         node_results[node_id] = {"status": "failed", "error": error_msg}
                         self._log(
                             "mapping_failed",
-                            f"[{node_id[:8]}] INSERT INTO {target_table} FAILED: {error_msg}",
+                            f"{label} \u2014 Failed: {error_desc}",
                             level="error",
+                            node_name=mapping_cfg.get("node_name"),
+                            node_id=node_id,
+                            error=full_error,
                         )
                         break
                     continue
 
                 self._log(
                     "mapping_start",
-                    f"[{node_id[:8]}] COPY INTO {target_table} with {len(column_mappings)} column mappings...",
+                    f"{label} \u2014 Loading data into {target_table}...",
+                    node_name=mapping_cfg.get("node_name"),
+                    node_id=node_id,
                 )
 
                 try:
@@ -297,10 +356,14 @@ class PipelineExtractionWorkflow:
 
                     if load_status == "failed":
                         error_msg = result.get("error", "Unknown load error")
+                        error_desc, full_error = self._format_error(error_msg, mapping_cfg)
                         self._log(
                             "mapping_failed",
-                            f"[{node_id[:8]}] COPY INTO {target_table} FAILED: {error_msg}",
+                            f"{label} \u2014 Failed: {error_desc}",
                             level="error",
+                            node_name=mapping_cfg.get("node_name"),
+                            node_id=node_id,
+                            error=full_error,
                         )
                         has_failure = True
                         node_results[node_id] = {"status": "failed", "error": error_msg}
@@ -308,14 +371,25 @@ class PipelineExtractionWorkflow:
                     else:
                         self._log(
                             "mapping_complete",
-                            f"[{node_id[:8]}] COPY INTO {target_table} complete: {rows_loaded:,} rows loaded",
+                            f"{label} \u2014 Completed successfully "
+                            f"({self._format_count(rows_loaded)} rows loaded)",
+                            node_name=mapping_cfg.get("node_name"),
+                            node_id=node_id,
                         )
                         node_results[node_id] = {"status": "success", "rows_loaded": rows_loaded}
 
                 except Exception as e:
                     has_failure = True
+                    error_desc, full_error = self._format_error(str(e), mapping_cfg)
                     node_results[node_id] = {"status": "failed", "error": str(e)}
-                    self._log("mapping_failed", f"[{node_id[:8]}] Mapping failed: {e}", level="error")
+                    self._log(
+                        "mapping_failed",
+                        f"{label} \u2014 Failed: {error_desc}",
+                        level="error",
+                        node_name=mapping_cfg.get("node_name"),
+                        node_id=node_id,
+                        error=full_error,
+                    )
                     break
 
         # ─── Update TransferRun status ────────────────────────────────────
@@ -333,7 +407,10 @@ class PipelineExtractionWorkflow:
             retry_policy=RetryPolicy(maximum_attempts=3),
         )
 
-        self._log("complete", f"Pipeline execution {final_status}")
+        if final_status == "success":
+            self._log("complete", "Pipeline execution completed successfully")
+        else:
+            self._log("complete", f"Pipeline execution {final_status}")
 
         return {
             "status": final_status,
@@ -434,8 +511,10 @@ class PipelineExtractionWorkflow:
 
             self._log(
                 "batch_staged",
-                f"Batch {batch_num}: {batch_result.get('row_count', 0):,} rows → "
-                f"@{stage_name}/{batch_result.get('file_name', '')} ({batch_result.get('size_bytes', 0):,} bytes)",
+                f"{self._node_label(source_cfg)} \u2014 Batch {batch_num}: "
+                f"{self._format_count(batch_result.get('row_count', 0))} rows extracted",
+                node_name=source_cfg.get("node_name"),
+                node_id=source_cfg["node_id"],
             )
 
             self._progress.update({
@@ -473,10 +552,14 @@ class PipelineExtractionWorkflow:
 
             if load_status == "failed":
                 error_msg = load_result.get("error", "Unknown load error")
+                error_desc, full_error = self._format_error(error_msg, source_cfg)
                 self._log(
                     "load_failed",
-                    f"COPY INTO {target_table} FAILED: {error_msg}",
+                    f"COPY INTO {target_table} FAILED: {error_desc}",
                     level="error",
+                    node_name=source_cfg.get("node_name"),
+                    node_id=source_cfg["node_id"],
+                    error=full_error,
                 )
                 raise RuntimeError(f"COPY INTO failed: {error_msg}")
             elif load_status == "partial":
@@ -527,14 +610,87 @@ class PipelineExtractionWorkflow:
 
     # ─── Internal Helpers ─────────────────────────────────────────────────
 
-    def _log(self, stage: str, message: str, level: str = "info") -> None:
+    def _format_error(self, error: str | None, node_cfg: dict[str, Any]) -> tuple[str, str]:
+        """Format an error for use in log messages and log entry error field.
+
+        Returns a tuple of (message_error_desc, full_error_field):
+        - message_error_desc: truncated to 1024 chars for the log message
+        - full_error_field: truncated to 2048 chars for the log entry error field
+
+        For mapping node missing column errors, includes column name and source table.
+        If error is empty or None, uses "Unknown error".
+        """
+        if not error or not error.strip():
+            error_desc = "Unknown error"
+        else:
+            error_desc = error.strip()
+
+        # For mapping node missing column errors, enrich with column name and source table
+        # Detect patterns like "column X not found", "Column 'X' not found",
+        # "invalid identifier 'X'", etc.
+        missing_col_patterns = [
+            r"column\s+['\"]?(\w+)['\"]?\s+not\s+found",
+            r"invalid\s+identifier\s+['\"]?(\w+)['\"]?",
+            r"unknown\s+column\s+['\"]?(\w+)['\"]?",
+        ]
+        source_table = node_cfg.get("source_table", "")
+        if source_table:
+            for pattern in missing_col_patterns:
+                match = re.search(pattern, error_desc, re.IGNORECASE)
+                if match:
+                    col_name = match.group(1)
+                    # Only enrich if the info isn't already in the error message
+                    if source_table not in error_desc:
+                        error_desc = f"{error_desc} (column: {col_name}, source table: {source_table})"
+                    break
+
+        # Truncate for message (1024 chars) and full error field (2048 chars)
+        message_error_desc = error_desc[:1024]
+        full_error_field = error_desc[:2048]
+
+        return message_error_desc, full_error_field
+
+    def _log(
+        self,
+        stage: str,
+        message: str,
+        level: str = "info",
+        node_name: str | None = None,
+        node_id: str | None = None,
+        error: str | None = None,
+    ) -> None:
         """Append a log entry (queryable by the frontend via workflow query)."""
-        self._logs.append({
+        entry: dict[str, Any] = {
             "stage": stage,
             "message": message,
             "level": level,
             "tag": level.upper(),
             "state": stage,
             "timestamp": workflow.now().isoformat(),
-        })
+            "node_name": node_name,
+            "node_id": node_id if level == "error" else None,
+        }
+        if error is not None and level == "error":
+            entry["error"] = error
+        self._logs.append(entry)
         workflow.logger.info("[%s] %s", stage, message)
+
+    def _node_label(self, node_cfg: dict[str, Any]) -> str:
+        """Return a formatted label for use in log messages.
+
+        Uses the friendly node_name when available, otherwise falls back
+        to the truncated node_id format for backward compatibility.
+        """
+        if node_cfg.get("node_name"):
+            return f'"{node_cfg["node_name"]}"'
+        return f'[{node_cfg["node_id"][:8]}]'
+
+    def _format_count(self, value: int) -> str:
+        """Format an integer for display in log messages.
+
+        Uses comma thousand separators for values >= 1000,
+        plain string otherwise.
+        """
+        if value >= 1000:
+            return f"{value:,}"
+        return str(value)
