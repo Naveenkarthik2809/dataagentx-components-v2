@@ -28,11 +28,11 @@ function formatElapsed(seconds: number): string {
 }
 
 const tagColors: Record<string, string> = {
-  INFO: "text-blue-500",
-  SUCC: "text-green-500",
-  WARN: "text-amber-500",
-  ERR: "text-red-500",
-  DBT: "text-purple-500",
+  INFO: "text-accent",
+  SUCC: "text-tertiary",
+  WARN: "text-on-surface-variant",
+  ERR: "text-error",
+  DBT: "text-secondary",
 };
 
 // ── Component ───────────────────────────────────────────────────────────────
@@ -206,13 +206,13 @@ export function PipelineRunner() {
   return (
     <div
       ref={containerRef}
-      className={`border-t border-outline-variant/50 bg-surface-container-lowest flex flex-col shrink-0 overflow-hidden ${isDragging ? "" : "transition-all duration-200"}`}
+      className={`absolute bottom-3 left-3 right-3 z-30 bg-surface border border-outline/40 rounded-xl shadow-sm flex flex-col overflow-hidden ${isDragging ? "" : "transition-all duration-200"}`}
       style={{ height: runnerCollapsed ? 48 : runnerHeight }}
     >
       {/* ── Drag handle (top edge) ─────────────────────────────────────── */}
       {!runnerCollapsed && (
         <div
-          className="h-1.5 shrink-0 cursor-row-resize group flex items-center justify-center hover:bg-primary/10 active:bg-primary/20 transition-colors"
+          className="h-1.5 shrink-0 cursor-row-resize group flex items-center justify-center hover:bg-primary/10 active:bg-primary/20 transition-colors rounded-t-xl"
           onMouseDown={handleResizeStart}
           role="separator"
           aria-orientation="horizontal"
@@ -228,33 +228,33 @@ export function PipelineRunner() {
         </div>
       )}
       {/* ── Header ─────────────────────────────────────────────────────── */}
-      <div className="flex items-center justify-between px-4 py-2 border-b border-outline-variant/50 bg-surface-container-low shrink-0">
+      <div className="flex items-center justify-between px-4 py-2 border-b border-outline/30 shrink-0">
         <div className="flex items-center gap-3">
           <Icon
             name={isComplete ? "check_circle" : isFailed ? "error" : "play_circle"}
-            size={24}
+            size={20}
             filled
             className={isComplete ? "text-tertiary" : isFailed ? "text-error" : "text-primary"}
           />
           <div>
-            <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">Pipeline Runner</span>
+            <span className="font-headline text-sm font-semibold text-on-surface">Pipeline Runner</span>
             <div className="flex items-center gap-2 mt-0.5">
-              <span className={`w-2 h-2 ${statusDot}`} style={{ borderRadius: "50%" }} />
-              <span className="font-medium text-sm text-on-surface-variant">
+              <span className={`w-1.5 h-1.5 rounded-full ${statusDot}`} />
+              <span className="font-medium text-xs text-on-surface-variant">
                 {statusLabel}
               </span>
-              <span className="text-on-surface-variant">·</span>
-              <span className="font-mono text-[length:var(--text-label-sm)] text-on-surface-variant">
-                Execution ID: {executionId}
+              <span className="text-on-surface-variant/40">·</span>
+              <span className="font-mono text-[10px] text-on-surface-variant">
+                {executionId}
               </span>
-              <span className="text-on-surface-variant">·</span>
-              <span className="font-mono text-[length:var(--text-label-sm)] text-on-surface-variant">
-                {formatElapsed(elapsed)} elapsed
+              <span className="text-on-surface-variant/40">·</span>
+              <span className="font-mono text-[10px] text-on-surface-variant">
+                {formatElapsed(elapsed)}
               </span>
               {executionError && (
                 <>
-                  <span className="text-on-surface-variant">·</span>
-                  <span className="font-medium text-sm text-error">
+                  <span className="text-on-surface-variant/40">·</span>
+                  <span className="font-medium text-xs text-error">
                     {executionError}
                   </span>
                 </>
@@ -263,37 +263,35 @@ export function PipelineRunner() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           {/* Mode indicator */}
-          <span className={`font-medium text-sm px-2 py-0.5 border ${
+          <span className={`font-medium text-[10px] px-2 py-0.5 rounded-md ${
             runnerMode === "run"
-              ? "text-primary border-primary bg-primary/5"
-              : "text-on-surface-variant border-outline-variant/50 bg-surface-container-high"
+              ? "text-primary bg-primary/10"
+              : "text-on-surface-variant bg-surface-container-high"
           }`}>
             {runnerMode === "dry-run" ? "Dry Run" : "Full Run"}
           </span>
 
           {/* Toolbar buttons */}
-          <div className="flex items-center border border-outline-variant/50">
-            {/* Stop / Cancel */}
+          <div className="flex items-center gap-0.5">
             <button
               type="button"
               onClick={handleStop}
               disabled={!isRunning}
-              className="p-1.5 hover:bg-surface-container-high transition-colors text-error disabled:text-on-surface-variant/30 disabled:cursor-not-allowed"
+              className="p-1.5 rounded-md hover:bg-surface-container-low transition-colors text-error disabled:text-on-surface-variant/30 disabled:cursor-not-allowed"
               aria-label="Cancel execution"
             >
-              <Icon name="stop" size={16} />
+              <Icon name="stop" size={14} />
             </button>
-            {/* Re-run */}
             <button
               type="button"
               onClick={handleReRun}
               disabled={isRunning}
-              className="p-1.5 hover:bg-surface-container-high transition-colors text-on-surface-variant disabled:text-on-surface-variant/30 disabled:cursor-not-allowed"
+              className="p-1.5 rounded-md hover:bg-surface-container-low transition-colors text-on-surface-variant disabled:text-on-surface-variant/30 disabled:cursor-not-allowed"
               aria-label="Re-run execution"
             >
-              <Icon name="refresh" size={16} />
+              <Icon name="refresh" size={14} />
             </button>
           </div>
 
@@ -301,29 +299,25 @@ export function PipelineRunner() {
           <button
             type="button"
             onClick={toggleRunnerCollapsed}
-            className="p-1.5 hover:bg-surface-container-high transition-colors text-on-surface-variant"
+            className="p-1.5 rounded-md hover:bg-surface-container-low transition-colors text-on-surface-variant"
             aria-label={runnerCollapsed ? "Expand runner" : "Collapse runner"}
           >
-            <Icon name={runnerCollapsed ? "expand_less" : "expand_more"} size={16} />
+            <Icon name={runnerCollapsed ? "expand_less" : "expand_more"} size={14} />
           </button>
 
           {/* Close */}
-          <button type="button" onClick={handleClose} className="p-1.5 hover:bg-surface-container-high transition-colors text-on-surface-variant" aria-label="Close runner">
-            <Icon name="close" size={16} />
+          <button type="button" onClick={handleClose} className="p-1.5 rounded-md hover:bg-surface-container-low transition-colors text-on-surface-variant" aria-label="Close runner">
+            <Icon name="close" size={14} />
           </button>
         </div>
       </div>
 
       {/* ── Progress bar ───────────────────────────────────────────────── */}
-      <div className="h-1 bg-surface-container-high shrink-0 relative">
+      <div className="h-0.5 bg-outline/20 shrink-0 relative">
         <div
           className={`h-full transition-all duration-700 ${isComplete ? "bg-tertiary" : isFailed ? "bg-error" : "bg-primary"}`}
           style={{ width: `${isRunning ? Math.max(5, progressPct * 0.9 + 10) : 100}%` }}
         />
-        {/* Percentage label */}
-        <span className="absolute right-2 -top-4 font-mono text-[length:var(--text-label-sm)] text-on-surface-variant">
-          {isComplete ? "100" : progressPct}%
-        </span>
       </div>
 
       {/* ── Body: Task sidebar + Logs/Metrics ──────────────────────────── */}

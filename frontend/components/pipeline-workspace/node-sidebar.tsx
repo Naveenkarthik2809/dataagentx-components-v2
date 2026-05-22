@@ -200,21 +200,21 @@ export function NodeSidebar() {
   const title = tabTitles[sidebarTab] ?? sidebarTab;
 
   return (
-    <div className="border-l border-outline-variant/50 bg-surface-container-lowest flex flex-col shrink-0 overflow-hidden relative" style={{ width: `${sidebarWidth}px` }}>
+    <div className="flex flex-col h-full overflow-hidden relative" style={{ width: `${sidebarWidth}px` }}>
       {/* Resize handle — left edge */}
       <div
-        className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-blue-400/40 active:bg-blue-500/50 z-10"
+        className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-primary/20 active:bg-primary/30 z-10"
         onMouseDown={handleResizeStart}
       />
       {/* Header */}
-      <div className="flex items-center justify-between px-3 py-2 border-b border-outline-variant/50">
-        <span className="font-medium text-sm text-on-surface">
+      <div className="flex items-center justify-between px-3 py-2.5 border-b border-outline/30">
+        <span className="font-semibold text-sm text-on-surface">
           {title}
         </span>
         <button
           type="button"
           onClick={closeSidebar}
-          className="p-1 hover:bg-surface-container-high transition-colors"
+          className="p-1.5 rounded-md bg-surface-container-low hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors"
           aria-label="Close sidebar"
         >
           <Icon name="close" size={16} />

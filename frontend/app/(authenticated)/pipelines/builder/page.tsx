@@ -190,111 +190,152 @@ function PipelineWorkspacePage() {
   return (
     <ReactFlowProvider>
       <div
-        className="relative flex flex-col overflow-hidden h-full"
+        className="relative overflow-hidden h-full"
       >
-        <WorkspaceTopBar />
-        {saveIndicator && (
-          <div className="absolute top-2 right-4 z-50 px-2 py-1 text-xs text-on-surface-variant bg-surface-container rounded shadow-sm animate-in fade-in duration-200">
-            ✓ Saved
-          </div>
-        )}
-        <PipelineTabBar />
-        <div className="flex flex-1 overflow-hidden relative">
-          {/* D.Ai Sidebar — left side */}
+        {/* Canvas area — full screen behind everything */}
+        <div className="absolute inset-0 flex">
+          {/* D.Ai Chat Sidebar — floating left */}
           {agentChatOpen && (
-            <ResizablePanel
-              direction="horizontal"
-              minSize={PANEL_CONSTRAINTS.aiChat.min}
-              maxSize={PANEL_CONSTRAINTS.aiChat.max}
-              currentSize={panelSizes.aiChatWidth}
-              topOffset={0}
-              onResize={(size) => setPanelSize('aiChatWidth', size)}
-              handlePosition="end"
-              className="shrink-0 border-r border-outline-variant"
-            >
-              <AgentChatSidebar />
-            </ResizablePanel>
+            <div className="absolute top-[120px] left-3 bottom-3 z-30" style={{ width: `${panelSizes.aiChatWidth}px` }}>
+              <div className="relative h-full bg-surface border border-outline/40 rounded-xl shadow-sm overflow-hidden flex flex-col">
+                {/* Resize handle — right edge */}
+                <div className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize z-10 rounded-r-xl hover:bg-primary/20 active:bg-primary/30 transition-colors" onMouseDown={(e) => {
+                  e.preventDefault();
+                  const startX = e.clientX;
+                  const startWidth = panelSizes.aiChatWidth;
+                  const handleMouseMove = (ev: MouseEvent) => {
+                    const delta = ev.clientX - startX;
+                    const newWidth = Math.min(PANEL_CONSTRAINTS.aiChat.max, Math.max(PANEL_CONSTRAINTS.aiChat.min, startWidth + delta));
+                    setPanelSize('aiChatWidth', newWidth);
+                  };
+                  const handleMouseUp = () => {
+                    document.removeEventListener("mousemove", handleMouseMove);
+                    document.removeEventListener("mouseup", handleMouseUp);
+                    document.body.style.cursor = "";
+                  };
+                  document.body.style.cursor = "col-resize";
+                  document.addEventListener("mousemove", handleMouseMove);
+                  document.addEventListener("mouseup", handleMouseUp);
+                }} />
+                <AgentChatSidebar />
+              </div>
+            </div>
           )}
 
-          {/* Canvas area — fills remaining center space */}
+          {/* Canvas center */}
           <div className="flex-1 flex flex-col overflow-hidden min-w-0 relative">
             {viewMode === "canvas" ? (
               <ReactFlowCanvas />
             ) : (
-              <FileTreeView />
-            )}
-
-            {/* Floating canvas action buttons — only in canvas mode */}
-            {viewMode === "canvas" && (
-            <div className="absolute top-3 left-3 z-30 flex items-center gap-1.5">
-              {/* Floating Agent button — only when chat is closed */}
-              {!agentChatOpen && (
-                <button
-                  type="button"
-                  onClick={() => useAgentChatStore.getState().toggleChat()}
-                  className="w-10 h-10 flex items-center justify-center bg-primary text-on-primary rounded-full shadow-card hover:shadow-lg transition-all"
-                  title="Agent"
-                  aria-label="Open D.Ai"
-                >
-                  <Icon name="smart_toy" size={20} />
-                </button>
-              )}
-
-              {/* Add Node button — same size as agent button */}
-              <button
-                type="button"
-                onClick={() => useWorkspaceStore.getState().toggleAddNodeSidebar()}
-                className="w-10 h-10 flex items-center justify-center border border-outline-variant bg-surface-container-lowest/90 rounded-lg shadow-card hover:bg-surface-container-high transition-colors"
-                aria-label="Add node"
-                title="Add node"
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <line x1="12" y1="5" x2="12" y2="19" />
-                  <line x1="5" y1="12" x2="19" y2="12" />
-                </svg>
-              </button>
-            </div>
-            )}
-
-            {/* Add Node Sidebar — absolutely positioned, overlays the canvas from left */}
-            <AddNodeSidebar />
-
-            {/* Floating chat input — centered at bottom of canvas, shown when chat sidebar is closed */}
-            {viewMode === "canvas" && (
-              <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 w-full max-w-2xl px-4">
-                <FloatingCanvasChatInput />
+              <div className="absolute inset-0 pt-[120px] flex flex-col">
+                <div className="flex-1 min-h-0">
+                  <div className="h-full">
+                    <FileTreeView />
+                  </div>
+                </div>
               </div>
             )}
+
+            {/* Add Node Sidebar — overlays canvas from left */}
+            <AddNodeSidebar />
           </div>
 
-          {/* Right Panel — mutually exclusive: Config Sidebar OR NodeSidebar OR Inspector */}
+          {/* Right Panel — floating, with resize handle on left edge */}
           {configSidebarOpen && !sidebarOpen && !inspectorOpen && (
-            <ResizablePanel
-              direction="horizontal"
-              minSize={PANEL_CONSTRAINTS.configSidebar.min}
-              maxSize={PANEL_CONSTRAINTS.configSidebar.max}
-              currentSize={panelSizes.configSidebarWidth}
-              topOffset={0}
-              onResize={(size) => setPanelSize('configSidebarWidth', size)}
-              handlePosition="start"
-              className="shrink-0 border-l border-outline-variant bg-surface-container-lowest"
-            >
-              <DynamicConfigSidebar />
-            </ResizablePanel>
+            <div className="absolute top-[120px] right-3 bottom-3 z-30" style={{ width: `${panelSizes.configSidebarWidth}px` }}>
+              <div className="relative h-full bg-surface border border-outline/40 rounded-xl shadow-sm overflow-hidden flex flex-col">
+                <div className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize z-10 rounded-l-xl hover:bg-primary/20 active:bg-primary/30 transition-colors" onMouseDown={(e) => {
+                  e.preventDefault();
+                  const startX = e.clientX;
+                  const startWidth = panelSizes.configSidebarWidth;
+                  const handleMouseMove = (ev: MouseEvent) => {
+                    const delta = startX - ev.clientX;
+                    const newWidth = Math.min(PANEL_CONSTRAINTS.configSidebar.max, Math.max(PANEL_CONSTRAINTS.configSidebar.min, startWidth + delta));
+                    setPanelSize('configSidebarWidth', newWidth);
+                  };
+                  const handleMouseUp = () => {
+                    document.removeEventListener("mousemove", handleMouseMove);
+                    document.removeEventListener("mouseup", handleMouseUp);
+                    document.body.style.cursor = "";
+                  };
+                  document.body.style.cursor = "col-resize";
+                  document.addEventListener("mousemove", handleMouseMove);
+                  document.addEventListener("mouseup", handleMouseUp);
+                }} />
+                <DynamicConfigSidebar />
+              </div>
+            </div>
           )}
-          {sidebarOpen && !configSidebarOpen && <NodeSidebar />}
-          {inspectorOpen && !sidebarOpen && !configSidebarOpen && <InspectorPanel />}
+          {sidebarOpen && !configSidebarOpen && (
+            <div className="absolute top-[120px] right-3 bottom-3 z-30 w-[320px]">
+              <div className="relative h-full bg-surface border border-outline/40 rounded-xl shadow-sm overflow-hidden flex flex-col">
+                <div className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize z-10 rounded-l-xl hover:bg-primary/20 active:bg-primary/30 transition-colors" />
+                <NodeSidebar />
+              </div>
+            </div>
+          )}
+          {inspectorOpen && !sidebarOpen && !configSidebarOpen && (
+            <div className="absolute top-[120px] right-3 bottom-3 z-30 w-[320px]">
+              <div className="relative h-full bg-surface border border-outline/40 rounded-xl shadow-sm overflow-hidden flex flex-col">
+                <div className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize z-10 rounded-l-xl hover:bg-primary/20 active:bg-primary/30 transition-colors" />
+                <InspectorPanel />
+              </div>
+            </div>
+          )}
         </div>
+
+        {/* Floating elements — stacked vertically with gap */}
+        <div className="absolute top-3 left-3 right-3 z-40 flex flex-col gap-2.5 pointer-events-none">
+          {/* Row 1: TopBar — left name pill + right actions pill */}
+          <div className="pointer-events-auto">
+            <WorkspaceTopBar />
+          </div>
+
+          {/* Row 2: Tabs (left) + View switcher (right end) */}
+          <div className="pointer-events-auto flex items-center gap-2 w-full">
+            <PipelineTabBar />
+          </div>
+        </div>
+
+        {/* Add node button — floats at same level as chat sidebar top */}
+        {viewMode === "canvas" && (
+          <div className="absolute z-30 flex items-center gap-1.5" style={{ top: "120px", left: agentChatOpen ? `${panelSizes.aiChatWidth + 24}px` : "15px" }}>
+            {!agentChatOpen && (
+              <button
+                type="button"
+                onClick={() => useAgentChatStore.getState().toggleChat()}
+                className="w-9 h-9 flex items-center justify-center bg-surface-container-lowest border border-outline/50 rounded-xl shadow-sm hover:bg-surface-container-low transition-colors"
+                title="Open D.Ai"
+                aria-label="Open D.Ai"
+              >
+                <Icon name="smart_toy" size={18} className="text-on-surface" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => useWorkspaceStore.getState().toggleAddNodeSidebar()}
+              className="w-9 h-9 flex items-center justify-center bg-surface-container-lowest border border-outline/50 rounded-xl shadow-sm hover:bg-surface-container-low transition-colors"
+              aria-label="Add node"
+              title="Add node"
+            >
+              <Icon name="add" size={18} className="text-on-surface" />
+            </button>
+          </div>
+        )}
+
+        {/* Floating chat input — bottom center */}
+        {viewMode === "canvas" && !agentChatOpen && (
+          <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 w-full max-w-xl px-4">
+            <FloatingCanvasChatInput />
+          </div>
+        )}
+
+        {/* Save indicator */}
+        {saveIndicator && (
+          <div className="absolute top-3 right-4 z-50 px-2.5 py-1 text-xs text-on-surface-variant bg-surface-container-lowest border border-outline/40 rounded-lg shadow-sm">
+            ✓ Saved
+          </div>
+        )}
         <PipelineRunner />
         <NodeRunDrawer />
         <DestinationSelector />
@@ -381,9 +422,9 @@ function FloatingCanvasChatInput() {
   }, [handleSubmit]);
 
   return (
-    <div className="bg-surface-container-low/95 backdrop-blur-md rounded-2xl shadow-lg overflow-hidden">
+    <div className="bg-surface-container-lowest border border-outline/50 rounded-xl shadow-lg overflow-hidden">
       {/* Input area */}
-      <div className="px-4 pt-4 pb-2">
+      <div className="px-4 pt-3.5 pb-1.5">
         <textarea
           ref={textareaRef}
           value={inputValue}
@@ -391,46 +432,44 @@ function FloatingCanvasChatInput() {
           onKeyDown={handleKeyDown}
           placeholder={planMode ? "Describe what you want to plan..." : "What would you like to change or create?"}
           rows={1}
-          className="w-full bg-transparent text-sm text-on-surface placeholder:text-on-surface-variant/70 border-none resize-none min-h-[28px] max-h-[120px]"
+          className="w-full bg-transparent text-sm text-on-surface placeholder:text-on-surface-variant/50 border-none resize-none min-h-[24px] max-h-[120px]"
           style={{ height: "auto", outline: "none" }}
         />
       </div>
       {/* Bottom toolbar */}
-      <div className="flex items-center justify-between px-4 pb-3 pt-1">
+      <div className="flex items-center justify-between px-3 pb-2.5 pt-0.5">
         {/* Left actions */}
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-0.5">
           <button
             type="button"
-            className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high rounded-md transition-colors"
+            className="p-1.5 text-on-surface-variant/60 hover:text-on-surface rounded-md transition-colors"
             title="Add context"
             aria-label="Add context"
           >
-            <Icon name="add" size={18} />
+            <Icon name="add" size={16} />
           </button>
           <button
             type="button"
-            className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high rounded-md transition-colors"
+            className="p-1.5 text-on-surface-variant/60 hover:text-on-surface rounded-md transition-colors"
             title="Attach file"
             aria-label="Attach file"
           >
-            <Icon name="attach_file" size={18} />
+            <Icon name="attach_file" size={16} />
           </button>
         </div>
         {/* Right actions */}
-        <div className="flex items-center gap-1">
-          {/* Plan mode toggle */}
+        <div className="flex items-center gap-0.5">
           <button
             type="button"
             onClick={() => setPlanMode(!planMode)}
-            className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-label transition-colors ${
-              planMode ? "bg-primary/10 text-primary" : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high"
+            className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-colors ${
+              planMode ? "bg-primary/10 text-primary" : "text-on-surface-variant/60 hover:text-on-surface"
             }`}
             aria-label="Toggle plan mode"
           >
-            <Icon name="psychology" size={16} />
+            <Icon name="psychology" size={14} />
             {planMode && <span>Plan</span>}
           </button>
-          {/* Model selector */}
           <select
             value={activeModelId ?? ""}
             onChange={(e) => setActiveModel(e.target.value)}
@@ -446,24 +485,22 @@ function FloatingCanvasChatInput() {
               </option>
             ))}
           </select>
-          {/* Settings */}
           <button
             type="button"
-            className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high rounded-md transition-colors"
+            className="p-1.5 text-on-surface-variant/60 hover:text-on-surface rounded-md transition-colors"
             title="Settings"
             aria-label="Settings"
           >
-            <Icon name="tune" size={18} />
+            <Icon name="tune" size={16} />
           </button>
-          {/* Send */}
           <button
             type="button"
             onClick={handleSubmit}
             disabled={!inputValue.trim()}
-            className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low rounded-md transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
             aria-label="Send message"
           >
-            <Icon name="arrow_upward" size={18} />
+            <Icon name="arrow_upward" size={16} />
           </button>
         </div>
       </div>

@@ -198,36 +198,39 @@ export function PublishSidebar({ isOpen, onClose }: PublishSidebarProps) {
   return (
     <div
       ref={panelRef}
-      className={`absolute top-0 right-0 z-40 h-full bg-surface-container-lowest border-l border-outline-variant/50 shadow-lg flex flex-col transition-transform duration-300 ease-in-out ${
-        isOpen ? "translate-x-0" : "translate-x-full"
+      className={`absolute top-[120px] right-3 bottom-3 z-40 bg-surface border border-outline/40 rounded-xl shadow-sm flex flex-col transition-all duration-300 ease-in-out overflow-hidden ${
+        isOpen ? "opacity-100 translate-x-0" : "opacity-0 translate-x-4 pointer-events-none"
       }`}
       style={{ width: `${PANEL_WIDTH}px` }}
       role="complementary"
       aria-label="Publish sidebar"
     >
+      {/* Resize handle — left edge */}
+      <div className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize z-10 rounded-l-xl hover:bg-primary/20 active:bg-primary/30 transition-colors" />
+
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant/50">
+      <div className="flex items-center justify-between px-4 py-2.5 border-b border-outline/30">
         <h2 className="text-sm font-semibold text-on-surface">
           Publish Changes
         </h2>
         <button
           onClick={onClose}
-          className="p-1 rounded hover:bg-surface-container text-on-surface-variant hover:text-on-surface transition-colors"
+          className="p-1 rounded-md hover:bg-surface-container-low text-on-surface-variant/60 hover:text-on-surface transition-colors"
           aria-label="Close publish sidebar"
         >
-          <Icon name="close" size={20} />
+          <Icon name="close" size={14} />
         </button>
       </div>
 
       {/* GitHub config info */}
       {hasGitHubConfig ? (
-        <div className="px-4 py-2 border-b border-outline-variant/50 bg-surface-container">
+        <div className="px-4 py-2 border-b border-outline/30 bg-surface-container-low">
           <div className="flex items-center gap-1.5 text-xs text-on-surface-variant">
             <Icon name="account_tree" size={14} />
             <span className="truncate">
               {owner}/{repo}
             </span>
-            <span className="text-on-surface-variant/60">•</span>
+            <span className="text-on-surface-variant/40">•</span>
             <span className="truncate">{branch}</span>
           </div>
         </div>
@@ -316,10 +319,10 @@ export function PublishSidebar({ isOpen, onClose }: PublishSidebarProps) {
                   size={16}
                   className={
                     file.fileStatus === "added"
-                      ? "text-green-600"
+                      ? "text-tertiary"
                       : file.fileStatus === "deleted"
-                        ? "text-red-600"
-                        : "text-amber-600"
+                        ? "text-error"
+                        : "text-on-surface-variant"
                   }
                 />
                 <span className="text-xs text-on-surface truncate flex-1">
