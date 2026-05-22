@@ -238,39 +238,40 @@ class TemporalPipelineService:
             column_mappings = cfg.get("column_mappings") or cfg.get("columnMappings") or []
 
             # ── Build extraction query from Configure fields ──
-            mode = cfg.get("mode", "basic")
-            load_type = cfg.get("loadType", "full_load")
+            # Each field is read with both camelCase (from draft node config) and
+            # snake_case (from component config set by the frontend store).
+            def _pick(camel: str, snake: str, default: str = "") -> str:
+                v = cfg.get(camel) or cfg.get(snake) or default
+                return str(v).strip() if v is not None else default
+
+            mode = _pick("mode", "mode", "basic")
+            load_type = _pick("loadType", "load_type", "full_load")
+
+            # Always resolve these so they're available as fallback fields
+            data_selection     = _pick("dataSelection",    "data_selection")
+            data_source_filter = _pick("dataSourceFilter", "data_source_filter")
+            row_limit          = _pick("rowLimit",         "row_limit")
 
             if mode == "advanced":
-                # Advanced mode: use raw SQL query directly
-                custom_query = cfg.get("sqlQuery", "")
+                custom_query = _pick("sqlQuery", "sql_query")
             else:
-                # Basic mode: build SELECT from wizard step 3 Configure fields
-                _to_s = lambda v: str(v) if v is not None else ""
-                data_selection = _to_s(cfg.get("dataSelection"))
-                data_source_filter = _to_s(cfg.get("dataSourceFilter"))
-                row_limit = _to_s(cfg.get("rowLimit"))
-
-                # SELECT clause — comma-separated column names, or * for all
-                select_cols = data_selection.strip() if data_selection.strip() else "*"
-
-                # FROM clause
-                from_table = f"{schema_name}.{table_name}" if schema_name and table_name else table_name
-
-                # WHERE clause — applied as-is from the filter builder SQL string
-                where_clause = f" WHERE {data_source_filter}" if data_source_filter.strip() else ""
-
-                # LIMIT clause — row_limit from the Configure step
-                limit_clause = f" LIMIT {row_limit}" if row_limit.strip() else ""
-
+                select_cols  = data_selection if data_selection else "*"
+                from_table   = f"{schema_name}.{table_name}" if schema_name and table_name else table_name
+                where_clause = f" WHERE {data_source_filter}" if data_source_filter else ""
+                limit_clause = f" LIMIT {row_limit}" if row_limit else ""
                 custom_query = f"SELECT {select_cols} FROM {from_table}{where_clause}{limit_clause}"
+
+            logger.info(
+                "Source node %s: mode=%s data_source_filter=%r row_limit=%r custom_query=%r",
+                str(node.get("id", ""))[:8], mode, data_source_filter, row_limit, custom_query,
+            )
 
             # For incremental loads, cursor handling is done by the extraction activity
             # The custom_query provides the base query; cursor conditions are appended at runtime
 
             source_node_configs.append({
                 "node_id": node["id"],
-                "node_name": self._resolve_node_name(node, node.get("type", "")),
+                "node_name": self._resolve_node_name(node, node.get("type", ""), component),
                 "connection_id": connection_id,
                 "connector_type": connector_type,
                 "source_config": source_config,
@@ -285,6 +286,10 @@ class TemporalPipelineService:
                 "column_mappings": column_mappings,
                 "custom_query": custom_query,
                 "load_type": load_type,
+                # Individual configure fields passed as fallback for the activity
+                "data_selection": data_selection,
+                "data_source_filter": data_source_filter,
+                "row_limit": row_limit,
             })
 
         # Collect SQL node code
@@ -322,7 +327,7 @@ class TemporalPipelineService:
             if component.code:
                 sql_node_configs.append({
                     "node_id": node_id,
-                    "node_name": self._resolve_node_name(node_def, node_type),
+                    "node_name": self._resolve_node_name(node_def, node_type, component),
                     "code": component.code,
                 })
 
@@ -834,17 +839,17 @@ class TemporalPipelineService:
 
         return auth_config, connector_type
 
-    def _resolve_node_name(self, node: dict, node_type: str) -> str:
+    def _resolve_node_name(self, node: dict, node_type: str, component: Any = None) -> str:
         """Resolve a human-friendly name for a pipeline node.
 
         Priority:
-        1. node["data"]["label"] (user-edited label stored in draft)
-        2. node["label"] (top-level label field from CanvasNode)
-        3. Default pattern: "<Type> Node"
+        1. component.config["node_label"] — label explicitly saved with component
+        2. node["data"]["label"]           — label from ReactFlow data field
+        3. node["label"]                   — top-level CanvasNode label
+        4. Default pattern based on node type
 
         Returns a string truncated to 128 characters.
         """
-        # Default naming map
         _DEFAULT_NAMES: dict[str, str] = {
             "source": "Source Node",
             "source-table": "Source Node",
@@ -854,25 +859,26 @@ class TemporalPipelineService:
             "run-transformation": "Transformation Node",
         }
 
-        # Priority 1: node["data"]["label"]
         label = None
-        data = node.get("data")
-        if isinstance(data, dict):
-            label = data.get("label")
 
-        # Priority 2: node["label"]
+        # Priority 1: component config node_label (most up-to-date)
+        if component and hasattr(component, "config") and isinstance(component.config, dict):
+            label = component.config.get("node_label")
+
+        # Priority 2: node["data"]["label"]
+        if not label or (isinstance(label, str) and not label.strip()):
+            data = node.get("data")
+            if isinstance(data, dict):
+                label = data.get("label")
+
+        # Priority 3: node["label"]
         if not label or (isinstance(label, str) and not label.strip()):
             label = node.get("label")
 
-        # Check if label is usable (non-empty, non-whitespace)
         if label and isinstance(label, str) and label.strip():
-            resolved = label.strip()
-        else:
-            # Priority 3: Default pattern based on node type
-            resolved = _DEFAULT_NAMES.get(node_type, "Node")
+            return label.strip()[:128]
 
-        # Truncate to 128 characters
-        return resolved[:128]
+        return _DEFAULT_NAMES.get(node_type, "Node")[:128]
 
     def _resolve_target_from_upstream(
         self,

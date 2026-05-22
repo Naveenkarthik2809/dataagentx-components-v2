@@ -751,8 +751,18 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
               batch_size: 250000,
               file_format: "parquet",
               max_retries: 3,
-              // Pass column mappings for the load step
               column_mappings: cfg.columnMappings ?? [],
+              // Node label — kept in sync so Temporal logs show the current name
+              node_label: node.label,
+              // Configure step fields — included so they reach the backend even if the
+              // draft node config is stale
+              mode: cfg.mode ?? "basic",
+              load_type: cfg.loadType ?? "full_load",
+              data_selection: cfg.dataSelection ?? "",
+              data_source_filter: cfg.dataSourceFilter ?? "",
+              combine_filters: cfg.combineFilters ?? "and",
+              row_limit: String(cfg.rowLimit ?? ""),
+              sql_query: cfg.sqlQuery ?? "",
             };
 
             componentsStore.setComponent(

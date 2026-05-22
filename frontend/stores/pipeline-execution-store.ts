@@ -288,6 +288,14 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
                 file_format: "parquet",
                 max_retries: 3,
                 column_mappings: cfg.columnMappings ?? [],
+                node_label: node.label,
+                mode: cfg.mode ?? "basic",
+                load_type: cfg.loadType ?? "full_load",
+                data_selection: cfg.dataSelection ?? "",
+                data_source_filter: cfg.dataSourceFilter ?? "",
+                combine_filters: cfg.combineFilters ?? "and",
+                row_limit: String(cfg.rowLimit ?? ""),
+                sql_query: cfg.sqlQuery ?? "",
               },
             }, id);
           }

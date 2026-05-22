@@ -185,8 +185,21 @@ async def extract_and_stage_batch(params: dict[str, Any]) -> BatchResult:
     cursor_state = params.get("cursor_state")
     batch_size = params["batch_size"]
 
-    # Use custom_query if provided (from Configure step), otherwise default SELECT *
-    custom_query = params.get("custom_query", "")
+    # Use custom_query if provided; rebuild from individual fields if empty
+    custom_query = params.get("custom_query", "").strip()
+    if not custom_query:
+        schema_name = params.get("schema_name", "")
+        table_name  = params.get("table_name", "")
+        data_sel    = (params.get("data_selection") or "").strip()
+        filt        = (params.get("data_source_filter") or "").strip()
+        rlimit      = (params.get("row_limit") or "").strip()
+        if schema_name and table_name:
+            select_cols  = data_sel if data_sel else "*"
+            from_table   = f"{schema_name}.{table_name}"
+            where_clause = f" WHERE {filt}" if filt else ""
+            limit_clause = f" LIMIT {rlimit}" if rlimit else ""
+            custom_query = f"SELECT {select_cols} FROM {from_table}{where_clause}{limit_clause}"
+    activity.logger.info("Batch %d: custom_query=%r", batch_num, custom_query)
 
     # For stateless activities without cursor_column, use OFFSET to skip already-processed rows
     if not cursor_column and batch_num > 0:

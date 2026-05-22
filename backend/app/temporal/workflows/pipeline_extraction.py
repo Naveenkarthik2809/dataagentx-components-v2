@@ -487,6 +487,11 @@ class PipelineExtractionWorkflow:
                     "runtime_type": runtime_type,
                     "runtime_config": runtime_config,
                     "custom_query": source_cfg.get("custom_query", ""),
+                    # Pass individual filter fields so the activity can rebuild the
+                    # query if custom_query is unexpectedly empty
+                    "data_selection": source_cfg.get("data_selection", ""),
+                    "data_source_filter": source_cfg.get("data_source_filter", ""),
+                    "row_limit": source_cfg.get("row_limit", ""),
                 },
                 start_to_close_timeout=timedelta(minutes=10),
                 heartbeat_timeout=timedelta(seconds=120),
