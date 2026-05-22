@@ -10,10 +10,10 @@ interface PipelineCardProps {
 }
 
 const statusColorMap: Record<string, string> = {
-  active: "bg-[#34c759]/10 text-[#34c759]",
+  active: "bg-surface-container-high text-on-surface",
   paused: "bg-surface-container-low text-on-surface-variant",
-  failed: "bg-error/10 text-error",
-  draft: "bg-primary/10 text-primary",
+  failed: "bg-error-container text-error",
+  draft: "bg-surface-container-low text-on-surface-variant",
 };
 
 const statusIconMap: Record<string, string> = {
@@ -32,23 +32,23 @@ const statusLabelMap: Record<string, string> = {
 
 export function PipelineCard({ pipeline, onOpen, onDelete }: PipelineCardProps) {
   return (
-    <article className="bg-surface-container-lowest border border-transparent rounded-lg shadow-card hover:shadow-lg transition-all p-4 flex flex-col">
+    <article className="bg-surface-container-lowest border border-outline/60 rounded-lg p-4 flex flex-col cursor-pointer transition-all duration-150 hover:border-on-surface-variant/30 hover:shadow-[var(--shadow-card-hover)]">
       <div className="flex items-center gap-2 mb-3">
-        <div className="w-9 h-9 bg-surface-container-low flex items-center justify-center shrink-0 border border-transparent">
-          <Icon name={statusIconMap[pipeline.status] ?? "hub"} size={20} className="text-primary" filled />
+        <div className="w-8 h-8 bg-surface-container-low flex items-center justify-center shrink-0 rounded">
+          <Icon name={statusIconMap[pipeline.status] ?? "hub"} size={16} className="text-on-surface-variant" filled />
         </div>
-        <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface tracking-tight truncate flex-1 min-w-0">
+        <h3 className="font-headline text-[length:var(--text-body-md)] font-semibold text-on-surface tracking-tight truncate flex-1 min-w-0">
           {pipeline.name}
         </h3>
-        <span className={`text-xs font-medium rounded-full px-3 py-1 shrink-0 ${statusColorMap[pipeline.status] ?? ""}`}>
+        <span className={`text-[10px] font-medium rounded px-1.5 py-0.5 shrink-0 ${statusColorMap[pipeline.status] ?? ""}`}>
           {statusLabelMap[pipeline.status] ?? pipeline.status}
         </span>
-        <button type="button" onClick={onOpen} className="text-on-surface-variant hover:text-primary p-0.5 shrink-0 transition-colors" aria-label="Open pipeline">
+        <button type="button" onClick={onOpen} className="text-on-surface-variant/60 hover:text-on-surface p-0.5 shrink-0 transition-colors" aria-label="Open pipeline">
           <Icon name="open_in_new" size={14} />
         </button>
       </div>
 
-      <p className="font-body text-xs text-on-surface-variant mb-3 flex-1 line-clamp-2">
+      <p className="font-body text-[length:var(--text-label-sm)] text-on-surface-variant mb-3 flex-1 line-clamp-2 leading-relaxed">
         {pipeline.description}
       </p>
     </article>

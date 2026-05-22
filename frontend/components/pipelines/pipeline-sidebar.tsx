@@ -13,7 +13,6 @@ export function PipelineSidebar() {
   const toggleCollapse = useSidebarCollapseStore((s) => s.toggle);
   const resetSection = useSidebarCollapseStore((s) => s.resetSection);
 
-  // Reset to expanded when entering the pipelines section
   useEffect(() => {
     resetSection("pipelines");
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -29,67 +28,60 @@ export function PipelineSidebar() {
     router.push("/pipelines/builder?mode=onboarding");
   };
 
+  const handleMenuToggle = () => {
+    router.push("/overview/dashboard");
+  };
+
   return (
     <aside
-      className={`fixed top-0 left-0 bottom-0 z-40 flex flex-col bg-surface-container-lowest border-r border-outline-variant/30 transition-all duration-200 ease-in-out overflow-hidden ${
-        collapsed ? "w-[56px]" : "w-[var(--sidenav-width)]"
+      className={`fixed top-0 left-0 bottom-0 z-40 flex flex-col bg-surface-container-lowest border-r border-outline/40 transition-all duration-200 ease-in-out overflow-hidden ${
+        collapsed ? "w-[var(--sidenav-collapsed-width)]" : "w-[var(--sidenav-width)]"
       }`}
     >
-      {/* App brand — matches main sidebar */}
-      <div className={`flex items-center gap-2 h-[var(--topbar-height)] shrink-0 border-b border-outline-variant/30 ${collapsed ? "justify-center px-2" : "px-4"}`}>
-        <Icon name="hub" className="text-primary shrink-0" size={24} />
+      {/* Brand header */}
+      <div className={`flex items-center h-[var(--topbar-height)] shrink-0 border-b border-outline/40 ${collapsed ? "justify-center px-2" : "px-3 gap-2.5"}`}>
+        <button
+          type="button"
+          onClick={handleMenuToggle}
+          className="flex items-center justify-center w-7 h-7 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors shrink-0"
+          title="Back to main menu"
+          aria-label="Back to main menu"
+        >
+          <Icon name={collapsed ? "menu" : "menu_open"} size={18} />
+        </button>
         {!collapsed && (
-          <span className="font-headline text-[length:var(--text-headline-md)] font-bold text-on-surface truncate">DataAgentX</span>
+          <span className="font-headline text-sm font-semibold text-on-surface truncate tracking-tight">
+            Pipeline Studio
+          </span>
         )}
       </div>
 
-      {/* Back */}
-      <div className={`py-2 border-b border-outline-variant/30 shrink-0 ${collapsed ? "px-2" : "px-4"}`}>
-        <button
-          type="button"
-          onClick={() => router.push("/overview/dashboard")}
-          className={`flex items-center gap-2 text-sm font-medium text-on-surface-variant hover:text-primary transition-colors ${collapsed ? "justify-center" : ""}`}
-          title={collapsed ? "Back" : undefined}
-        >
-          <Icon name="arrow_back" size={16} />
-          {!collapsed && "Back"}
-        </button>
-      </div>
-
-      {/* Branding block */}
-      <div className={`border-b border-outline-variant/30 ${collapsed ? "px-2 py-4 flex flex-col items-center" : "px-6 py-6"}`}>
+      {/* New Project CTA */}
+      <div className={`border-b border-outline/40 ${collapsed ? "px-2 py-3 flex flex-col items-center" : "px-3 py-3"}`}>
         {!collapsed && (
-          <>
-            <h2 className="text-xl font-bold font-headline text-on-surface tracking-tight">
-              Pipelines
-            </h2>
-            <p className="text-sm font-medium text-on-surface-variant mt-1">
-              Data Integration Hub
-            </p>
-            <button
-              type="button"
-              onClick={handleNewPipeline}
-              className="mt-6 w-full bg-primary text-on-primary text-sm font-medium py-3 hover:opacity-90 transition-opacity flex items-center justify-center gap-2"
-            >
-              <Icon name="add" size={18} />
-              New Project
-            </button>
-          </>
+          <button
+            type="button"
+            onClick={handleNewPipeline}
+            className="w-full bg-on-surface text-surface text-xs font-medium py-2 rounded-md hover:bg-on-surface/90 transition-colors flex items-center justify-center gap-1.5"
+          >
+            <Icon name="add" size={14} />
+            New Project
+          </button>
         )}
         {collapsed && (
           <button
             type="button"
             onClick={handleNewPipeline}
-            className="mt-3 w-10 h-10 bg-primary text-on-primary flex items-center justify-center hover:opacity-90 transition-opacity"
+            className="w-8 h-8 bg-on-surface text-surface flex items-center justify-center rounded-md hover:bg-on-surface/90 transition-colors"
             title="New Project"
           >
-            <Icon name="add" size={18} />
+            <Icon name="add" size={14} />
           </button>
         )}
       </div>
 
       {/* Nav items */}
-      <nav className="flex-1 flex flex-col gap-1 px-2 pt-4" aria-label="Pipelines navigation">
+      <nav className="flex-1 flex flex-col gap-0.5 px-2 pt-3" aria-label="Pipelines navigation">
         {navItems.map((item) => {
           const active = isActive(item.href);
           return (
@@ -97,45 +89,33 @@ export function PipelineSidebar() {
               key={item.href}
               href={item.href}
               title={collapsed ? item.label : undefined}
-              className={`py-3 flex items-center gap-3 text-sm font-medium transition-colors ${
-                collapsed ? "px-2 justify-center" : "px-4"
+              className={`py-2 flex items-center gap-2.5 text-xs font-medium rounded-md transition-colors ${
+                collapsed ? "px-2 justify-center" : "px-3"
               } ${
                 active
-                  ? "text-primary font-semibold"
-                  : "text-on-surface-variant hover:text-on-surface"
+                  ? "bg-surface-container-low text-on-surface font-semibold"
+                  : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low/60"
               }`}
             >
-              <Icon name={item.icon} size={20} filled={active} />
+              <Icon name={item.icon} size={16} filled={active} />
               {!collapsed && item.label}
             </Link>
           );
         })}
       </nav>
 
-      <div className="mt-auto border-t border-outline-variant/30 p-2">
-        <Link
-          href="/pipelines/builder?mode=canvas"
-          title={collapsed ? "Builder" : undefined}
-          className={`text-on-surface py-3 flex items-center gap-3 text-sm font-medium hover:bg-surface-container-low transition-colors ${
-            collapsed ? "px-2 justify-center" : "px-4"
-          }`}
-        >
-          <Icon name="build" size={20} />
-          {!collapsed && "Builder"}
-        </Link>
-      </div>
-
-      <div className="border-t border-outline-variant/30 p-2">
+      {/* Collapse toggle */}
+      <div className="border-t border-outline/40 p-2">
         <button
           type="button"
           onClick={() => toggleCollapse("pipelines")}
-          className="w-full py-2 flex items-center justify-center text-sm text-on-surface-variant hover:text-primary transition-colors"
+          className="w-full py-1.5 flex items-center justify-center text-on-surface-variant/60 hover:text-on-surface transition-colors rounded"
           title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
         >
           <Icon
             name={collapsed ? "chevron_right" : "chevron_left"}
-            size={20}
+            size={16}
           />
         </button>
       </div>

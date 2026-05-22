@@ -11,111 +11,121 @@
 }
 
 /* ============================================================
-   DataAgentX — Stitch Brutalist Design System Tokens
-   Alabaster (light) :root + Obsidian (dark) .dark overrides
+   DataAgentX — Minimalist Design System Tokens
+   Light :root + Dark .dark overrides
    ============================================================ */
 
 :root {
   /* ---- Layout tokens ---- */
-  --sidenav-width: 16rem;
-  --sidenav-collapsed-width: 4rem;
+  --sidenav-width: 15rem;
+  --sidenav-collapsed-width: 3.5rem;
   --topbar-height: 3rem;
   --copilot-width: 20rem;
-  --content-padding: 24px;
+  --content-padding: 32px;
 
-  /* ---- Apple color tokens ---- */
-  --color-surface: #ffffff;
-  --color-surface-container-low: #f5f5f7;
-  --color-surface-container: #f5f5f7;
-  --color-surface-container-high: #e8e8ed;
-  --color-surface-container-highest: #d2d2d7;
+  /* ---- Color tokens — Warm neutral palette ---- */
+  --color-surface: #fafafa;
+  --color-surface-container-low: #f4f4f5;
+  --color-surface-container: #efefef;
+  --color-surface-container-high: #e4e4e7;
+  --color-surface-container-highest: #d4d4d8;
   --color-surface-container-lowest: #ffffff;
-  --color-surface-dim: #e8e8ed;
+  --color-surface-dim: #e4e4e7;
   --color-surface-bright: #ffffff;
-  --color-surface-variant: #f5f5f7;
-  --color-surface-tint: #0071e3;
-  --color-primary: #0071e3;
-  --color-primary-container: #147ce5;
+  --color-surface-variant: #f4f4f5;
+  --color-surface-tint: #18181b;
+  --color-primary: #18181b;
+  --color-primary-container: #27272a;
   --color-on-primary: #ffffff;
   --color-on-primary-container: #ffffff;
-  --color-on-surface: #1d1d1f;
-  --color-on-surface-variant: #6e6e73;
-  --color-on-background: #1d1d1f;
-  --color-outline: #d2d2d7;
-  --color-outline-variant: #e8e8ed;
-  --color-error: #de071c;
-  --color-error-container: #fef0f0;
+  --color-on-surface: #18181b;
+  --color-on-surface-variant: #71717a;
+  --color-on-background: #18181b;
+  --color-outline: #e4e4e7;
+  --color-outline-variant: #f4f4f5;
+  --color-error: #dc2626;
+  --color-error-container: #fef2f2;
   --color-on-error: #ffffff;
-  --color-on-error-container: #de071c;
-  --color-secondary: #1d1d1f;
-  --color-secondary-container: #f5f5f7;
-  --color-on-secondary-container: #1d1d1f;
-  --color-tertiary: #bf4800;
-  --color-tertiary-container: #fff4ed;
-  --color-on-tertiary-container: #bf4800;
-  --color-inverse-surface: #1d1d1f;
-  --color-inverse-on-surface: #f5f5f7;
-  --color-inverse-primary: #2997ff;
+  --color-on-error-container: #dc2626;
+  --color-secondary: #3f3f46;
+  --color-secondary-container: #f4f4f5;
+  --color-on-secondary-container: #18181b;
+  --color-tertiary: #0ea5e9;
+  --color-tertiary-container: #f0f9ff;
+  --color-on-tertiary-container: #0369a1;
+  --color-inverse-surface: #18181b;
+  --color-inverse-on-surface: #fafafa;
+  --color-inverse-primary: #fafafa;
 
-  /* ---- Shadow tokens — Alabaster ---- */
-  --shadow-brutalist: 0 4px 24px rgba(0, 0, 0, 0.04);
-  --shadow-brutalist-soft: 0 2px 12px rgba(0, 0, 0, 0.03);
-  --shadow-brutalist-left: 0 2px 12px rgba(0, 0, 0, 0.03);
-  --shadow-card: 0 4px 24px rgba(0, 0, 0, 0.06);
+  /* ---- Accent color for interactive elements ---- */
+  --color-accent: #2563eb;
+  --color-accent-muted: #dbeafe;
+
+  /* ---- Shadow tokens ---- */
+  --shadow-brutalist: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.02);
+  --shadow-brutalist-soft: 0 1px 2px rgba(0, 0, 0, 0.03);
+  --shadow-brutalist-left: 0 1px 2px rgba(0, 0, 0, 0.03);
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.02);
+  --shadow-card-hover: 0 4px 12px rgba(0, 0, 0, 0.06), 0 2px 4px rgba(0, 0, 0, 0.03);
   --shadow-ambient: none;
-  --shadow-error: 0 4px 16px rgba(222, 7, 28, 0.1);
+  --shadow-error: 0 4px 12px rgba(220, 38, 38, 0.08);
 
-  /* ---- Glassmorphism tokens — Alabaster ---- */
-  --glass-bg-opacity: 0.72;
-  --glass-blur: 20px;
+  /* ---- Glassmorphism tokens ---- */
+  --glass-bg-opacity: 0.8;
+  --glass-blur: 12px;
 
   /* ---- Font tokens ---- */
-  --font-headline: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-  --font-body: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-  --font-label: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-  --font-mono: 'SF Mono', 'JetBrains Mono', 'Fira Code', monospace;
+  --font-headline: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-body: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-label: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
 
   /* ---- Typography scale tokens ---- */
-  --text-display-lg: 4rem;
-  --text-headline-lg: 3rem;
-  --text-headline-md: 1.75rem;
-  --text-title-md: 1.3125rem;
-  --text-body-lg: 1.1875rem;
-  --text-body-md: 1.0625rem;
+  --text-display-lg: 2.5rem;
+  --text-headline-lg: 2rem;
+  --text-headline-md: 1.5rem;
+  --text-title-md: 1rem;
+  --text-body-lg: 1rem;
+  --text-body-md: 0.875rem;
+  --text-body-sm: 0.8125rem;
+  --text-label-lg: 0.875rem;
   --text-label-md: 0.75rem;
   --text-label-sm: 0.6875rem;
 }
 
 /* ============================================================
-   Obsidian (dark) theme overrides
+   Dark theme overrides
    ============================================================ */
 
 .dark {
-  /* ---- Apple dark mode color token overrides ---- */
-  --color-surface: #000000;
-  --color-surface-container-low: #1c1c1e;
-  --color-surface-container: #2c2c2e;
-  --color-surface-container-high: #3a3a3c;
-  --color-surface-container-highest: #48484a;
-  --color-surface-container-lowest: #000000;
-  --color-surface-dim: #1c1c1e;
-  --color-surface-bright: #2c2c2e;
-  --color-surface-variant: #2c2c2e;
-  --color-on-surface: #f5f5f7;
-  --color-on-background: #f5f5f7;
-  --color-primary: #2997ff;
-  --color-primary-container: #0071e3;
-  --color-outline-variant: #3a3a3c;
+  --color-surface: #09090b;
+  --color-surface-container-low: #18181b;
+  --color-surface-container: #27272a;
+  --color-surface-container-high: #3f3f46;
+  --color-surface-container-highest: #52525b;
+  --color-surface-container-lowest: #09090b;
+  --color-surface-dim: #18181b;
+  --color-surface-bright: #27272a;
+  --color-surface-variant: #27272a;
+  --color-on-surface: #fafafa;
+  --color-on-background: #fafafa;
+  --color-on-surface-variant: #a1a1aa;
+  --color-primary: #fafafa;
+  --color-primary-container: #27272a;
+  --color-on-primary: #09090b;
+  --color-outline: #27272a;
+  --color-outline-variant: #3f3f46;
+  --color-accent: #60a5fa;
+  --color-accent-muted: #1e3a5f;
 
-  /* ---- Shadow tokens — Obsidian ---- */
-  --shadow-brutalist: 0 4px 24px rgba(0, 0, 0, 0.3);
-  --shadow-brutalist-soft: 0 2px 12px rgba(0, 0, 0, 0.2);
-  --shadow-brutalist-left: 0 2px 12px rgba(0, 0, 0, 0.2);
-  --shadow-card: 0 4px 24px rgba(0, 0, 0, 0.3);
+  --shadow-brutalist: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-brutalist-soft: 0 1px 2px rgba(0, 0, 0, 0.2);
+  --shadow-brutalist-left: 0 1px 2px rgba(0, 0, 0, 0.2);
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-card-hover: 0 4px 12px rgba(0, 0, 0, 0.4);
   --shadow-ambient: none;
-  --shadow-error: 0 4px 16px rgba(222, 7, 28, 0.2);
+  --shadow-error: 0 4px 12px rgba(220, 38, 38, 0.15);
 
-  /* ---- Glassmorphism tokens — Obsidian ---- */
   --glass-bg-opacity: 0.6;
 }
 
@@ -126,18 +136,10 @@
 .canvas-dot-grid {
   background-image: radial-gradient(
     circle,
-    var(--color-outline) 2px,
-    transparent 2px
+    var(--color-outline) 1px,
+    transparent 1px
   );
   background-size: 24px 24px;
-}
-
-.dark .canvas-dot-grid {
-  background-image: radial-gradient(
-    circle,
-    var(--color-outline) 2px,
-    transparent 2px
-  );
 }
 
 /* ============================================================
@@ -160,15 +162,16 @@ body {
   font-family: var(--font-body);
   background-color: var(--color-surface);
   color: var(--color-on-surface);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-/* ---- Page heading weight — matches Stitch design spec ---- */
 h1 {
   font-weight: 600;
 }
 
 ::selection {
-  background-color: rgba(0, 113, 227, 0.2);
+  background-color: rgba(37, 99, 235, 0.15);
   color: inherit;
 }
 
@@ -177,17 +180,16 @@ h1 {
    ============================================================ */
 
 :focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--color-accent, var(--color-primary));
   outline-offset: 2px;
 }
 
-/* Remove default focus ring for mouse users */
 :focus:not(:focus-visible) {
   outline: none;
 }
 
 /* ============================================================
-   Reduced motion — disable animations for users who prefer it
+   Reduced motion
    ============================================================ */
 
 @media (prefers-reduced-motion: reduce) {
