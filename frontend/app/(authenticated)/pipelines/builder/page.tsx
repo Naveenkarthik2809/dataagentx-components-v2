@@ -50,12 +50,21 @@ export default function PipelineBuilderPage() {
   const idParam = searchParams.get("id");
   const mode = searchParams.get("mode");
 
-  // If ?id= is present, load that pipeline and treat as canvas mode
+  // If ?id= is present with mode=canvas, treat id as a project ID and open the project
+  // Otherwise treat it as a pipeline ID for backward compatibility
+  const openProject = usePipelineBuilderStore((s) => s.openProject);
+
   useEffect(() => {
-    if (idParam && idParam !== currentPipelineId) {
-      openPipeline(idParam);
+    if (idParam) {
+      if (mode === "canvas") {
+        // id is a project ID — open all its pipelines as tabs
+        openProject(idParam);
+      } else if (idParam !== currentPipelineId) {
+        // id is a pipeline ID (legacy/direct link)
+        openPipeline(idParam);
+      }
     }
-  }, [idParam, currentPipelineId, openPipeline]);
+  }, [idParam, mode, currentPipelineId, openPipeline, openProject]);
 
   // Determine effective mode: ?id= means canvas, explicit ?mode= is next, else infer from state
   const effectiveMode = idParam
