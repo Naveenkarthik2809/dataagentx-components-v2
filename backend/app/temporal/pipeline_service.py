@@ -1017,6 +1017,58 @@ class TemporalPipelineService:
                     "column_mappings": mappings,
                 })
 
+        # ── Non-bridge pipeline: undo premature transform inlining ───────────────
+        # When a run-transformation node is in a source→mapping→transform pipeline
+        # (NOT a bridge chain), the bridge chain loop incorrectly pre-inlines its
+        # sub-pipeline SQL into sql_node_configs as a bare SELECT with `source_data`
+        # unreplaced.  We need to:
+        #   1. Remove those premature entries (identified by "outer::inner" node_id)
+        #   2. Unmark from bridge_inlined_run_transforms so the handler below runs
+        #   3. For any remaining standalone transforms, replace source_data with the
+        #      mapping's target table (or source node's target table as fallback)
+        if not (direct_bridge_input and direct_bridge_output) and bridge_inlined_run_transforms:
+            _inlined_prefixes = {f"{nid}::" for nid in bridge_inlined_run_transforms}
+            _kept, _removed = [], 0
+            for _sc in sql_node_configs:
+                _nid = _sc.get("node_id", "")
+                if any(_nid.startswith(_p) for _p in _inlined_prefixes):
+                    _removed += 1
+                else:
+                    _kept.append(_sc)
+            if _removed:
+                sql_node_configs.clear()
+                sql_node_configs.extend(_kept)
+                bridge_inlined_run_transforms.clear()
+                logger.info(
+                    "[non-bridge] Undid %d premature sub-pipeline inlines → "
+                    "transformation_sql_nodes handler will run them properly.",
+                    _removed,
+                )
+
+        # Resolve any remaining `source_data` in standalone sql_node_configs.
+        # Applies to direct transform-pipeline nodes (pii-masking, filter, etc.)
+        # that are NOT in a bridge chain — use the mapping target or source target.
+        if not (direct_bridge_input and direct_bridge_output):
+            _upstream_table = (
+                (mapping_node_configs[-1].get("target_table") if mapping_node_configs else "")
+                or (source_node_configs[-1].get("target_table") if source_node_configs else "")
+            )
+            for _sc in sql_node_configs:
+                if "source_data" in (_sc.get("code") or "") and _upstream_table:
+                    _sc["code"] = _sc["code"].replace("source_data", _upstream_table)
+                    logger.info(
+                        "[source_data-resolve] node=%r  source_data → %r",
+                        _sc.get("node_id", "?")[:16], _upstream_table,
+                    )
+                elif "source_data" in (_sc.get("code") or ""):
+                    logger.warning(
+                        "[source_data-resolve] node=%r still has source_data "
+                        "but no upstream table found — will fail at runtime. "
+                        "mapping_nodes=%d source_nodes=%d",
+                        _sc.get("node_id", "?")[:16],
+                        len(mapping_node_configs), len(source_node_configs),
+                    )
+
         # Collect run-transformation node configs — load the referenced
         # transformation pipeline's components and add them as SQL nodes
         # to execute after the mapping step
@@ -1101,11 +1153,15 @@ class TemporalPipelineService:
 
                     # Helper: quote identifier if it contains spaces or special chars
                     def _quote_transform_id(name: str) -> str:
+                        """Always quote to preserve mixed-case identifiers.
+                        Snowflake uppercases unquoted names — "Pipeline" must
+                        stay "Pipeline", not become PIPELINE.
+                        """
                         if not name:
                             return name
-                        if " " in name or any(c in name for c in ".-!@#$%"):
-                            return f'"{name}"'
-                        return name
+                        if name.startswith('"') and name.endswith('"'):
+                            return name  # already quoted
+                        return f'"{name}"'
 
                     # Identify bridge node types in the transformation pipeline
                     BRIDGE_INPUT_TYPES = ("table-input", "multi-table-input")
@@ -1127,18 +1183,15 @@ class TemporalPipelineService:
                             t_comp_cfg = transform_comp_map.get(t_node["id"])
                             if t_comp_cfg and t_comp_cfg.config:
                                 t_cfg = {**t_comp_cfg.config, **t_cfg}
-                            t_db = t_cfg.get("database", "")
-                            t_schema = t_cfg.get("schema", "")
-                            t_table = t_cfg.get("table", "")
-                            # Quote identifiers with spaces
-                            t_schema_q = _quote_transform_id(t_schema)
-                            t_table_q = _quote_transform_id(t_table)
+                            t_db     = _quote_transform_id(t_cfg.get("database", ""))
+                            t_schema = _quote_transform_id(t_cfg.get("schema", ""))
+                            t_table  = _quote_transform_id(t_cfg.get("table", ""))
                             if t_db and t_schema and t_table:
-                                source_table_ref = f"{t_db}.{t_schema_q}.{t_table_q}"
+                                source_table_ref = f"{t_db}.{t_schema}.{t_table}"
                             elif t_schema and t_table:
-                                source_table_ref = f"{t_schema_q}.{t_table_q}"
+                                source_table_ref = f"{t_schema}.{t_table}"
                             elif t_table:
-                                source_table_ref = t_table_q
+                                source_table_ref = t_table
                             break
 
                     # ── 2. Resolve target table from Table Output bridge node ──
@@ -1155,23 +1208,19 @@ class TemporalPipelineService:
                             t_comp_cfg = transform_comp_map.get(t_node["id"])
                             if t_comp_cfg and t_comp_cfg.config:
                                 t_cfg = {**t_comp_cfg.config, **t_cfg}
-                            t_db = t_cfg.get("database", "")
-                            t_schema = t_cfg.get("schema", "")
-                            t_table = t_cfg.get("table", "")
-                            # Accept both camelCase and snake_case write mode
+                            t_db     = _quote_transform_id(t_cfg.get("database", ""))
+                            t_schema = _quote_transform_id(t_cfg.get("schema", ""))
+                            t_table  = _quote_transform_id(t_cfg.get("table", ""))
                             output_write_mode = t_cfg.get("write_mode") or t_cfg.get("writeMode") or "append"
-                            output_order_by = t_cfg.get("order_by") or t_cfg.get("orderBy") or ""
+                            output_order_by   = t_cfg.get("order_by")   or t_cfg.get("orderBy")   or ""
                             raw_pairs = t_cfg.get("column_mapping_pairs") or t_cfg.get("columnMappingPairs") or []
                             output_col_mapping = raw_pairs if isinstance(raw_pairs, list) else []
-                            # Quote identifiers with spaces
-                            t_schema_q = _quote_transform_id(t_schema)
-                            t_table_q = _quote_transform_id(t_table)
                             if t_db and t_schema and t_table:
-                                target_table_ref = f"{t_db}.{t_schema_q}.{t_table_q}"
+                                target_table_ref = f"{t_db}.{t_schema}.{t_table}"
                             elif t_schema and t_table:
-                                target_table_ref = f"{t_schema_q}.{t_table_q}"
+                                target_table_ref = f"{t_schema}.{t_table}"
                             elif t_table:
-                                target_table_ref = t_table_q
+                                target_table_ref = t_table
                             break
 
                     # ── 3. Add transform SQL nodes (skip bridge & start nodes) ──
@@ -1187,16 +1236,78 @@ class TemporalPipelineService:
                         if t_comp_check and t_comp_check.config and t_comp_check.config.get("mappingConfig"):
                             continue
 
-                        t_comp = transform_comp_map.get(t_node_id)
-                        if not t_comp or not t_comp.code:
-                            continue
-                        # Skip nodes with unresolved template placeholders
-                        if "{{" in t_comp.code:
+                        t_comp     = transform_comp_map.get(t_node_id)
+                        t_comp_cfg = (t_comp.config or {}) if t_comp else {}
+                        t_node_data_i = next((n for n in transform_nodes if n["id"] == t_node_id), {})
+                        t_merged_cfg  = {
+                            **t_node_data_i.get("data", {}).get("config", {}),
+                            **t_node_data_i.get("config", {}),
+                            **t_comp_cfg,
+                        }
+
+                        # 1. Saved component code (reject stubs)
+                        _raw = (t_comp.code or "").strip() if t_comp else ""
+                        _stub = (
+                            not _raw
+                            or "SELECT 1" in _raw
+                            or "transform-pipeline node" in _raw
+                            or "run-transformation node" in _raw
+                        )
+                        t_code = "" if _stub else _raw
+
+                        # 2. Inline code from config
+                        if not t_code:
+                            t_code = (t_merged_cfg.get("code") or t_merged_cfg.get("sql") or "").strip()
+
+                        # 3. Code generator fallback (same as bridge inlining path)
+                        if not t_code or "{{" in t_code:
+                            try:
+                                from app.services.pipelines.code_generator import generate_code as _gct
+                                from app.schemas.code_generation import CodeGenerationRequest as _CRt
+                                t_node_type = t_node_data_i.get("type", "")
+                                _req_t = _CRt(
+                                    node_type=t_node_type,
+                                    node_label=t_node_data_i.get("label", "") or t_node_type,
+                                    config=t_merged_cfg,
+                                )
+                                _gen_t = _gct(_req_t, db)
+                                _g = (_gen_t.get("sql") or "").strip()
+                                if _g and "No template" not in _g and "{{" not in _g and "SELECT 1" not in _g:
+                                    t_code = _g
+                                    logger.info(
+                                        "transformation_sql_nodes: generated SQL for %s (type=%s, len=%d)",
+                                        t_node_id[:8], t_node_type, len(t_code),
+                                    )
+                                    # Persist so next run uses saved code
+                                    try:
+                                        if t_comp:
+                                            t_comp.code = t_code
+                                            db.add(t_comp)
+                                        else:
+                                            db.add(PipelineComponent(
+                                                pipeline_id=transform_pipeline.id,
+                                                node_id=t_node_id,
+                                                code=t_code, language="sql",
+                                                config=t_merged_cfg,
+                                                workspace_id=workspace_id,
+                                                created_by=None, updated_by=None,
+                                            ))
+                                        db.commit()
+                                    except Exception as _se:
+                                        db.rollback()
+                                        logger.warning("Failed to persist code for %s: %s", t_node_id[:8], _se)
+                            except Exception as _ge:
+                                logger.warning("Code gen failed for %s: %s", t_node_id[:8], _ge)
+
+                        if not t_code or "{{" in t_code or "SELECT 1" in t_code:
+                            logger.warning(
+                                "transformation_sql_nodes: sub-node %s has no usable code — skipping",
+                                t_node_id[:8],
+                            )
                             continue
 
-                        # Resolve `source_data` references: replace with the actual
-                        # table from the Table Input node in the transformation pipeline
-                        resolved_code = t_comp.code
+                        # Resolve `source_data` with the actual source table ref
+                        resolved_code = t_code
                         if "source_data" in resolved_code and source_table_ref:
                             resolved_code = resolved_code.replace("source_data", source_table_ref)
 
@@ -1205,6 +1316,10 @@ class TemporalPipelineService:
                             "node_name": self._resolve_node_name(node_def, node_type_from_data),
                             "code": resolved_code,
                         })
+                        logger.info(
+                            "transformation_sql_nodes: inlined %s (len=%d) preview=%r",
+                            t_node_id[:8], len(resolved_code), resolved_code[:80],
+                        )
 
                     # ── 4. Generate final SQL for Table Output node ──
                     if target_table_ref and source_table_ref:
@@ -1292,8 +1407,85 @@ class TemporalPipelineService:
                         str(e),
                     )
 
-        # Append transformation SQL nodes after the main SQL nodes
-        sql_node_configs.extend(transformation_sql_nodes)
+        # ── Build ordered execution plan from topological sort ───────────────
+        # Each step carries a step_type so the workflow dispatches correctly.
+        # Order is fully driven by sorted_node_ids (the graph topology) — nothing
+        # is hard-coded about which type runs first.
+        #
+        # One source-node may produce ONE step but that step expands to
+        # multiple activities (ensure_stage + batch-loop + load_to_target).
+        # SQL / mapping / transformation steps each map to one or more activity calls.
+        #
+        # Lookup maps keyed by the originating node_id for fast joins:
+        _source_map:  dict = {c["node_id"]: c for c in source_node_configs}
+
+        # SQL nodes: a single graph-node may produce multiple sql_node_configs entries
+        # (e.g. bridge::create + bridge::truncate + bridge::insert).
+        # We track the FIRST entry per originating node_id so we can anchor it in the plan.
+        _sql_map:     dict = {}   # originating_node_id → [cfg, ...]
+        for _sc in sql_node_configs:
+            _orig = _sc["node_id"].split("::")[0]
+            _sql_map.setdefault(_orig, []).append(_sc)
+        # Also track transformation sql nodes (run-transformation outputs) by originating node
+        _transform_map: dict = {}
+        for _tc in transformation_sql_nodes:
+            _orig = _tc["node_id"].split("::")[0]
+            _transform_map.setdefault(_orig, []).append(_tc)
+        _mapping_map: dict = {c["node_id"]: c for c in mapping_node_configs}
+
+        execution_plan: list[dict] = []
+        _used_sql: set = set()
+        _used_transform: set = set()
+        _used_mapping: set = set()
+        _used_source: set = set()
+
+        for nid in sorted_node_ids:
+            # Skip start nodes and bridge nodes (they don't execute standalone)
+            ntype = next((n.get("type", "") for n in nodes if n["id"] == nid), "")
+            if ntype in ("start", "table-input", "multi-table-input",
+                         "table-output", "rewrite-table", "table-update"):
+                continue
+
+            if nid in _source_map and nid not in _used_source:
+                execution_plan.append({"step_type": "source", **_source_map[nid]})
+                _used_source.add(nid)
+
+            elif nid in _mapping_map and nid not in _used_mapping:
+                execution_plan.append({"step_type": "mapping", **_mapping_map[nid]})
+                _used_mapping.add(nid)
+
+            elif nid in _transform_map and nid not in _used_transform:
+                for _tc in _transform_map[nid]:
+                    execution_plan.append({"step_type": "sql", **_tc})
+                _used_transform.add(nid)
+
+            elif nid in _sql_map and nid not in _used_sql:
+                for _sc in _sql_map[nid]:
+                    execution_plan.append({"step_type": "sql", **_sc})
+                _used_sql.add(nid)
+
+        # Append any configs not reachable via sorted_node_ids (edge case: synthetic IDs)
+        for _sc in sql_node_configs:
+            _orig = _sc["node_id"].split("::")[0]
+            if _orig not in _used_sql:
+                execution_plan.append({"step_type": "sql", **_sc})
+                _used_sql.add(_orig)
+        for _tc in transformation_sql_nodes:
+            _orig = _tc["node_id"].split("::")[0]
+            if _orig not in _used_transform:
+                execution_plan.append({"step_type": "sql", **_tc})
+                _used_transform.add(_orig)
+        for _mc in mapping_node_configs:
+            if _mc["node_id"] not in _used_mapping:
+                execution_plan.append({"step_type": "mapping", **_mc})
+                _used_mapping.add(_mc["node_id"])
+
+        logger.info(
+            "Execution plan (%d steps): %s",
+            len(execution_plan),
+            [(s["step_type"], s.get("node_name", s.get("node_id", "?"))[:20])
+             for s in execution_plan],
+        )
 
         # ─── 5. Start Temporal workflow ───────────────────────────────────
         workflow_id = f"pipeline-{str(pipeline_id)[:8]}-run-{str(transfer_run.id)}"
@@ -1304,9 +1496,13 @@ class TemporalPipelineService:
             "transfer_run_id": str(transfer_run.id),
             "runtime_type": runtime.runtime_type,
             "runtime_config": runtime.config,
+            # Legacy buckets kept for backward compat with existing workflows
             "source_nodes": source_node_configs,
             "sql_nodes": sql_node_configs,
             "mapping_nodes": mapping_node_configs,
+            "post_mapping_sql_nodes": transformation_sql_nodes,
+            # ← Single ordered plan (used by updated workflow)
+            "execution_plan": execution_plan,
             "sorted_node_ids": sorted_node_ids,
             "is_dry_run": is_dry_run,
             "dry_run_row_limit": dry_run_row_limit,
