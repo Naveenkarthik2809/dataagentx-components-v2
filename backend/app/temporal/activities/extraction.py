@@ -749,3 +749,23 @@ async def execute_python_node(params: dict[str, Any]) -> dict[str, Any]:
 
     handler = PythonNodeHandler()
     return await handler.execute(config, None)
+
+
+# ─── Dynamic Node Activity ────────────────────────────────────────────────────
+# Registered as a catch-all so the workflow can call activities by the NODE's
+# human-readable display name (e.g. "Create Table", "Run Transformation").
+# The Temporal timeline then shows the node name instead of the function name.
+#
+# The caller must embed `_impl` in the params dict to tell us which
+# internal implementation to dispatch to.
+#
+# Supported _impl values:
+#   "execute_sql_node"    → delegate to execute_sql_node()
+#   "load_to_target"      → delegate to load_to_target()
+#   "execute_python_node" → delegate to execute_python_node()
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Note: dynamic activity approach was removed because Temporal Python SDK
+# requires Sequence[temporalio.common.RawValue] signature for dynamic=True,
+# which conflicts with get_type_hints() resolution in some environments.
+# Node names are instead conveyed via activity_id (visible in Event History).

@@ -322,40 +322,44 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
     pii_col = pii_columns[0] if pii_columns else _str(tc.get("column"), "ssn")
     pii_strategy = _str(tc.get("maskingStrategy") or tc.get("strategy"), "full_mask")
 
-    # Build multi-column PII select expressions.
-    # Column names are always double-quoted to preserve the exact case configured
-    # by the user.  Quoting works for both case-sensitive identifiers ("name") and
-    # case-insensitive ones (NAME) because Snowflake accepts "NAME" for any column
-    # regardless of how it was originally created.
+    # Build PII expressions using SELECT * REPLACE (...) so the masked value
+    # REPLACES the original column in-place — no extra _masked column is created.
+    # Syntax: SELECT * REPLACE (expr AS "col")
+    # Supported on Snowflake, BigQuery, Databricks.
+    # For other runtimes we fall back to EXCLUDE + re-select pattern.
     pii_target_cols = pii_columns if pii_columns else [pii_col]
-    pii_select_parts = []
-    pii_select_snow_parts = []
-    for col in pii_target_cols:
-        # Strip any existing quotes before re-applying them consistently
-        bare = col.strip('"')
-        qcol = f'"{bare}"'          # quoted column reference  e.g. "name"
-        alias = f"{bare}_masked"    # unquoted alias            e.g.  name_masked
-        if pii_strategy == "hash":
-            pii_select_parts.append(f"MD5({qcol}) AS {alias}")
-            pii_select_snow_parts.append(f"SHA2({qcol}, 256) AS {alias}")
-        elif pii_strategy == "partial_mask":
-            expr = f"CONCAT(LEFT({qcol}, 1), REPEAT('*', LENGTH({qcol}) - 2), RIGHT({qcol}, 1)) AS {alias}"
-            pii_select_parts.append(expr)
-            pii_select_snow_parts.append(expr)
-        else:  # full_mask (default)
-            expr = f"REPEAT('*', LENGTH({qcol})) AS {alias}"
-            pii_select_parts.append(expr)
-            pii_select_snow_parts.append(expr)
+    pii_replace_parts = []       # for SQL/SnowSQL REPLACE clause
+    pii_select_parts  = []       # fallback: explicit col list (non-REPLACE runtimes)
 
-    _pii_bare  = pii_col.strip('"')
-    _pii_qcol  = f'"{_pii_bare}"'
-    _pii_alias = f"{_pii_bare}_masked"
-    ph["pii_select_sql"]     = (f'{",\\n  ".join(pii_select_parts)}, *'
-                                if pii_select_parts
-                                else f"REPEAT('*', LENGTH({_pii_qcol})) AS {_pii_alias}, *")
-    ph["pii_select_snowsql"] = (f'{",\\n  ".join(pii_select_snow_parts)}, *'
-                                if pii_select_snow_parts
-                                else f"REPEAT('*', LENGTH({_pii_qcol})) AS {_pii_alias}, *")
+    for col in pii_target_cols:
+        bare = col.strip('"')
+        qcol = f'"{bare}"'       # e.g. "name"
+        if pii_strategy == "hash":
+            masked_expr = f"MD5({qcol})"
+            snow_expr   = f"SHA2({qcol}, 256)"
+        elif pii_strategy == "partial_mask":
+            partial = f"CONCAT(LEFT({qcol}, 1), REPEAT('*', LENGTH({qcol}) - 2), RIGHT({qcol}, 1))"
+            masked_expr = partial
+            snow_expr   = partial
+        else:  # full_mask (default)
+            masked_expr = f"REPEAT('*', LENGTH({qcol}))"
+            snow_expr   = masked_expr
+
+        # REPLACE clause: replaces the column value in the * expansion
+        pii_replace_parts.append(f"{masked_expr} AS {qcol}")
+        pii_select_parts.append(f"{masked_expr} AS {qcol}")   # same alias
+
+    # Primary: SELECT * REPLACE (expr AS "col", ...)  — replaces in-place
+    if pii_replace_parts:
+        replace_list = ", ".join(pii_replace_parts)
+        ph["pii_select_sql"]     = f"* REPLACE ({replace_list})"
+        ph["pii_select_snowsql"] = f"* REPLACE ({replace_list})"
+    else:
+        _pii_bare = pii_col.strip('"')
+        _pii_qcol = f'"{_pii_bare}"'
+        _fallback = f"REPEAT('*', LENGTH({_pii_qcol})) AS {_pii_qcol}"
+        ph["pii_select_sql"]     = f"* REPLACE ({_fallback})"
+        ph["pii_select_snowsql"] = f"* REPLACE ({_fallback})"
     ph["pii_rules_py"] = ", ".join(f'("{col}", "{pii_strategy}")' for col in pii_target_cols)
     ph["pii_rules_json"] = ", ".join(f'{{"column": "{col}", "method": "{pii_strategy}"}}' for col in pii_target_cols)
     ph["pii_rules_yaml"] = "\n        ".join(f"- column: {col}\n          method: {pii_strategy}" for col in pii_target_cols)

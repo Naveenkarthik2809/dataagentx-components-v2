@@ -542,9 +542,12 @@ class TemporalPipelineService:
                                     f"LEFT({c}" in _raw_comp_code
                                     for c in _pii_cols if c and not c.startswith('"')
                                 )
+                                # Also treat old "AS name_masked" pattern as stale (pre-REPLACE fix)
+                                _has_old_masked_alias = "_masked" in _raw_comp_code and "* REPLACE" not in _raw_comp_code
                                 _is_stub = (
                                     not _raw_comp_code
                                     or _has_unquoted_pii
+                                    or _has_old_masked_alias
                                     or "SELECT 1" in _raw_comp_code
                                     or "transform-pipeline node" in _raw_comp_code
                                     or "run-transformation node" in _raw_comp_code
@@ -1252,6 +1255,7 @@ class TemporalPipelineService:
                             or "SELECT 1" in _raw
                             or "transform-pipeline node" in _raw
                             or "run-transformation node" in _raw
+                            or ("_masked" in _raw and "* REPLACE" not in _raw)  # old format
                         )
                         t_code = "" if _stub else _raw
 

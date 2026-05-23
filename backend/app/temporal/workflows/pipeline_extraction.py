@@ -208,7 +208,7 @@ class PipelineExtractionWorkflow:
                             "target_table":    sql_cfg.get("target_table", ""),
                             "post_processing": sql_cfg.get("post_processing", {}),
                         },
-                        activity_id=activity_name,
+                        activity_id=activity_name,   # node name shown in Temporal event history
                         start_to_close_timeout=timedelta(minutes=30),
                         retry_policy=RetryPolicy(maximum_attempts=2),
                     )
