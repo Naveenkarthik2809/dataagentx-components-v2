@@ -281,7 +281,7 @@ export type ExecutionPhase =
   | "completed"
   | "failed";
 
-export type TaskStatus = "pending" | "running" | "success" | "failed" | "skipped";
+export type TaskStatus = "pending" | "running" | "success" | "failed" | "skipped" | "dry_run_completed";
 
 export interface ExecutionTask {
   id: string;

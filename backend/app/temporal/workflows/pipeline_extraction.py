@@ -81,10 +81,12 @@ class PipelineExtractionWorkflow:
         source_nodes = params.get("source_nodes", [])
         sql_nodes = params.get("sql_nodes", [])
         mapping_nodes = params.get("mapping_nodes", [])
+        is_dry_run = params.get("is_dry_run", False)
+        mode_label = "DRY RUN" if is_dry_run else "RUN"
 
         self._log(
             "start",
-            f"Pipeline execution started: "
+            f"Pipeline {mode_label} started: "
             f"{len(source_nodes)} source nodes, {len(sql_nodes)} SQL nodes, "
             f"{len(mapping_nodes)} mapping nodes",
         )
@@ -140,43 +142,41 @@ class PipelineExtractionWorkflow:
 
         # ─── Execute SQL nodes ────────────────────────────────────────────
         if not has_failure and not self._cancelled:
-            for sql_cfg in sql_nodes:
+            for idx, sql_cfg in enumerate(sql_nodes):
                 if self._cancelled:
                     break
 
                 node_id = sql_cfg["node_id"]
+                node_name = sql_cfg.get("node_name", sql_cfg.get("node_id", "unknown"))
+                activity_name = f"{node_name} [sql] #{idx}"
                 label = self._node_label(sql_cfg)
 
-                # Log individual bridge steps (source \u2192 transforms \u2192 sink) before execution
+                # Log individual bridge steps (source → transforms → sink) before execution
                 for step in sql_cfg.get("bridge_steps", []):
                     role = step.get("role", "")
                     name = step.get("name", "")
                     ref  = step.get("ref", "")
                     if role == "source":
-                        self._log("bridge_read",  f"{name} \u2014 Reading from {ref}", node_name=name)
+                        self._log("bridge_read",  f"{name} — Reading from {ref}", node_name=name)
                     elif role == "transform":
-                        self._log("bridge_transform", f"{name} \u2014 Applying transform", node_name=name)
+                        self._log("bridge_transform", f"{name} — Applying transform", node_name=name)
                     elif role == "sink":
-                        self._log("bridge_write", f"{name} \u2014 Writing to {ref}", node_name=name)
+                        self._log("bridge_write", f"{name} — Writing to {ref}", node_name=name)
 
-                self._log(
-                    "sql_start",
-                    f"{label} \u2014 Executing SQL...",
-                    node_name=sql_cfg.get("node_name"),
-                    node_id=node_id,
-                )
+                self._log("sql_start", f'"{node_name}" — Executing SQL...', node_name=node_name, node_id=node_id)
 
                 try:
                     result = await workflow.execute_activity(
                         "execute_sql_node",
                         {
-                            "node_id": node_id,
-                            "code": sql_cfg["code"],
-                            "runtime_type": runtime_type,
-                            "runtime_config": runtime_config,
-                            "target_table": sql_cfg.get("target_table", ""),
+                            "node_id":         node_id,
+                            "code":            sql_cfg["code"],
+                            "runtime_type":    runtime_type,
+                            "runtime_config":  runtime_config,
+                            "target_table":    sql_cfg.get("target_table", ""),
                             "post_processing": sql_cfg.get("post_processing", {}),
                         },
+                        activity_id=activity_name,          # human-readable in Temporal UI
                         start_to_close_timeout=timedelta(minutes=30),
                         retry_policy=RetryPolicy(maximum_attempts=2),
                     )
@@ -192,29 +192,45 @@ class PipelineExtractionWorkflow:
                         )
                         self._log(
                             "post_processing",
-                            f"{label} \u2014 Variables updated: {var_summary}",
-                            node_name=sql_cfg.get("node_name"),
+                            f"{label} — Variables updated: {var_summary}",
+                            node_name=node_name,
                             node_id=node_id,
                         )
 
-                    self._log(
-                        "sql_complete",
-                        f"{label} \u2014 Completed successfully",
-                        node_name=sql_cfg.get("node_name"),
-                        node_id=node_id,
-                    )
+                    self._log("sql_complete", f'"{node_name}" — Completed successfully', node_name=node_name, node_id=node_id)
                 except Exception as e:
                     has_failure = True
                     error_desc, full_error = self._format_error(str(e), sql_cfg)
                     node_results[node_id] = {"status": "failed", "error": str(e)}
-                    self._log(
-                        "sql_failed",
-                        f"{label} \u2014 Failed: {error_desc}",
-                        level="error",
-                        node_name=sql_cfg.get("node_name"),
-                        node_id=node_id,
-                        error=full_error,
+                    self._log("sql_failed", f'"{node_name}" — Failed: {error_desc}', level="error", node_name=node_name, node_id=node_id, error=full_error)
+                    break
+
+        # ─── Execute python-execution nodes ────────────────────────────────────────────
+        python_nodes = params.get("python_nodes", [])
+        if not has_failure and not self._cancelled:
+            for idx, py_cfg in enumerate(python_nodes):
+                if self._cancelled:
+                    break
+                node_id   = py_cfg["node_id"]
+                node_name = py_cfg.get("node_name", node_id)
+                activity_name = f"{node_name} [python-execution] #{idx}"
+
+                self._log("python_start", f'"{node_name}" — Executing Python...', node_name=node_name, node_id=node_id)
+                try:
+                    result = await workflow.execute_activity(
+                        "execute_python_node",
+                        py_cfg,
+                        activity_id=activity_name,
+                        start_to_close_timeout=timedelta(minutes=10),
+                        retry_policy=RetryPolicy(maximum_attempts=2),
                     )
+                    node_results[node_id] = result
+                    self._log("python_complete", f'"{node_name}" — Completed successfully', node_name=node_name, node_id=node_id)
+                except Exception as e:
+                    has_failure = True
+                    error_desc, full_error = self._format_error(str(e), py_cfg)
+                    node_results[node_id] = {"status": "failed", "error": str(e)}
+                    self._log("python_failed", f'"{node_name}" — Failed: {error_desc}', level="error", node_name=node_name, node_id=node_id, error=full_error)
                     break
 
         # ─── Execute mapping nodes (COPY INTO from stage) ─────────────────
@@ -424,7 +440,14 @@ class PipelineExtractionWorkflow:
                     break
 
         # ─── Update TransferRun status ────────────────────────────────────
-        final_status = "cancelled" if self._cancelled else ("failed" if has_failure else "success")
+        if self._cancelled:
+            final_status = "cancelled"
+        elif has_failure:
+            final_status = "failed"
+        elif is_dry_run:
+            final_status = "dry_run_completed"
+        else:
+            final_status = "success"
 
         await workflow.execute_activity(
             "update_transfer_run",
@@ -438,10 +461,10 @@ class PipelineExtractionWorkflow:
             retry_policy=RetryPolicy(maximum_attempts=3),
         )
 
-        if final_status == "success":
-            self._log("complete", "Pipeline execution completed successfully")
+        if final_status in ("success", "dry_run_completed"):
+            self._log("complete", f"Pipeline {mode_label} completed successfully")
         else:
-            self._log("complete", f"Pipeline execution {final_status}")
+            self._log("complete", f"Pipeline {mode_label} {final_status}")
 
         return {
             "status": final_status,

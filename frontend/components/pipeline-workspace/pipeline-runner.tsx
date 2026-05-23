@@ -10,11 +10,12 @@ import type { TaskStatus, ExecutionMetrics } from "@/lib/pipeline-workspace/type
 // ── Task status visual config ───────────────────────────────────────────────
 
 const taskStatusConfig: Record<TaskStatus, { icon: string; color: string; label: string; animate?: string }> = {
-  pending: { icon: "schedule", color: "text-on-surface-variant", label: "Pending" },
-  running: { icon: "sync", color: "text-primary", label: "Running...", animate: "animate-spin" },
-  success: { icon: "check_circle", color: "text-tertiary", label: "Success" },
-  failed: { icon: "error", color: "text-error", label: "Failed" },
-  skipped: { icon: "skip_next", color: "text-on-surface-variant", label: "Skipped" },
+  pending:           { icon: "schedule",     color: "text-on-surface-variant", label: "Pending" },
+  running:           { icon: "sync",         color: "text-primary",            label: "Running...", animate: "animate-spin" },
+  success:           { icon: "check_circle", color: "text-tertiary",           label: "Success" },
+  failed:            { icon: "error",        color: "text-error",              label: "Failed" },
+  skipped:           { icon: "skip_next",    color: "text-on-surface-variant", label: "Skipped" },
+  dry_run_completed: { icon: "science",      color: "text-blue-500",           label: "Dry Run Complete" },
 };
 
 // ── Helpers ─────────────────────────────────────────────────────────────────

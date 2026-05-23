@@ -664,6 +664,39 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       config,
     };
     set((s) => ({ nodes: [...s.nodes, node], isDraft: true }));
+
+    // Auto-generate and persist SQL code for transform/SQL nodes so the FILES
+    // view shows code immediately and the backend always has it for execution.
+    const SKIP_TYPES = new Set([
+      "start", "table-input", "multi-table-input",
+      "table-output", "rewrite-table", "table-update",
+      "mapping", "source", "source-table",
+    ]);
+    if (!SKIP_TYPES.has(type)) {
+      import("@/lib/pipeline-workspace/config-code-engine").then(({ generateCode }) => {
+        import("@/stores/pipeline-components-store").then(({ usePipelineComponentsStore }) => {
+          import("@/stores/pipeline-builder-store").then(({ usePipelineBuilderStore }) => {
+            const pipelineId = usePipelineBuilderStore.getState().currentPipelineId;
+            if (!pipelineId) return;
+            try {
+              const result = generateCode(node, "sql");
+              const sql = (result.code || "").trim();
+              if (sql && !sql.includes("{{") && !sql.includes("SELECT 1")) {
+                usePipelineComponentsStore.getState().setComponent(id, {
+                  code: sql,
+                  language: "sql",
+                  config: config as Record<string, unknown>,
+                  nodeTimeoutMs: null,
+                }, pipelineId);
+              }
+            } catch {
+              // Code generation failed — not fatal, backend fallback handles it
+            }
+          });
+        });
+      });
+    }
+
     return id;
   },
 

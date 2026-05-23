@@ -322,23 +322,40 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
     pii_col = pii_columns[0] if pii_columns else _str(tc.get("column"), "ssn")
     pii_strategy = _str(tc.get("maskingStrategy") or tc.get("strategy"), "full_mask")
 
-    # Build multi-column PII select expressions
+    # Build multi-column PII select expressions.
+    # Column names are always double-quoted to preserve the exact case configured
+    # by the user.  Quoting works for both case-sensitive identifiers ("name") and
+    # case-insensitive ones (NAME) because Snowflake accepts "NAME" for any column
+    # regardless of how it was originally created.
     pii_target_cols = pii_columns if pii_columns else [pii_col]
     pii_select_parts = []
     pii_select_snow_parts = []
     for col in pii_target_cols:
+        # Strip any existing quotes before re-applying them consistently
+        bare = col.strip('"')
+        qcol = f'"{bare}"'          # quoted column reference  e.g. "name"
+        alias = f"{bare}_masked"    # unquoted alias            e.g.  name_masked
         if pii_strategy == "hash":
-            pii_select_parts.append(f"MD5({col}) AS {col}_masked")
-            pii_select_snow_parts.append(f"SHA2({col}, 256) AS {col}_masked")
+            pii_select_parts.append(f"MD5({qcol}) AS {alias}")
+            pii_select_snow_parts.append(f"SHA2({qcol}, 256) AS {alias}")
         elif pii_strategy == "partial_mask":
-            pii_select_parts.append(f"CONCAT(LEFT({col}, 1), REPEAT('*', LENGTH({col}) - 2), RIGHT({col}, 1)) AS {col}_masked")
-            pii_select_snow_parts.append(f"CONCAT(LEFT({col}, 1), REPEAT('*', LENGTH({col}) - 2), RIGHT({col}, 1)) AS {col}_masked")
-        else:
-            pii_select_parts.append(f"REPEAT('*', LENGTH({col})) AS {col}_masked")
-            pii_select_snow_parts.append(f"REPEAT('*', LENGTH({col})) AS {col}_masked")
+            expr = f"CONCAT(LEFT({qcol}, 1), REPEAT('*', LENGTH({qcol}) - 2), RIGHT({qcol}, 1)) AS {alias}"
+            pii_select_parts.append(expr)
+            pii_select_snow_parts.append(expr)
+        else:  # full_mask (default)
+            expr = f"REPEAT('*', LENGTH({qcol})) AS {alias}"
+            pii_select_parts.append(expr)
+            pii_select_snow_parts.append(expr)
 
-    ph["pii_select_sql"] = f'{",\\n  ".join(pii_select_parts)}, *' if pii_select_parts else f"REPEAT('*', LENGTH({pii_col})) AS {pii_col}_masked, *"
-    ph["pii_select_snowsql"] = f'{",\\n  ".join(pii_select_snow_parts)}, *' if pii_select_snow_parts else f"REPEAT('*', LENGTH({pii_col})) AS {pii_col}_masked, *"
+    _pii_bare  = pii_col.strip('"')
+    _pii_qcol  = f'"{_pii_bare}"'
+    _pii_alias = f"{_pii_bare}_masked"
+    ph["pii_select_sql"]     = (f'{",\\n  ".join(pii_select_parts)}, *'
+                                if pii_select_parts
+                                else f"REPEAT('*', LENGTH({_pii_qcol})) AS {_pii_alias}, *")
+    ph["pii_select_snowsql"] = (f'{",\\n  ".join(pii_select_snow_parts)}, *'
+                                if pii_select_snow_parts
+                                else f"REPEAT('*', LENGTH({_pii_qcol})) AS {_pii_alias}, *")
     ph["pii_rules_py"] = ", ".join(f'("{col}", "{pii_strategy}")' for col in pii_target_cols)
     ph["pii_rules_json"] = ", ".join(f'{{"column": "{col}", "method": "{pii_strategy}"}}' for col in pii_target_cols)
     ph["pii_rules_yaml"] = "\n        ".join(f"- column: {col}\n          method: {pii_strategy}" for col in pii_target_cols)

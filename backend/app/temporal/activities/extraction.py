@@ -713,3 +713,39 @@ async def update_transfer_run(params: dict[str, Any]) -> dict[str, Any]:
         raise
     finally:
         db.close()
+
+
+# ─── Activity: Execute Python Node ───────────────────────────────────────────
+
+
+@activity.defn
+async def execute_python_node(params: dict[str, Any]) -> dict[str, Any]:
+    """Execute a python-execution node in a RestrictedPython sandbox.
+
+    Input: {"node_id": str, "node_name": str, "code": str,
+            "input_vars": dict, "output_var": str|None,
+            "timeout_seconds": int, "is_dry_run": bool,
+            "runtime_type": str, "runtime_config": dict}
+    Output: {"status": "success", "node_id": str, "node_name": str, "output": dict}
+    """
+    from app.pipeline.node_handlers.python_execution import PythonNodeHandler, PythonNodeConfig
+
+    node_id   = params["node_id"]
+    node_name = params.get("node_name", node_id)
+    activity.logger.info("Executing Python node '%s'", node_name)
+
+    config = PythonNodeConfig(
+        node_id=node_id,
+        node_name=node_name,
+        node_type="python-execution",
+        is_dry_run=params.get("is_dry_run", False),
+        code=params.get("code", ""),
+        input_vars=params.get("input_vars", {}),
+        output_var=params.get("output_var"),
+        timeout_seconds=int(params.get("timeout_seconds", 60)),
+        runtime_type=params.get("runtime_type", ""),
+        runtime_config=params.get("runtime_config", {}),
+    )
+
+    handler = PythonNodeHandler()
+    return await handler.execute(config, None)

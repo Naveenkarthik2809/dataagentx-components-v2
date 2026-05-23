@@ -32,6 +32,8 @@ from app.temporal.client import get_temporal_client
 from app.temporal.schemas import ExtractionParams, ExtractionResult
 from app.temporal.task_queues import PIPELINE_EXTRACTION_QUEUE
 from app.temporal.workflows.pipeline_extraction import PipelineExtractionWorkflow
+from app.pipeline.node_handlers._registry import NodeHandlerRegistry  # noqa: F401
+from app.pipeline.context import PipelineContext as NewPipelineContext
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +84,9 @@ class TemporalPipelineService:
         )
         db.add(transfer_run)
         db.flush()
+
+        is_dry_run = (transfer_run.mode == "dry_run")
+        dry_run_row_limit = 1
 
         # ─── 3. Resolve pipeline config ──────────────────────────────────
         pipeline = (
@@ -261,6 +266,9 @@ class TemporalPipelineService:
                 limit_clause = f" LIMIT {row_limit}" if row_limit else ""
                 custom_query = f"SELECT {select_cols} FROM {from_table}{where_clause}{limit_clause}"
 
+            if is_dry_run:
+                custom_query = f"SELECT * FROM ({custom_query}) AS __dry_run_limit LIMIT {dry_run_row_limit}"
+
             logger.info(
                 "Source node %s: mode=%s data_source_filter=%r row_limit=%r custom_query=%r",
                 str(node.get("id", ""))[:8], mode, data_source_filter, row_limit, custom_query,
@@ -290,6 +298,8 @@ class TemporalPipelineService:
                 "data_selection": data_selection,
                 "data_source_filter": data_source_filter,
                 "row_limit": row_limit,
+                "is_dry_run": is_dry_run,
+                "dry_run_row_limit": dry_run_row_limit,
             })
 
         # Collect SQL node code
@@ -365,7 +375,7 @@ class TemporalPipelineService:
 
             # Detect transform-pipeline / run-transformation nodes — their stub
             # code ("SELECT 1") must NOT be used directly in the bridge CTE;
-            # instead inline the sub-pipeline's actual SQL.
+            # instead inline the sub-pipeline's actual SQL or generate directly.
             is_run_transform = node_type_from_data in ("run-transformation", "transform-pipeline")
             _nd_cfg = {**node_def.get("config", {}), **node_data.get("config", {})}
             if not is_run_transform:
@@ -375,6 +385,14 @@ class TemporalPipelineService:
                     or (_comp_cfg or {}).get("transformationPipelineId")
                 )
 
+            logger.info(
+                "[transform-detect] node=%s type=%r is_run_transform=%s "
+                "config_keys=%s comp_code_len=%d",
+                node_id[:8], node_type_from_data, is_run_transform,
+                list(_nd_cfg.keys()),
+                len((component.code or "") if component else ""),
+            )
+
             if is_run_transform:
                 cfg = {**(component.config or {}), **_nd_cfg}
                 transform_pipeline_id = (
@@ -382,6 +400,54 @@ class TemporalPipelineService:
                     or cfg.get("pipelineId")
                     or ""
                 )
+                logger.info(
+                    "[transform-detect] node=%s transform_pipeline_id=%r transform_type=%r",
+                    node_id[:8], transform_pipeline_id, cfg.get("transformType"),
+                )
+
+                # ── A. No sub-pipeline ID → direct transform node (PII, filter, etc.)
+                # Generate SQL directly from the node's own type + config.
+                if not transform_pipeline_id:
+                    logger.info(
+                        "[transform-direct] node=%s type=%r has no sub-pipeline id — "
+                        "generating SQL directly from config (transform_type=%r)",
+                        node_id[:8], node_type_from_data, cfg.get("transformType"),
+                    )
+                    try:
+                        from app.services.pipelines.code_generator import generate_code as _gen_direct
+                        from app.schemas.code_generation import CodeGenerationRequest as _CRDirect
+                        _d_label = node_def.get("label", "") or node_type_from_data
+                        _d_req   = _CRDirect(
+                            node_type=node_type_from_data,
+                            node_label=_d_label,
+                            config=cfg,
+                        )
+                        _d_gen  = _gen_direct(_d_req, db)
+                        _d_sql  = (_d_gen.get("sql") or "").strip()
+                        logger.info(
+                            "[transform-direct] node=%s generated SQL len=%d preview=%r",
+                            node_id[:8], len(_d_sql), _d_sql[:120],
+                        )
+                        if _d_sql and "No template" not in _d_sql and "{{" not in _d_sql and "SELECT 1" not in _d_sql:
+                            sql_node_configs.append({
+                                "node_id": node_id,
+                                "node_name": self._resolve_node_name(node_def, node_type_from_data, component),
+                                "code": _d_sql,
+                                "post_processing": {},
+                            })
+                            logger.info("[transform-direct] node=%s — SQL inlined ✓", node_id[:8])
+                        else:
+                            logger.warning(
+                                "[transform-direct] node=%s — generated SQL rejected "
+                                "(empty/stub/template): %r",
+                                node_id[:8], _d_sql[:80],
+                            )
+                    except Exception as _d_err:
+                        logger.warning("[transform-direct] node=%s — code generation failed: %s", node_id[:8], _d_err)
+                    bridge_inlined_run_transforms.add(node_id)
+                    continue
+
+                # ── B. Has sub-pipeline ID → load referenced pipeline and inline its SQL
                 if transform_pipeline_id:
                     try:
                         t_pipeline = (
@@ -432,34 +498,181 @@ class TemporalPipelineService:
                             for t_nid in t_sorted:
                                 t_node = next((n for n in t_nodes if n["id"] == t_nid), {})
                                 t_type = t_node.get("type", "")
+                                t_label = t_node.get("label", t_type)
+
                                 if t_type in _BRIDGE_SKIP:
+                                    logger.info(
+                                        "[transform-inline] sub-node %s (type=%r label=%r) — SKIPPED (bridge type)",
+                                        t_nid[:8], t_type, t_label,
+                                    )
                                     continue
+
                                 t_comp = t_comp_map.get(t_nid)
-                                # Primary: use saved component code
-                                t_code = t_comp.code if (t_comp and t_comp.code) else None
-                                # Fallback: read code from the node's draft config
-                                if not t_code:
-                                    t_node_cfg = t_node.get("config", {})
-                                    t_code = t_node_cfg.get("code") or t_node_cfg.get("sql") or None
-                                if not t_code:
+                                t_comp_cfg = (t_comp.config or {}) if t_comp else {}
+
+                                # Merge node config from all sources
+                                t_node_data = t_node.get("data", {})
+                                t_merged_cfg = {
+                                    **t_node_data.get("config", {}),
+                                    **t_node.get("config", {}),
+                                    **t_comp_cfg,
+                                }
+
+                                logger.info(
+                                    "[transform-inline] sub-node %s (type=%r label=%r) "
+                                    "has_component=%s comp_code_len=%d config_keys=%s",
+                                    t_nid[:8], t_type, t_label,
+                                    bool(t_comp),
+                                    len((t_comp.code or "") if t_comp else ""),
+                                    list(t_merged_cfg.keys()),
+                                )
+
+                                # 1. Primary: saved component code
+                                # Reject stub codes AND stale unquoted-column code.
+                                # Stale detection: if the saved code references pii columns
+                                # WITHOUT double-quote wrapping (e.g. LENGTH(name) instead of
+                                # LENGTH("name")), treat it as stale so the code generator
+                                # regenerates it with proper quoting.
+                                _raw_comp_code = (t_comp.code or "").strip() if t_comp else ""
+                                _pii_cols = list(t_merged_cfg.get("columns") or
+                                                 ([t_merged_cfg.get("column")] if t_merged_cfg.get("column") else []))
+                                _has_unquoted_pii = any(
+                                    f"LENGTH({c})" in _raw_comp_code or
+                                    f"MD5({c})" in _raw_comp_code or
+                                    f"LEFT({c}" in _raw_comp_code
+                                    for c in _pii_cols if c and not c.startswith('"')
+                                )
+                                _is_stub = (
+                                    not _raw_comp_code
+                                    or _has_unquoted_pii
+                                    or "SELECT 1" in _raw_comp_code
+                                    or "transform-pipeline node" in _raw_comp_code
+                                    or "run-transformation node" in _raw_comp_code
+                                )
+                                t_code = "" if _is_stub else _raw_comp_code
+
+                                if _is_stub and _raw_comp_code:
                                     logger.info(
-                                        "transform-pipeline: sub-node %s (type=%s) has no code, skipping",
-                                        t_nid, t_type,
+                                        "[transform-inline] sub-node %s — component code is a stub (%r), "
+                                        "will try fallbacks",
+                                        t_nid[:8], _raw_comp_code[:60],
+                                    )
+
+                                # 2. Fallback: inline code field in config
+                                if not t_code:
+                                    t_code = (t_merged_cfg.get("code") or t_merged_cfg.get("sql") or "").strip()
+                                    if t_code:
+                                        logger.info(
+                                            "[transform-inline] sub-node %s — using config.code (len=%d)",
+                                            t_nid[:8], len(t_code),
+                                        )
+
+                                # 3. Generic fallback: generate SQL from node config,
+                                #    then persist it so the component is populated for future runs.
+                                if not t_code or "{{" in t_code or "SELECT 1" in t_code:
+                                    logger.info(
+                                        "[transform-inline] sub-node %s (type=%r) — "
+                                        "invoking code generator (transform_type=%r)",
+                                        t_nid[:8], t_type, t_merged_cfg.get("transformType"),
+                                    )
+                                if not t_code or "{{" in t_code:
+                                    try:
+                                        from app.services.pipelines.code_generator import generate_code as _gen_code
+                                        from app.schemas.code_generation import CodeGenerationRequest
+                                        _label = t_node.get("label", "") or t_type
+                                        _req = CodeGenerationRequest(
+                                            node_type=t_type,
+                                            node_label=_label,
+                                            config=t_merged_cfg,
+                                        )
+                                        _gen = _gen_code(_req, db)
+                                        _generated = (_gen.get("sql") or "").strip()
+                                        logger.info(
+                                            "[transform-inline] sub-node %s — generator output len=%d preview=%r",
+                                            t_nid[:8], len(_generated), _generated[:120],
+                                        )
+                                        _gen_ok = (
+                                            bool(_generated)
+                                            and "No template" not in _generated
+                                            and "{{" not in _generated
+                                            and "SELECT 1" not in _generated
+                                            and "transform-pipeline node" not in _generated
+                                        )
+                                        if _gen_ok:
+                                            t_code = _generated
+                                            logger.info(
+                                                "[transform-inline] sub-node %s (type=%r) — "
+                                                "generated SQL accepted ✓ (len=%d)",
+                                                t_nid[:8], t_type, len(t_code),
+                                            )
+                                        else:
+                                            logger.warning(
+                                                "[transform-inline] sub-node %s — generated SQL "
+                                                "REJECTED (stub/template/empty): %r",
+                                                t_nid[:8], _generated[:80],
+                                            )
+                                            # Persist the generated code to pipeline_component so
+                                            # the FILES view shows it and future runs use it directly.
+                                            try:
+                                                if t_comp:
+                                                    t_comp.code = t_code
+                                                    db.add(t_comp)
+                                                else:
+                                                    new_comp = PipelineComponent(
+                                                        pipeline_id=t_pipeline.id,
+                                                        node_id=t_nid,
+                                                        code=t_code,
+                                                        language="sql",
+                                                        config=t_merged_cfg,
+                                                        workspace_id=workspace_id,
+                                                        created_by=None,
+                                                        updated_by=None,
+                                                    )
+                                                    db.add(new_comp)
+                                                db.commit()
+                                                logger.info(
+                                                    "transform-pipeline: persisted generated code for sub-node %s",
+                                                    t_nid,
+                                                )
+                                            except Exception as _save_err:
+                                                db.rollback()
+                                                logger.warning(
+                                                    "transform-pipeline: failed to persist generated code for %s: %s",
+                                                    t_nid, _save_err,
+                                                )
+                                    except Exception as _gen_err:
+                                        logger.warning(
+                                            "transform-pipeline: code generation fallback failed for %s: %s",
+                                            t_nid, _gen_err,
+                                        )
+
+                                _final_unusable = (
+                                    not t_code
+                                    or "{{" in t_code
+                                    or "SELECT 1" in t_code
+                                    or "transform-pipeline node" in t_code
+                                )
+                                if _final_unusable:
+                                    logger.warning(
+                                        "[transform-inline] sub-node %s (type=%r) — "
+                                        "NO USABLE CODE after all fallbacks. "
+                                        "final_code=%r  transform skipped!",
+                                        t_nid[:8], t_type, (t_code or "")[:80],
                                     )
                                     continue
-                                if "{{" in t_code:
-                                    logger.info(
-                                        "transform-pipeline: sub-node %s has unresolved placeholders, skipping",
-                                        t_nid,
-                                    )
-                                    continue
+
                                 sql_node_configs.append({
                                     "node_id": f"{node_id}::{t_nid}",
                                     "node_name": self._resolve_node_name(node_def, node_type_from_data, component),
                                     "code": t_code,
                                     "post_processing": {},
                                 })
-                                logger.info("transform-pipeline: inlined sub-node %s code (len=%d)", t_nid, len(t_code))
+                                logger.info(
+                                    "[transform-inline] sub-node %s (type=%r) — "
+                                    "INLINED ✓ sql_node_configs now has %d entry(ies). preview=%r",
+                                    t_nid[:8], t_type, len(sql_node_configs), t_code[:80],
+                                    t_nid, t_type, len(t_code),
+                                )
                     except Exception as e:
                         logger.warning("Failed to inline run-transformation %s: %s", transform_pipeline_id, e)
                 bridge_inlined_run_transforms.add(node_id)
@@ -537,6 +750,22 @@ class TemporalPipelineService:
                 "code": f"INSERT INTO {target}\n{select_sql}{order_clause};",
             })
             return stmts
+
+        # ── Summary before bridge assembly ────────────────────────────────────
+        logger.info(
+            "[bridge-assembly] direct_bridge_input=%d direct_bridge_output=%d "
+            "sql_node_configs=%d bridge_inlined=%s",
+            len(direct_bridge_input),
+            len(direct_bridge_output),
+            len(sql_node_configs),
+            list(bridge_inlined_run_transforms),
+        )
+        for i, sc in enumerate(sql_node_configs):
+            logger.info(
+                "[bridge-assembly] sql_node_configs[%d] id=%r name=%r code_preview=%r",
+                i, sc.get("node_id", "?")[:16], sc.get("node_name", "?"),
+                (sc.get("code") or "")[:80],
+            )
 
         # When bridge input/output nodes appear directly in the top-level
         # pipeline (not nested inside a run-transformation), we build a single
@@ -633,6 +862,10 @@ class TemporalPipelineService:
                 else:
                     cte_block = ""
                     final_sel = f"SELECT {select_cols} FROM {source_table_ref}"
+
+                if is_dry_run:
+                    # For rewrite-table, the LIMIT goes inside the CTE select, not on CREATE TABLE
+                    final_sel += f" LIMIT {dry_run_row_limit}"
 
                 def _write_sql(where: str = "") -> str:
                     base = f"{cte_block}\n{final_sel}" if cte_block else final_sel
@@ -1075,6 +1308,8 @@ class TemporalPipelineService:
             "sql_nodes": sql_node_configs,
             "mapping_nodes": mapping_node_configs,
             "sorted_node_ids": sorted_node_ids,
+            "is_dry_run": is_dry_run,
+            "dry_run_row_limit": dry_run_row_limit,
         }
 
         client = await get_temporal_client()
@@ -1221,24 +1456,32 @@ class TemporalPipelineService:
 
         label = None
 
+        def _clean(v: Any) -> str | None:
+            return v.strip() if isinstance(v, str) and v.strip() else None
+
         # Priority 1: component config node_label (most up-to-date)
         if component and hasattr(component, "config") and isinstance(component.config, dict):
-            label = component.config.get("node_label")
+            label = _clean(component.config.get("node_label", ""))
 
-        # Priority 2: node["data"]["label"]
-        if not label or (isinstance(label, str) and not label.strip()):
-            data = node.get("data")
-            if isinstance(data, dict):
-                label = data.get("label")
+        # Priority 2: node["data"]["label"] or node["data"]["name"]
+        if not label:
+            data = node.get("data") or {}
+            label = _clean(data.get("label", "")) or _clean(data.get("name", ""))
 
-        # Priority 3: node["label"]
-        if not label or (isinstance(label, str) and not label.strip()):
-            label = node.get("label")
+        # Priority 3: node["label"] or node["name"]
+        if not label:
+            label = _clean(node.get("label", "")) or _clean(node.get("name", ""))
 
-        if label and isinstance(label, str) and label.strip():
-            return label.strip()[:128]
+        # Priority 4: node["config"]["label"] or node["config"]["name"]
+        if not label:
+            cfg = node.get("config") or {}
+            label = _clean(cfg.get("label", "")) or _clean(cfg.get("name", ""))
 
-        return _DEFAULT_NAMES.get(node_type, "Node")[:128]
+        # Priority 5: default by node_type — NEVER fall back to node.id
+        if not label:
+            label = _DEFAULT_NAMES.get(node_type, node_type or "Node")
+
+        return str(label)[:128]
 
     def _resolve_target_from_upstream(
         self,

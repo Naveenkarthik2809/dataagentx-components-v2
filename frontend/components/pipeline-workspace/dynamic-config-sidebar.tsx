@@ -1465,14 +1465,38 @@ export function DynamicConfigSidebar() {
     return null;
   }
 
-  // Handle field value change — update both the workspace draft and the component store
-  // so config is persisted in pipeline_components (backend) as well as in the draft nodes.
+  // Handle field value change — update workspace draft, component config, and regenerate SQL.
   const handleFieldChange = (fieldName: string, value: unknown) => {
-    if (!selectedNodeId) return;
+    if (!selectedNodeId || !selectedNode) return;
     updateNodeConfig(selectedNodeId, { [fieldName]: value });
     if (currentPipelineId) {
-      const updated = { ...((selectedNode?.config as Record<string, unknown>) ?? {}), [fieldName]: value };
-      setComponent(selectedNodeId, { config: updated }, currentPipelineId);
+      const updatedConfig = { ...((selectedNode.config as Record<string, unknown>) ?? {}), [fieldName]: value };
+      // Regenerate SQL from the updated config for transform/SQL nodes
+      const SKIP_CODE_GEN = new Set([
+        "start", "table-input", "multi-table-input",
+        "table-output", "rewrite-table", "table-update",
+        "mapping", "source", "source-table",
+      ]);
+      let regeneratedCode: string | null = null;
+      if (!SKIP_CODE_GEN.has(selectedNode.type)) {
+        try {
+          import("@/lib/pipeline-workspace/config-code-engine").then(({ generateCode }) => {
+            const updatedNode = { ...selectedNode, config: updatedConfig };
+            const result = generateCode(updatedNode as Parameters<typeof generateCode>[0], "sql");
+            const sql = (result.code || "").trim();
+            if (sql && !sql.includes("{{") && !sql.includes("SELECT 1")) {
+              setComponent(selectedNodeId, { code: sql, config: updatedConfig }, currentPipelineId);
+            } else {
+              setComponent(selectedNodeId, { config: updatedConfig }, currentPipelineId);
+            }
+          });
+        } catch {
+          setComponent(selectedNodeId, { config: updatedConfig }, currentPipelineId);
+        }
+      } else {
+        setComponent(selectedNodeId, { config: updatedConfig }, currentPipelineId);
+      }
+      void regeneratedCode;
     }
   };
 
