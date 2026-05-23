@@ -32,7 +32,8 @@ export type NodeType =
   | "multi-table-input"
   | "table-output"
   | "rewrite-table"
-  | "table-update";
+  | "table-update"
+  | "s3-load";
 
 export type DdlSubtype = "create-table" | "alter-table" | "drop-table";
 
@@ -192,6 +193,39 @@ export interface NodeConfig {
   tags?: string[];
   code?: string;
   codeLanguage?: "sql" | "python";
+  // S3 Load
+  stageName?: string;
+  s3Prefix?: string;
+  credentialId?: string;
+  encryptionType?: string;
+  encryptionKey?: string;
+  warehouse?: string;
+  targetTable?: string;
+  loadColumns?: string;
+  fileType?: string;
+  compression?: string;
+  recordDelimiter?: string;
+  fieldDelimiter?: string;
+  skipHeader?: number;
+  skipBlankLines?: boolean;
+  dateFormat?: string;
+  timeFormat?: string;
+  timestampFormat?: string;
+  escape?: string;
+  escapeUnenclosedField?: string;
+  trimSpace?: boolean;
+  fieldOptionallyEnclosed?: string;
+  nullIf?: string;
+  errorOnColumnCountMismatch?: boolean;
+  emptyFieldAsNull?: boolean;
+  replaceInvalidCharacters?: boolean;
+  encodingType?: string;
+  onError?: string;
+  sizeLimit?: number;
+  purge?: boolean;
+  truncateColumns?: boolean;
+  force?: boolean;
+  pattern?: string;
   // Generated code (persisted by forward-sync after template engine runs)
   generatedCode?: {
     sql: string;

@@ -109,5 +109,7 @@
   "action_update_scalar": "-- Update Scalar: {{label}}\nSET {{scalar_name}} = {{scalar_value}};",
   "action_powerbi": "-- Power BI Write: {{label}}\n-- Writes data to Power BI dataset\n-- Dataset: {{powerbi_dataset}}\nSELECT * FROM source_data;",
   "action_tableau": "-- Tableau Write: {{label}}\n-- Publishes data to Tableau Server\n-- Project: {{tableau_project}}\nSELECT * FROM source_data;",
-  "action_visualize": "-- Visualize: {{label}}\n-- Creates inline visualization\nSELECT * FROM source_data\nLIMIT 1000;"
+  "action_visualize": "-- Visualize: {{label}}\n-- Creates inline visualization\nSELECT * FROM source_data\nLIMIT 1000;",
+
+  "s3_load": "-- S3 Load: {{label}}\nCOPY INTO {{s3_database}}.{{s3_schema}}.{{s3_target_table}}{{s3_load_columns_clause}}\nFROM '@{{s3_stage_name}}{{s3_prefix_clause}}'\nCREDENTIALS = (AWS_KEY_ID = '{{AWS_KEY_ID}}' AWS_SECRET_KEY = '{{AWS_SECRET_KEY}}')\n{{s3_file_format_clause}}{{s3_pattern_clause}}{{s3_options_clause}}"
 }

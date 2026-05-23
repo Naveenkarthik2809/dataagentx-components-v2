@@ -21,6 +21,7 @@ from typing import Any, Protocol, runtime_checkable
 from .create_table_executor import CreateTableExecutor
 from .connector_executor import ConnectorExecutor
 from .mapping_executor import MappingNodeExecutor
+from .s3_load_executor import S3LoadExecutor
 from .table_input_executor import TableInputNodeExecutor
 from .run_transformation_executor import RunTransformationExecutor
 from .script_executor import ScriptNodeExecutor
@@ -113,6 +114,8 @@ NODE_EXECUTOR_MAP: dict[str, type] = {
     "python-script": ScriptNodeExecutor,
     # Transform nodes
     "transformation": TransformationNodeExecutor,
+    # S3 Load nodes
+    "s3-load": S3LoadExecutor,
     # No-op / structural nodes
     "pipeline-start": NoOpExecutor,
 }
@@ -132,6 +135,7 @@ __all__ = [
     "ConnectorExecutor",
     "MappingNodeExecutor",
     "RunTransformationExecutor",
+    "S3LoadExecutor",
     "ScriptNodeExecutor",
     "TransformationNodeExecutor",
 ]

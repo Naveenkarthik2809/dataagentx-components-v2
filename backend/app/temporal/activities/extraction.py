@@ -751,6 +751,128 @@ async def execute_python_node(params: dict[str, Any]) -> dict[str, Any]:
     return await handler.execute(config, None)
 
 
+# ─── Activity: Execute Python via Snowpark ───────────────────────────────────
+
+
+@activity.defn
+async def execute_python_snowpark(params: dict[str, Any]) -> dict[str, Any]:
+    """
+    Execute user-supplied Python code using a live Snowpark session.
+
+    The code runs in a real Python interpreter (not RestrictedPython) with these
+    names pre-injected as globals:
+
+        session       — live snowflake.snowpark.Session
+        source_data   — Snowpark DataFrame of the upstream table (if supplied)
+        df            — alias for source_data
+        F             — snowflake.snowpark.functions module
+        lit, col, when, sum_, avg_, count, max_, min_  — common Snowpark funcs
+
+    The code MUST assign its output to one of:
+        result        — preferred output name (Snowpark DataFrame)
+        df            — also accepted
+
+    If a target_table is supplied, the result DataFrame is written there
+    (CREATE OR REPLACE TABLE semantics).
+
+    Example code:
+        result = df.with_column("salary", lit(100))
+
+        # or multi-step:
+        filtered = df.filter(col("salary") > 50000)
+        result   = filtered.with_column("bonus", col("salary") * lit(0.1))
+    """
+    from app.services.runtimes.factory import get_runtime_provider  # noqa: PLC0415
+
+    node_id      = params["node_id"]
+    node_name    = params.get("node_name", node_id)
+    code         = params.get("code", "")
+    source_table = params.get("source_table", "")
+    target_table = params.get("target_table", "")
+    write_mode   = params.get("write_mode", "overwrite")
+
+    activity.logger.info("Executing Python/Snowpark node '%s'", node_name)
+    activity.logger.info("Python code (len=%d):\n%s", len(code), code)
+    activity.heartbeat(f"Python/Snowpark node '{node_name}': executing")
+
+    provider = get_runtime_provider(params["runtime_type"], params["runtime_config"])
+    provider.create_session(params["runtime_config"])
+
+    try:
+        import snowflake.snowpark.functions as _spF  # noqa: PLC0415
+
+        session = provider._session
+
+        # Build the execution globals — everything the user needs for Snowpark
+        exec_globals: dict[str, Any] = {
+            "__builtins__": __builtins__,
+            "session":      session,
+            "F":            _spF,
+            # Common shortcuts so users don't need to prefix with F.
+            "lit":   _spF.lit,
+            "col":   _spF.col,
+            "when":  _spF.when,
+            "sum_":  _spF.sum,
+            "avg_":  _spF.avg,
+            "count": _spF.count,
+            "max_":  _spF.max,
+            "min_":  _spF.min,
+        }
+
+        # Make upstream data available as `source_data` / `df`
+        if source_table:
+            try:
+                _src_df = session.table(source_table)
+                exec_globals["source_data"] = _src_df
+                exec_globals["df"]          = _src_df
+                activity.logger.info("Snowpark source_data = table(%r)", source_table)
+            except Exception as _te:
+                activity.logger.warning("Could not load source table %r: %s", source_table, _te)
+
+        exec_locals: dict[str, Any] = {}
+
+        try:
+            exec(code, exec_globals, exec_locals)  # noqa: S102
+        except Exception as exec_err:
+            raise RuntimeError(
+                f"Python/Snowpark node '{node_name}' runtime error: {exec_err}"
+            ) from exec_err
+
+        # Resolve result DataFrame — prefer explicit `result`, fall back to `df`
+        result_df = (
+            exec_locals.get("result")
+            or exec_locals.get("df")
+            or exec_globals.get("df")
+        )
+
+        rows_written = 0
+        if result_df is not None and target_table:
+            activity.logger.info("Writing result DataFrame to %r (mode=%s)", target_table, write_mode)
+            result_df.write.mode(write_mode).save_as_table(target_table)
+            rows_written = result_df.count()
+            activity.logger.info("Python/Snowpark node '%s': wrote %d rows to %s",
+                                  node_name, rows_written, target_table)
+        elif result_df is None:
+            activity.logger.warning(
+                "Python/Snowpark node '%s': code did not assign 'result' or 'df' — no data written",
+                node_name,
+            )
+
+        return {
+            "status": "success",
+            "node_id": node_id,
+            "node_name": node_name,
+            "rows_written": rows_written,
+            "target_table": target_table,
+        }
+
+    except Exception as e:
+        activity.logger.error("Python/Snowpark node '%s' failed: %s", node_name, e)
+        raise
+    finally:
+        provider.close_session()
+
+
 # ─── Dynamic Node Activity ────────────────────────────────────────────────────
 # Registered as a catch-all so the workflow can call activities by the NODE's
 # human-readable display name (e.g. "Create Table", "Run Transformation").

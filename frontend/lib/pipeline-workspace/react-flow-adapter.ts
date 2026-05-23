@@ -38,6 +38,7 @@ const NODE_TYPE_MAP: Record<NodeType, string> = {
   "table-output": "pipelineSourceTable",
   "rewrite-table": "pipelineSourceTable",
   "table-update": "pipelineSourceTable",
+  "s3-load": "pipelineTransform",
 };
 
 // ── CanvasNode[] → React Flow Node[] ────────────────────────────────────────

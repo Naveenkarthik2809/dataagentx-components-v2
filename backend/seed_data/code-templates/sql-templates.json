@@ -1,13 +1,13 @@
 {
-  "source_table": "-- Source: {{connector_label}} ({{connector}})\nSELECT {{source_columns_sql}}\nFROM {{schema_sql}}.{{table_name_sql}}{{source_where_sql}}{{source_limit_sql}};",
-  "source_mysql": "-- MySQL Source: {{connector_label}}\nSELECT {{source_columns_sql}}\nFROM `{{schema_sql}}`.`{{table_name_sql}}`{{source_where_sql}}{{source_limit_sql}};",
-  "source_postgresql": "-- PostgreSQL Source: {{connector_label}}\nSELECT {{source_columns_sql}}\nFROM \"{{schema_sql}}\".\"{{table_name_sql}}\"{{source_where_sql}}{{source_limit_sql}};",
-  "source_mssql": "-- MSSQL Source: {{connector_label}}\nSELECT {{source_columns_sql}}\nFROM [{{schema_sql}}].[{{table_name_sql}}]{{source_where_sql}}{{source_limit_sql}};",
-  "source_oracle": "-- Oracle Source: {{connector_label}}\nSELECT {{source_columns_sql}}\nFROM {{schema_sql}}.{{table_name_sql}}{{source_where_sql}}{{source_limit_sql}};",
-  "source_mongodb": "-- MongoDB Source: {{connector_label}}\n-- Collection: {{table_name_sql}}\ndb.{{table_name_sql}}.find({});",
-  "source_snowflake": "-- Snowflake Source: {{connector_label}}\nSELECT {{source_columns_sql}}\nFROM {{schema_sql}}.{{table_name_sql}}{{source_where_sql}}{{source_limit_sql}};",
-  "source_bigquery": "-- BigQuery Source: {{connector_label}}\nSELECT {{source_columns_sql}}\nFROM `{{schema_sql}}.{{table_name_sql}}`{{source_where_sql}}{{source_limit_sql}};",
-  "source_redshift": "-- Redshift Source: {{connector_label}}\nSELECT {{source_columns_sql}}\nFROM {{schema_sql}}.{{table_name_sql}}{{source_where_sql}}{{source_limit_sql}};",
+  "source_table": "-- Source: {{connector_label}} ({{connector}})\nSELECT *\nFROM {{schema_sql}}.{{table_name_sql}};",
+  "source_mysql": "-- MySQL Source: {{connector_label}}\n-- Connection: {{connector}}\nSELECT *\nFROM `{{schema_sql}}`.`{{table_name_sql}}`;",
+  "source_postgresql": "-- PostgreSQL Source: {{connector_label}}\n-- Connection: {{connector}}\nSELECT *\nFROM \"{{schema_sql}}\".\"{{table_name_sql}}\";",
+  "source_mssql": "-- MSSQL Source: {{connector_label}}\n-- Connection: {{connector}}\nSELECT *\nFROM [{{schema_sql}}].[{{table_name_sql}}];",
+  "source_oracle": "-- Oracle Source: {{connector_label}}\n-- Connection: {{connector}}\nSELECT *\nFROM {{schema_sql}}.{{table_name_sql}};",
+  "source_mongodb": "-- MongoDB Source: {{connector_label}}\n-- Connection: {{connector}}\n-- Collection: {{table_name_sql}}\ndb.{{table_name_sql}}.find({});",
+  "source_snowflake": "-- Snowflake Source: {{connector_label}}\n-- Connection: {{connector}}\nSELECT *\nFROM {{schema_sql}}.{{table_name_sql}};",
+  "source_bigquery": "-- BigQuery Source: {{connector_label}}\n-- Connection: {{connector}}\nSELECT *\nFROM `{{schema_sql}}.{{table_name_sql}}`;",
+  "source_redshift": "-- Redshift Source: {{connector_label}}\n-- Connection: {{connector}}\nSELECT *\nFROM {{schema_sql}}.{{table_name_sql}};",
   "source_synapse": "-- Azure Synapse Source: {{connector_label}}\n-- Connection: {{connector}}\nSELECT *\nFROM [{{schema_sql}}].[{{table_name_sql}}];",
   "source_hana": "-- SAP HANA Source: {{connector_label}}\n-- Connection: {{connector}}\nSELECT *\nFROM \"{{schema_sql}}\".\"{{table_name_sql}}\";",
   "source_databricks": "-- Databricks Source: {{connector_label}}\n-- Connection: {{connector}}\nSELECT *\nFROM {{schema_sql}}.{{table_name_sql}};",
@@ -121,5 +121,7 @@
 
   "exposure": "-- Exposure: {{label}}\n{{ config(\n    materialized='view',\n    tags=['exposure']\n) }}\n\nSELECT *\nFROM {{ ref('{{source_table}}') }}",
 
-  "model": "-- Model: {{label}}\n{{ config(\n    materialized='table',\n    schema='{{schema_sql}}'\n) }}\n\nSELECT *\nFROM {{ ref('{{source_table}}') }}"
+  "model": "-- Model: {{label}}\n{{ config(\n    materialized='table',\n    schema='{{schema_sql}}'\n) }}\n\nSELECT *\nFROM {{ ref('{{source_table}}') }}",
+
+  "s3_load": "-- S3 Load: {{label}}\nCOPY INTO {{s3_database}}.{{s3_schema}}.{{s3_target_table}}{{s3_load_columns_clause}}\nFROM '@{{s3_stage_name}}{{s3_prefix_clause}}'\nCREDENTIALS = (AWS_KEY_ID = '{{AWS_KEY_ID}}' AWS_SECRET_KEY = '{{AWS_SECRET_KEY}}')\n{{s3_file_format_clause}}{{s3_pattern_clause}}{{s3_options_clause}}"
 }

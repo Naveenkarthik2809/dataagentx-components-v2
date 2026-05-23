@@ -210,6 +210,8 @@ function getTemplateKey(node: CanvasNode): string {
       return "semantic_model";
     case "domain-model":
       return "domain_model";
+    case "s3-load":
+      return "s3_load";
     case "source":
     case "source-table": {
       const connector = (config.connector as string) || "generic";
@@ -221,12 +223,6 @@ function getTemplateKey(node: CanvasNode): string {
 }
 
 // ── Placeholder Resolution ──────────────────────────────────────────────────
-
-/** Safely coerce any value to a typed array. Non-arrays (including strings) return []. */
-function toArray<T>(val: unknown): T[] {
-  if (Array.isArray(val)) return val as T[];
-  return [];
-}
 
 /**
  * Builds a map of placeholder values from node config.
@@ -265,18 +261,10 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.kinesis_stream = (tc.stream as string) || "my-stream";
   placeholders.api_endpoint = (tc.endpoint as string) || (tc.url as string) || "https://api.example.com/data";
 
-  // All columns — normalize: config.columns may be an array of objects OR a CSV string
-  const rawCols = config.columns;
-  const columns: Array<{ name: string; type?: string }> = Array.isArray(rawCols)
-    ? rawCols
-        .filter((c) => c && (typeof c === "string" || typeof (c as Record<string, unknown>).name === "string"))
-        .map((c) => (typeof c === "string" ? { name: c as string } : { name: String((c as Record<string, unknown>).name ?? ""), type: String((c as Record<string, unknown>).type ?? "") }))
-        .filter((c) => c.name)
-    : typeof rawCols === "string" && rawCols.trim()
-      ? rawCols.split(",").map((s) => ({ name: s.trim() })).filter((c) => c.name)
-      : [];
+  // All columns
+  const columns = Array.isArray(config.columns) ? config.columns : [];
   const allColNames = columns.length > 0
-    ? columns.map((c) => c.name).join(", ")
+    ? columns.filter((c) => c && c.name).map((c) => c.name).join(", ")
     : "*";
   placeholders.all_columns_sql = allColNames;
 
@@ -346,12 +334,7 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
 
   // PII placeholders
   // Support both legacy singular field (tc.column/tc.strategy) and new multi-select fields (tc.columns/tc.maskingStrategy)
-  const rawPiiCols = tc.columns;
-  const piiColumns: string[] = Array.isArray(rawPiiCols)
-    ? (rawPiiCols as string[]).filter(Boolean)
-    : typeof rawPiiCols === "string" && rawPiiCols.trim()
-      ? rawPiiCols.split(",").map((s) => s.trim()).filter(Boolean)
-      : [];
+  const piiColumns = Array.isArray(tc.columns) ? tc.columns : [];
   const piiCol = piiColumns.length > 0 ? piiColumns[0] : (tc.column as string) || "ssn";
   const piiStrategy = (tc.maskingStrategy as string) || (tc.strategy as string) || "full_mask";
 
@@ -414,20 +397,13 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.join_condition_sql = `l.${leftKey} = r.${rightKey}`;
 
   // Aggregate placeholders
-  const rawGroupBy = tc.groupBy;
-  const groupBy: string[] = Array.isArray(rawGroupBy)
-    ? (rawGroupBy as string[])
-    : typeof rawGroupBy === "string" && rawGroupBy.trim()
-      ? rawGroupBy.split(",").map((s) => s.trim()).filter(Boolean)
-      : [];
+  const groupBy = Array.isArray(tc.groupBy) ? tc.groupBy : (typeof tc.groupBy === "string" && tc.groupBy ? [tc.groupBy as string] : []);
   // Support both nested aggregations array and flat aggregateFunction/aggregateColumn fields
   const aggFunc = (tc.aggregateFunction as string) || "";
   const aggCol = (tc.aggregateColumn as string) || "";
   const aggAlias = (tc.alias as string) || "";
-  const rawAggregations = tc.aggregations;
-  const aggregations: Array<{ column: string; function: string }> = Array.isArray(rawAggregations) && rawAggregations.length > 0
-    ? (rawAggregations as Array<{ column: string; function: string }>)
-    : aggFunc && aggCol ? [{ column: aggCol, function: aggFunc.toUpperCase() }] : [{ column: "amount", function: "SUM" }];
+  const aggregations = Array.isArray(tc.aggregations) ? tc.aggregations :
+    (aggFunc && aggCol ? [{ column: aggCol, function: aggFunc.toUpperCase() }] : [{ column: "amount", function: "SUM" }]);
   const aggSelectParts = [
     ...groupBy,
     ...aggregations.map((a) => {
@@ -445,7 +421,7 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.aggregate_metrics_yaml = aggregations.map((a) => `- function: ${a.function}\n          column: ${a.column}`).join("\n        ");
 
   // DDL placeholders
-  const ddlColumns = toArray<{ name: string; type: string; nullable?: boolean }>(config.columns);
+  const ddlColumns = Array.isArray(config.columns) ? config.columns : [];
   placeholders.column_definitions_sql = ddlColumns.length > 0
     ? ddlColumns.map((c) => {
         const col = c as unknown as Record<string, unknown>;
@@ -590,8 +566,8 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.stage_name_sql = "my_stage";
 
   // Virtual Object placeholders
-  const voFields = toArray<{ sourceTable: string; sourceField: string; alias: string }>(config.voFields);
-  const voJoins = toArray<{ joinType: string; fromTable: string; fromKey: string; toTable: string; toKey: string }>(config.voJoins);
+  const voFields = config.voFields || [];
+  const voJoins = config.voJoins || [];
   placeholders.vo_select_sql = voFields.length > 0
     ? voFields.map((f) => `${f.sourceTable}.${f.sourceField} AS ${f.alias}`).join(",\n  ")
     : "*";
@@ -635,7 +611,7 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.snapshot_updated_at_sql = snapshotUpdatedAt;
 
   // Semantic Model placeholders
-  const semanticEntities = toArray<{ name: string; description?: string; sourceTables?: Array<{ name: string }> }>(config.semanticModelEntities);
+  const semanticEntities = config.semanticModelEntities || [];
   placeholders.semantic_entities_sql = semanticEntities.map((e) => e.name).join(", ") || "entity1, entity2";
   placeholders.semantic_entities_py = semanticEntities.map((e) => e.name).join(", ") || "entity1, entity2";
   placeholders.semantic_entities_json = semanticEntities.length > 0
@@ -655,9 +631,9 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.semantic_measures_yaml = "[]";
 
   // Domain Model placeholders
-  const domainEntities = toArray<{ name: string; description?: string; sourceTables?: Array<{ name: string }> }>(config.domainModelEntities);
-  const domainEvents = toArray<{ name: string; classification?: string }>(config.domainModelEvents);
-  const domainRules = toArray<{ name: string; priority?: number }>(config.domainModelRules);
+  const domainEntities = config.domainModelEntities || [];
+  const domainEvents = config.domainModelEvents || [];
+  const domainRules = config.domainModelRules || [];
   placeholders.domain_industry = config.domainModelIndustry || "general";
   placeholders.domain_industry_sql = config.domainModelIndustry || "general";
   placeholders.domain_industry_py = config.domainModelIndustry || "general";
@@ -703,7 +679,7 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.limit_count = "1000";
   placeholders.multi_edit_select_sql = allColNames;
   placeholders.multi_rename_select_sql = columns.length > 0
-    ? columns.map((c) => `${c.name} AS ${(c.name ?? "").toLowerCase()}`).join(",\n  ")
+    ? columns.filter((c) => c && c.name).map((c) => `${c.name} AS ${c.name.toLowerCase()}`).join(",\n  ")
     : "* -- rename columns here";
   placeholders.order_by_columns_sql = keyCol;
   placeholders.order_by_columns_py = `"${keyCol}"`;
@@ -765,6 +741,81 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.scalar_value_py = "0";
   placeholders.powerbi_dataset = "pipeline_output";
   placeholders.tableau_project = "Analytics";
+
+  // S3 Load placeholders
+  if (type === "s3-load") {
+    const s3Database = (config as Record<string, unknown>).database as string || "MY_DB";
+    const s3Schema = (config as Record<string, unknown>).schema as string || "PUBLIC";
+    const s3TargetTable = (config as Record<string, unknown>).targetTable as string || "MY_TABLE";
+    const s3StageName = (config as Record<string, unknown>).stageName as string || "my_stage";
+    const s3Prefix = (config as Record<string, unknown>).s3Prefix as string || "";
+    const s3Pattern = (config as Record<string, unknown>).pattern as string || "";
+    const s3LoadColumns = (config as Record<string, unknown>).loadColumns as string || "";
+    const s3FileType = (config as Record<string, unknown>).fileType as string || "";
+    const s3Compression = (config as Record<string, unknown>).compression as string || "";
+    const s3RecordDelimiter = (config as Record<string, unknown>).recordDelimiter as string || "";
+    const s3FieldDelimiter = (config as Record<string, unknown>).fieldDelimiter as string || "";
+    const s3SkipHeader = (config as Record<string, unknown>).skipHeader as number | undefined;
+    const s3SkipBlankLines = (config as Record<string, unknown>).skipBlankLines as boolean | undefined;
+    const s3DateFormat = (config as Record<string, unknown>).dateFormat as string || "";
+    const s3TimeFormat = (config as Record<string, unknown>).timeFormat as string || "";
+    const s3TimestampFormat = (config as Record<string, unknown>).timestampFormat as string || "";
+    const s3Escape = (config as Record<string, unknown>).escape as string || "";
+    const s3EscapeUnenclosed = (config as Record<string, unknown>).escapeUnenclosedField as string || "";
+    const s3TrimSpace = (config as Record<string, unknown>).trimSpace as boolean | undefined;
+    const s3FieldOptionallyEnclosed = (config as Record<string, unknown>).fieldOptionallyEnclosed as string || "";
+    const s3NullIf = (config as Record<string, unknown>).nullIf as string || "";
+    const s3OnError = (config as Record<string, unknown>).onError as string || "";
+    const s3SizeLimit = (config as Record<string, unknown>).sizeLimit as number | undefined;
+    const s3Purge = (config as Record<string, unknown>).purge as boolean | undefined;
+    const s3TruncateColumns = (config as Record<string, unknown>).truncateColumns as boolean | undefined;
+    const s3Force = (config as Record<string, unknown>).force as boolean | undefined;
+    const s3ErrorOnColumnCount = (config as Record<string, unknown>).errorOnColumnCountMismatch as boolean | undefined;
+    const s3EmptyFieldAsNull = (config as Record<string, unknown>).emptyFieldAsNull as boolean | undefined;
+    const s3ReplaceInvalidChars = (config as Record<string, unknown>).replaceInvalidCharacters as boolean | undefined;
+    const s3EncodingType = (config as Record<string, unknown>).encodingType as string || "";
+
+    placeholders.s3_database = s3Database;
+    placeholders.s3_schema = s3Schema;
+    placeholders.s3_target_table = s3TargetTable;
+    placeholders.s3_stage_name = s3StageName;
+    placeholders.s3_prefix_clause = s3Prefix ? `/${s3Prefix}` : "";
+    placeholders.s3_load_columns_clause = s3LoadColumns ? ` (${s3LoadColumns})` : "";
+
+    // Build FILE_FORMAT clause
+    const formatParts: string[] = [];
+    if (s3FileType) formatParts.push(`TYPE = '${s3FileType}'`);
+    if (s3Compression) formatParts.push(`COMPRESSION = '${s3Compression}'`);
+    if (s3RecordDelimiter) formatParts.push(`RECORD_DELIMITER = '${s3RecordDelimiter}'`);
+    if (s3FieldDelimiter) formatParts.push(`FIELD_DELIMITER = '${s3FieldDelimiter}'`);
+    if (s3SkipHeader !== undefined && s3SkipHeader !== null) formatParts.push(`SKIP_HEADER = ${s3SkipHeader}`);
+    if (s3SkipBlankLines !== undefined && s3SkipBlankLines !== null) formatParts.push(`SKIP_BLANK_LINES = ${String(s3SkipBlankLines).toUpperCase()}`);
+    if (s3DateFormat) formatParts.push(`DATE_FORMAT = '${s3DateFormat}'`);
+    if (s3TimeFormat) formatParts.push(`TIME_FORMAT = '${s3TimeFormat}'`);
+    if (s3TimestampFormat) formatParts.push(`TIMESTAMP_FORMAT = '${s3TimestampFormat}'`);
+    if (s3Escape) formatParts.push(`ESCAPE = '${s3Escape}'`);
+    if (s3EscapeUnenclosed) formatParts.push(`ESCAPE_UNENCLOSED_FIELD = '${s3EscapeUnenclosed}'`);
+    if (s3TrimSpace !== undefined && s3TrimSpace !== null) formatParts.push(`TRIM_SPACE = ${String(s3TrimSpace).toUpperCase()}`);
+    if (s3FieldOptionallyEnclosed) formatParts.push(`FIELD_OPTIONALLY_ENCLOSED_BY = '${s3FieldOptionallyEnclosed}'`);
+    if (s3NullIf) formatParts.push(`NULL_IF = '${s3NullIf}'`);
+    placeholders.s3_file_format_clause = formatParts.length > 0 ? `FILE_FORMAT = (${formatParts.join(", ")})\n` : "";
+
+    // Pattern clause
+    placeholders.s3_pattern_clause = s3Pattern ? `PATTERN = '${s3Pattern}'\n` : "";
+
+    // Options clause
+    const optionParts: string[] = [];
+    if (s3OnError) optionParts.push(`ON_ERROR = '${s3OnError}'`);
+    if (s3SizeLimit !== undefined && s3SizeLimit !== null) optionParts.push(`SIZE_LIMIT = ${s3SizeLimit}`);
+    if (s3Purge !== undefined && s3Purge !== null) optionParts.push(`PURGE = ${String(s3Purge).toUpperCase()}`);
+    if (s3TruncateColumns !== undefined && s3TruncateColumns !== null) optionParts.push(`TRUNCATECOLUMNS = ${String(s3TruncateColumns).toUpperCase()}`);
+    if (s3Force !== undefined && s3Force !== null) optionParts.push(`FORCE = ${String(s3Force).toUpperCase()}`);
+    if (s3ErrorOnColumnCount !== undefined && s3ErrorOnColumnCount !== null) optionParts.push(`ERROR_ON_COLUMN_COUNT_MISMATCH = ${String(s3ErrorOnColumnCount).toUpperCase()}`);
+    if (s3EmptyFieldAsNull !== undefined && s3EmptyFieldAsNull !== null) optionParts.push(`EMPTY_FIELD_AS_NULL = ${String(s3EmptyFieldAsNull).toUpperCase()}`);
+    if (s3ReplaceInvalidChars !== undefined && s3ReplaceInvalidChars !== null) optionParts.push(`REPLACE_INVALID_CHARACTERS = ${String(s3ReplaceInvalidChars).toUpperCase()}`);
+    if (s3EncodingType) optionParts.push(`ENCODING_TYPE = '${s3EncodingType}'`);
+    placeholders.s3_options_clause = optionParts.length > 0 ? optionParts.join("\n") + "\n" : "";
+  }
 
   return placeholders;
 }

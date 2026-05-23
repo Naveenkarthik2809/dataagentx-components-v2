@@ -39,6 +39,116 @@ logger = logging.getLogger(__name__)
 
 STAGE_NAME_TEMPLATE = "pipeline_{pipeline_id}_extract"
 
+# ── SQL stub patterns that must never be executed ─────────────────────────────
+_SQL_STUB_MARKERS = frozenset({
+    "SELECT 1",
+    "-- custom node",
+    "-- ddl node",
+    "-- sql node",
+    "-- transform-pipeline node",
+    "-- run-transformation node",
+    "transform_pipeline",
+})
+
+# ── Snowpark Python call patterns ─────────────────────────────────────────────
+_SNOWPARK_CALL_PATTERNS = (
+    "df.with_column(", "df.filter(", "df.select(", "df.drop(",
+    "df.sort(", "df.join(", "df.agg(", "df.write.",
+    "session.table(", "session.sql(", "session.create_dataframe(",
+    ".save_as_table(", ".to_pandas()", ".collect()",
+    "result = df.", "result=df.",
+)
+
+
+def _is_sql_stub(code: str) -> bool:
+    """Return True if `code` is an auto-generated placeholder that should not execute."""
+    if not code or not code.strip():
+        return True
+    return any(marker in code for marker in _SQL_STUB_MARKERS)
+
+
+def _resolve_node_language(node_cfg: dict, comp_cfg: dict) -> str:
+    """
+    Return the authoritative code language ('sql' | 'python') for a node.
+
+    Priority: node draft config > component config > default 'sql'.
+    Normalises common aliases (Python, py → python; SQL, sql → sql).
+    """
+    raw = (
+        node_cfg.get("codeLanguage") or node_cfg.get("language")
+        or comp_cfg.get("codeLanguage") or comp_cfg.get("language")
+        or "sql"
+    ).lower().strip()
+    return "python" if raw in ("python", "py") else "sql"
+
+
+def _resolve_node_code(
+    node_def: dict,
+    component: Any,
+    expected_language: str = "sql",
+) -> str:
+    """
+    Resolve the executable code for a node with full fallback chain.
+
+    Priority (highest first):
+      1. component.config["code"]  — user-typed code saved via the sidebar
+      2. node draft config["code"] / config["sql"]
+      3. component.code            — auto-generated or file-editor code
+                                     (rejected if it's a known SQL stub AND
+                                      expected_language is 'python')
+
+    Returns an empty string when no usable code is found.
+    """
+    node_cfg  = node_def.get("config", {}) if node_def else {}
+    comp_cfg  = (component.config or {}) if component else {}
+
+    # 1. User-typed code in component.config (highest fidelity)
+    code = (comp_cfg.get("code") or "").strip()
+    if code and not _is_sql_stub(code):
+        return code
+
+    # 2. Draft node config inline code
+    code = (node_cfg.get("code") or node_cfg.get("sql") or "").strip()
+    if code and not _is_sql_stub(code):
+        return code
+
+    # 3. component.code (files view / auto-generated)
+    comp_code = (getattr(component, "code", None) or "").strip()
+    if comp_code:
+        # Reject SQL stubs when the node is expected to contain Python
+        if expected_language == "python" and _is_sql_stub(comp_code):
+            return ""
+        if not _is_sql_stub(comp_code):
+            return comp_code
+
+    return ""
+
+
+def _is_python_node(node_def: dict, component: Any) -> bool:
+    """
+    Return True when a node should execute as Python/Snowpark rather than SQL.
+
+    Detects Python by:
+      1. Explicit codeLanguage / language field set to 'python'
+      2. Saved code contains Snowpark API patterns (df.with_column, etc.)
+    """
+    node_cfg = node_def.get("config", {}) if node_def else {}
+    comp_cfg = (component.config or {}) if component else {}
+
+    if _resolve_node_language(node_cfg, comp_cfg) == "python":
+        return True
+
+    # Heuristic: detect Snowpark patterns in any saved code
+    for source in (
+        comp_cfg.get("code", ""),
+        node_cfg.get("code", ""),
+        getattr(component, "code", "") or "",
+    ):
+        if source and any(pat in source for pat in _SNOWPARK_CALL_PATTERNS):
+            return True
+
+    return False
+
 
 class TemporalPipelineService:
     """Service for managing pipeline execution via Temporal workflows."""
@@ -544,6 +654,7 @@ class TemporalPipelineService:
                                 )
                                 # Also treat old "AS name_masked" pattern as stale (pre-REPLACE fix)
                                 _has_old_masked_alias = "_masked" in _raw_comp_code and "* REPLACE" not in _raw_comp_code
+                                _up = _raw_comp_code.upper().lstrip()
                                 _is_stub = (
                                     not _raw_comp_code
                                     or _has_unquoted_pii
@@ -551,6 +662,15 @@ class TemporalPipelineService:
                                     or "SELECT 1" in _raw_comp_code
                                     or "transform-pipeline node" in _raw_comp_code
                                     or "run-transformation node" in _raw_comp_code
+                                    # Reject non-SELECT SQL (cannot go in a CTE)
+                                    or _up.startswith("COPY INTO")
+                                    or _up.startswith("INSERT INTO")
+                                    or _up.startswith("CREATE ")
+                                    or _up.startswith("DROP ")
+                                    or _up.startswith("TRUNCATE")
+                                    # Reject Python code
+                                    or "df[" in _raw_comp_code
+                                    or "import pandas" in _raw_comp_code
                                 )
                                 t_code = "" if _is_stub else _raw_comp_code
 
@@ -681,17 +801,128 @@ class TemporalPipelineService:
                 bridge_inlined_run_transforms.add(node_id)
                 continue  # never use the stub code
 
-            if component.code:
-                # Merge node postProcessing from both component config and draft node config
-                node_cfg = node_def.get("config", {})
-                comp_cfg = component.config or {}
+            node_cfg = node_def.get("config", {})
+            comp_cfg = (component.config or {}) if component else {}
+
+            # ── Route Python/Snowpark nodes out of the SQL path ────────────────
+            if _is_python_node(node_def, component):
+                _py_code = _resolve_node_code(node_def, component, expected_language="python")
+                if not _py_code:
+                    logger.warning(
+                        "[python-snowpark] node=%s detected as Python but has no usable code — skipping",
+                        node_id[:8],
+                    )
+                    continue
+                sql_node_configs.append({
+                    "node_id":        node_id,
+                    "node_name":      self._resolve_node_name(node_def, node_type, component),
+                    "code":           _py_code,
+                    "step_type":      "python_snowpark",
+                    "source_table":   "",   # bridge assembler fills from source_table_ref
+                    "target_table":   "",
+                    "write_mode":     "overwrite",
+                    "post_processing": comp_cfg.get("postProcessing") or node_cfg.get("postProcessing") or {},
+                })
+                logger.info("[python-snowpark] node=%s queued (len=%d) preview=%r",
+                            node_id[:8], len(_py_code), _py_code[:80])
+                continue
+
+            # ── Resolve node code via canonical helpers ────────────────────────
+            # _is_python_node / _resolve_node_code are defined at module level.
+            # They check: codeLanguage field, Snowpark call patterns, and all
+            # three code sources (component.config.code, node.config.code, component.code).
+            if _is_python_node(node_def, component):
+                _py_code = _resolve_node_code(node_def, component, expected_language="python")
+                if not _py_code:
+                    logger.warning(
+                        "[python-snowpark] node=%s has Python language but no usable code — skipping",
+                        node_id[:8],
+                    )
+                    continue
+                # Use a synthetic node_id so this entry is NOT found in sorted_node_ids
+                # during execution-plan building. The bridge assembler will patch
+                # source_table / target_table and the fallback loop appends it AFTER
+                # the bridge SQL write step (correct execution order).
+                _py_synthetic_id = f"bridge_py::{node_id}"
+                sql_node_configs.append({
+                    "node_id":        _py_synthetic_id,
+                    "node_name":      self._resolve_node_name(node_def, node_type, component),
+                    "code":           _py_code,
+                    "step_type":      "python_snowpark",
+                    "source_table":   "",   # bridge assembler fills from source_table_ref
+                    "target_table":   "",
+                    "write_mode":     "overwrite",
+                    "post_processing": comp_cfg.get("postProcessing") or node_cfg.get("postProcessing") or {},
+                })
+                logger.info("[python-snowpark] node=%s queued as %r preview=%r",
+                            node_id[:8], _py_synthetic_id[:30], _py_code[:80])
+                continue
+
+            node_sql_code = _resolve_node_code(node_def, component, expected_language="sql")
+            # Also invalidate stale PII alias format (pre * REPLACE fix)
+            if "_masked" in node_sql_code and "* REPLACE" not in node_sql_code:
+                node_sql_code = ""
+
+            if not node_sql_code or "{{" in node_sql_code:
+                try:
+                    from app.services.pipelines.code_generator import generate_code as _gc
+                    from app.schemas.code_generation import CodeGenerationRequest as _CRq
+                    _merged = {**comp_cfg, **node_cfg}
+                    _req = _CRq(
+                        node_type=node_type,
+                        node_label=node_def.get("label", "") or node_type,
+                        config=_merged,
+                    )
+                    _gen = _gc(_req, db)
+                    _generated = (_gen.get("sql") or "").strip()
+                    if (
+                        _generated
+                        and "No template" not in _generated
+                        and "{{" not in _generated
+                        and "SELECT 1" not in _generated
+                    ):
+                        node_sql_code = _generated
+                        logger.info(
+                            "[sql-node] generated SQL for %s (type=%s, len=%d): %r",
+                            node_id[:8], node_type, len(node_sql_code), node_sql_code[:80],
+                        )
+                        # Persist so next run uses the fast path
+                        try:
+                            if component:
+                                component.code = node_sql_code
+                                db.add(component)
+                            else:
+                                new_c = PipelineComponent(
+                                    pipeline_id=pipeline_id,
+                                    node_id=node_id,
+                                    code=node_sql_code,
+                                    language="sql",
+                                    config=_merged,
+                                    workspace_id=workspace_id,
+                                    created_by=None,
+                                    updated_by=None,
+                                )
+                                db.add(new_c)
+                            db.commit()
+                        except Exception as _se:
+                            db.rollback()
+                            logger.warning("[sql-node] failed to persist code for %s: %s", node_id[:8], _se)
+                except Exception as _ge:
+                    logger.warning("[sql-node] code generation failed for %s (type=%s): %s", node_id[:8], node_type, _ge)
+
+            if node_sql_code and "{{" not in node_sql_code:
                 post_proc = node_cfg.get("postProcessing") or comp_cfg.get("postProcessing") or {}
                 sql_node_configs.append({
                     "node_id": node_id,
                     "node_name": self._resolve_node_name(node_def, node_type, component),
-                    "code": component.code,
+                    "code": node_sql_code,
                     "post_processing": post_proc,
                 })
+            else:
+                logger.info(
+                    "[sql-node] skipping node %s (type=%s) — no usable SQL after all fallbacks",
+                    node_id[:8], node_type,
+                )
 
         # ── Direct-pipeline bridge chain ──────────────────────────────────
         # Determine runtime type for generating runtime-appropriate write SQL
@@ -832,8 +1063,29 @@ class TemporalPipelineService:
                 logger.info("[bridge] transform SQL[0] (before replace):\n%s", sql_node_configs[0]["code"][:400])
 
             if source_table_ref and target_table_ref:
-                # 3. Replace 'source_data' placeholders in each transform SQL with
-                #    the actual source table reference
+                # 3a. Separate Python/Snowpark nodes from SQL nodes before CTE assembly
+                _bridge_py_nodes: list[dict] = []
+                _pure_sql_nodes:  list[dict] = []
+                for _cfg in sql_node_configs:
+                    if _cfg.get("step_type") == "python_snowpark":
+                        # Patch source/target now that we know both refs
+                        _bridge_py_nodes.append({
+                            **_cfg,
+                            "source_table": source_table_ref,
+                            "target_table": target_table_ref,
+                        })
+                        logger.info(
+                            "[bridge-assembly] Python node %r queued for Snowpark "
+                            "(source=%r target=%r)",
+                            _cfg.get("node_id", "?")[:16], source_table_ref, target_table_ref,
+                        )
+                    else:
+                        _pure_sql_nodes.append(_cfg)
+
+                # Replace sql_node_configs with SQL-only nodes for CTE building
+                sql_node_configs[:] = _pure_sql_nodes
+
+                # 3b. Replace 'source_data' placeholders in SQL transforms
                 for cfg_entry in sql_node_configs:
                     if "source_data" in cfg_entry["code"] and source_table_ref:
                         cfg_entry["code"] = cfg_entry["code"].replace("source_data", source_table_ref)
@@ -847,7 +1099,7 @@ class TemporalPipelineService:
                     ) or "*"
                 else:
                     select_cols = "*"
-                # 5. Wrap transform SQL nodes into a CTE chain
+                # 5. Wrap SQL transform nodes into a CTE chain
                 raw_transform_nodes = list(sql_node_configs)
                 sql_node_configs.clear()
 
@@ -914,6 +1166,27 @@ class TemporalPipelineService:
                             {"role": "sink", "name": output_node_name, "ref": target_table_ref},
                         ] if i == 0 else [],
                     })
+
+                # 8. Append Python/Snowpark nodes AFTER the SQL write step.
+                # IMPORTANT: use a synthetic node_id prefixed with "bridge_py::" so
+                # these nodes are NOT found in sorted_node_ids (which would place them
+                # before bridge::rewrite in the execution plan topological sort).
+                # The execution plan fallback loop appends them in sql_node_configs order,
+                # so they naturally come after bridge::rewrite.
+                for _py_i, _py in enumerate(_bridge_py_nodes):
+                    _py_synthetic_id = f"bridge_py::{_py_i}::{_py['node_id']}"
+                    sql_node_configs.append({
+                        **_py,
+                        "node_id":      _py_synthetic_id,   # not in sorted_node_ids
+                        "step_type":    "python_snowpark",
+                        "source_table": target_table_ref,   # reads from freshly-written target
+                        "target_table": target_table_ref,   # overwrites same table
+                    })
+                    logger.info(
+                        "[bridge] Python/Snowpark node %r appended after SQL write "
+                        "(source=target=%r)",
+                        _py.get("node_id", "?")[:16], target_table_ref,
+                    )
 
                 final_sql = sql_node_configs[0]["code"] if sql_node_configs else ""
                 logger.info("[bridge] Final SQL:\n%s", final_sql[:800])
@@ -1049,26 +1322,50 @@ class TemporalPipelineService:
                 )
 
         # Resolve any remaining `source_data` in standalone sql_node_configs.
-        # Applies to direct transform-pipeline nodes (pii-masking, filter, etc.)
-        # that are NOT in a bridge chain — use the mapping target or source target.
+        # Applies to filter, dedup, aggregate, custom nodes NOT in a bridge chain.
+        # Resolution order:
+        #   1. Last mapping node's target_table  (source → mapping → filter)
+        #   2. Last source node's target_table   (source → filter, no mapping)
+        #   3. Walk connection graph to find the upstream node's table
         if not (direct_bridge_input and direct_bridge_output):
-            _upstream_table = (
-                (mapping_node_configs[-1].get("target_table") if mapping_node_configs else "")
-                or (source_node_configs[-1].get("target_table") if source_node_configs else "")
-            )
+            # Build a fast "node_id → output_table" lookup for all resolved nodes
+            _table_by_node: dict = {}
+            for _mc in mapping_node_configs:
+                _table_by_node[_mc["node_id"]] = _mc.get("target_table", "")
+            for _sc2 in source_node_configs:
+                _table_by_node[_sc2["node_id"]] = _sc2.get("target_table", "")
+
             for _sc in sql_node_configs:
-                if "source_data" in (_sc.get("code") or "") and _upstream_table:
+                if "source_data" not in (_sc.get("code") or ""):
+                    continue
+                _sql_nid = _sc.get("node_id", "")
+                # Try upstream via connection graph
+                _upstream_table = ""
+                for _conn in connections:
+                    _ct = _conn.get("target") or _conn.get("target_node") or ""
+                    _cs = _conn.get("source") or _conn.get("source_node") or ""
+                    if _ct == _sql_nid and _cs:
+                        _upstream_table = _table_by_node.get(_cs, "")
+                        if _upstream_table:
+                            break
+                # Fallback: last mapping target or last source target
+                if not _upstream_table:
+                    _upstream_table = (
+                        (mapping_node_configs[-1].get("target_table") if mapping_node_configs else "")
+                        or (source_node_configs[-1].get("target_table") if source_node_configs else "")
+                    )
+                if _upstream_table:
                     _sc["code"] = _sc["code"].replace("source_data", _upstream_table)
                     logger.info(
                         "[source_data-resolve] node=%r  source_data → %r",
-                        _sc.get("node_id", "?")[:16], _upstream_table,
+                        _sql_nid[:16], _upstream_table,
                     )
-                elif "source_data" in (_sc.get("code") or ""):
+                else:
                     logger.warning(
                         "[source_data-resolve] node=%r still has source_data "
                         "but no upstream table found — will fail at runtime. "
                         "mapping_nodes=%d source_nodes=%d",
-                        _sc.get("node_id", "?")[:16],
+                        _sql_nid[:16],
                         len(mapping_node_configs), len(source_node_configs),
                     )
 
@@ -1227,7 +1524,18 @@ class TemporalPipelineService:
                             break
 
                     # ── 3. Add transform SQL nodes (skip bridge & start nodes) ──
-                    SKIP_TYPES = BRIDGE_TYPES + ("start", "mapping")
+                    # Python Script nodes collected here — executed as Snowpark AFTER SQL CTE.
+                    _sub_py_nodes: list[dict] = []
+
+                    # Also skip source-type nodes (they generate COPY INTO / non-SELECT SQL
+                    # which is invalid inside a CTE), s3-load, and python-execution nodes.
+                    SKIP_TYPES = BRIDGE_TYPES + (
+                        "start", "mapping",
+                        "source", "source-table",        # source connectors → not SELECT
+                        "s3-load",                        # generates COPY INTO → not SELECT
+                        "python-execution",               # generates Python, not SQL
+                        "logic",                          # control-flow only
+                    )
                     for t_node_id in transform_sorted:
                         # Skip bridge nodes — they are metadata only
                         t_node_type = transform_node_type_map.get(t_node_id, "")
@@ -1239,6 +1547,11 @@ class TemporalPipelineService:
                         if t_comp_check and t_comp_check.config and t_comp_check.config.get("mappingConfig"):
                             continue
 
+                        # Skip nodes with connection_id (source connectors dressed as SQL nodes)
+                        _t_cfg_check = t_comp_check.config if t_comp_check else {}
+                        if _t_cfg_check.get("connection_id") or _t_cfg_check.get("connectionId"):
+                            continue
+
                         t_comp     = transform_comp_map.get(t_node_id)
                         t_comp_cfg = (t_comp.config or {}) if t_comp else {}
                         t_node_data_i = next((n for n in transform_nodes if n["id"] == t_node_id), {})
@@ -1248,15 +1561,114 @@ class TemporalPipelineService:
                             **t_comp_cfg,
                         }
 
-                        # 1. Saved component code (reject stubs)
+                        # 1. Saved component code (reject stubs and non-SELECT SQL)
                         _raw = (t_comp.code or "").strip() if t_comp else ""
-                        _stub = (
-                            not _raw
-                            or "SELECT 1" in _raw
-                            or "transform-pipeline node" in _raw
-                            or "run-transformation node" in _raw
-                            or ("_masked" in _raw and "* REPLACE" not in _raw)  # old format
+
+                        # Python node detection — route to execute_python_snowpark AFTER SQL CTE
+                        _node_lang = (
+                            t_merged_cfg.get("codeLanguage") or t_merged_cfg.get("language") or ""
+                        ).lower()
+                        _py_code = (_raw or t_merged_cfg.get("code") or "").strip()
+                        _is_python = _node_lang == "python" or (
+                            _py_code and any(
+                                p in _py_code for p in (
+                                    "df.with_column(", "df.filter(", "df.select(",
+                                    "df.drop(", "df.sort(", "df.join(", "df.agg(",
+                                    "session.table(", "session.sql(",
+                                    ".save_as_table(", ".collect()",
+                                    "result = df.", "result=df.",
+                                )
+                            )
                         )
+                        if _is_python and _py_code:
+                            # Collect Python nodes — they run AFTER the SQL CTE writes to target.
+                            # source_table / target_table patched in after SQL CTE is built.
+                            _sub_py_nodes.append({
+                                "node_id":   f"{node_id}::py::{t_node_id}",
+                                "node_name": self._resolve_node_name(node_def, node_type_from_data),
+                                "code":      _py_code,
+                            })
+                            logger.info(
+                                "transformation_sql_nodes: Python node %s queued for Snowpark",
+                                t_node_id[:8],
+                            )
+                            continue
+
+                        def _is_unusable_for_cte(code: str) -> bool:
+                            """Return True if `code` cannot be used as a SQL CTE body."""
+                            if not code:
+                                return True
+                            # Reject known stubs
+                            if "SELECT 1" in code:
+                                return True
+                            if "transform-pipeline node" in code or "run-transformation node" in code:
+                                return True
+                            if "_masked" in code and "* REPLACE" not in code:
+                                return True  # old PII format
+
+                            upper = code.upper().lstrip()
+
+                            # Reject DDL/DML that cannot appear in a CTE
+                            for bad_prefix in (
+                                "COPY INTO", "INSERT INTO", "CREATE ", "DROP ",
+                                "TRUNCATE", "MERGE INTO", "UPDATE ", "DELETE ",
+                            ):
+                                if upper.startswith(bad_prefix):
+                                    return True
+
+                            # ── Python code detection ─────────────────────────
+                            # Classic Python indicators
+                            if "df[" in code or "pandas" in code or "import " in code:
+                                return True
+                            # Snowpark DataFrame method calls
+                            snowpark_patterns = (
+                                "df.with_column(",
+                                "df.filter(",
+                                "df.select(",
+                                "df.drop(",
+                                "df.rename(",
+                                "df.sort(",
+                                "df.limit(",
+                                "df.join(",
+                                "df.union(",
+                                "df.distinct(",
+                                "df.group_by(",
+                                "df.agg(",
+                                "df.write.",
+                                "session.table(",
+                                "session.sql(",
+                                "session.create_dataframe(",
+                                ".collect()",
+                                ".to_pandas()",
+                                ".write.mode(",
+                                ".save_as_table(",
+                                "lit(",     # Snowpark lit() used standalone
+                                "col(",     # col() used standalone as function call
+                            )
+                            for pat in snowpark_patterns:
+                                if pat in code:
+                                    return True
+                            # Detect Python assignment expressions (not SQL)
+                            # e.g. "result = df...." or "x = something"
+                            import re as _re
+                            # A line like `result = df.with_column(...)` — Python assignment
+                            if _re.search(r"^\s*\w+\s*=\s*\w+\.", code, _re.MULTILINE):
+                                return True
+                            # Pure comment stubs
+                            lines = [ln.strip() for ln in code.splitlines() if ln.strip()]
+                            non_comment = [ln for ln in lines if not ln.startswith("--")]
+                            if not non_comment:
+                                return True
+                            # Default stub placeholders
+                            if code.strip() in (
+                                "-- Custom SQL\nSELECT * FROM source_data;",
+                                "-- Custom SQL\nSELECT * FROM source_data",
+                                "SELECT *\nFROM source_data",
+                            ):
+                                return True
+                            return False
+
+                        _stub = _is_unusable_for_cte(_raw)
                         t_code = "" if _stub else _raw
 
                         # 2. Inline code from config
@@ -1276,7 +1688,7 @@ class TemporalPipelineService:
                                 )
                                 _gen_t = _gct(_req_t, db)
                                 _g = (_gen_t.get("sql") or "").strip()
-                                if _g and "No template" not in _g and "{{" not in _g and "SELECT 1" not in _g:
+                                if _g and "No template" not in _g and not _is_unusable_for_cte(_g):
                                     t_code = _g
                                     logger.info(
                                         "transformation_sql_nodes: generated SQL for %s (type=%s, len=%d)",
@@ -1399,8 +1811,28 @@ class TemporalPipelineService:
                                 "code": f"INSERT INTO {target_table_ref}\n{_make_select()};",
                             })
 
+                    # ── 5. Append Python/Snowpark nodes AFTER the SQL write step ──
+                    # Each Python node reads from target_table_ref (just written by the CTE)
+                    # and overwrites it with the Snowpark transformation.
+                    # The user code uses `df` which is pre-loaded from target_table_ref.
+                    for _pyn in _sub_py_nodes:
+                        transformation_sql_nodes.append({
+                            "node_id":      _pyn["node_id"],
+                            "node_name":    _pyn["node_name"],
+                            "code":         _pyn["code"],
+                            "step_type":    "python_snowpark",
+                            "source_table": target_table_ref,   # read from just-written table
+                            "target_table": target_table_ref,   # overwrite same table
+                            "write_mode":   "overwrite",
+                        })
+                        logger.info(
+                            "Run Transformation: queued Python/Snowpark node %s "
+                            "(source=%r target=%r)",
+                            _pyn["node_id"][:20], target_table_ref, target_table_ref,
+                        )
+
                     logger.info(
-                        "Run Transformation: loaded %d SQL nodes from pipeline %s",
+                        "Run Transformation: loaded %d SQL+Python nodes from pipeline %s",
                         len(transformation_sql_nodes),
                         transform_pipeline_id[:8],
                     )
@@ -1460,7 +1892,9 @@ class TemporalPipelineService:
 
             elif nid in _transform_map and nid not in _used_transform:
                 for _tc in _transform_map[nid]:
-                    execution_plan.append({"step_type": "sql", **_tc})
+                    # Preserve python_snowpark step_type if already set
+                    _st = _tc.get("step_type", "sql")
+                    execution_plan.append({**_tc, "step_type": _st})
                 _used_transform.add(nid)
 
             elif nid in _sql_map and nid not in _used_sql:
@@ -1468,16 +1902,20 @@ class TemporalPipelineService:
                     execution_plan.append({"step_type": "sql", **_sc})
                 _used_sql.add(nid)
 
-        # Append any configs not reachable via sorted_node_ids (edge case: synthetic IDs)
+        # Append any configs not reachable via sorted_node_ids (synthetic IDs like
+        # bridge::rewrite, bridge_py::N::..., etc.).
+        # Preserve step_type — Python/Snowpark nodes must not be demoted to "sql".
         for _sc in sql_node_configs:
             _orig = _sc["node_id"].split("::")[0]
             if _orig not in _used_sql:
-                execution_plan.append({"step_type": "sql", **_sc})
+                _st = _sc.get("step_type", "sql")
+                execution_plan.append({**_sc, "step_type": _st})
                 _used_sql.add(_orig)
         for _tc in transformation_sql_nodes:
             _orig = _tc["node_id"].split("::")[0]
             if _orig not in _used_transform:
-                execution_plan.append({"step_type": "sql", **_tc})
+                _st = _tc.get("step_type", "sql")  # preserve python_snowpark if set
+                execution_plan.append({**_tc, "step_type": _st})
                 _used_transform.add(_orig)
         for _mc in mapping_node_configs:
             if _mc["node_id"] not in _used_mapping:

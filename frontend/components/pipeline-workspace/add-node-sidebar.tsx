@@ -12,6 +12,7 @@ const MAX_WIDTH = 560;
 /** Category accent colors for icons and headers */
 const categoryColors: Record<string, string> = {
   "source-target": "text-blue-600",
+  "bridge": "text-blue-600",
   "transform": "text-teal-600",
   "prepare": "text-purple-600",
   "join-parse": "text-purple-600",
@@ -23,10 +24,12 @@ const categoryColors: Record<string, string> = {
   "semantic-models": "text-indigo-600",
   "domain-models": "text-rose-600",
   "custom": "text-pink-600",
+  "load": "text-cyan-600",
 };
 
 const categoryIcons: Record<string, string> = {
   "source-target": "swap_horiz",
+  "bridge": "swap_horiz",
   "transform": "transform",
   "prepare": "cleaning_services",
   "join-parse": "merge_type",
@@ -38,11 +41,13 @@ const categoryIcons: Record<string, string> = {
   "semantic-models": "schema",
   "domain-models": "hub",
   "custom": "code",
+  "load": "cloud_download",
 };
 
 /** Category display labels */
 const categoryLabels: Record<string, string> = {
   "source-target": "Bridge",
+  "bridge": "Bridge",
   "transform": "Transform",
   "prepare": "Prepare",
   "join-parse": "Join & Parse",
@@ -54,6 +59,7 @@ const categoryLabels: Record<string, string> = {
   "semantic-models": "Semantic Models",
   "domain-models": "Domain Models",
   "custom": "Custom",
+  "load": "Load",
 };
 
 /**
@@ -68,7 +74,7 @@ function groupNodeTypesByCategory(nodeTypes: NodeTypeDefinition[]): NodeCategory
 
     // For nodes like "table-input" / "multi-table-input" the node_type IS the
     // unique canvas type (no subtype scheme). For all others keep base_type.
-    const SELF_TYPED_NODES = new Set(["table-input", "multi-table-input", "table-output", "rewrite-table", "table-update"]);
+    const SELF_TYPED_NODES = new Set(["table-input", "multi-table-input", "table-output", "rewrite-table", "table-update", "s3-load"]);
     const card: NodeCardMeta = {
       nodeType: SELF_TYPED_NODES.has(nt.nodeType) ? nt.nodeType : nt.baseType,
       label: nt.label,

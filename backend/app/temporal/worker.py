@@ -34,6 +34,7 @@ from app.temporal.activities.extraction import (
     execute_sql_node,
     update_transfer_run,
     execute_python_node,
+    execute_python_snowpark,
 )
 # Import registry to trigger handler registration and collect handler activities
 from app.pipeline.node_handlers._registry import handler_activities  # noqa: F401
@@ -71,6 +72,7 @@ async def main():
             execute_sql_node,
             update_transfer_run,
             execute_python_node,
+            execute_python_snowpark,
             # Handler-based activities (auto-registered via NodeHandlerRegistry)
             *handler_activities,
         ],

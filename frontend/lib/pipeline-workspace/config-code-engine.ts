@@ -28,6 +28,9 @@ function generateSourceTableSQL(config: NodeConfig): string {
 
 function generateTransformSQL(config: NodeConfig): string {
   const transformType = config.transformType || "filter";
+  // All transforms use source_data as the FROM reference.
+  // The pipeline bridge chain replaces source_data with the actual upstream table ref at run time.
+  const SRC = "source_data";
 
   switch (transformType) {
     case "deduplication": {
@@ -38,7 +41,7 @@ function generateTransformSQL(config: NodeConfig): string {
         `WITH ranked AS (`,
         `  SELECT *,`,
         `    ROW_NUMBER() OVER (PARTITION BY ${col} ORDER BY ${orderBy} ${strategy === "last" ? "DESC" : "ASC"}) AS _row_num`,
-        `  FROM {{ ref('upstream') }}`,
+        `  FROM ${SRC}`,
         `)`,
         `SELECT * FROM ranked WHERE _row_num = 1`,
       ].join("\n");
@@ -48,37 +51,27 @@ function generateTransformSQL(config: NodeConfig): string {
       const operator = (config.transformConfig?.operator as string) || "eq";
       const value = (config.transformConfig?.value as string) || "active";
       const opMap: Record<string, string> = {
-        eq: "=",
-        neq: "!=",
-        gt: ">",
-        lt: "<",
-        gte: ">=",
-        lte: "<=",
-        contains: "LIKE",
-        in: "IN",
+        eq: "=", neq: "!=", gt: ">", lt: "<", gte: ">=", lte: "<=", contains: "LIKE", in: "IN",
       };
       const sqlOp = opMap[operator] || "=";
       const sqlValue =
-        operator === "contains"
-          ? `'%${value}%'`
-          : operator === "in"
-            ? `(${value})`
-            : `'${value}'`;
-      return `SELECT *\nFROM {{ ref('upstream') }}\nWHERE ${col} ${sqlOp} ${sqlValue}`;
+        operator === "contains" ? `'%${value}%'` :
+        operator === "in"       ? `(${value})`   : `'${value}'`;
+      return `SELECT *\nFROM ${SRC}\nWHERE ${col} ${sqlOp} ${sqlValue}`;
     }
     case "join": {
       const joinType = (config.transformConfig?.joinType as string) || "inner";
-      const leftKey = (config.transformConfig?.leftKey as string) || "id";
+      const leftKey  = (config.transformConfig?.leftKey  as string) || "id";
       const rightKey = (config.transformConfig?.rightKey as string) || "id";
       return [
-        `SELECT *`,
-        `FROM {{ ref('left_source') }}`,
-        `${joinType.toUpperCase()} JOIN {{ ref('right_source') }}`,
-        `  ON left_source.${leftKey} = right_source.${rightKey}`,
+        `SELECT l.*, r.*`,
+        `FROM ${SRC} AS l`,
+        `${joinType.toUpperCase()} JOIN source_right AS r`,
+        `  ON l.${leftKey} = r.${rightKey}`,
       ].join("\n");
     }
     case "aggregate": {
-      const groupBy = (config.transformConfig?.groupBy as string[]) || ["category"];
+      const groupBy      = (config.transformConfig?.groupBy as string[]) || ["category"];
       const aggregations = (config.transformConfig?.aggregations as Array<{ column: string; function: string }>) || [
         { column: "amount", function: "SUM" },
       ];
@@ -89,52 +82,56 @@ function generateTransformSQL(config: NodeConfig): string {
         `SELECT`,
         `  ${groupBy.join(", ")},`,
         `  ${aggCols}`,
-        `FROM {{ ref('upstream') }}`,
+        `FROM ${SRC}`,
         `GROUP BY ${groupBy.join(", ")}`,
       ].join("\n");
     }
     case "type-casting": {
-      const col = (config.transformConfig?.column as string) || "value";
+      const col    = (config.transformConfig?.column as string) || "value";
       const toType = (config.transformConfig?.toType as string) || "VARCHAR";
-      return `SELECT *,\n  CAST(${col} AS ${toType}) AS ${col}_casted\nFROM {{ ref('upstream') }}`;
+      return `SELECT * REPLACE (CAST(${col} AS ${toType}) AS ${col})\nFROM ${SRC}`;
     }
     case "null-handling": {
-      const col = (config.transformConfig?.column as string) || "value";
-      const strategy = (config.transformConfig?.strategy as string) || "static";
+      const col         = (config.transformConfig?.column as string) || "value";
+      const strategy    = (config.transformConfig?.strategy as string) || "static";
       const staticValue = (config.transformConfig?.staticValue as string) || "0";
       if (strategy === "drop") {
-        return `SELECT *\nFROM {{ ref('upstream') }}\nWHERE ${col} IS NOT NULL`;
+        return `SELECT *\nFROM ${SRC}\nWHERE ${col} IS NOT NULL`;
       }
-      return `SELECT *,\n  COALESCE(${col}, ${staticValue}) AS ${col}_filled\nFROM {{ ref('upstream') }}`;
+      return `SELECT * REPLACE (COALESCE(${col}, ${staticValue}) AS ${col})\nFROM ${SRC}`;
     }
     case "data-validation": {
-      const col = (config.transformConfig?.column as string) || "email";
+      const col  = (config.transformConfig?.column as string) || "email";
       const rule = (config.transformConfig?.rule as string) || "not_null";
       if (rule === "not_null") {
-        return `SELECT *\nFROM {{ ref('upstream') }}\nWHERE ${col} IS NOT NULL`;
+        return `SELECT *\nFROM ${SRC}\nWHERE ${col} IS NOT NULL`;
       }
       if (rule === "unique") {
-        return `SELECT *\nFROM {{ ref('upstream') }}\nQUALIFY ROW_NUMBER() OVER (PARTITION BY ${col} ORDER BY 1) = 1`;
+        return `SELECT *\nFROM ${SRC}\nQUALIFY ROW_NUMBER() OVER (PARTITION BY ${col} ORDER BY 1) = 1`;
       }
-      return `SELECT *\nFROM {{ ref('upstream') }}\nWHERE ${col} IS NOT NULL`;
+      return `SELECT *\nFROM ${SRC}\nWHERE ${col} IS NOT NULL`;
     }
     case "standardization": {
       const col = (config.transformConfig?.column as string) || "name";
-      return `SELECT *,\n  LOWER(TRIM(${col})) AS ${col}_standardized\nFROM {{ ref('upstream') }}`;
+      return `SELECT * REPLACE (LOWER(TRIM(${col})) AS ${col})\nFROM ${SRC}`;
     }
     case "pii-masking": {
-      const col = (config.transformConfig?.column as string) || "ssn";
+      // Use SELECT * REPLACE so the masked value replaces the original column in-place
+      const col      = (config.transformConfig?.column as string) || "ssn";
+      const bare     = col.replace(/"/g, "");
+      const qcol     = `"${bare}"`;
       const strategy = (config.transformConfig?.strategy as string) || "full_mask";
-      if (strategy === "hash") {
-        return `SELECT *,\n  MD5(${col}) AS ${col}_masked\nFROM {{ ref('upstream') }}`;
-      }
-      return `SELECT *,\n  REPEAT('*', LENGTH(${col})) AS ${col}_masked\nFROM {{ ref('upstream') }}`;
+      const maskedExpr = strategy === "hash"
+        ? `SHA2(${qcol}, 256)`
+        : `REPEAT('*', LENGTH(${qcol}))`;
+      return `SELECT * REPLACE (${maskedExpr} AS ${qcol})\nFROM ${SRC}`;
     }
     case "custom-expression": {
-      return `SELECT *\nFROM {{ ref('upstream') }}`;
+      const expr = (config.transformConfig as Record<string, unknown>)?.expression as string || "-- write your expression here";
+      return `SELECT *, ${expr} AS custom_value\nFROM ${SRC}`;
     }
     default:
-      return `SELECT *\nFROM {{ ref('upstream') }}`;
+      return `SELECT *\nFROM ${SRC}`;
   }
 }
 

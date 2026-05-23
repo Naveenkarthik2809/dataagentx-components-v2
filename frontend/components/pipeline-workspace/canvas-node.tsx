@@ -60,6 +60,8 @@ function getShapeConfig(node: CanvasNodeType): ShapeConfig {
       return { icon: "hub", gradient: "linear-gradient(135deg, #b388ff, #7c4dff)", clipPath: "polygon(10% 0%, 90% 0%, 100% 50%, 90% 100%, 10% 100%, 0% 50%)", typeLabel: "Semantic Model" };
     case "domain-model":
       return { icon: "account_tree", gradient: "linear-gradient(135deg, #4db6ac, #00695c)", clipPath: "polygon(50% 0%, 100% 38%, 82% 100%, 18% 100%, 0% 38%)", typeLabel: "Domain Model" };
+    case "s3-load":
+      return { icon: "cloud_upload", gradient: "linear-gradient(135deg, #ff9800, #e65100)", borderRadius: "14px", typeLabel: "S3 Load" };
     default:
       return { icon: "transform", gradient: "linear-gradient(135deg, #26c6da, #00897b)", borderRadius: "14px", typeLabel: "Node" };
   }

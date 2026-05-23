@@ -19,6 +19,7 @@ import { WorkspaceModal, ModalCancelButton, ModalPrimaryButton } from "@/compone
 import { CreateTableWizard } from "@/components/pipeline-workspace/create-table-wizard";
 import { MappingNodeConfig } from "@/components/pipeline-workspace/mapping-node-config";
 import { RunTransformationConfig } from "@/components/pipeline-workspace/run-transformation-config";
+import { S3LoadSidebar } from "@/components/pipeline-workspace/s3-load-sidebar";
 import { NodeVariablePanel } from "@/components/pipeline-workspace/node-variable-panel";
 import { Icon } from "@/components/ui/icon";
 
@@ -1671,6 +1672,11 @@ export function DynamicConfigSidebar() {
         onClose={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
       />
     );
+  }
+
+  // ── S3 Load ───────────────────────────────────────────────────────────────────
+  if (selectedNode.type === "s3-load") {
+    return <S3LoadSidebar nodeId={selectedNodeId} />;
   }
 
   // No schema found — fallback message

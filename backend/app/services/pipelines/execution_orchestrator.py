@@ -921,6 +921,13 @@ class ExecutionOrchestrator:
                         options=options,
                     ),
                 )
+            elif node_type == "s3-load":
+                from app.services.pipelines.node_executors.s3_load_executor import S3LoadExecutor as _S3E
+                executor = _S3E(
+                    runtime_provider=provider,
+                    runtime_config=runtime_config,
+                    db=db,
+                )
             else:
                 executor = executor_cls(
                     runtime_provider=provider,

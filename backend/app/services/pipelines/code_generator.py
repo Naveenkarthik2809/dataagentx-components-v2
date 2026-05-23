@@ -18,22 +18,6 @@ from app.schemas.code_generation import CodeGenerationRequest
 LANGUAGES = ("sql", "python", "yaml", "json", "snowsql")
 
 
-def _to_dict_list(val: Any) -> list[dict]:
-    """Return only the dict items from a list. Non-list or non-dict items are dropped."""
-    if not isinstance(val, list):
-        return []
-    return [item for item in val if isinstance(item, dict)]
-
-
-def _to_str_list(val: Any) -> list[str]:
-    """Return val as a list of strings. CSV strings are split; non-list/non-string → []."""
-    if isinstance(val, list):
-        return [str(v) for v in val if v is not None]
-    if isinstance(val, str) and val.strip():
-        return [s.strip() for s in val.split(",") if s.strip()]
-    return []
-
-
 # ── Template Key Resolution ──────────────────────────────────────────────────
 
 def get_template_key(node_type: str, node_label: str, config: dict[str, Any]) -> str:
@@ -188,6 +172,8 @@ def get_template_key(node_type: str, node_label: str, config: dict[str, Any]) ->
         # Bridge input node types (resolved via connector like source nodes)
         "table-input": "table_input",
         "multi-table-input": "table_input",
+        # S3 Load node
+        "s3-load": "s3_load",
     }
     if node_type in simple_map:
         return simple_map[node_type]
@@ -242,24 +228,10 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
     ph["kinesis_stream"] = _str(tc.get("stream"), "my-stream")
     ph["api_endpoint"] = _str(tc.get("endpoint") or tc.get("url"), "https://api.example.com/data")
 
-    # All columns — normalize: may be an array of objects or a CSV string
-    raw_cols = config.get("columns")
-    if isinstance(raw_cols, list):
-        columns: list[dict] = [c for c in raw_cols if isinstance(c, dict) and c.get("name")]
-    elif isinstance(raw_cols, str) and raw_cols.strip():
-        columns = [{"name": s.strip(), "type": "VARCHAR"} for s in raw_cols.split(",") if s.strip()]
-    else:
-        columns = []
+    # All columns
+    columns: list[dict] = config.get("columns") or []
     all_col_names = ", ".join(c["name"] for c in columns) if columns else "*"
     ph["all_columns_sql"] = all_col_names
-
-    # Source node filter / limit / column selection — set by wizard step 3 Configure
-    raw_filter = _str(config.get("dataSourceFilter") or config.get("data_source_filter"), "")
-    raw_limit = _str(config.get("rowLimit") or config.get("row_limit"), "")
-    raw_selection = _str(config.get("dataSelection") or config.get("data_selection"), "")
-    ph["source_where_sql"] = f"\nWHERE {raw_filter}" if raw_filter else ""
-    ph["source_limit_sql"] = f"\nLIMIT {raw_limit}" if raw_limit else ""
-    ph["source_columns_sql"] = raw_selection if raw_selection else all_col_names
 
     # Dedup
     key_col = _str(tc.get("column"), "id")
@@ -318,48 +290,27 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
 
     # PII masking
     # Support both legacy singular field (column/strategy) and new multi-select fields (columns/maskingStrategy)
-    pii_columns: list[str] = _to_str_list(tc.get("columns"))
+    pii_columns: list[str] = tc.get("columns") or []
     pii_col = pii_columns[0] if pii_columns else _str(tc.get("column"), "ssn")
     pii_strategy = _str(tc.get("maskingStrategy") or tc.get("strategy"), "full_mask")
 
-    # Build PII expressions using SELECT * REPLACE (...) so the masked value
-    # REPLACES the original column in-place — no extra _masked column is created.
-    # Syntax: SELECT * REPLACE (expr AS "col")
-    # Supported on Snowflake, BigQuery, Databricks.
-    # For other runtimes we fall back to EXCLUDE + re-select pattern.
+    # Build multi-column PII select expressions
     pii_target_cols = pii_columns if pii_columns else [pii_col]
-    pii_replace_parts = []       # for SQL/SnowSQL REPLACE clause
-    pii_select_parts  = []       # fallback: explicit col list (non-REPLACE runtimes)
-
+    pii_select_parts = []
+    pii_select_snow_parts = []
     for col in pii_target_cols:
-        bare = col.strip('"')
-        qcol = f'"{bare}"'       # e.g. "name"
         if pii_strategy == "hash":
-            masked_expr = f"MD5({qcol})"
-            snow_expr   = f"SHA2({qcol}, 256)"
+            pii_select_parts.append(f"MD5({col}) AS {col}_masked")
+            pii_select_snow_parts.append(f"SHA2({col}, 256) AS {col}_masked")
         elif pii_strategy == "partial_mask":
-            partial = f"CONCAT(LEFT({qcol}, 1), REPEAT('*', LENGTH({qcol}) - 2), RIGHT({qcol}, 1))"
-            masked_expr = partial
-            snow_expr   = partial
-        else:  # full_mask (default)
-            masked_expr = f"REPEAT('*', LENGTH({qcol}))"
-            snow_expr   = masked_expr
+            pii_select_parts.append(f"CONCAT(LEFT({col}, 1), REPEAT('*', LENGTH({col}) - 2), RIGHT({col}, 1)) AS {col}_masked")
+            pii_select_snow_parts.append(f"CONCAT(LEFT({col}, 1), REPEAT('*', LENGTH({col}) - 2), RIGHT({col}, 1)) AS {col}_masked")
+        else:
+            pii_select_parts.append(f"REPEAT('*', LENGTH({col})) AS {col}_masked")
+            pii_select_snow_parts.append(f"REPEAT('*', LENGTH({col})) AS {col}_masked")
 
-        # REPLACE clause: replaces the column value in the * expansion
-        pii_replace_parts.append(f"{masked_expr} AS {qcol}")
-        pii_select_parts.append(f"{masked_expr} AS {qcol}")   # same alias
-
-    # Primary: SELECT * REPLACE (expr AS "col", ...)  — replaces in-place
-    if pii_replace_parts:
-        replace_list = ", ".join(pii_replace_parts)
-        ph["pii_select_sql"]     = f"* REPLACE ({replace_list})"
-        ph["pii_select_snowsql"] = f"* REPLACE ({replace_list})"
-    else:
-        _pii_bare = pii_col.strip('"')
-        _pii_qcol = f'"{_pii_bare}"'
-        _fallback = f"REPEAT('*', LENGTH({_pii_qcol})) AS {_pii_qcol}"
-        ph["pii_select_sql"]     = f"* REPLACE ({_fallback})"
-        ph["pii_select_snowsql"] = f"* REPLACE ({_fallback})"
+    ph["pii_select_sql"] = f'{",\\n  ".join(pii_select_parts)}, *' if pii_select_parts else f"REPEAT('*', LENGTH({pii_col})) AS {pii_col}_masked, *"
+    ph["pii_select_snowsql"] = f'{",\\n  ".join(pii_select_snow_parts)}, *' if pii_select_snow_parts else f"REPEAT('*', LENGTH({pii_col})) AS {pii_col}_masked, *"
     ph["pii_rules_py"] = ", ".join(f'("{col}", "{pii_strategy}")' for col in pii_target_cols)
     ph["pii_rules_json"] = ", ".join(f'{{"column": "{col}", "method": "{pii_strategy}"}}' for col in pii_target_cols)
     ph["pii_rules_yaml"] = "\n        ".join(f"- column: {col}\n          method: {pii_strategy}" for col in pii_target_cols)
@@ -443,7 +394,7 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
     )
 
     # DDL
-    ddl_columns: list[dict] = _to_dict_list(config.get("columns"))
+    ddl_columns: list[dict] = config.get("columns") or []
     if ddl_columns:
         def _build_col_def(c: dict) -> str:
             name = c["name"]
@@ -598,8 +549,8 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
     ph["stage_name_sql"] = "my_stage"
 
     # Virtual Object
-    vo_fields: list[dict] = _to_dict_list(config.get("voFields"))
-    vo_joins: list[dict] = _to_dict_list(config.get("voJoins"))
+    vo_fields: list[dict] = config.get("voFields") or []
+    vo_joins: list[dict] = config.get("voJoins") or []
     ph["vo_select_sql"] = (
         ",\n  ".join(f'{f["sourceTable"]}.{f["sourceField"]} AS {f["alias"]}' for f in vo_fields)
         if vo_fields else "*"
@@ -650,7 +601,7 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
     ph["snapshot_updated_at_sql"] = snapshot_updated_at
 
     # Semantic Model
-    semantic_entities: list[dict] = _to_dict_list(config.get("semanticModelEntities"))
+    semantic_entities: list[dict] = config.get("semanticModelEntities") or []
     ph["semantic_entities_sql"] = ", ".join(e["name"] for e in semantic_entities) or "entity1, entity2"
     ph["semantic_entities_py"] = ph["semantic_entities_sql"]
     ph["semantic_entities_json"] = (
@@ -669,9 +620,9 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
     ph["semantic_measures_yaml"] = "[]"
 
     # Domain Model
-    domain_entities: list[dict] = _to_dict_list(config.get("domainModelEntities"))
-    domain_events: list[dict] = _to_dict_list(config.get("domainModelEvents"))
-    domain_rules: list[dict] = _to_dict_list(config.get("domainModelRules"))
+    domain_entities: list[dict] = config.get("domainModelEntities") or []
+    domain_events: list[dict] = config.get("domainModelEvents") or []
+    domain_rules: list[dict] = config.get("domainModelRules") or []
     ph["domain_industry"] = _str(config.get("domainModelIndustry"), "general")
     ph["domain_industry_sql"] = ph["domain_industry"]
     ph["domain_industry_py"] = ph["domain_industry"]
@@ -785,6 +736,103 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
     ph["scalar_value_py"] = "0"
     ph["powerbi_dataset"] = "pipeline_output"
     ph["tableau_project"] = "Analytics"
+
+    # S3 Load placeholders
+    if node_type == "s3-load":
+        s3_database = _str(config.get("database"), "MY_DB")
+        s3_schema = _str(config.get("schema"), "PUBLIC")
+        s3_target_table = _str(config.get("targetTable"), "MY_TABLE")
+        s3_stage_name = _str(config.get("stageName"), "my_stage")
+        s3_prefix = _str(config.get("s3Prefix"), "")
+        s3_pattern = _str(config.get("pattern"), "")
+        s3_load_columns = _str(config.get("loadColumns"), "")
+        s3_file_type = _str(config.get("fileType"), "")
+        s3_compression = _str(config.get("compression"), "")
+        s3_record_delimiter = _str(config.get("recordDelimiter"), "")
+        s3_field_delimiter = _str(config.get("fieldDelimiter"), "")
+        s3_skip_header = config.get("skipHeader")
+        s3_skip_blank_lines = config.get("skipBlankLines")
+        s3_date_format = _str(config.get("dateFormat"), "")
+        s3_time_format = _str(config.get("timeFormat"), "")
+        s3_timestamp_format = _str(config.get("timestampFormat"), "")
+        s3_escape = _str(config.get("escape"), "")
+        s3_escape_unenclosed = _str(config.get("escapeUnenclosedField"), "")
+        s3_trim_space = config.get("trimSpace")
+        s3_field_optionally_enclosed = _str(config.get("fieldOptionallyEnclosed"), "")
+        s3_null_if = _str(config.get("nullIf"), "")
+        s3_on_error = _str(config.get("onError"), "")
+        s3_size_limit = config.get("sizeLimit")
+        s3_purge = config.get("purge")
+        s3_truncate_columns = config.get("truncateColumns")
+        s3_force = config.get("force")
+        s3_error_on_column_count = config.get("errorOnColumnCountMismatch")
+        s3_empty_field_as_null = config.get("emptyFieldAsNull")
+        s3_replace_invalid_chars = config.get("replaceInvalidCharacters")
+        s3_encoding_type = _str(config.get("encodingType"), "")
+
+        ph["s3_database"] = s3_database
+        ph["s3_schema"] = s3_schema
+        ph["s3_target_table"] = s3_target_table
+        ph["s3_stage_name"] = s3_stage_name
+        ph["s3_prefix_clause"] = f"/{s3_prefix}" if s3_prefix else ""
+        ph["s3_load_columns_clause"] = f" ({s3_load_columns})" if s3_load_columns else ""
+
+        # Build FILE_FORMAT clause
+        format_parts: list[str] = []
+        if s3_file_type:
+            format_parts.append(f"TYPE = '{s3_file_type}'")
+        if s3_compression:
+            format_parts.append(f"COMPRESSION = '{s3_compression}'")
+        if s3_record_delimiter:
+            format_parts.append(f"RECORD_DELIMITER = '{s3_record_delimiter}'")
+        if s3_field_delimiter:
+            format_parts.append(f"FIELD_DELIMITER = '{s3_field_delimiter}'")
+        if s3_skip_header is not None:
+            format_parts.append(f"SKIP_HEADER = {s3_skip_header}")
+        if s3_skip_blank_lines is not None:
+            format_parts.append(f"SKIP_BLANK_LINES = {str(s3_skip_blank_lines).upper()}")
+        if s3_date_format:
+            format_parts.append(f"DATE_FORMAT = '{s3_date_format}'")
+        if s3_time_format:
+            format_parts.append(f"TIME_FORMAT = '{s3_time_format}'")
+        if s3_timestamp_format:
+            format_parts.append(f"TIMESTAMP_FORMAT = '{s3_timestamp_format}'")
+        if s3_escape:
+            format_parts.append(f"ESCAPE = '{s3_escape}'")
+        if s3_escape_unenclosed:
+            format_parts.append(f"ESCAPE_UNENCLOSED_FIELD = '{s3_escape_unenclosed}'")
+        if s3_trim_space is not None:
+            format_parts.append(f"TRIM_SPACE = {str(s3_trim_space).upper()}")
+        if s3_field_optionally_enclosed:
+            format_parts.append(f"FIELD_OPTIONALLY_ENCLOSED_BY = '{s3_field_optionally_enclosed}'")
+        if s3_null_if:
+            format_parts.append(f"NULL_IF = '{s3_null_if}'")
+        ph["s3_file_format_clause"] = f"FILE_FORMAT = ({', '.join(format_parts)})\n" if format_parts else ""
+
+        # Pattern clause
+        ph["s3_pattern_clause"] = f"PATTERN = '{s3_pattern}'\n" if s3_pattern else ""
+
+        # Options clause
+        option_parts: list[str] = []
+        if s3_on_error:
+            option_parts.append(f"ON_ERROR = '{s3_on_error}'")
+        if s3_size_limit is not None:
+            option_parts.append(f"SIZE_LIMIT = {s3_size_limit}")
+        if s3_purge is not None:
+            option_parts.append(f"PURGE = {str(s3_purge).upper()}")
+        if s3_truncate_columns is not None:
+            option_parts.append(f"TRUNCATECOLUMNS = {str(s3_truncate_columns).upper()}")
+        if s3_force is not None:
+            option_parts.append(f"FORCE = {str(s3_force).upper()}")
+        if s3_error_on_column_count is not None:
+            option_parts.append(f"ERROR_ON_COLUMN_COUNT_MISMATCH = {str(s3_error_on_column_count).upper()}")
+        if s3_empty_field_as_null is not None:
+            option_parts.append(f"EMPTY_FIELD_AS_NULL = {str(s3_empty_field_as_null).upper()}")
+        if s3_replace_invalid_chars is not None:
+            option_parts.append(f"REPLACE_INVALID_CHARACTERS = {str(s3_replace_invalid_chars).upper()}")
+        if s3_encoding_type:
+            option_parts.append(f"ENCODING_TYPE = '{s3_encoding_type}'")
+        ph["s3_options_clause"] = "\n".join(option_parts) + "\n" if option_parts else ""
 
     return ph
 

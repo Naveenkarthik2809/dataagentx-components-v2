@@ -30,6 +30,7 @@ import { PublishSidebar } from "@/components/pipeline-workspace/publish-sidebar"
 import { VariablePanel } from "@/components/pipelines/variable-panel";
 import { PANEL_CONSTRAINTS } from "@/lib/pipeline-workspace/types";
 import { Icon } from "@/components/ui/icon";
+import { CloudCredentialWizard } from "@/components/pipelines/cloud-credential-wizard";
 import { useFileSyncStore } from "@/stores/file-sync-store";
 import { initForwardSync } from "@/lib/pipeline-workspace/forward-sync";
 import { generateCodeFromApi } from "@/lib/api/code-generation";
@@ -94,6 +95,7 @@ function PipelineWorkspacePage() {
   const agentChatOpen = useAgentChatStore((s) => s.isOpen);
   const projectId = useWorkspaceStore((s) => s.projectId);
   const [saveIndicator, setSaveIndicator] = useState(false);
+  const [cloudWizardOpen, setCloudWizardOpen] = useState(false);
 
   // Eager schema fetch: pre-warm schema discovery cache when a pipeline is opened
   const fetchSchemaTree = useSchemaDiscoveryStore((s) => s.fetchSchemaTree);
@@ -299,6 +301,17 @@ function PipelineWorkspacePage() {
                 <Icon name="data_object" size={20} />
               </button>
 
+              {/* Cloud Credentials button */}
+              <button
+                type="button"
+                onClick={() => setCloudWizardOpen(true)}
+                className="w-10 h-10 flex items-center justify-center border border-outline-variant bg-surface-container-lowest/90 shadow-brutalist hover:bg-surface-container-high transition-colors"
+                aria-label="Cloud Credentials"
+                title="Cloud Credentials"
+              >
+                <Icon name="cloud" size={20} />
+              </button>
+
             </div>
             )}
 
@@ -346,6 +359,16 @@ function PipelineWorkspacePage() {
           isOpen={publishSidebarOpen}
           onClose={() => setPublishSidebarOpen(false)}
         />
+
+        {/* Cloud Credential Wizard — right sidebar panel */}
+        {cloudWizardOpen && (
+          <div className="absolute top-0 right-0 z-40 h-full w-[380px] shadow-lg overflow-hidden">
+            <CloudCredentialWizard
+              open={cloudWizardOpen}
+              onClose={() => setCloudWizardOpen(false)}
+            />
+          </div>
+        )}
 
         {/* Variables Panel — sliding right panel for pipeline variable management */}
         {variablesPanelOpen && (

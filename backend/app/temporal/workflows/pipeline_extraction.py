@@ -177,6 +177,48 @@ class PipelineExtractionWorkflow:
                               node_id=node_id, error=full_error)
                 continue
 
+            # ── PYTHON / SNOWPARK ─────────────────────────────────────────
+            if step_type == "python_snowpark":
+                py_cfg    = step
+                node_name = py_cfg.get("node_name") or node_id
+                _sql_counters["py"] = _sql_counters.get("py", -1) + 1
+                activity_name = f"{node_name} [python] #{_sql_counters['py']}"
+
+                self._log("sql_start", f'"{node_name}" — Executing Python/Snowpark...',
+                          node_name=node_name, node_id=node_id)
+                try:
+                    result = await workflow.execute_activity(
+                        "execute_python_snowpark",
+                        {
+                            "node_id":        node_id,
+                            "node_name":      node_name,
+                            "code":           py_cfg["code"],
+                            "runtime_type":   runtime_type,
+                            "runtime_config": runtime_config,
+                            "source_table":   py_cfg.get("source_table", ""),
+                            "target_table":   py_cfg.get("target_table", ""),
+                            "write_mode":     py_cfg.get("write_mode", "overwrite"),
+                        },
+                        activity_id=activity_name,
+                        start_to_close_timeout=timedelta(minutes=30),
+                        retry_policy=RetryPolicy(maximum_attempts=2),
+                    )
+                    node_results[node_id] = result
+                    rows = result.get("rows_written", 0)
+                    if rows:
+                        self._log("post_processing",
+                                  f'"{node_name}" — {rows:,} rows written',
+                                  node_name=node_name, node_id=node_id)
+                    self._log("sql_complete", f'"{node_name}" — Completed successfully',
+                              node_name=node_name, node_id=node_id)
+                except Exception as e:
+                    has_failure = True
+                    error_desc, full_error = self._format_error(str(e), py_cfg)
+                    node_results[node_id] = {"status": "failed", "error": str(e)}
+                    self._log("sql_failed", f'"{node_name}" — Failed: {error_desc}',
+                              level="error", node_name=node_name, node_id=node_id, error=full_error)
+                continue
+
             # ── SQL ───────────────────────────────────────────────────────
             if step_type == "sql":
                 sql_cfg   = step
