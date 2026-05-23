@@ -54,6 +54,21 @@ const config: Config = {
         // Accent
         accent: "var(--color-accent)",
         "accent-muted": "var(--color-accent-muted)",
+        // Brand (purple/violet for sidebar & branding)
+        brand: "var(--color-brand)",
+        "brand-light": "var(--color-brand-light)",
+        "brand-dark": "var(--color-brand-dark)",
+        "brand-muted": "var(--color-brand-muted)",
+        "brand-subtle": "var(--color-brand-subtle)",
+        // Sidebar
+        "sidenav-bg": "var(--color-sidenav-bg)",
+        "sidenav-bg-hover": "var(--color-sidenav-bg-hover)",
+        "sidenav-bg-active": "var(--color-sidenav-bg-active)",
+        "sidenav-text": "var(--color-sidenav-text)",
+        "sidenav-text-muted": "var(--color-sidenav-text-muted)",
+        "sidenav-text-heading": "var(--color-sidenav-text-heading)",
+        "sidenav-border": "var(--color-sidenav-border)",
+        "sidenav-icon": "var(--color-sidenav-icon)",
       },
       fontFamily: {
         headline: ["var(--font-headline)"],

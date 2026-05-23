@@ -56,15 +56,15 @@ export function SideNav() {
 
   return (
     <aside
-      className={`fixed top-0 left-0 bottom-0 z-40 flex flex-col bg-surface-container-low border-r border-outline-variant/30 transition-[width] duration-200 ${
+      className={`fixed top-0 left-0 bottom-0 z-40 flex flex-col bg-sidenav-bg transition-[width] duration-200 ${
         collapsed ? "w-[var(--sidenav-collapsed-width)]" : "w-[var(--sidenav-width)]"
       }`}
     >
       {/* Brand */}
       <div className="flex items-center gap-2 px-4 h-[var(--topbar-height)] shrink-0">
-        <Icon name="hub" className="text-primary" size={24} />
+        <Icon name="hub" className="text-sidenav-icon" size={24} />
         {!collapsed && (
-          <span className="font-headline text-[length:var(--text-headline-md)] font-bold text-on-surface truncate">
+          <span className="font-headline text-[length:var(--text-headline-md)] font-bold text-sidenav-text truncate">
             DataAgentX
           </span>
         )}
@@ -88,11 +88,11 @@ export function SideNav() {
         {systemItems.length > 0 && (
           <>
             {!collapsed ? (
-              <div className="px-3 pt-4 pb-1 text-sm font-medium text-on-surface-variant">
+              <div className="px-3 pt-4 pb-1 text-sm font-medium text-sidenav-text-heading">
                 System
               </div>
             ) : (
-              <div className="my-2 mx-2 border-t border-outline-variant" />
+              <div className="my-2 mx-2 border-t border-sidenav-border" />
             )}
             <ul className="space-y-0.5">
               {systemItems.map((item) => (
@@ -113,7 +113,7 @@ export function SideNav() {
       {/* Collapse toggle */}
       <button
         onClick={toggle}
-        className="flex items-center justify-center h-10 mx-2 mb-2 hover:bg-surface-dim transition-colors"
+        className="flex items-center justify-center h-10 mx-2 mb-2 text-sidenav-text-muted hover:bg-sidenav-bg-hover transition-colors"
         aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
       >
         <Icon name={collapsed ? "chevron_right" : "chevron_left"} size={20} />
@@ -122,18 +122,18 @@ export function SideNav() {
       {/* User profile card */}
       <Link
         href="/profile"
-        className="border-t border-outline-variant px-3 py-3 flex items-center gap-3 hover:bg-surface-dim transition-colors"
+        className="border-t border-sidenav-border px-3 py-3 flex items-center gap-3 hover:bg-sidenav-bg-hover transition-colors"
         title={collapsed ? user?.name ?? "Profile" : undefined}
       >
-        <div className="w-8 h-8 bg-primary text-on-primary flex items-center justify-center text-sm font-medium shrink-0">
+        <div className="w-8 h-8 bg-brand-light text-white flex items-center justify-center text-sm font-medium shrink-0 rounded-full">
           {initials}
         </div>
         {!collapsed && (
           <div className="truncate">
-            <div className="text-sm font-medium text-on-surface truncate">
+            <div className="text-sm font-medium text-sidenav-text truncate">
               {user?.name ?? "User"}
             </div>
-            <div className="text-xs text-on-surface-variant truncate">
+            <div className="text-xs text-sidenav-text-muted truncate">
               {user?.email ?? ""}
             </div>
           </div>
@@ -174,10 +174,10 @@ function NavItemRow({
       <Link
         href={item.href}
         title={collapsed ? item.label : undefined}
-        className={`flex items-center gap-3 px-3 py-2 transition-colors ${
+        className={`flex items-center gap-3 px-3 py-2 rounded-lg transition-colors ${
           active
-            ? "text-primary font-semibold"
-            : "text-on-surface-variant hover:text-on-surface"
+            ? "bg-sidenav-bg-active text-white font-semibold"
+            : "text-sidenav-text-muted hover:bg-sidenav-bg-hover hover:text-sidenav-text"
         }`}
       >
         <Icon name={item.icon} size={20} filled={active} />
@@ -197,10 +197,10 @@ function NavItemRow({
                 <li key={child.href}>
                   <Link
                     href={child.href}
-                    className={`block px-3 py-1.5 text-sm transition-colors ${
+                    className={`block px-3 py-1.5 text-sm rounded transition-colors ${
                       childActive
-                        ? "text-primary font-medium"
-                        : "text-on-surface-variant hover:text-on-surface"
+                        ? "text-white font-medium"
+                        : "text-sidenav-text-muted hover:text-sidenav-text"
                     }`}
                   >
                     {child.label}

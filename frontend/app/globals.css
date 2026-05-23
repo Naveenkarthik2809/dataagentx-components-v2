@@ -23,26 +23,26 @@
   --copilot-width: 20rem;
   --content-padding: 32px;
 
-  /* ---- Color tokens — Warm neutral palette ---- */
-  --color-surface: #fafafa;
-  --color-surface-container-low: #f4f4f5;
-  --color-surface-container: #efefef;
-  --color-surface-container-high: #e4e4e7;
-  --color-surface-container-highest: #d4d4d8;
+  /* ---- Color tokens — Content area (neutral slate) ---- */
+  --color-surface: #f8fafc;
+  --color-surface-container-low: #f1f5f9;
+  --color-surface-container: #e2e8f0;
+  --color-surface-container-high: #cbd5e1;
+  --color-surface-container-highest: #94a3b8;
   --color-surface-container-lowest: #ffffff;
-  --color-surface-dim: #e4e4e7;
+  --color-surface-dim: #e2e8f0;
   --color-surface-bright: #ffffff;
-  --color-surface-variant: #f4f4f5;
-  --color-surface-tint: #18181b;
-  --color-primary: #18181b;
-  --color-primary-container: #27272a;
+  --color-surface-variant: #f1f5f9;
+  --color-surface-tint: #4f46e5;
+  --color-primary: #6d28d9;
+  --color-primary-container: #7c3aed;
   --color-on-primary: #ffffff;
-  --color-on-primary-container: #ffffff;
-  --color-on-surface: #18181b;
-  --color-on-surface-variant: #71717a;
-  --color-on-background: #18181b;
-  --color-outline: #e4e4e7;
-  --color-outline-variant: #f4f4f5;
+  --color-on-primary-container: #ede9fe;
+  --color-on-surface: #0f172a;
+  --color-on-surface-variant: #64748b;
+  --color-on-background: #0f172a;
+  --color-outline: #e2e8f0;
+  --color-outline-variant: #f1f5f9;
   --color-error: #dc2626;
   --color-error-container: #fef2f2;
   --color-on-error: #ffffff;
@@ -53,13 +53,30 @@
   --color-tertiary: #0ea5e9;
   --color-tertiary-container: #f0f9ff;
   --color-on-tertiary-container: #0369a1;
-  --color-inverse-surface: #18181b;
-  --color-inverse-on-surface: #fafafa;
-  --color-inverse-primary: #fafafa;
+  --color-inverse-surface: #1e293b;
+  --color-inverse-on-surface: #f8fafc;
+  --color-inverse-primary: #c4b5fd;
 
-  /* ---- Accent color for interactive elements ---- */
+  /* ---- Accent / Interactive (keep original blue) ---- */
   --color-accent: #2563eb;
   --color-accent-muted: #dbeafe;
+
+  /* ---- Brand tokens (purple/violet for sidebar & branding) ---- */
+  --color-brand: #7c3aed;
+  --color-brand-light: #8b5cf6;
+  --color-brand-dark: #6d28d9;
+  --color-brand-muted: #ede9fe;
+  --color-brand-subtle: #f5f3ff;
+
+  /* ---- Sidebar tokens (deep indigo) ---- */
+  --color-sidenav-bg: #2e1065;
+  --color-sidenav-bg-hover: #3b0f8f;
+  --color-sidenav-bg-active: #5b21b6;
+  --color-sidenav-text: #e9d5ff;
+  --color-sidenav-text-muted: #c4b5fd;
+  --color-sidenav-text-heading: #a78bfa;
+  --color-sidenav-border: #4c1d95;
+  --color-sidenav-icon: #8b5cf6;
 
   /* ---- Shadow tokens ---- */
   --shadow-brutalist: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.02);
@@ -117,6 +134,23 @@
   --color-outline-variant: #3f3f46;
   --color-accent: #60a5fa;
   --color-accent-muted: #1e3a5f;
+
+  /* Brand (lighter in dark mode for contrast) */
+  --color-brand: #a78bfa;
+  --color-brand-light: #c4b5fd;
+  --color-brand-dark: #8b5cf6;
+  --color-brand-muted: #2e1065;
+  --color-brand-subtle: #1e1040;
+
+  /* Sidebar (slightly lighter in dark) */
+  --color-sidenav-bg: #1a0a3e;
+  --color-sidenav-bg-hover: #2e1065;
+  --color-sidenav-bg-active: #4c1d95;
+  --color-sidenav-text: #e9d5ff;
+  --color-sidenav-text-muted: #a78bfa;
+  --color-sidenav-text-heading: #c4b5fd;
+  --color-sidenav-border: #3b0f8f;
+  --color-sidenav-icon: #a78bfa;
 
   --shadow-brutalist: 0 1px 3px rgba(0, 0, 0, 0.3);
   --shadow-brutalist-soft: 0 1px 2px rgba(0, 0, 0, 0.2);
@@ -189,6 +223,13 @@ h1 {
 }
 
 :focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* Remove focus ring from inputs — they use border/shadow instead */
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
   outline: none;
 }
 
