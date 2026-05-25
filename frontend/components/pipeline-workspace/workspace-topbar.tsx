@@ -41,6 +41,14 @@ export function WorkspaceTopBar() {
   const handleStartExecution = useCallback(
     async (mode: "run" | "dry-run") => {
       if (!currentPipelineId) return;
+
+      // If a pipeline is already running, just open the runner panel to show existing logs
+      const { currentExecution } = usePipelineExecutionStore.getState();
+      if (currentExecution?.phase === "running") {
+        useWorkspaceStore.getState().openRunner(mode);
+        return;
+      }
+
       // Save pipeline project and components before execution
       await usePipelineBuilderStore.getState().saveAllProgress();
       // Open the runner panel in workspace store

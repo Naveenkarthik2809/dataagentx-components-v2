@@ -95,6 +95,10 @@ const initialState: PipelineExecutionState = {
 /** Active AbortController for cleanup on cancel/reset. */
 let activeStreamController: AbortController | null = null;
 
+/** Reconnection state for log stream */
+let reconnectAttempts = 0;
+const MAX_RECONNECT_ATTEMPTS = 10;
+
 /**
  * Starts a streaming connection to receive execution logs.
  * Uses fetch with the same auth headers as apiClient (Authorization + X-Workspace-Id).
@@ -110,6 +114,8 @@ function startLogStream(
     activeStreamController.abort();
     activeStreamController = null;
   }
+  // Reset reconnect counter on fresh stream start
+  reconnectAttempts = 0;
 
   const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
   const url = `${baseUrl}/api/v1/pipelines/${pipelineId}/runs/${runId}/logs/stream`;
@@ -236,7 +242,29 @@ function startLogStream(
     })
     .catch((err) => {
       if (err.name === "AbortError") return; // Intentional cancel
-      set({ error: `Log stream error: ${err.message}` });
+
+      // Auto-reconnect on network errors (connection timeout, etc.)
+      // Only reconnect if the execution is still running
+      const state = usePipelineExecutionStore.getState();
+      const isStillRunning = state.currentExecution?.phase === "running";
+
+      if (isStillRunning && reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
+        reconnectAttempts++;
+        const delay = Math.min(2000 * reconnectAttempts, 10000);
+        set((s) => ({
+          logs: [...s.logs, {
+            timestamp: new Date().toISOString(),
+            tag: "INFO" as const,
+            message: `Log stream reconnecting (attempt ${reconnectAttempts})...`,
+            taskId: "",
+          }],
+        }));
+        setTimeout(() => {
+          startLogStream(pipelineId, runId, set);
+        }, delay);
+      } else {
+        set({ error: `Log stream error: ${err.message}` });
+      }
       activeStreamController = null;
     });
 }
@@ -358,7 +386,34 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
         // Start streaming logs via SSE
         startLogStream(id, run_id, set);
       } else {
-        set({ error: res.message || "Failed to start execution", loading: false });
+        // Handle 409 — pipeline already running: open runner with existing run's logs
+        const msg = res.message || "Failed to start execution";
+        if (msg.includes("already has an active execution")) {
+          // Extract the active run ID from the error message
+          const runIdMatch = msg.match(/Active run ID:\s*([a-f0-9-]+)/i);
+          const activeRunId = runIdMatch?.[1] || "";
+
+          if (activeRunId) {
+            // Set the current execution to the existing run and stream its logs
+            set({
+              currentExecution: {
+                id: activeRunId,
+                phase: "running",
+                mode: options.dry_run ? "dry-run" : "run",
+                tasks: [],
+                startedAt: new Date().toISOString(),
+              },
+              loading: false,
+              error: null,
+            });
+            // Start streaming logs from the existing run
+            startLogStream(id, activeRunId, set);
+          } else {
+            set({ error: "Pipeline is already running.", loading: false });
+          }
+        } else {
+          set({ error: msg, loading: false });
+        }
       }
     } catch (e) {
       set({ error: (e as Error).message, loading: false });

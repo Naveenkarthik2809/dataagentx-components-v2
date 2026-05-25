@@ -170,7 +170,7 @@ class SourceNodeHandler(BaseNodeHandler):
             schema_name=schema_name,
             table_name=table_name,
             target_table=target_table,
-            batch_size=cfg.get("batch_size") or cfg.get("batchSize") or 250_000,
+            batch_size=int(cfg.get("batch_size") or cfg.get("batchSize") or 1_000_000),
             cursor_column=cfg.get("cursor_column") or cfg.get("cursorColumn") or None,
             file_format=cfg.get("file_format") or cfg.get("fileFormat") or "parquet",
             max_retries=cfg.get("max_retries") or cfg.get("maxRetries") or 3,

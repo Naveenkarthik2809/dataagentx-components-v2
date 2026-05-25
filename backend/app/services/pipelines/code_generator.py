@@ -233,16 +233,23 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
     all_col_names = ", ".join(c["name"] for c in columns) if columns else "*"
     ph["all_columns_sql"] = all_col_names
 
-    # Dedup
-    key_col = _str(tc.get("column"), "id")
+    # Dedup — frontend sends keyColumns (list), keepStrategy, orderByColumn
+    key_cols_raw = tc.get("keyColumns") or []
+    if isinstance(key_cols_raw, list) and key_cols_raw:
+        key_col_single = str(key_cols_raw[0])
+        # Always quote column names to preserve case (handles double-quoted Snowflake columns)
+        key_col = ", ".join(f'"{c}"' for c in key_cols_raw)
+    else:
+        key_col_single = _str(tc.get("column"), "id")
+        key_col = f'"{key_col_single}"'
     keep_rule = _str(tc.get("keepStrategy"), "first")
-    order_by = _str(tc.get("orderBy"), key_col)
+    order_by = _str(tc.get("orderByColumn") or tc.get("orderBy"), key_col_single)
     ph["key_columns_sql"] = key_col
-    ph["key_columns_py"] = f'"{key_col}"'
-    ph["key_columns_json"] = f'"{key_col}"'
-    ph["key_columns_yaml"] = f"- {key_col}"
+    ph["key_columns_py"] = f'"{key_col_single}"'
+    ph["key_columns_json"] = f'"{key_col_single}"'
+    ph["key_columns_yaml"] = f"- {key_col_single}"
     ph["keep_rule"] = keep_rule
-    ph["dedup_order_sql"] = f'{order_by} {"DESC" if keep_rule == "last" else "ASC"}'
+    ph["dedup_order_sql"] = f'"{order_by}" {"DESC" if keep_rule == "last" else "ASC"}'
     ph["dedup_order_yaml"] = order_by
     ph["dedup_order"] = order_by
 
@@ -255,17 +262,29 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
     ph["typecast_rules_json"] = f'{{"column": "{cast_col}", "type": "{to_type}"}}'
     ph["typecast_rules_yaml"] = f"- column: {cast_col}\n          type: {to_type}"
 
-    # Null handling
-    null_col = _str(tc.get("column"), "value")
-    null_strategy = _str(tc.get("strategy"), "static")
-    static_value = _str(tc.get("staticValue"), "0")
+    # Null handling — frontend sends nullColumns (list), nullStrategy, staticValue
+    null_cols_raw = tc.get("nullColumns") or []
+    if isinstance(null_cols_raw, list) and null_cols_raw:
+        null_col = str(null_cols_raw[0])
+    else:
+        null_col = _str(tc.get("column"), "value")
+    _null_strategy_raw = _str(tc.get("nullStrategy") or tc.get("strategy"), "static")
+    _null_label_map = {
+        "drop row": "drop", "drop rows": "drop", "droprow": "drop", "drop_row": "drop",
+        "fill": "static", "fill value": "static", "static value": "static", "static_value": "static",
+        "forward fill": "forward_fill", "forwardfill": "forward_fill",
+        "backward fill": "backward_fill", "backwardfill": "backward_fill",
+    }
+    null_strategy = _null_label_map.get(_null_strategy_raw.lower(), _null_strategy_raw)
+    static_value = _str(tc.get("staticValue"), "0") or "0"
+    _null_target_cols = null_cols_raw if null_cols_raw else [null_col]
     if null_strategy == "drop":
         ph["null_select_sql"] = "*"
         ph["null_select_snowsql"] = "*"
-        ph["null_where_sql"] = f"{null_col} IS NOT NULL"
+        ph["null_where_sql"] = " AND ".join(f'"{c}" IS NOT NULL' for c in _null_target_cols)
     else:
-        ph["null_select_sql"] = f"COALESCE({null_col}, {static_value}) AS {null_col}, *"
-        ph["null_select_snowsql"] = f"IFF({null_col} IS NULL, {static_value}, {null_col}) AS {null_col}, *"
+        ph["null_select_sql"] = ", ".join(f'COALESCE("{c}", {static_value}) AS "{c}"' for c in _null_target_cols) + ", *"
+        ph["null_select_snowsql"] = ", ".join(f'IFF("{c}" IS NULL, {static_value}, "{c}") AS "{c}"' for c in _null_target_cols) + ", *"
         ph["null_where_sql"] = "1=1"
     ph["null_rules_py"] = f'("{null_col}", "{null_strategy}", "{static_value}")'
     ph["null_rules_json"] = f'{{"column": "{null_col}", "strategy": "{null_strategy}", "fill_value": "{static_value}"}}'
@@ -315,10 +334,24 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
     ph["pii_rules_json"] = ", ".join(f'{{"column": "{col}", "method": "{pii_strategy}"}}' for col in pii_target_cols)
     ph["pii_rules_yaml"] = "\n        ".join(f"- column: {col}\n          method: {pii_strategy}" for col in pii_target_cols)
 
-    # Filter
-    filter_col = _str(tc.get("column"), "status")
-    filter_op = _str(tc.get("operator"), "eq")
-    filter_val = _str(tc.get("value"), "active")
+    # Filter — frontend sends filterColumn, filterOperator, filterValue
+    filter_col_raw = _str(tc.get("filterColumn") or tc.get("column"), "status")
+    # Strip any existing quotes then re-quote to ensure consistent quoting
+    filter_col = filter_col_raw.strip('"')
+    filter_op_raw = _str(tc.get("filterOperator") or tc.get("operator"), "eq")
+    filter_val = _str(tc.get("filterValue") or tc.get("value"), "active")
+    # Normalise human-readable operator labels to internal codes
+    op_label_map = {
+        "equal": "eq", "equals": "eq", "equal to": "eq",
+        "not equal": "neq", "not equal to": "neq",
+        "greater than": "gt",
+        "less than": "lt",
+        "greater than or equal": "gte", "greater than or equal to": "gte",
+        "less than or equal": "lte", "less than or equal to": "lte",
+        "contains": "contains",
+        "in": "in",
+    }
+    filter_op = op_label_map.get(filter_op_raw.lower(), filter_op_raw)
     op_map = {"eq": "=", "neq": "!=", "gt": ">", "lt": "<", "gte": ">=", "lte": "<=", "contains": "LIKE", "in": "IN"}
     sql_op = op_map.get(filter_op, "=")
     if filter_op == "contains":
@@ -326,13 +359,17 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
     elif filter_op == "in":
         sql_val = f"({filter_val})"
     else:
-        sql_val = f"'{filter_val}'"
+        try:
+            float(filter_val)
+            sql_val = filter_val
+        except ValueError:
+            sql_val = f"'{filter_val}'"
     ph["filter_column"] = filter_col
     ph["filter_operator"] = filter_op
     ph["filter_value"] = filter_val
     ph["filter_value_py"] = f'"{filter_val}"'
     ph["filter_value_json"] = f'"{filter_val}"'
-    ph["filter_where_sql"] = f"{filter_col} {sql_op} {sql_val}"
+    ph["filter_where_sql"] = f'"{filter_col}" {sql_op} {sql_val}'
 
     # Join
     join_type = _str(tc.get("joinType"), "inner")
@@ -832,6 +869,10 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
             option_parts.append(f"REPLACE_INVALID_CHARACTERS = {str(s3_replace_invalid_chars).upper()}")
         if s3_encoding_type:
             option_parts.append(f"ENCODING_TYPE = '{s3_encoding_type}'")
+        # MATCH_BY_COLUMN_NAME for auto-mapping Parquet columns to table columns
+        s3_match_by_column = config.get("matchByColumnName")
+        if s3_match_by_column:
+            option_parts.append("MATCH_BY_COLUMN_NAME = 'CASE_INSENSITIVE'")
         ph["s3_options_clause"] = "\n".join(option_parts) + "\n" if option_parts else ""
 
     return ph

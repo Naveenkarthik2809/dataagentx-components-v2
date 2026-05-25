@@ -11,6 +11,7 @@ on the pipeline-extraction task queue for work.
 import asyncio
 import logging
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 from temporalio.client import Client
 from temporalio.worker import Worker
@@ -57,6 +58,11 @@ async def main():
     # Connect to Temporal server
     client = await Client.connect(TEMPORAL_HOST, namespace=TEMPORAL_NAMESPACE)
 
+    # Each activity (especially extract_and_stage_batch) runs synchronous blocking I/O
+    # (psycopg2, file writes). A dedicated thread pool isolates them from the asyncio
+    # event loop so workflow task processing is never starved.
+    activity_thread_pool = ThreadPoolExecutor(max_workers=20)
+
     # Create worker with all workflows and activities
     worker = Worker(
         client,
@@ -76,6 +82,13 @@ async def main():
             # Handler-based activities (auto-registered via NodeHandlerRegistry)
             *handler_activities,
         ],
+        # Limit concurrent activities so the event loop is never fully consumed
+        # by blocking I/O, leaving capacity for workflow task processing.
+        max_concurrent_activities=10,
+        max_concurrent_workflow_tasks=20,
+        max_concurrent_activity_task_pollers=5,
+        max_concurrent_workflow_task_pollers=5,
+        activity_executor=activity_thread_pool,
     )
 
     logger.info("✨ Worker ready. Listening for pipeline extraction jobs...")

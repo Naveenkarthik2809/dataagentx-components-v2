@@ -45,9 +45,44 @@ export function MappingNodeConfig({ nodeId, config }: MappingNodeConfigProps) {
   const connections = useWorkspaceStore((s) => s.connections);
   const nodes = useWorkspaceStore((s) => s.nodes);
 
-  // Walk up the chain to find the first node that has columns/table info
-  // (skips pass-through transform-pipeline nodes)
+  // Walk up the chain to find the best upstream node that has columns/table info.
+  // Priority: s3-load / source nodes > other nodes with columns > DDL nodes
   const upstreamNode = useMemo(() => {
+    // First, check ALL direct inbound connections to this node
+    const inboundConnections = connections.filter((c) => c.targetNodeId === nodeId);
+    
+    // Categorize direct upstream nodes
+    let s3LoadNode = null;
+    let sourceNode = null;
+    let otherNodeWithColumns = null;
+
+    for (const conn of inboundConnections) {
+      const node = nodes.find((n) => n.id === conn.sourceNodeId);
+      if (!node) continue;
+      const cfg = node.config as Record<string, unknown>;
+      const hasTable = !!((cfg.table as string) || (cfg.tableName as string));
+      const hasColumns = !!(
+        cfg.createTableColumns || cfg.tableColumns ||
+        (Array.isArray(cfg.columns) && (cfg.columns as unknown[]).length > 0) ||
+        (typeof cfg.columns === "string" && (cfg.columns as string).trim())
+      );
+
+      if (node.type === "s3-load") {
+        // S3 Load nodes are always valid upstream sources for mapping
+        s3LoadNode = node;
+      } else if ((node.type === "source" || node.type === "source-table" || node.type === "table-input" || node.type === "multi-table-input") && (hasTable || hasColumns)) {
+        sourceNode = node;
+      } else if ((hasTable || hasColumns) && !otherNodeWithColumns) {
+        otherNodeWithColumns = node;
+      }
+    }
+
+    // Priority: s3-load > source/connector > any other node with columns
+    if (s3LoadNode) return s3LoadNode;
+    if (sourceNode) return sourceNode;
+    if (otherNodeWithColumns) return otherNodeWithColumns;
+
+    // Fallback: walk up the chain (for indirect connections)
     const visited = new Set<string>();
     let currentId = nodeId;
     for (let depth = 0; depth < 20; depth++) {
@@ -58,9 +93,7 @@ export function MappingNodeConfig({ nodeId, config }: MappingNodeConfigProps) {
       const node = nodes.find((n) => n.id === inbound.sourceNodeId);
       if (!node) return null;
       const cfg = node.config as Record<string, unknown>;
-      const hasTable = !!(
-        (cfg.table as string) || (cfg.tableName as string)
-      );
+      const hasTable = !!((cfg.table as string) || (cfg.tableName as string));
       const hasColumns = !!(
         cfg.createTableColumns || cfg.tableColumns ||
         (Array.isArray(cfg.columns) && (cfg.columns as unknown[]).length > 0) ||
@@ -74,6 +107,7 @@ export function MappingNodeConfig({ nodeId, config }: MappingNodeConfigProps) {
 
   const upstreamConnector = useMemo(() => {
     if (!upstreamNode) return "";
+    if (upstreamNode.type === "s3-load") return "S3 Load";
     const cfg = upstreamNode.config as Record<string, unknown>;
     return (cfg.connector as string) || (cfg.connectorType as string) || upstreamNode.label || "";
   }, [upstreamNode]);
@@ -102,9 +136,30 @@ export function MappingNodeConfig({ nodeId, config }: MappingNodeConfigProps) {
   //   - source-config-wizard: cfg.schema, cfg.table, cfg.columns
   //   - DDL create-table:     cfg.schema, cfg.tableName, cfg.createTableColumns
   //   - table-input:          cfg.schema, cfg.table, cfg.columns (string)
+  //   - s3-load:              cfg.stageName, cfg.columns (inferred from Parquet)
   const sourceSchemaTree = useMemo(() => {
     if (!upstreamNode) return [];
     const cfg = upstreamNode.config as Record<string, unknown>;
+
+    // S3 Load node: use stageName as table, "S3" as schema
+    if (upstreamNode.type === "s3-load") {
+      const stageName = (cfg.stageName as string) || (cfg.table as string) || "S3 Stage";
+      const schemaLabel = "S3";
+
+      // Columns: prefer inferred columns, fall back to empty
+      const rawCols = cfg.columns ?? [];
+      const columns = Array.isArray(rawCols)
+        ? (rawCols as Array<{ name: string; type: string }>)
+        : [];
+
+      return [{
+        schemaName: schemaLabel,
+        tables: [{
+          tableName: stageName,
+          columns: columns.map((c) => ({ name: c.name, data_type: c.type ?? "VARCHAR" })),
+        }],
+      }];
+    }
 
     const schemaName = (cfg.schema as string) ?? "";
 
@@ -170,6 +225,47 @@ export function MappingNodeConfig({ nodeId, config }: MappingNodeConfigProps) {
   // ── Pipeline runtime context (target) ────────────────────────────────────
   const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
   const pipelines = usePipelineBuilderStore((s) => s.pipelines);
+
+  // Auto-infer S3 Load columns if upstream is s3-load with no columns yet
+  useEffect(() => {
+    if (!upstreamNode || upstreamNode.type !== "s3-load") return;
+    const cfg = upstreamNode.config as Record<string, unknown>;
+    const hasColumns = Array.isArray(cfg.columns) && (cfg.columns as unknown[]).length > 0;
+    const stageName = (cfg.stageName as string) || "";
+    if (hasColumns || !stageName) return;
+
+    // Infer columns from the stage
+    const pipeline = pipelines.find((p) => p.id === currentPipelineId);
+    const rtId = (pipeline as Record<string, unknown>)?.systemRuntimeId as string || "";
+    if (!rtId) return;
+
+    const { apiClient } = require("@/lib/api/client");
+    const fileType = (cfg.fileType as string) || "PARQUET";
+    const prefix = (cfg.s3Prefix as string) || "";
+
+    apiClient.post("/schema-discovery/infer-stage-schema", {
+      runtime_id: rtId,
+      stage_name: stageName,
+      file_format: fileType,
+      prefix: prefix || undefined,
+    }).then((res: { success: boolean; data?: { columns: Array<{ name: string; data_type: string }> } }) => {
+      if (res.success && res.data && res.data.columns.length > 0) {
+        const inferredCols = res.data.columns.map((c) => ({
+          name: c.name,
+          type: c.data_type,
+        }));
+        // Update the S3 Load node's config with inferred columns
+        updateNodeConfig(upstreamNode.id, {
+          columns: inferredCols,
+          schema: "S3",
+          table: stageName,
+        });
+      }
+    }).catch(() => { /* non-critical */ });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [upstreamNode, currentPipelineId, pipelines]);
+
+  // ── Pipeline runtime context (target) ────────────────────────────────────
   const discoveryContext = useMemo(() => {
     const pipeline = pipelines.find((p) => p.id === currentPipelineId);
     return pipeline?.systemRuntimeId ? { runtimeId: pipeline.systemRuntimeId } : {};

@@ -87,6 +87,53 @@ def _build_write_statements(
     return stmts
 
 
+# ── Nested-CTE flattener ─────────────────────────────────────────────────────
+
+def _flatten_nested_cte(sql: str, step_name: str) -> str:
+    """
+    SQL starting with WITH cannot be placed directly inside a CTE body.
+    Convert it to a subquery form so it can be safely embedded.
+
+    Handles the single-CTE case (e.g. old dedup template):
+        WITH ranked AS (...) SELECT * FROM ranked WHERE _row_num = 1
+        →
+        SELECT * FROM (...) AS _step_ranked WHERE _row_num = 1
+    """
+    import re  # noqa: PLC0415
+
+    stripped = sql.strip()
+    if not stripped.upper().startswith("WITH "):
+        return sql
+
+    # Extract CTE name and find the matching closing paren using a depth counter
+    m = re.match(r"(?i)^WITH\s+(\w+)\s+AS\s*\(", stripped)
+    if not m:
+        logger.warning("bridge_assembler: unparseable nested CTE in step %s", step_name)
+        return sql
+
+    inner_name = m.group(1)
+    start      = m.end() - 1  # index of the opening '('
+    depth      = 0
+    pos        = start
+    for pos, ch in enumerate(stripped[start:], start):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                break
+
+    inner_body  = stripped[start + 1 : pos].strip()
+    outer_query = stripped[pos + 1 :].strip().lstrip(",").strip()
+    alias       = f"_{step_name}_{inner_name}"
+
+    # Replace bare references to inner_name in the outer query with the alias
+    outer_rewritten = re.sub(
+        rf"\b{re.escape(inner_name)}\b", alias, outer_query, flags=re.IGNORECASE
+    )
+    return f"SELECT * FROM (\n  {inner_body}\n) AS {alias}\n{outer_rewritten}"
+
+
 # ── Main assembler ────────────────────────────────────────────────────────────
 
 def assemble_bridge_chain(context: Any) -> None:
@@ -202,6 +249,10 @@ def assemble_bridge_chain(context: Any) -> None:
             cte_name = f"__step_{i}"
             if i > 0:
                 sql = sql.replace(source_table_ref, f"__step_{i - 1}")
+            # A SQL that starts with WITH cannot be nested directly inside a CTE body.
+            # Flatten it: pull its inner CTEs out and prefix names to avoid conflicts,
+            # then let the outer SELECT become the CTE body.
+            sql = _flatten_nested_cte(sql, cte_name)
             cte_parts.append(f"{cte_name} AS (\n  {sql}\n)")
         last_step = f"__step_{len(cte_parts) - 1}"
         cte_block = "WITH " + ",\n".join(cte_parts)

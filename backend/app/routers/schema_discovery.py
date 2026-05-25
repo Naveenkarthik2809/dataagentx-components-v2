@@ -911,3 +911,274 @@ async def execute_update(
                 provider.close_session()
         except Exception:
             pass
+
+# ─── Stage Discovery & Creation ───────────────────────────────────────────────
+
+
+class StagesRequest(SchemaDiscoveryRequest):
+    """Request to list stages from the runtime."""
+    database: Optional[str] = Field(None, description="Database to scope stage listing")
+    schema_name: Optional[str] = Field(None, alias="schema", description="Schema to scope stage listing")
+    model_config = {"populate_by_name": True}
+
+
+class StageInfo(BaseModel):
+    """Information about a single stage."""
+    name: str = ""
+    database_name: str = ""
+    schema_name: str = ""
+    url: str = ""
+    stage_type: str = ""  # EXTERNAL, INTERNAL, etc.
+    cloud: Optional[str] = ""  # AWS, AZURE, GCS
+    comment: Optional[str] = ""
+
+
+class StagesResponse(BaseModel):
+    """Response listing available stages."""
+    stages: list[StageInfo] = Field(default_factory=list)
+    runtime_type: str
+    resolution_mode: str
+
+
+class CreateStageRequest(BaseModel):
+    """Request to create a new external stage."""
+    runtime_id: Optional[str] = Field(None, description="System runtime ID")
+    database: str = Field(..., description="Database for the stage")
+    schema_name: str = Field(..., alias="schema", description="Schema for the stage")
+    stage_name: str = Field(..., description="Name of the stage to create")
+    url: str = Field(..., description="S3 URL (e.g., s3://bucket-name/path/)")
+    aws_key_id: Optional[str] = Field(None, description="AWS Access Key ID (optional if using storage integration)")
+    aws_secret_key: Optional[str] = Field(None, description="AWS Secret Access Key")
+    storage_integration: Optional[str] = Field(None, description="Snowflake storage integration name")
+    file_format: Optional[str] = Field(None, description="Default file format (e.g., PARQUET, CSV)")
+    comment: Optional[str] = Field(None, description="Stage comment")
+    model_config = {"populate_by_name": True}
+
+
+@router.post("/stages", response_model=StagesResponse)
+async def list_stages(
+    body: StagesRequest,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """List available stages from the Snowflake runtime.
+
+    Runs SHOW STAGES and returns parsed results. Optionally scoped to a
+    specific database and schema.
+    """
+    try:
+        provider, runtime_type, resolution_mode = _resolve_runtime_provider(
+            db, ctx.workspace_id, body.runtime_id
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to resolve runtime provider for stages: %s", e)
+        raise HTTPException(status_code=500, detail=f"Failed to connect to runtime: {str(e)}")
+
+    try:
+        # Build SHOW STAGES command
+        if body.database and body.schema_name:
+            show_sql = f'SHOW STAGES IN SCHEMA "{body.database}"."{body.schema_name}"'
+        elif body.database:
+            show_sql = f'SHOW STAGES IN DATABASE "{body.database}"'
+        else:
+            show_sql = "SHOW STAGES IN ACCOUNT"
+
+        stages: list[StageInfo] = []
+
+        if hasattr(provider, "_session") and provider._session:
+            rows = provider._session.sql(show_sql).collect()
+            for row in rows:
+                row_dict = row.asDict() if hasattr(row, "asDict") else {}
+                stages.append(StageInfo(
+                    name=row_dict.get("name") or "",
+                    database_name=row_dict.get("database_name") or "",
+                    schema_name=row_dict.get("schema_name") or "",
+                    url=row_dict.get("url") or "",
+                    stage_type=row_dict.get("type") or "",
+                    cloud=row_dict.get("cloud") or "",
+                    comment=row_dict.get("comment") or "",
+                ))
+
+        return StagesResponse(
+            stages=stages,
+            runtime_type=runtime_type,
+            resolution_mode=resolution_mode,
+        )
+
+    except Exception as e:
+        logger.error("Stage listing failed: %s", e)
+        raise HTTPException(status_code=500, detail=f"Stage listing failed: {str(e)}")
+    finally:
+        try:
+            if hasattr(provider, "close_session"):
+                provider.close_session()
+        except Exception:
+            pass
+
+
+@router.post("/create-stage", response_model=DDLResponse)
+async def create_stage(
+    body: CreateStageRequest,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Create a new external stage on the Snowflake runtime.
+
+    Generates and executes a CREATE STAGE statement pointing to the
+    specified S3 URL with optional credentials or storage integration.
+    """
+    try:
+        provider, runtime_type, resolution_mode = _resolve_runtime_provider(
+            db, ctx.workspace_id, body.runtime_id
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to resolve runtime provider for create-stage: %s", e)
+        raise HTTPException(status_code=500, detail=f"Failed to connect to runtime: {str(e)}")
+
+    try:
+        # Build CREATE STAGE SQL
+        fqn = f'"{body.database}"."{body.schema_name}"."{body.stage_name}"'
+        parts = [f"CREATE OR REPLACE STAGE {fqn}"]
+        parts.append(f"  URL = '{body.url}'")
+
+        # Credentials (either storage integration or direct keys)
+        if body.storage_integration:
+            parts.append(f"  STORAGE_INTEGRATION = {body.storage_integration}")
+        elif body.aws_key_id and body.aws_secret_key:
+            parts.append(f"  CREDENTIALS = (AWS_KEY_ID = '{body.aws_key_id}' AWS_SECRET_KEY = '{body.aws_secret_key}')")
+
+        # File format
+        if body.file_format:
+            parts.append(f"  FILE_FORMAT = (TYPE = '{body.file_format}')")
+
+        # Comment
+        if body.comment:
+            parts.append(f"  COMMENT = '{body.comment}'")
+
+        sql = "\n".join(parts) + ";"
+
+        # Execute
+        provider.execute_query(sql)
+
+        return DDLResponse(
+            status="success",
+            sql=sql,
+            runtime_type=runtime_type,
+            resolution_mode=resolution_mode,
+        )
+
+    except Exception as e:
+        logger.error("Create stage failed: %s", e)
+        raise HTTPException(status_code=500, detail=f"Create stage failed: {str(e)}")
+    finally:
+        try:
+            if hasattr(provider, "close_session"):
+                provider.close_session()
+        except Exception:
+            pass
+
+
+# ─── Stage Schema Inference (Parquet/CSV column discovery) ────────────────────
+
+
+class InferStageSchemaRequest(BaseModel):
+    """Request to infer column schema from files in a stage."""
+    runtime_id: Optional[str] = Field(None, description="System runtime ID")
+    stage_name: str = Field(..., description="Stage name (e.g., my_s3_stage)")
+    file_format: str = Field(default="PARQUET", description="File format type")
+    prefix: Optional[str] = Field(None, description="Optional path prefix within the stage")
+
+
+class InferredColumn(BaseModel):
+    """A column inferred from staged files."""
+    name: str
+    data_type: str
+    nullable: bool = True
+    order: int = 0
+
+
+class InferStageSchemaResponse(BaseModel):
+    """Response with inferred columns from staged files."""
+    columns: list[InferredColumn] = Field(default_factory=list)
+    file_count: int = 0
+    runtime_type: str = ""
+    resolution_mode: str = ""
+
+
+@router.post("/infer-stage-schema", response_model=InferStageSchemaResponse)
+async def infer_stage_schema(
+    body: InferStageSchemaRequest,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Infer column schema from files in a Snowflake stage.
+
+    Uses Snowflake's INFER_SCHEMA function to discover column names and types
+    from Parquet/CSV/JSON files in the specified stage. This enables the
+    Mapping node to show source columns from S3 files.
+    """
+    try:
+        provider, runtime_type, resolution_mode = _resolve_runtime_provider(
+            db, ctx.workspace_id, body.runtime_id
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to resolve runtime provider for infer-stage-schema: %s", e)
+        raise HTTPException(status_code=500, detail=f"Failed to connect to runtime: {str(e)}")
+
+    try:
+        # Build the stage location reference
+        stage_location = f"@{body.stage_name}"
+        if body.prefix:
+            stage_location = f"{stage_location}/{body.prefix}"
+
+        # Use INFER_SCHEMA to discover columns from the staged files
+        infer_sql = (
+            f"SELECT * FROM TABLE(INFER_SCHEMA("
+            f"LOCATION => '{stage_location}', "
+            f"FILE_FORMAT => '(TYPE={body.file_format})'"
+            f")) ORDER BY ORDER_ID"
+        )
+
+        columns: list[InferredColumn] = []
+        file_count = 0
+
+        if hasattr(provider, "_session") and provider._session:
+            rows = provider._session.sql(infer_sql).collect()
+            for i, row in enumerate(rows):
+                row_dict = row.asDict() if hasattr(row, "asDict") else {}
+                columns.append(InferredColumn(
+                    name=row_dict.get("COLUMN_NAME") or row_dict.get("column_name") or f"col_{i}",
+                    data_type=row_dict.get("TYPE") or row_dict.get("type") or "VARCHAR",
+                    nullable=row_dict.get("NULLABLE") if row_dict.get("NULLABLE") is not None else True,
+                    order=row_dict.get("ORDER_ID") or row_dict.get("order_id") or i,
+                ))
+
+            # Get file count from LIST
+            try:
+                list_rows = provider._session.sql(f"LIST {stage_location}").collect()
+                file_count = len(list_rows)
+            except Exception:
+                pass
+
+        return InferStageSchemaResponse(
+            columns=columns,
+            file_count=file_count,
+            runtime_type=runtime_type,
+            resolution_mode=resolution_mode,
+        )
+
+    except Exception as e:
+        logger.error("Infer stage schema failed: %s", e)
+        raise HTTPException(status_code=500, detail=f"Schema inference failed: {str(e)}")
+    finally:
+        try:
+            if hasattr(provider, "close_session"):
+                provider.close_session()
+        except Exception:
+            pass

@@ -476,6 +476,14 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
             projectName,
             projectId,
           });
+
+          // Fetch cloud credentials for this project even if no pipelines yet
+          try {
+            const { useCloudCredentialsStore } = await import("@/stores/cloud-credentials-store");
+            useCloudCredentialsStore.getState().fetchCredentials(projectId);
+          } catch {
+            // Non-critical
+          }
           return;
         }
 
@@ -570,6 +578,14 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         // Load components ONLY for the first (active) pipeline
         usePipelineComponentsStore.getState().setActivePipeline(firstPipeline.id);
         await usePipelineComponentsStore.getState().loadFromBackend(firstPipeline.id);
+
+        // Fetch cloud credentials for this project
+        try {
+          const { useCloudCredentialsStore } = await import("@/stores/cloud-credentials-store");
+          useCloudCredentialsStore.getState().fetchCredentials(projectId);
+        } catch {
+          // Non-critical — credentials will be fetched on demand
+        }
       } catch (e) {
         const errorMessage = e instanceof Error ? e.message : "Failed to open project";
         set({ loading: false, error: errorMessage });
@@ -748,7 +764,7 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
               schema_name: sourceSchemaName,
               table_name: sourceTableName,
               target_table: targetFqn,
-              batch_size: 250000,
+              batch_size: 1000000,
               file_format: "parquet",
               max_retries: 3,
               column_mappings: cfg.columnMappings ?? [],

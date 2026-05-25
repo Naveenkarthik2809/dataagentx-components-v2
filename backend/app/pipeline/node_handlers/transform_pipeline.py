@@ -144,16 +144,25 @@ class TransformPipelineHandler(BaseNodeHandler):
                     **t_comp_cfg,
                 }
 
-                # Resolution cascade: component code → config.code → code generator
-                t_code = (t_comp.code or "").strip() if t_comp else ""
+                # Resolution cascade: config.code → code generator
+                # For nodes with a transformType (pii-masking, filter, dedup, null-handling, etc.)
+                # always regenerate from the current config so user changes are reflected immediately.
+                # For hand-authored SQL (custom scripts, etc.) the saved code is used as-is.
+                has_transform_type = bool(t_merged.get("transformType"))
 
-                if not t_code:
-                    t_code = (t_merged.get("code") or t_merged.get("sql") or "").strip()
-
-                if not t_code or "{{" in t_code:
+                if has_transform_type:
+                    # Always regenerate so the current config drives the SQL
                     t_code = _generate_and_persist(
                         t_node, t_type, t_merged, t_comp, t_pipeline, workspace_id, db
                     )
+                else:
+                    t_code = (t_comp.code or "").strip() if t_comp else ""
+                    if not t_code:
+                        t_code = (t_merged.get("code") or t_merged.get("sql") or "").strip()
+                    if not t_code or "{{" in t_code:
+                        t_code = _generate_and_persist(
+                            t_node, t_type, t_merged, t_comp, t_pipeline, workspace_id, db
+                        )
 
                 if not t_code or "{{" in t_code:
                     logger.info(

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
@@ -172,12 +172,43 @@ class TemporalPipelineService:
         The workflow handles everything else asynchronously.
         """
         # ─── 1. Concurrency check (auto-cleans stale runs) ─────────────────
+        # First, verify any "running" TransferRun actually has a live Temporal workflow.
+        # If the workflow was terminated externally, clean up the DB record.
+        stale_run = (
+            db.query(TransferRun)
+            .filter(
+                TransferRun.runner_type == "pipeline",
+                TransferRun.runner_id == pipeline_id,
+                TransferRun.workspace_id == workspace_id,
+                TransferRun.status == "running",
+                TransferRun.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if stale_run:
+            wf_id = (stale_run.metrics or {}).get("workflow_id")
+            if wf_id:
+                try:
+                    status_info = await self.get_workflow_status(wf_id)
+                    if not status_info.get("is_running", True):
+                        # Workflow is no longer running — mark DB record as failed
+                        stale_run.status = "failed"
+                        stale_run.error = f"Workflow terminated externally ({status_info.get('status', 'UNKNOWN')})"
+                        stale_run.completed_at = datetime.now(timezone.utc)
+                        db.flush()
+                        logger.info(
+                            "Cleaned up stale TransferRun %s (workflow %s is %s)",
+                            stale_run.id, wf_id, status_info.get("status"),
+                        )
+                except Exception as e:
+                    logger.warning("Failed to verify workflow %s status: %s", wf_id, e)
+
         concurrency = ConcurrencyController()
         concurrency.check_can_execute(
             db=db,
             pipeline_id=pipeline_id,
             workspace_id=workspace_id,
-            force=True,  # Temporal handles idempotency; always allow start
+            force=False,  # Prevent duplicate runs — reject if already running
         )
 
         # ─── 2. Create TransferRun ───────────────────────────────────────
@@ -396,7 +427,7 @@ class TemporalPipelineService:
                 "schema_name": schema_name,
                 "table_name": table_name,
                 "target_table": target_table,
-                "batch_size": cfg.get("batch_size") or cfg.get("batchSize") or 250_000,
+                "batch_size": cfg.get("batch_size") or cfg.get("batchSize") or 1_000_000,
                 "cursor_column": cfg.get("cursor_column") or cfg.get("cursorColumn") or None,
                 "file_format": cfg.get("file_format") or cfg.get("fileFormat") or "parquet",
                 "max_retries": cfg.get("max_retries") or cfg.get("maxRetries") or 3,
@@ -856,6 +887,63 @@ class TemporalPipelineService:
                 })
                 logger.info("[python-snowpark] node=%s queued as %r preview=%r",
                             node_id[:8], _py_synthetic_id[:30], _py_code[:80])
+                continue
+
+            # ── S3 Load nodes: resolve credentials and generate final SQL ──
+            if node_type == "s3-load":
+                try:
+                    from app.services.pipelines.code_generator import generate_code as _s3_gc
+                    from app.schemas.code_generation import CodeGenerationRequest as _S3Req
+                    from app.models.cloud_credentials import CloudCredential
+                    from app.services.encryption_service import EncryptionService
+
+                    _s3_cfg = {**comp_cfg, **node_cfg}
+                    _s3_req = _S3Req(
+                        node_type="s3-load",
+                        node_label=node_def.get("label", "") or "S3 Load",
+                        config=_s3_cfg,
+                    )
+                    _s3_gen = _s3_gc(_s3_req, db)
+                    _s3_sql = (_s3_gen.get("sql") or "").strip()
+
+                    if _s3_sql:
+                        # Resolve credential and inject real values
+                        credential_id = _s3_cfg.get("credentialId") or _s3_cfg.get("credential_id") or ""
+                        if credential_id and "{{AWS_KEY_ID}}" in _s3_sql:
+                            cred = (
+                                db.query(CloudCredential)
+                                .filter(
+                                    CloudCredential.id == UUID(credential_id),
+                                    CloudCredential.deleted_at.is_(None),
+                                )
+                                .first()
+                            )
+                            if cred:
+                                enc_svc = EncryptionService()
+                                secret_key = enc_svc.decrypt(cred.encrypted_aws_secret_access_key)
+                                _s3_sql = _s3_sql.replace("{{AWS_KEY_ID}}", cred.aws_access_key_id)
+                                _s3_sql = _s3_sql.replace("{{AWS_SECRET_KEY}}", secret_key)
+                                logger.info("[s3-load] node=%s credentials resolved ✓", node_id[:8])
+                            else:
+                                logger.warning("[s3-load] node=%s credential %s not found", node_id[:8], credential_id)
+                        elif "{{AWS_KEY_ID}}" in _s3_sql:
+                            logger.warning("[s3-load] node=%s has credential placeholders but no credentialId configured", node_id[:8])
+
+                        # Remove any remaining template placeholders
+                        if "{{" not in _s3_sql:
+                            sql_node_configs.append({
+                                "node_id": node_id,
+                                "node_name": self._resolve_node_name(node_def, node_type, component),
+                                "code": _s3_sql,
+                                "post_processing": {},
+                            })
+                            logger.info("[s3-load] node=%s SQL queued (len=%d)", node_id[:8], len(_s3_sql))
+                        else:
+                            logger.warning("[s3-load] node=%s SQL still has unresolved placeholders", node_id[:8])
+                    else:
+                        logger.warning("[s3-load] node=%s code generation returned empty SQL", node_id[:8])
+                except Exception as _s3_err:
+                    logger.error("[s3-load] node=%s failed: %s", node_id[:8], _s3_err)
                 continue
 
             node_sql_code = _resolve_node_code(node_def, component, expected_language="sql")
@@ -1962,6 +2050,8 @@ class TemporalPipelineService:
             workflow_params,
             id=workflow_id,
             task_queue=PIPELINE_EXTRACTION_QUEUE,
+            execution_timeout=timedelta(hours=6),
+            task_timeout=timedelta(seconds=300),
         )
 
         # ─── 6. Update TransferRun with workflow info ─────────────────────

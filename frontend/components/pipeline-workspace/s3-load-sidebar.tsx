@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useState, useCallback, useMemo } from "react";
+import React, { useState, useCallback, useMemo, useEffect } from "react";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { useCloudCredentialsStore } from "@/stores/cloud-credentials-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import { usePipelineComponentsStore } from "@/stores/pipeline-components-store";
 import { Icon } from "@/components/ui/icon";
 import { s3LoadConfigSchema } from "@/lib/pipeline-workspace/schemas/s3-load-schema";
+import { apiClient } from "@/lib/api/client";
 
 // ── Reusable sidebar primitives (match dynamic-config-sidebar.tsx exactly) ───
 
@@ -127,6 +128,42 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
     if (currentPipelineId) setComponent(nodeId, { config: updatedConfig }, currentPipelineId);
   }, [selectedNode, config, nodeId, updateNodeConfig, currentPipelineId, setComponent]);
 
+  // Infer Parquet columns from stage and store in node config for Mapping node
+  const inferStageColumns = useCallback(async (stageName: string) => {
+    if (!stageName) return;
+    // Get runtime ID
+    const pipeline = usePipelineBuilderStore.getState().pipelines.find(
+      (p) => p.id === usePipelineBuilderStore.getState().currentPipelineId
+    );
+    const rtId = (pipeline as Record<string, unknown>)?.systemRuntimeId as string || "";
+    if (!rtId) return;
+
+    try {
+      const fileType = (config.fileType as string) || "PARQUET";
+      const prefix = (config.s3Prefix as string) || "";
+      const res = await apiClient.post<{
+        columns: Array<{ name: string; data_type: string; nullable: boolean; order: number }>;
+        file_count: number;
+      }>("/schema-discovery/infer-stage-schema", {
+        runtime_id: rtId,
+        stage_name: stageName,
+        file_format: fileType,
+        prefix: prefix || undefined,
+      });
+
+      if (res.success && res.data && res.data.columns.length > 0) {
+        // Store inferred columns in node config so Mapping node can read them
+        const inferredCols = res.data.columns.map((c) => ({
+          name: c.name,
+          type: c.data_type,
+        }));
+        updateNodeConfig(nodeId, { columns: inferredCols, schema: "STAGE", table: stageName });
+      }
+    } catch {
+      // Non-critical — mapping will just not have source columns
+    }
+  }, [config, nodeId, updateNodeConfig]);
+
   if (!selectedNode) return null;
 
   const str  = (k: string) => config[k] as string ?? "";
@@ -153,10 +190,17 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
 
         <SectionGroup title="Stage" icon="storage" />
 
-        <SidebarField label="Stage Name" error={errors.stageName}>
-          <SidebarTextInput value={str("stageName")} onChange={(v) => handleFieldChange("stageName", v)}
-            placeholder="e.g. my_s3_stage" icon="storage" />
-        </SidebarField>
+        <StageSelector
+          value={str("stageName")}
+          onChange={(v) => {
+            handleFieldChange("stageName", v);
+            // Auto-infer Parquet columns when stage is selected
+            if (v) {
+              inferStageColumns(v);
+            }
+          }}
+          error={errors.stageName}
+        />
 
         <SidebarField label="S3 Object Prefix" optional>
           <SidebarTextInput value={str("s3Prefix")} onChange={(v) => handleFieldChange("s3Prefix", v)}
@@ -177,44 +221,10 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
           </SidebarSelect>
         </SidebarField>
 
-        <SectionGroup title="Encryption" icon="lock" />
+        <SectionGroup title="Match Options" icon="table_chart" />
 
-        <SidebarField label="Encryption Type" optional>
-          <SidebarTextInput value={str("encryptionType")} onChange={(v) => handleFieldChange("encryptionType", v)}
-            placeholder="e.g. AWS_SSE_S3" />
-        </SidebarField>
-
-        <SidebarField label="Encryption Key" optional>
-          <SidebarTextInput value={str("encryptionKey")} onChange={(v) => handleFieldChange("encryptionKey", v)}
-            placeholder="Encryption key" />
-        </SidebarField>
-
-        <SectionGroup title="Target" icon="table_chart" />
-
-        <SidebarField label="Warehouse" error={errors.warehouse}>
-          <SidebarTextInput value={str("warehouse")} onChange={(v) => handleFieldChange("warehouse", v)}
-            placeholder="e.g. COMPUTE_WH" icon="corporate_fare" />
-        </SidebarField>
-
-        <SidebarField label="Database" error={errors.database}>
-          <SidebarTextInput value={str("database")} onChange={(v) => handleFieldChange("database", v)}
-            placeholder="e.g. MY_DB" icon="database" />
-        </SidebarField>
-
-        <SidebarField label="Schema" error={errors.schema}>
-          <SidebarTextInput value={str("schema")} onChange={(v) => handleFieldChange("schema", v)}
-            placeholder="e.g. PUBLIC" icon="schema" />
-        </SidebarField>
-
-        <SidebarField label="Target Table" error={errors.targetTable}>
-          <SidebarTextInput value={str("targetTable")} onChange={(v) => handleFieldChange("targetTable", v)}
-            placeholder="e.g. my_table" icon="table_rows" />
-        </SidebarField>
-
-        <SidebarField label="Load Columns" optional>
-          <SidebarTextInput value={str("loadColumns")} onChange={(v) => handleFieldChange("loadColumns", v)}
-            placeholder="e.g. col1, col2, col3" />
-        </SidebarField>
+        <SidebarCheckbox id="matchByColumnName" label="Match by Column Name (case insensitive)"
+          checked={bool("matchByColumnName")} onChange={(v) => handleFieldChange("matchByColumnName", v)} />
 
         <SectionGroup title="Format" icon="description" />
 
@@ -303,6 +313,404 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
       {/* ── Save button — identical to RewriteTableConfig ── */}
       <SidebarSaveBtn onClick={() => useWorkspaceStore.getState().deselectAll()} />
 
+    </div>
+  );
+}
+
+// ── Stage Selector with Fetch + Create ──────────────────────────────────────
+
+interface StageSelectorProps {
+  value: string;
+  onChange: (v: string) => void;
+  error?: string;
+}
+
+interface StageOption {
+  name: string;
+  url: string;
+  database_name: string;
+  schema_name: string;
+  stage_type: string;
+}
+
+function StageSelector({ value, onChange, error }: StageSelectorProps) {
+  const [stages, setStages] = useState<StageOption[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
+  const [creating, setCreating] = useState(false);
+
+  // Create stage form state
+  const [newStageName, setNewStageName] = useState("");
+  const [newStageUrl, setNewStageUrl] = useState("");
+  const [newStageDb, setNewStageDb] = useState("");
+  const [newStageSchema, setNewStageSchema] = useState("");
+  const [newStageFormat, setNewStageFormat] = useState("PARQUET");
+  const [createError, setCreateError] = useState("");
+
+  // Database/Schema dropdown state
+  const [databases, setDatabases] = useState<string[]>([]);
+  const [schemas, setSchemas] = useState<string[]>([]);
+  const [loadingDbs, setLoadingDbs] = useState(false);
+  const [loadingSchemas, setLoadingSchemas] = useState(false);
+
+  // Get runtime ID from the pipeline builder store
+  const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
+  const pipelines = usePipelineBuilderStore((s) => s.pipelines);
+  const runtimeId = useMemo(() => {
+    if (!currentPipelineId) return "";
+    const pipeline = pipelines.find((p) => p.id === currentPipelineId);
+    return (pipeline as Record<string, unknown>)?.systemRuntimeId as string || "";
+  }, [currentPipelineId, pipelines]);
+
+  // Fetch stages on mount and when runtime changes
+  useEffect(() => {
+    if (!runtimeId) return;
+    fetchStages();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runtimeId]);
+
+  const fetchStages = useCallback(async () => {
+    if (!runtimeId) return;
+    setLoading(true);
+    try {
+      const res = await apiClient.post<{
+        stages: StageOption[];
+        runtime_type: string;
+        resolution_mode: string;
+      }>("/schema-discovery/stages", { runtime_id: runtimeId });
+
+      if (res.success && res.data) {
+        setStages(res.data.stages || []);
+      }
+    } catch (e) {
+      // Silently fail — user can still type manually
+    } finally {
+      setLoading(false);
+    }
+  }, [runtimeId]);
+
+  // Fetch databases when create form opens
+  const fetchDatabases = useCallback(async () => {
+    if (!runtimeId) return;
+    setLoadingDbs(true);
+    try {
+      const res = await apiClient.post<{
+        databases: Array<{ name: string; schemas?: unknown[] }>;
+        runtime_type: string;
+        resolution_mode: string;
+      }>("/schema-discovery/tree", { runtime_id: runtimeId });
+
+      if (res.success && res.data) {
+        setDatabases(res.data.databases.map((d) => d.name));
+      }
+    } catch (e) {
+      // Silently fail
+    } finally {
+      setLoadingDbs(false);
+    }
+  }, [runtimeId]);
+
+  // Fetch schemas when database is selected
+  const fetchSchemas = useCallback(async (database: string) => {
+    if (!runtimeId || !database) {
+      setSchemas([]);
+      return;
+    }
+    setLoadingSchemas(true);
+    try {
+      const res = await apiClient.post<{
+        databases: Array<{ name: string; schemas: Array<{ name: string }> }>;
+        runtime_type: string;
+        resolution_mode: string;
+      }>("/schema-discovery/tree", { runtime_id: runtimeId });
+
+      if (res.success && res.data) {
+        const db = res.data.databases.find((d) => d.name === database);
+        setSchemas(db?.schemas?.map((s) => s.name) || []);
+      }
+    } catch (e) {
+      // Silently fail
+    } finally {
+      setLoadingSchemas(false);
+    }
+  }, [runtimeId]);
+
+  // Fetch databases when create form opens
+  useEffect(() => {
+    if (showCreate && databases.length === 0) {
+      fetchDatabases();
+    }
+  }, [showCreate, databases.length, fetchDatabases]);
+
+  // Fetch schemas when database changes
+  useEffect(() => {
+    if (newStageDb) {
+      fetchSchemas(newStageDb);
+    }
+  }, [newStageDb, fetchSchemas]);
+
+  const handleCreateStage = useCallback(async () => {
+    if (!newStageName || !newStageUrl) {
+      setCreateError("Stage name and S3 URL are required");
+      return;
+    }
+    setCreating(true);
+    setCreateError("");
+
+    try {
+      const res = await apiClient.post<{ status: string; sql: string; error?: string }>(
+        "/schema-discovery/create-stage",
+        {
+          runtime_id: runtimeId,
+          database: newStageDb || undefined,
+          schema: newStageSchema || "PUBLIC",
+          stage_name: newStageName,
+          url: newStageUrl,
+          file_format: newStageFormat || undefined,
+        },
+      );
+
+      if (res.success && res.data?.status === "success") {
+        // Select the newly created stage
+        onChange(newStageName);
+        setShowCreate(false);
+        setNewStageName("");
+        setNewStageUrl("");
+        // Refresh the list
+        await fetchStages();
+      } else {
+        setCreateError(res.data?.error || res.message || "Failed to create stage");
+      }
+    } catch (e) {
+      setCreateError(String(e));
+    } finally {
+      setCreating(false);
+    }
+  }, [runtimeId, newStageName, newStageUrl, newStageDb, newStageSchema, newStageFormat, onChange, fetchStages]);
+
+  return (
+    <div className="space-y-2">
+      <SidebarField label="Stage" error={error}>
+        <div className="flex gap-1.5">
+          <select
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            className="flex-1 rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 truncate focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            title={value || "Select a stage"}
+          >
+            <option value="">{loading ? "Loading stages..." : "Select a stage..."}</option>
+            {stages.map((s) => (
+              <option key={s.name} value={s.name}>
+                {s.name.length > 25 ? s.name.slice(0, 25) + "…" : s.name}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={fetchStages}
+            className="p-2 border border-gray-300 rounded text-gray-500 hover:text-blue-600 hover:border-blue-300 transition-colors"
+            title="Refresh stages"
+          >
+            <Icon name="refresh" size={16} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowCreate(!showCreate)}
+            className="p-2 border border-gray-300 rounded text-gray-500 hover:text-blue-600 hover:border-blue-300 transition-colors"
+            title="Create new stage"
+          >
+            <Icon name="add" size={16} />
+          </button>
+        </div>
+      </SidebarField>
+
+      {/* Create Stage inline form */}
+      {showCreate && (
+        <div className="border border-blue-200 bg-blue-50/50 rounded p-3 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Create New Stage</span>
+            <button type="button" onClick={() => setShowCreate(false)} className="text-gray-400 hover:text-gray-600">
+              <Icon name="close" size={14} />
+            </button>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block text-xs text-gray-600">Stage Name *</label>
+            <input
+              type="text"
+              value={newStageName}
+              onChange={(e) => setNewStageName(e.target.value)}
+              placeholder="e.g. my_s3_stage"
+              className="w-full rounded border border-gray-300 bg-white px-2.5 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block text-xs text-gray-600">S3 URL *</label>
+            <input
+              type="text"
+              value={newStageUrl}
+              onChange={(e) => setNewStageUrl(e.target.value)}
+              placeholder="s3://bucket-name/path/"
+              className="w-full rounded border border-gray-300 bg-white px-2.5 py-1.5 text-sm font-mono focus:border-blue-500 focus:outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1.5">
+              <label className="block text-xs text-gray-600">Database</label>
+              <select
+                value={newStageDb}
+                onChange={(e) => setNewStageDb(e.target.value)}
+                className="w-full rounded border border-gray-300 bg-white px-2.5 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
+              >
+                <option value="">{loadingDbs ? "Loading..." : "Select database..."}</option>
+                {databases.map((db) => (
+                  <option key={db} value={db}>{db}</option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-xs text-gray-600">Schema</label>
+              <select
+                value={newStageSchema}
+                onChange={(e) => setNewStageSchema(e.target.value)}
+                className="w-full rounded border border-gray-300 bg-white px-2.5 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
+              >
+                <option value="">{loadingSchemas ? "Loading..." : "Select schema..."}</option>
+                {schemas.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block text-xs text-gray-600">File Format</label>
+            <select
+              value={newStageFormat}
+              onChange={(e) => setNewStageFormat(e.target.value)}
+              className="w-full rounded border border-gray-300 bg-white px-2.5 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
+            >
+              <option value="PARQUET">PARQUET</option>
+              <option value="CSV">CSV</option>
+              <option value="JSON">JSON</option>
+              <option value="AVRO">AVRO</option>
+              <option value="ORC">ORC</option>
+            </select>
+          </div>
+
+          {createError && (
+            <p className="text-xs text-red-500">{createError}</p>
+          )}
+
+          <button
+            type="button"
+            onClick={handleCreateStage}
+            disabled={creating}
+            className="w-full rounded bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 transition-colors disabled:opacity-50"
+          >
+            {creating ? "Creating..." : "Create Stage"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Column Mapping Editor ───────────────────────────────────────────────────
+
+interface ColumnMapping {
+  source: string;  // Parquet column name
+  target: string;  // Snowflake column name
+  type: string;    // Data type (e.g., VARCHAR, INTEGER)
+}
+
+interface ColumnMappingEditorProps {
+  mappings: ColumnMapping[];
+  onChange: (mappings: ColumnMapping[]) => void;
+}
+
+function ColumnMappingEditor({ mappings, onChange }: ColumnMappingEditorProps) {
+  const addMapping = useCallback(() => {
+    onChange([...mappings, { source: "", target: "", type: "VARCHAR" }]);
+  }, [mappings, onChange]);
+
+  const removeMapping = useCallback((index: number) => {
+    onChange(mappings.filter((_, i) => i !== index));
+  }, [mappings, onChange]);
+
+  const updateMapping = useCallback((index: number, field: keyof ColumnMapping, value: string) => {
+    const updated = mappings.map((m, i) => i === index ? { ...m, [field]: value } : m);
+    onChange(updated);
+  }, [mappings, onChange]);
+
+  return (
+    <div className="space-y-2">
+      {mappings.length > 0 && (
+        <div className="grid grid-cols-[1fr_1fr_80px_24px] gap-1 text-xs text-gray-500 font-semibold uppercase tracking-wider px-0.5">
+          <span>Parquet Col</span>
+          <span>Snowflake Col</span>
+          <span>Type</span>
+          <span></span>
+        </div>
+      )}
+
+      {mappings.map((mapping, index) => (
+        <div key={index} className="grid grid-cols-[1fr_1fr_80px_24px] gap-1 items-center">
+          <input
+            type="text"
+            value={mapping.source}
+            onChange={(e) => updateMapping(index, "source", e.target.value)}
+            placeholder="parquet_col"
+            className="rounded border border-gray-300 bg-white px-2 py-1.5 text-xs font-mono focus:border-blue-500 focus:outline-none"
+          />
+          <input
+            type="text"
+            value={mapping.target}
+            onChange={(e) => updateMapping(index, "target", e.target.value)}
+            placeholder="sf_col"
+            className="rounded border border-gray-300 bg-white px-2 py-1.5 text-xs font-mono focus:border-blue-500 focus:outline-none"
+          />
+          <select
+            value={mapping.type}
+            onChange={(e) => updateMapping(index, "type", e.target.value)}
+            className="rounded border border-gray-300 bg-white px-1 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
+          >
+            <option value="VARCHAR">VARCHAR</option>
+            <option value="INTEGER">INTEGER</option>
+            <option value="NUMBER">NUMBER</option>
+            <option value="FLOAT">FLOAT</option>
+            <option value="BOOLEAN">BOOLEAN</option>
+            <option value="DATE">DATE</option>
+            <option value="TIMESTAMP">TIMESTAMP</option>
+            <option value="VARIANT">VARIANT</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => removeMapping(index)}
+            className="p-0.5 text-gray-400 hover:text-red-500 transition-colors"
+            title="Remove"
+          >
+            <Icon name="close" size={14} />
+          </button>
+        </div>
+      ))}
+
+      <button
+        type="button"
+        onClick={addMapping}
+        className="flex items-center gap-1.5 text-xs text-blue-600 hover:text-blue-700 font-medium py-1"
+      >
+        <Icon name="add" size={14} />
+        Add Column Mapping
+      </button>
+
+      {mappings.length === 0 && (
+        <p className="text-xs text-gray-400 italic">
+          No mappings — Snowflake will load columns by position or use Match by Column Name.
+        </p>
+      )}
     </div>
   );
 }

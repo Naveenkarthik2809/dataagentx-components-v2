@@ -28,7 +28,7 @@
   "source_onedrive": "-- OneDrive Source: {{connector_label}}\n-- Connection: {{connector}}\nSELECT *\nFROM EXTERNAL_TABLE('onedrive://{{file_path}}');",
   "source_sharepoint": "-- SharePoint Source: {{connector_label}}\n-- Connection: {{connector}}\nSELECT *\nFROM EXTERNAL_TABLE('sharepoint://{{file_path}}');",
   "source_smartsheet": "-- Smartsheet Source: {{connector_label}}\n-- Connection: {{connector}}\nSELECT *\nFROM EXTERNAL_TABLE('smartsheet://{{table_name_sql}}');",
-  "dedup": "WITH ranked AS (\n  SELECT\n    {{all_columns_sql}},\n    ROW_NUMBER() OVER (\n      PARTITION BY {{key_columns_sql}}\n      ORDER BY {{dedup_order_sql}}\n    ) AS _row_num\n  FROM source_data\n)\nSELECT {{all_columns_sql}}\nFROM ranked\nWHERE _row_num = 1;",
+  "dedup": "SELECT *\nFROM source_data\nQUALIFY ROW_NUMBER() OVER (\n  PARTITION BY {{key_columns_sql}}\n  ORDER BY {{dedup_order_sql}}\n) = 1;",
   "typecast": "SELECT\n  {{typecast_select_sql}}\nFROM source_data;",
   "null": "SELECT\n  {{null_select_sql}}\nFROM source_data\nWHERE {{null_where_sql}};",
   "validate": "SELECT\n  {{all_columns_sql}}\nFROM source_data\nWHERE {{validate_where_sql}};",

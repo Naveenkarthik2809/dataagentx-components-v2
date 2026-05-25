@@ -472,10 +472,19 @@ class PipelineExtractionWorkflow:
             retry_policy=RetryPolicy(maximum_attempts=2),
         )
         estimated_rows = estimate_result.get("estimated_rows", 0)
-        self._log("estimate", f"Estimated {estimated_rows:,} rows in source table")
-        if estimated_rows > 0:
-            estimated_batches = (estimated_rows // source_cfg["batch_size"]) + 1
+        # Cap estimate by row_limit if one is set
+        row_limit_str = source_cfg.get("row_limit", "") or ""
+        row_limit = int(row_limit_str) if str(row_limit_str).strip().isdigit() else 0
+        effective_rows = min(estimated_rows, row_limit) if row_limit > 0 else estimated_rows
+        self._log(
+            "estimate",
+            f"Estimated {estimated_rows:,} rows in source table"
+            + (f" (row limit: {row_limit:,} → effective: {effective_rows:,})" if row_limit > 0 else ""),
+        )
+        if effective_rows > 0:
+            estimated_batches = (effective_rows // source_cfg["batch_size"]) + 1
             self._log("estimate", f"Expected ~{estimated_batches} batches (batch_size={source_cfg['batch_size']:,})")
+        self._progress["estimated_rows"] = effective_rows
         self._progress["estimated_rows"] = estimated_rows
 
         # 3. Extract in batches
@@ -508,8 +517,8 @@ class PipelineExtractionWorkflow:
                     "row_limit": source_cfg.get("row_limit", ""),
                 },
                 activity_id=f"{_node_label} — Extract Batch {batch_num}",
-                start_to_close_timeout=timedelta(minutes=10),
-                heartbeat_timeout=timedelta(seconds=120),
+                start_to_close_timeout=timedelta(hours=3),
+                heartbeat_timeout=timedelta(hours=1, minutes=30),
                 retry_policy=RetryPolicy(
                     maximum_attempts=source_cfg.get("max_retries", 3),
                     initial_interval=timedelta(seconds=2),

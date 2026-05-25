@@ -22,7 +22,7 @@ class SourceNodeConfig(NodeConfig):
     schema_name: str = ""
     table_name: str = ""
     target_table: str = ""
-    batch_size: int = 250000
+    batch_size: int = 1_000_000
     cursor_column: Optional[str] = None
     file_format: str = "parquet"
     max_retries: int = 3
