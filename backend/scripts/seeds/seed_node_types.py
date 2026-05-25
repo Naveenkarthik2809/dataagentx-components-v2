@@ -1,27 +1,25 @@
 """
-Seed node_type_definitions — pipeline canvas node type catalog (131 variants).
+Seed node_type_definitions — pipeline canvas node type catalog.
 
 Idempotent: upserts by node_type (updates existing, inserts new).
-Pulls data from the migration 0007 definitions.
+Loads data from seed_data/node-type-definitions.json.
 """
 
 import json
+import os
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+SEED_FILE = os.path.join(
+    os.path.dirname(__file__), "..", "..", "seed_data", "node-type-definitions.json"
+)
+
 
 def seed(db: Session) -> int:
     """Seed node_type_definitions. Returns count of upserted records."""
-    # Import the node type definitions from the migration file
-    import sys
-    import os
-    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "alembic", "versions"))
-
-    # Import the full 131-node catalog from migration 0007
-    from importlib import import_module
-    spec = import_module("0007_seed_full_node_type_catalog")
-    NODE_TYPE_DEFINITIONS = spec.NODE_TYPE_DEFINITIONS
+    with open(SEED_FILE, "r", encoding="utf-8") as f:
+        NODE_TYPE_DEFINITIONS = json.load(f)
 
     upserted = 0
     for node_def in NODE_TYPE_DEFINITIONS:
