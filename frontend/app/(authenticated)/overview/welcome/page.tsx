@@ -57,50 +57,50 @@ export default function WelcomePage() {
   return (
     <div className="p-[var(--content-padding)] max-w-6xl mx-auto">
       {/* ── Hero Section ── */}
-      <div className="flex flex-col items-center justify-center pt-12 pb-8 gap-8">
-        <div className="flex flex-col items-center gap-2">
-          <span className="font-label text-[length:var(--text-label-md)] text-on-surface-variant tracking-wide uppercase">
+      <div className="flex flex-col items-center justify-center pt-16 pb-12 gap-10">
+        <div className="flex flex-col items-center gap-3">
+          <span className="font-label text-[length:var(--text-label-lg)] text-brand tracking-widest uppercase font-medium">
             Welcome back
           </span>
-          <h1 className="font-headline text-[length:var(--text-headline-lg)] text-on-surface text-center leading-tight font-semibold">
+          <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface text-center leading-tight font-bold">
             What would you like to build?
           </h1>
         </div>
 
         {/* Natural-language input */}
-        <div className="flex items-center w-full max-w-xl bg-surface-container-lowest border border-outline rounded-xl shadow-card focus-within:border-accent focus-within:shadow-card-hover transition-all">
+        <div className="flex items-center w-full max-w-2xl bg-surface-container-lowest border border-outline rounded-2xl shadow-card-hover focus-within:border-brand focus-within:shadow-[0_8px_30px_rgba(124,58,237,0.1)] transition-all">
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder="Describe your data pipeline, agent, or workflow…"
-            className="flex-1 min-w-0 bg-transparent py-3 pl-4 pr-2 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none"
+            className="flex-1 min-w-0 bg-transparent py-4 pl-6 pr-2 font-body text-[length:var(--text-body-lg)] text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none"
           />
-          <div className="pr-2 shrink-0">
+          <div className="pr-3 shrink-0">
             <button
               type="button"
               onClick={handleSubmit}
               aria-label="Submit"
-              className="p-2 bg-brand text-white rounded-lg transition-all hover:bg-brand-dark hover:-translate-y-0.5 active:scale-95"
+              className="p-3 bg-brand text-white rounded-xl transition-all hover:bg-brand-dark hover:-translate-y-0.5 hover:shadow-[0_4px_12px_rgba(124,58,237,0.3)] active:scale-95"
             >
-              <Icon name="arrow_forward" size={18} />
+              <Icon name="arrow_forward" size={22} />
             </button>
           </div>
         </div>
 
         {/* Popular blueprints */}
-        <div className="flex flex-col items-center gap-3 w-full max-w-xl">
-          <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant uppercase tracking-wider">
+        <div className="flex flex-col items-center gap-4 w-full max-w-2xl">
+          <span className="font-label text-[length:var(--text-label-md)] text-on-surface-variant uppercase tracking-widest">
             Popular Blueprints
           </span>
-          <div className="flex flex-wrap justify-center gap-2">
+          <div className="flex flex-wrap justify-center gap-2.5">
             {popularBlueprints.map((bp) => (
               <button
                 key={bp}
                 type="button"
                 onClick={() => setQuery(bp)}
-                className="px-3 py-1.5 bg-surface-container-low border border-outline-variant rounded-full font-label text-[length:var(--text-label-md)] text-on-surface-variant hover:bg-brand-muted hover:text-brand hover:border-brand/20 transition-colors"
+                className="px-4 py-2 bg-surface-container-low border border-outline-variant rounded-full font-label text-[length:var(--text-body-sm)] text-on-surface-variant hover:bg-brand-muted hover:text-brand hover:border-brand/30 transition-all hover:-translate-y-0.5"
               >
                 {bp}
               </button>
@@ -110,21 +110,21 @@ export default function WelcomePage() {
       </div>
 
       {/* ── Quick Actions ── */}
-      <div className="mt-8 mb-8">
-        <h2 className="font-headline text-[length:var(--text-title-md)] font-semibold text-on-surface mb-4">
+      <div className="mt-10 mb-10">
+        <h2 className="font-headline text-[length:var(--text-headline-md)] font-semibold text-on-surface mb-6">
           Quick Actions
         </h2>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
           {quickActions.map((action) => (
             <a
               key={action.label}
               href={action.href}
-              className="group flex flex-col items-center gap-2.5 p-4 bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-card hover:shadow-card-hover hover:-translate-y-0.5 transition-all"
+              className="group flex flex-col items-center gap-3.5 p-6 bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-card hover:shadow-card-hover hover:-translate-y-1 hover:border-brand/20 transition-all"
             >
-              <span className="flex items-center justify-center w-10 h-10 bg-brand-muted text-brand rounded-xl transition-transform group-hover:scale-110">
-                <Icon name={action.icon} size={22} />
+              <span className="flex items-center justify-center w-14 h-14 bg-brand-muted text-brand rounded-2xl transition-all group-hover:scale-110 group-hover:bg-brand group-hover:text-white group-hover:shadow-[0_4px_16px_rgba(124,58,237,0.25)]">
+                <Icon name={action.icon} size={28} />
               </span>
-              <span className="font-label text-[length:var(--text-label-md)] text-on-surface text-center leading-snug">
+              <span className="font-label text-[length:var(--text-body-sm)] text-on-surface text-center leading-snug font-medium">
                 {action.label}
               </span>
             </a>

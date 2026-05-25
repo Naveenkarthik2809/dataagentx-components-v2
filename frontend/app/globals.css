@@ -68,15 +68,15 @@
   --color-brand-muted: #ede9fe;
   --color-brand-subtle: #f5f3ff;
 
-  /* ---- Sidebar tokens (deep indigo) ---- */
-  --color-sidenav-bg: #2e1065;
-  --color-sidenav-bg-hover: #3b0f8f;
-  --color-sidenav-bg-active: #5b21b6;
-  --color-sidenav-text: #e9d5ff;
-  --color-sidenav-text-muted: #c4b5fd;
-  --color-sidenav-text-heading: #a78bfa;
-  --color-sidenav-border: #4c1d95;
-  --color-sidenav-icon: #8b5cf6;
+  /* ---- Sidebar tokens (light data-flow inspired — teal/cyan accents) ---- */
+  --color-sidenav-bg: #f8fafb;
+  --color-sidenav-bg-hover: #eef4f6;
+  --color-sidenav-bg-active: #0d9488;
+  --color-sidenav-text: #1e293b;
+  --color-sidenav-text-muted: #64748b;
+  --color-sidenav-text-heading: #0f766e;
+  --color-sidenav-border: #e2e8f0;
+  --color-sidenav-icon: #14b8a6;
 
   /* ---- Shadow tokens ---- */
   --shadow-brutalist: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.02);
@@ -142,15 +142,15 @@
   --color-brand-muted: #2e1065;
   --color-brand-subtle: #1e1040;
 
-  /* Sidebar (slightly lighter in dark) */
-  --color-sidenav-bg: #1a0a3e;
-  --color-sidenav-bg-hover: #2e1065;
-  --color-sidenav-bg-active: #4c1d95;
-  --color-sidenav-text: #e9d5ff;
-  --color-sidenav-text-muted: #a78bfa;
-  --color-sidenav-text-heading: #c4b5fd;
-  --color-sidenav-border: #3b0f8f;
-  --color-sidenav-icon: #a78bfa;
+  /* Sidebar (dark mode — dark slate with teal accents) */
+  --color-sidenav-bg: #0f1419;
+  --color-sidenav-bg-hover: #1a2332;
+  --color-sidenav-bg-active: #0d9488;
+  --color-sidenav-text: #e2e8f0;
+  --color-sidenav-text-muted: #94a3b8;
+  --color-sidenav-text-heading: #2dd4bf;
+  --color-sidenav-border: #1e293b;
+  --color-sidenav-icon: #14b8a6;
 
   --shadow-brutalist: 0 1px 3px rgba(0, 0, 0, 0.3);
   --shadow-brutalist-soft: 0 1px 2px rgba(0, 0, 0, 0.2);
