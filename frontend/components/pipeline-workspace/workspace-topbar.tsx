@@ -9,6 +9,7 @@ import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import { usePipelineExecutionStore } from "@/stores/pipeline-execution-store";
 import { useSystemRuntimesStore } from "@/stores/system-runtimes-store";
 import { RUNTIME_CONFIGS } from "@/lib/pipeline-workspace/types";
+import { PipelineTabDropdown, ViewSwitcher } from "./pipeline-tab-bar";
 
 export function WorkspaceTopBar() {
   const router = useRouter();
@@ -133,9 +134,9 @@ export function WorkspaceTopBar() {
   const selectedCount = selectedNodeIds.size;
 
   return (
-    <div className="flex items-start justify-between gap-3 pointer-events-none">
-      {/* Left floating element: back + project/pipeline name */}
-      <div className="pointer-events-auto flex items-center gap-2 px-3 py-2 bg-surface-container-lowest border border-outline/40 rounded-xl shadow-sm">
+    <div className="relative flex items-center justify-between gap-3 pointer-events-none">
+      {/* Left floating element: back + project/pipeline name + tab dropdown */}
+      <div className="pointer-events-auto flex items-center gap-2 px-3 py-2 h-10 bg-surface-container-lowest/95 backdrop-blur-sm border border-outline/40 rounded-xl shadow-sm">
         {/* Back */}
         <button
           type="button"
@@ -209,10 +210,19 @@ export function WorkspaceTopBar() {
             </span>
           )}
         </div>
+
+        {/* Pipeline tab dropdown — after name + status badge */}
+        <div className="w-px h-5 bg-outline/30 mx-1" />
+        <PipelineTabDropdown />
+      </div>
+
+      {/* Center floating element: view switcher */}
+      <div className="pointer-events-auto absolute left-1/2 -translate-x-1/2 top-0">
+        <ViewSwitcher />
       </div>
 
       {/* Right floating element: actions */}
-      <div className="pointer-events-auto flex items-center gap-1 px-2 py-1.5 bg-surface-container-lowest border border-outline/40 rounded-xl shadow-sm">
+      <div className="pointer-events-auto flex items-center gap-1 px-2 py-2 h-10 bg-surface-container-lowest/95 backdrop-blur-sm border border-outline/40 rounded-xl shadow-sm">
         {/* Schemas */}
         <button
           type="button"

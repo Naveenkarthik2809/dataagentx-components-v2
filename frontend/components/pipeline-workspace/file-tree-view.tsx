@@ -446,7 +446,7 @@ export function FileTreeView() {
   };
 
   return (
-    <div className="flex-1 flex overflow-hidden h-full">
+    <div className="flex-1 flex overflow-hidden h-full pt-[52px]">
       {/* File tree sidebar */}
       <div className="w-60 border-r border-outline/40 bg-surface-container overflow-y-auto shrink-0 flex flex-col">
         {/* Header */}
