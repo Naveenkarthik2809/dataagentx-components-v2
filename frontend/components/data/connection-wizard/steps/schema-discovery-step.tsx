@@ -74,7 +74,7 @@ export function SchemaDiscoveryStep() {
 
         {/* Subtle background-refresh indicator — only shown when serving cached data */}
         {fullMetadataRevalidating && (
-          <div className="flex items-center gap-1.5 shrink-0 px-2 py-1 bg-surface-container-low border border-outline-variant/30 text-on-surface-variant">
+          <div className="flex items-center gap-1.5 shrink-0 px-2 py-1 bg-surface-container-low border border-outline-variant/30 rounded-md text-on-surface-variant">
             <Icon name="sync" size={13} className="animate-spin text-primary" />
             <span className="text-xs font-medium">Refreshing</span>
           </div>
@@ -83,7 +83,7 @@ export function SchemaDiscoveryStep() {
 
       {/* Selection summary */}
       {selectedTables.length > 0 && (
-        <div className="mb-4 px-3 py-2 bg-primary/5 border border-primary/20 font-body text-[length:var(--text-body-sm)] text-primary">
+        <div className="mb-4 px-3 py-2 bg-primary/5 border border-primary/20 rounded-lg font-body text-[length:var(--text-body-sm)] text-primary">
           {selectedTables.length} {selectedTables.length === 1 ? "table" : "tables"} selected
         </div>
       )}
@@ -122,7 +122,7 @@ export function SchemaDiscoveryStep() {
                 authConfig as Record<string, unknown>
               );
             }}
-            className="mt-4 px-4 py-2 text-sm font-medium border border-outline-variant hover:bg-surface-container transition-colors"
+            className="mt-4 px-4 py-2 text-sm font-medium border border-outline-variant rounded-lg hover:bg-surface-container transition-colors"
           >
             Retry
           </button>

@@ -231,7 +231,7 @@ export function SchemaTree({
   }
 
   return (
-    <div className="border border-outline-variant/30 bg-surface-container divide-y divide-outline-variant/20">
+    <div className="border border-outline-variant/30 bg-surface-container rounded-lg divide-y divide-outline-variant/20">
       {schemas.map((schema) => (
         <SchemaNode
           key={schema.id}

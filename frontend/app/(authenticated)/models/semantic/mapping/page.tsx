@@ -10,6 +10,7 @@ import {
   type ColumnMasking,
 } from "@/stores/semantic-model-store";
 import { SemanticWizardStepper } from "@/components/semantic-architect/semantic-wizard-stepper";
+import { WizardSidebar } from "@/components/semantic-architect/wizard-sidebar";
 import {
   DATA_TYPES,
   RETENTION_OPTIONS,
@@ -355,7 +356,7 @@ export default function SemanticWizardMappingPage() {
 
       {/* Save error banner */}
       {wizardStepSaveError && (
-        <div className="px-8 py-2 bg-error/10 border-b border-error/20 flex items-center gap-2">
+        <div className="px-8 py-2 mx-4 mt-2 bg-error/10 border border-error/20 rounded-lg flex items-center gap-2">
           <Icon name="error_outline" size={16} className="text-error shrink-0" />
           <p className="font-body text-sm text-error flex-1">{wizardStepSaveError}</p>
           <button
@@ -378,7 +379,7 @@ export default function SemanticWizardMappingPage() {
 
       <div className="flex-1 flex overflow-hidden">
         {/* Left Panel: Raw Schema */}
-        <aside className="w-64 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
+        <WizardSidebar>
           <div className="px-4 pt-2 pb-3 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
             <h2 className="font-headline text-base font-bold text-on-surface">Raw Schema</h2>
           </div>
@@ -387,7 +388,7 @@ export default function SemanticWizardMappingPage() {
               <Icon name="search" size={18} className="absolute left-3 top-2.5 text-outline" />
               <input type="text" value={schemaSearch} onChange={(e) => setSchemaSearch(e.target.value)}
                 placeholder="Search columns..."
-                className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary pl-10 pr-3 py-2 font-body text-sm outline-none transition-colors placeholder:text-outline" />
+                className="w-full bg-surface-container-low border border-outline rounded-lg focus:border-primary pl-10 pr-3 py-2 font-body text-sm outline-none transition-colors placeholder:text-outline" />
             </div>
 
             <div className="overflow-y-auto max-h-[calc(100vh-260px)]">
@@ -395,7 +396,7 @@ export default function SemanticWizardMappingPage() {
                 <div key={tbl.table} className="mb-4">
                   <div
                     onClick={() => setSelectedTable(tbl.table)}
-                    className={`flex items-center gap-2 font-label text-xs font-bold mb-2 p-2 cursor-pointer overflow-hidden transition-colors ${
+                    className={`flex items-center gap-2 font-label text-xs font-bold mb-2 p-2 rounded-md cursor-pointer overflow-hidden transition-colors ${
                       selectedTable === tbl.table
                         ? "bg-primary/10 text-primary"
                         : "bg-surface-container-low text-on-surface hover:bg-surface-container"
@@ -509,7 +510,7 @@ export default function SemanticWizardMappingPage() {
               ))}
             </div>
           </div>
-        </aside>
+        </WizardSidebar>
 
         {/* Right Content */}
         <div className="flex-1 overflow-y-auto">
@@ -543,7 +544,7 @@ export default function SemanticWizardMappingPage() {
 
               {/* Existing mappings table */}
               {mappings.length > 0 && (
-                <div className="border border-outline-variant/15 overflow-hidden">
+                <div className="border border-outline-variant/15 rounded-lg overflow-hidden">
                   <table className="w-full">
                     <thead>
                       <tr className="bg-surface-container-low border-b border-outline-variant/15">
@@ -579,7 +580,7 @@ export default function SemanticWizardMappingPage() {
                           <td className="p-3">
                             <div className="flex gap-1 flex-wrap">
                               {(m.governanceTags ?? []).map((tag) => (
-                                <span key={tag} className="px-1.5 py-0.5 bg-error/10 text-error font-label text-[8px]">
+                                <span key={tag} className="px-1.5 py-0.5 bg-error/10 text-error rounded-md font-label text-[8px]">
                                   {tag}
                                 </span>
                               ))}
@@ -660,7 +661,7 @@ export default function SemanticWizardMappingPage() {
             {/* Editor + Mapped List */}
             <div className="flex flex-col gap-6">
               {/* Editor Card */}
-              <div className="bg-surface-container-lowest shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)] flex flex-col border border-outline-variant/15">
+              <div className="bg-surface-container-lowest shadow-card rounded-xl flex flex-col border border-outline-variant/15">
                 {/* Tab bar — top right */}
                 <div className="flex items-center border-b border-outline-variant/15 px-4">
                   <div className="flex items-center gap-2 flex-1 py-3">
@@ -687,14 +688,14 @@ export default function SemanticWizardMappingPage() {
 
                   {/* AI tab panel */}
                   {activeTab === "ai" && (
-                    <div className="bg-surface-container-low border border-outline-variant/15 p-6 flex flex-col gap-4">
+                    <div className="bg-surface-container-low border border-outline-variant/15 rounded-lg p-6 flex flex-col gap-4">
                       <div className="flex items-center gap-2">
                         <Icon name="auto_awesome" size={18} className="text-primary" />
                         <h4 className="font-label text-sm text-on-surface">AI Assistant</h4>
                       </div>
                       <p className="font-body text-sm text-on-surface-variant">Describe the mapping you want and let AI generate the SQL expression and properties.</p>
                       <textarea placeholder="e.g. Map the email column as a PII-tagged dimension with partial masking..."
-                        className="w-full bg-surface-container-lowest border-b-2 border-outline focus:border-primary font-body text-sm p-3 outline-none min-h-[120px] resize-none transition-colors" />
+                        className="w-full bg-surface-container-lowest border border-outline rounded-lg focus:border-primary font-body text-sm p-3 outline-none min-h-[120px] resize-none transition-colors" />
                       <button type="button" className="self-start flex items-center gap-2 px-4 py-2 bg-primary text-on-primary font-label text-xs font-medium rounded-full">
                         <Icon name="auto_awesome" size={14} /> Generate
                       </button>
@@ -708,7 +709,7 @@ export default function SemanticWizardMappingPage() {
                         <span>SQL Expression</span>
                         <span className="text-primary cursor-pointer hover:underline">Format Code</span>
                       </label>
-                      <div className="bg-surface border border-outline-variant/30 relative flex">
+                      <div className="bg-surface border border-outline-variant/30 rounded-lg overflow-hidden relative flex">
                         <div className="text-outline/50 select-none flex flex-col text-right w-8 border-r border-outline-variant/30 py-4 pr-2 font-mono text-sm shrink-0">
                           {(form.sqlExpression || "\n\n\n\n\n\n\n\n").split("\n").map((_, i) => <span key={i}>{i + 1}</span>)}
                         </div>
@@ -729,7 +730,7 @@ export default function SemanticWizardMappingPage() {
                     <div className="flex flex-col gap-6">
                     {/* Source entity indicator */}
                     {form.sourceColumn && (
-                      <div className="flex items-center gap-2 px-3 py-2 bg-surface-container-low border-l-4 border-primary">
+                      <div className="flex items-center gap-2 px-3 py-2 bg-surface-container-low border-l-4 border-primary rounded-md">
                         <Icon name="table_chart" size={16} className="text-primary shrink-0" />
                         <span className="font-label text-xs text-on-surface-variant">Source:</span>
                         <span className="font-label text-xs text-primary font-bold truncate">{form.sourceColumn}</span>
@@ -744,7 +745,7 @@ export default function SemanticWizardMappingPage() {
                           value={(customColumns[editingCustomCol.table] ?? [])[editingCustomCol.index] ?? ""}
                           onChange={(e) => handleCustomColNameChange(e.target.value)}
                           placeholder="e.g. net_revenue"
-                          className="w-full bg-surface-container-low border-0 border-b-2 border-primary focus:border-primary px-3 py-2 font-mono text-sm outline-none transition-colors" />
+                          className="w-full bg-surface-container-low border border-primary rounded-lg focus:border-primary px-3 py-2 font-mono text-sm outline-none transition-colors" />
                       </div>
                     )}
 
@@ -754,7 +755,7 @@ export default function SemanticWizardMappingPage() {
                         <input type="text" value={form.businessName}
                           onChange={(e) => setForm((p) => ({ ...p, businessName: e.target.value }))}
                           placeholder="e.g. Net Revenue"
-                          className={`w-full bg-surface-container-low border-0 border-b-2 ${validationErrors.businessName ? "border-error" : "border-outline"} focus:border-primary px-3 py-2 font-headline text-lg font-bold outline-none transition-colors`} />
+                          className={`w-full bg-surface-container-low border rounded-lg ${validationErrors.businessName ? "border-error" : "border-outline"} focus:border-primary px-3 py-2 font-headline text-lg font-bold outline-none transition-colors`} />
                         {validationErrors.businessName && (
                           <p className="mt-1 font-body text-xs text-error">{validationErrors.businessName}</p>
                         )}
@@ -763,7 +764,7 @@ export default function SemanticWizardMappingPage() {
                         <label className="font-label text-xs text-outline block mb-2">Data Type</label>
                         <select value={form.dataType}
                           onChange={(e) => setForm((p) => ({ ...p, dataType: e.target.value }))}
-                          className={`w-full bg-surface-container-low border-0 border-b-2 ${validationErrors.dataType ? "border-error" : "border-outline"} focus:border-primary px-3 py-2 font-body text-sm outline-none transition-colors appearance-none`}>
+                          className={`w-full bg-surface-container-low border rounded-lg ${validationErrors.dataType ? "border-error" : "border-outline"} focus:border-primary px-3 py-2 font-body text-sm outline-none transition-colors appearance-none`}>
                           {DATA_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                         </select>
                         {validationErrors.dataType && (
@@ -778,7 +779,7 @@ export default function SemanticWizardMappingPage() {
                         <span>SQL Expression</span>
                         <span className="text-primary cursor-pointer hover:underline">Format Code</span>
                       </label>
-                      <div className={`bg-surface border ${validationErrors.sqlExpression ? "border-error" : "border-outline-variant/30"} min-h-[160px] relative flex`}>
+                      <div className={`bg-surface border rounded-lg overflow-hidden ${validationErrors.sqlExpression ? "border-error" : "border-outline-variant/30"} min-h-[160px] relative flex`}>
                         {/* Line numbers */}
                         <div className="text-outline/50 select-none flex flex-col text-right w-8 border-r border-outline-variant/30 py-4 pr-2 font-mono text-sm shrink-0">
                           {sqlLines.map((_, i) => <span key={i}>{i + 1}</span>)}
@@ -807,7 +808,7 @@ export default function SemanticWizardMappingPage() {
                         <div className="flex flex-wrap gap-2">
                           {GOV_TAGS.map((tag) => (
                             <button key={tag} type="button" onClick={() => toggleTag(tag)}
-                              className={`px-3 py-1.5 font-label text-xs transition-colors ${
+                              className={`px-3 py-1.5 rounded-lg font-label text-xs transition-colors ${
                                 form.governanceTags.includes(tag)
                                   ? "bg-surface-container-low border border-primary text-primary"
                                   : "border border-outline-variant/30 hover:bg-surface-container"
@@ -825,7 +826,7 @@ export default function SemanticWizardMappingPage() {
                           <label className="font-label text-xs text-outline block mb-2">Retention Policy</label>
                           <select value={form.retentionPolicy}
                             onChange={(e) => setForm((p) => ({ ...p, retentionPolicy: e.target.value }))}
-                            className={`w-full bg-surface-container-low border-0 border-b-2 ${validationErrors.retentionPolicy ? "border-error" : "border-outline"} focus:border-primary px-3 py-2 font-body text-sm outline-none transition-colors appearance-none`}>
+                            className={`w-full bg-surface-container-low border rounded-lg ${validationErrors.retentionPolicy ? "border-error" : "border-outline"} focus:border-primary px-3 py-2 font-body text-sm outline-none transition-colors appearance-none`}>
                             {RETENTION_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
                           </select>
                           {validationErrors.retentionPolicy && (
@@ -836,7 +837,7 @@ export default function SemanticWizardMappingPage() {
                           <label className="font-label text-xs text-outline block mb-2">Access Level</label>
                           <select value={form.accessLevel}
                             onChange={(e) => setForm((p) => ({ ...p, accessLevel: e.target.value }))}
-                            className={`w-full bg-surface-container-low border-0 border-b-2 ${validationErrors.accessLevel ? "border-error" : "border-outline"} focus:border-primary px-3 py-2 font-body text-sm outline-none transition-colors appearance-none`}>
+                            className={`w-full bg-surface-container-low border rounded-lg ${validationErrors.accessLevel ? "border-error" : "border-outline"} focus:border-primary px-3 py-2 font-body text-sm outline-none transition-colors appearance-none`}>
                             {ACCESS_LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
                           </select>
                           {validationErrors.accessLevel && (
@@ -855,7 +856,7 @@ export default function SemanticWizardMappingPage() {
                         <button
                           type="button"
                           onClick={() => { resetMaskingForm(); setShowMaskingForm(true); }}
-                          className="px-3 py-1.5 border border-outline-variant/30 text-on-surface font-label text-xs hover:bg-surface-container transition-colors"
+                          className="px-3 py-1.5 border border-outline-variant/30 rounded-lg text-on-surface font-label text-xs hover:bg-surface-container transition-colors"
                         >
                           Add Masking
                         </button>
@@ -869,13 +870,13 @@ export default function SemanticWizardMappingPage() {
                             value={maskingSearch}
                             onChange={(e) => setMaskingSearch(e.target.value)}
                             placeholder="Search columns..."
-                            className="w-full bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm pl-8 pr-2 py-2 outline-none transition-colors"
+                            className="w-full bg-surface-container-low border border-outline rounded-lg focus:border-primary text-on-surface font-body text-sm pl-8 pr-2 py-2 outline-none transition-colors"
                           />
                         </div>
                       </div>
 
                       {showMaskingForm && (
-                        <div className="bg-surface-container-low border border-outline-variant/15 p-4 mb-4">
+                        <div className="bg-surface-container-low border border-outline-variant/15 rounded-lg p-4 mb-4">
                           {/* Row 1: Entity → Column (entity-driven) → Data Type → Pattern → Exempt Roles */}
                           <div className="grid grid-cols-1 md:grid-cols-5 gap-3 mb-3">
                             {/* Entity first so the column select can populate */}
@@ -884,7 +885,7 @@ export default function SemanticWizardMappingPage() {
                               <select
                                 value={maskingForm.entity}
                                 onChange={(e) => setMaskingForm((p) => ({ ...p, entity: e.target.value, column: "" }))}
-                                className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
+                                className="w-full appearance-none bg-surface-container-lowest border border-outline rounded-lg focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
                               >
                                 <option value="">Select entity…</option>
                                 {entityNames.map((e) => <option key={e} value={e}>{e}</option>)}
@@ -897,7 +898,7 @@ export default function SemanticWizardMappingPage() {
                                 value={maskingForm.column}
                                 onChange={(e) => setMaskingForm((p) => ({ ...p, column: e.target.value }))}
                                 disabled={!maskingForm.entity}
-                                className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors disabled:opacity-40"
+                                className="w-full appearance-none bg-surface-container-lowest border border-outline rounded-lg focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors disabled:opacity-40"
                               >
                                 <option value="">Select column…</option>
                                 {(schema.find((t) => t.table === maskingForm.entity)?.columns ?? []).map((c) => (
@@ -910,7 +911,7 @@ export default function SemanticWizardMappingPage() {
                               <select
                                 value={maskingForm.dataType}
                                 onChange={(e) => setMaskingForm((p) => ({ ...p, dataType: e.target.value }))}
-                                className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
+                                className="w-full appearance-none bg-surface-container-lowest border border-outline rounded-lg focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
                               >
                                 <option value="">Type…</option>
                                 {MOCK_DATA_TYPES.map((d) => <option key={d} value={d}>{d}</option>)}
@@ -921,7 +922,7 @@ export default function SemanticWizardMappingPage() {
                               <select
                                 value={maskingForm.pattern}
                                 onChange={(e) => setMaskingForm((p) => ({ ...p, pattern: e.target.value }))}
-                                className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
+                                className="w-full appearance-none bg-surface-container-lowest border border-outline rounded-lg focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
                               >
                                 <option value="">Pattern…</option>
                                 {MASKING_PATTERNS.map((p) => <option key={p} value={p}>{p}</option>)}
@@ -933,7 +934,7 @@ export default function SemanticWizardMappingPage() {
                                 type="text"
                                 value={maskingForm.exemptRoles}
                                 onChange={(e) => setMaskingForm((p) => ({ ...p, exemptRoles: e.target.value }))}
-                                className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
+                                className="w-full appearance-none bg-surface-container-lowest border border-outline rounded-lg focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
                                 placeholder="e.g. Admin, Analyst"
                               />
                             </div>
@@ -968,7 +969,7 @@ export default function SemanticWizardMappingPage() {
                               <button
                                 type="button"
                                 onClick={resetMaskingForm}
-                                className="border border-outline-variant/15 text-on-surface font-label text-sm px-4 py-2 hover:bg-surface-container-low transition-colors"
+                                className="border border-outline-variant/15 rounded-lg text-on-surface font-label text-sm px-4 py-2 hover:bg-surface-container-low transition-colors"
                               >
                                 Cancel
                               </button>
@@ -977,7 +978,7 @@ export default function SemanticWizardMappingPage() {
                         </div>
                       )}
 
-                      <div className="overflow-x-auto border border-outline-variant/15">
+                      <div className="overflow-x-auto border border-outline-variant/15 rounded-lg">
                         <table className="w-full">
                           <thead>
                             <tr className="border-b border-outline-variant/15">
@@ -998,7 +999,7 @@ export default function SemanticWizardMappingPage() {
                                   <select
                                     value={m.pattern}
                                     onChange={(e) => updateMasking(id, m.id, { pattern: e.target.value })}
-                                    className="appearance-none bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-1 outline-none transition-colors"
+                                    className="appearance-none bg-surface-container-low border border-outline rounded-md focus:border-primary text-on-surface font-body text-sm p-1 outline-none transition-colors"
                                   >
                                     {MASKING_PATTERNS.map((p) => <option key={p} value={p}>{p}</option>)}
                                   </select>
@@ -1044,7 +1045,7 @@ export default function SemanticWizardMappingPage() {
                       <button
                         type="button"
                         onClick={resetForm}
-                        className="px-6 py-2 border border-outline-variant bg-transparent text-on-surface font-label text-sm hover:bg-surface-container-low transition-colors"
+                        className="px-6 py-2 border border-outline-variant rounded-lg bg-transparent text-on-surface font-label text-sm hover:bg-surface-container-low transition-colors"
                       >
                         Cancel
                       </button>

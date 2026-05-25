@@ -789,7 +789,7 @@ export default function EntitiesPage() {
                 Add Table
               </button>
             </div>
-            <div className="bg-surface-container-lowest shadow-card p-4 flex flex-col gap-3 border border-outline-variant/15">
+            <div className="bg-surface-container-lowest shadow-card rounded-lg p-4 flex flex-col gap-3 border border-outline-variant/15">
               {existingSourceTables.map((table) => (
                 <SourceTableCard key={table.id} table={table} onDelete={() => handleDeleteTable(table.id)} />
               ))}

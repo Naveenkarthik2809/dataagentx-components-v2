@@ -344,7 +344,7 @@ export function ProjectNavigatorDrawer() {
   return (
     <aside
       ref={drawerRef}
-      className="fixed top-[var(--topbar-height)] right-0 bottom-0 w-[var(--copilot-width)] z-20 flex flex-col bg-surface-container shadow-card border-l border-outline-variant"
+      className="fixed top-[var(--topbar-height)] right-0 bottom-0 w-[var(--copilot-width)] z-20 flex flex-col bg-surface-container-lowest shadow-card border-l border-outline-variant"
     >
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant shrink-0">

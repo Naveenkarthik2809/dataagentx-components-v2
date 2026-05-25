@@ -217,7 +217,7 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
 
       {/* Existing project context banner */}
       {existingProject && (
-        <div className="mb-8 p-4 border border-primary/20 bg-primary/5 flex items-center gap-3">
+        <div className="mb-8 p-4 border border-primary/20 bg-primary/5 rounded-lg flex items-center gap-3">
           <Icon name="folder" size={20} className="text-primary" filled />
           <div>
             <p className="font-label text-sm font-semibold text-on-surface">
@@ -237,7 +237,7 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
             key={t.id}
             type="button"
             onClick={() => setSelectedTemplate(t.id)}
-            className={`text-left p-8 border-2 transition-all relative ${
+            className={`text-left p-8 border-2 rounded-xl transition-all relative ${
               selectedTemplate === t.id
                 ? "border-primary bg-primary/5 shadow-sm"
                 : "border-outline-variant/30 bg-surface-container-lowest hover:border-outline-variant"
@@ -253,7 +253,7 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
                 <div className="w-2 h-2 rounded-full bg-on-primary" />
               )}
             </div>
-            <div className="w-12 h-12 bg-surface-container-low flex items-center justify-center mb-4 border border-outline-variant/15">
+            <div className="w-12 h-12 bg-surface-container-low flex items-center justify-center mb-4 rounded-lg border border-outline-variant/15">
               <Icon name={t.icon} size={24} className="text-primary" filled />
             </div>
             <div className="flex items-center gap-2 mb-2">
@@ -295,7 +295,7 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
 
         {/* Empty state — no active runtimes configured */}
         {!runtimesLoading && !runtimesError && activeRuntimes.length === 0 && (
-          <div className="border-2 border-dashed border-outline-variant/40 p-6 text-center">
+          <div className="border-2 border-dashed border-outline-variant/40 rounded-lg p-6 text-center">
             <Icon name="warning" size={24} className="text-on-surface-variant mx-auto mb-2" />
             <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant">
               No runtimes configured. Contact your administrator to set up a system runtime.

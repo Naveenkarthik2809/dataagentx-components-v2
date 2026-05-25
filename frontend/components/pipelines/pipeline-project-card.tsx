@@ -45,7 +45,7 @@ export function PipelineProjectCard({ project, onOpen, onDelete }: PipelineProje
       onClick={onOpen}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className="group relative bg-surface-container-lowest border border-outline/60 rounded-lg px-4 py-3.5 flex flex-col cursor-pointer transition-all duration-150 hover:border-on-surface-variant/30 hover:shadow-[var(--shadow-card-hover)]"
+      className="group relative bg-surface-container-lowest border border-outline-variant/15 rounded-xl px-4 py-3.5 flex flex-col cursor-pointer transition-all duration-150 hover:border-outline-variant/40 hover:shadow-[var(--shadow-card-hover)]"
       role="button"
       tabIndex={0}
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}
@@ -56,7 +56,7 @@ export function PipelineProjectCard({ project, onOpen, onDelete }: PipelineProje
         <h3 className="font-headline text-sm font-semibold text-on-surface leading-tight truncate flex-1 min-w-0">
           {project.name}
         </h3>
-        <span className={`text-[10px] font-semibold rounded px-1.5 py-0.5 shrink-0 ${statusBadge}`}>
+        <span className={`text-[10px] font-semibold rounded-md px-1.5 py-0.5 shrink-0 ${statusBadge}`}>
           {statusLabel}
         </span>
       </div>
@@ -69,15 +69,15 @@ export function PipelineProjectCard({ project, onOpen, onDelete }: PipelineProje
       )}
 
       {/* Footer: env + tags + updated + delete */}
-      <div className="flex items-center gap-1.5 mt-auto pt-2 border-t border-outline/30">
+      <div className="flex items-center gap-1.5 mt-auto pt-2 border-t border-outline-variant/15">
         {/* Environment badge */}
-        <span className={`text-[10px] font-semibold tracking-wide uppercase rounded px-1.5 py-0.5 ${envBadge}`}>
+        <span className={`text-[10px] font-semibold tracking-wide uppercase rounded-md px-1.5 py-0.5 ${envBadge}`}>
           {project.environment}
         </span>
 
         {/* Tags */}
         {project.tags.length > 0 && (
-          <span className={`text-[10px] font-medium rounded px-1.5 py-0.5 capitalize ${tagBadgeStyle}`}>
+          <span className={`text-[10px] font-medium rounded-md px-1.5 py-0.5 capitalize ${tagBadgeStyle}`}>
             {project.tags[0]}
           </span>
         )}
@@ -91,7 +91,7 @@ export function PipelineProjectCard({ project, onOpen, onDelete }: PipelineProje
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); onDelete(); }}
-          className={`p-0.5 rounded text-error/70 hover:text-error hover:bg-error-container transition-all ${hovered ? "opacity-100" : "opacity-0"}`}
+          className={`p-0.5 rounded-md text-error/70 hover:text-error hover:bg-error-container transition-all ${hovered ? "opacity-100" : "opacity-0"}`}
           aria-label={`Delete ${project.name}`}
         >
           <Icon name="delete" size={13} />

@@ -31,60 +31,62 @@ export function AIModelsSidebar() {
   )?.[1];
 
   return (
-    <aside className="fixed top-0 left-0 bottom-0 z-40 w-[var(--sidenav-width)] flex flex-col bg-surface-container-lowest border-r border-outline-variant/30">
-      {/* App brand — matches main sidebar */}
-      <div className="flex items-center gap-2 px-4 h-[var(--topbar-height)] shrink-0 border-b border-outline-variant/30">
-        <Icon name="hub" className="text-primary" size={24} />
-        <span className="font-headline text-[length:var(--text-headline-md)] font-bold text-on-surface truncate">DataAgentX</span>
-      </div>
-
-      {/* Back */}
-      <div className="px-4 py-2 border-b border-outline-variant/30 shrink-0">
+    <aside className="fixed top-0 left-0 bottom-0 z-40 w-[var(--sidenav-width)] flex flex-col bg-sidenav-bg border-r border-sidenav-border">
+      {/* Top bar — back button */}
+      <div className="flex items-center gap-2 px-4 h-[var(--topbar-height)] shrink-0 border-b border-sidenav-border">
         <button
           type="button"
           onClick={() => router.push("/overview/dashboard")}
-          className="flex items-center gap-2 text-sm font-medium text-on-surface-variant hover:text-primary transition-colors"
+          className="flex items-center gap-2 text-[13px] font-medium text-sidenav-text-muted hover:text-sidenav-text transition-colors"
+          aria-label="Go back"
         >
-          <Icon name="arrow_back" size={16} />
-          Back
+          <Icon name="menu_open" size={18} />
+          <span>Back</span>
         </button>
       </div>
 
       {/* Branding block */}
-      <div className="px-6 py-6 border-b border-outline-variant/30">
-        <h2 className="text-xl font-bold font-headline text-on-surface tracking-tight">
-          AI Models
-        </h2>
-        <p className="text-sm font-medium text-on-surface-variant mt-1">
-          V1.0.0-Stable
-        </p>
+      <div className="px-4 pt-5 pb-4 border-b border-sidenav-border">
+        <div className="flex items-center gap-3 mb-4">
+          <span className="flex items-center justify-center w-9 h-9 bg-sidenav-bg-active/12 text-sidenav-bg-active rounded-lg">
+            <Icon name="model_training" size={20} />
+          </span>
+          <div className="min-w-0">
+            <h2 className="text-[15px] font-bold font-headline text-sidenav-text tracking-tight leading-snug truncate">
+              AI Models
+            </h2>
+            <p className="text-xs text-sidenav-text-muted leading-tight mt-0.5">
+              Model Registry & Evaluation
+            </p>
+          </div>
+        </div>
         {currentCreate && (
           <button
             type="button"
             onClick={() => router.push(currentCreate.href)}
-            className="mt-6 w-full bg-primary text-on-primary text-sm font-medium py-3 hover:opacity-90 transition-opacity flex items-center justify-center gap-2"
+            className="w-full bg-sidenav-bg-active text-white font-label font-medium text-xs rounded-lg py-2 hover:opacity-90 transition-opacity flex items-center justify-center gap-1.5"
           >
-            <Icon name="add" size={18} />
+            <Icon name="add" size={14} />
             {currentCreate.label}
           </button>
         )}
       </div>
 
       {/* Nav items */}
-      <nav className="flex-1 flex flex-col gap-1 px-2 pt-4 overflow-y-auto" aria-label="AI Models navigation">
+      <nav className="flex-1 flex flex-col gap-0.5 px-2 pt-2 overflow-y-auto" aria-label="AI Models navigation">
         {navItems.map((item) => {
           const active = isActive(item.href);
           return (
             <Link
               key={item.href}
               href={item.href}
-              className={`px-4 py-3 flex items-center gap-3 text-sm font-medium transition-colors ${
+              className={`px-3 py-1.5 flex items-center gap-2.5 text-[13px] font-medium transition-colors rounded-md ${
                 active
-                  ? "text-primary font-semibold"
-                  : "text-on-surface-variant hover:text-on-surface"
+                  ? "bg-sidenav-bg-active text-white"
+                  : "text-sidenav-text-muted hover:bg-sidenav-bg-hover hover:text-sidenav-text"
               }`}
             >
-              <Icon name={item.icon} size={20} filled={active} />
+              <Icon name={item.icon} size={16} filled={active} />
               {item.label}
             </Link>
           );

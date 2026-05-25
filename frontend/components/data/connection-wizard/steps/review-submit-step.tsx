@@ -107,7 +107,7 @@ export function ReviewSubmitStep() {
       {/* Error Banner */}
       {submitError && (
         <div
-          className="mb-4 p-3 bg-error/10 border-2 border-error text-error font-body text-[length:var(--text-body-sm)]"
+          className="mb-4 p-3 bg-error/10 border-2 border-error rounded-lg text-error font-body text-[length:var(--text-body-sm)]"
           role="alert"
         >
           <div className="flex items-center gap-2">

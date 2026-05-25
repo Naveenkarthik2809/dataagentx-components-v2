@@ -32,12 +32,12 @@ function formatDate(dateStr: string): string {
 
 export function VersionHistorySidebar({ entries }: VersionHistorySidebarProps) {
   return (
-    <div className="bg-surface-container-lowest p-5">
+    <div className="bg-surface-container-lowest rounded-xl p-5">
       <div className="flex items-center justify-between mb-4">
         <h3 className="font-headline text-[length:var(--text-title-md)]">
           Version History
         </h3>
-        <button className="text-sm font-medium text-primary">
+        <button className="text-sm font-medium text-primary hover:underline transition-colors">
           VIEW ALL
         </button>
       </div>
@@ -80,7 +80,7 @@ export function VersionHistorySidebar({ entries }: VersionHistorySidebarProps) {
         ))}
       </div>
 
-      <button className="w-full border border-outline-variant/30 text-primary py-2 font-label text-[length:var(--text-label-sm)] rounded-full mt-4">
+      <button className="w-full border border-outline-variant/30 text-primary py-2.5 font-label text-[length:var(--text-label-sm)] rounded-lg mt-4 hover:bg-primary/5 transition-colors">
         COMPARE VERSIONS
       </button>
     </div>

@@ -54,7 +54,7 @@ const config: Config = {
         // Accent
         accent: "var(--color-accent)",
         "accent-muted": "var(--color-accent-muted)",
-        // Brand (purple/violet for sidebar & branding)
+        // Brand (teal for sidebar & branding)
         brand: "var(--color-brand)",
         "brand-light": "var(--color-brand-light)",
         "brand-dark": "var(--color-brand-dark)",

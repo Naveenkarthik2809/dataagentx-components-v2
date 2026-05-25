@@ -11,13 +11,13 @@ interface ViewSwitcherProps {
 
 export function ViewSwitcher({ view, onChange }: ViewSwitcherProps) {
   return (
-    <div className="flex items-center gap-0.5 p-0.5 bg-surface-container-low rounded-md" role="radiogroup" aria-label="View mode">
+    <div className="flex items-center gap-0.5 p-0.5 bg-surface-container-low rounded-lg" role="radiogroup" aria-label="View mode">
       <button
         type="button"
         role="radio"
         aria-checked={view === "grid"}
         onClick={() => onChange("grid")}
-        className={`p-1.5 rounded transition-all duration-150 ${
+        className={`p-1.5 rounded-md transition-all duration-150 ${
           view === "grid"
             ? "bg-surface-container-lowest text-on-surface shadow-sm"
             : "text-on-surface-variant hover:text-on-surface"
@@ -31,7 +31,7 @@ export function ViewSwitcher({ view, onChange }: ViewSwitcherProps) {
         role="radio"
         aria-checked={view === "table"}
         onClick={() => onChange("table")}
-        className={`p-1.5 rounded transition-all duration-150 ${
+        className={`p-1.5 rounded-md transition-all duration-150 ${
           view === "table"
             ? "bg-surface-container-lowest text-on-surface shadow-sm"
             : "text-on-surface-variant hover:text-on-surface"

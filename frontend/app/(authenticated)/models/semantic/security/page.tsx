@@ -7,6 +7,7 @@ import {
   type RlsRule,
 } from "@/stores/semantic-model-store";
 import { SemanticWizardStepper } from "@/components/semantic-architect/semantic-wizard-stepper";
+import { WizardSidebar } from "@/components/semantic-architect/wizard-sidebar";
 import { validateRlsRule } from "@/lib/semantic-architect/validators";
 
 const emptyRlsForm = { name: "", entity: "", condition: "", roles: "" };
@@ -104,7 +105,7 @@ export default function SemanticWizardSecurityPage() {
 
       {/* Save error banner */}
       {wizardStepSaveError && (
-        <div className="px-8 py-2 bg-error/10 border-b border-error/20 flex items-center gap-2">
+        <div className="px-8 py-2 mx-4 mt-2 bg-error/10 border border-error/20 rounded-lg flex items-center gap-2">
           <Icon name="error_outline" size={16} className="text-error shrink-0" />
           <p className="font-body text-sm text-error flex-1">{wizardStepSaveError}</p>
           <button
@@ -129,13 +130,13 @@ export default function SemanticWizardSecurityPage() {
         )}
 
         {/* ── Left Sidebar ── */}
-        <aside className="w-64 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
+        <WizardSidebar>
           <div className="px-4 pt-2 pb-3 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
             <h2 className="font-headline text-base font-bold mb-3 text-on-surface">RLS Rules</h2>
             <button
               type="button"
               onClick={handleAdd}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-xs"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 rounded-lg font-label text-xs"
             >
               <Icon name="add" size={16} /> Add RLS Rule
             </button>
@@ -148,7 +149,7 @@ export default function SemanticWizardSecurityPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Filter rules..."
-                className="w-full bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm pl-8 pr-2 py-2 outline-none transition-colors"
+                className="w-full bg-surface-container-low border border-outline rounded-lg focus:border-primary text-on-surface font-body text-sm pl-8 pr-2 py-2 outline-none transition-colors"
               />
             </div>
             <div className="flex flex-col gap-2 max-h-[calc(100vh-340px)] overflow-y-auto">
@@ -161,8 +162,8 @@ export default function SemanticWizardSecurityPage() {
                   onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") handleSelect(rule); }}
                   className={`w-full text-left p-3 transition-colors group cursor-pointer ${
                     selectedId === rule.id
-                      ? "border-l-4 border-primary bg-surface-container-high"
-                      : "border border-outline-variant/15 border-l-4 border-l-transparent hover:bg-surface-container-low"
+                      ? "border-l-4 border-primary bg-surface-container-high rounded-lg"
+                      : "border border-outline-variant/15 rounded-lg border-l-4 border-l-transparent hover:bg-surface-container-low"
                   }`}
                 >
                   <div className="flex items-center justify-between">
@@ -190,7 +191,7 @@ export default function SemanticWizardSecurityPage() {
               )}
             </div>
           </div>
-        </aside>
+        </WizardSidebar>
 
         {/* ── Main Content ── */}
         <div className="flex-1 overflow-y-auto">
@@ -279,7 +280,7 @@ export default function SemanticWizardSecurityPage() {
                         <label className="font-label text-xs text-on-surface-variant block mb-1">Entity</label>
                         <select value={rlsForm.entity}
                           onChange={(e) => { setRlsForm((p) => ({ ...p, entity: e.target.value })); setFormErrors((prev) => { const { entity, ...rest } = prev; return rest; }); }}
-                          className={`w-full appearance-none bg-surface-container-low border-b-2 ${formErrors.entity ? "border-error" : "border-outline focus:border-primary"} text-on-surface font-body text-sm p-2 outline-none transition-colors`}>
+                          className={`w-full appearance-none bg-surface-container-low border rounded-lg ${formErrors.entity ? "border-error" : "border-outline focus:border-primary"} text-on-surface font-body text-sm p-2 outline-none transition-colors`}>
                           <option value="">Select entity...</option>
                           {entityNames.map((e) => <option key={e} value={e}>{e}</option>)}
                         </select>
@@ -289,7 +290,7 @@ export default function SemanticWizardSecurityPage() {
                         <label className="font-label text-xs text-on-surface-variant block mb-1">Roles (comma-separated)</label>
                         <input type="text" value={rlsForm.roles}
                           onChange={(e) => { setRlsForm((p) => ({ ...p, roles: e.target.value })); setFormErrors((prev) => { const { roles, ...rest } = prev; return rest; }); }}
-                          className={`w-full appearance-none bg-surface-container-low border-b-2 ${formErrors.roles ? "border-error" : "border-outline focus:border-primary"} text-on-surface font-body text-sm p-2 outline-none transition-colors`}
+                          className={`w-full appearance-none bg-surface-container-low border rounded-lg ${formErrors.roles ? "border-error" : "border-outline focus:border-primary"} text-on-surface font-body text-sm p-2 outline-none transition-colors`}
                           placeholder="e.g. Analyst, Viewer" />
                         {formErrors.roles && <p className="font-body text-xs text-error mt-1">{formErrors.roles}</p>}
                       </div>
@@ -298,7 +299,7 @@ export default function SemanticWizardSecurityPage() {
                       <label className="font-label text-xs text-on-surface-variant block mb-1">SQL Condition</label>
                       <textarea value={rlsForm.condition}
                         onChange={(e) => { setRlsForm((p) => ({ ...p, condition: e.target.value })); setFormErrors((prev) => { const { condition, ...rest } = prev; return rest; }); }}
-                        className={`w-full bg-surface-container-low font-mono text-sm p-3 border-b-2 ${formErrors.condition ? "border-error" : "border-outline focus:border-primary"} text-on-surface outline-none transition-colors min-h-[80px] resize-none`}
+                        className={`w-full bg-surface-container-low font-mono text-sm p-3 border rounded-lg ${formErrors.condition ? "border-error" : "border-outline focus:border-primary"} text-on-surface outline-none transition-colors min-h-[80px] resize-none`}
                         placeholder="e.g. region = CURRENT_USER_REGION()" />
                       {formErrors.condition && <p className="font-body text-xs text-error mt-1">{formErrors.condition}</p>}
                     </div>

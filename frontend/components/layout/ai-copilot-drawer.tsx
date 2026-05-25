@@ -33,7 +33,7 @@ export function AICopilotDrawer() {
 
   if (collapsed) {
     return (
-      <aside className="fixed top-[var(--topbar-height)] right-0 bottom-0 w-12 z-20 flex flex-col items-center pt-3 gap-2 bg-surface-container border-l border-outline-variant">
+      <aside className="fixed top-[var(--topbar-height)] right-0 bottom-0 w-12 z-20 flex flex-col items-center pt-3 gap-2 bg-surface-container-lowest border-l border-outline-variant">
         <ProjectNavigatorIcon />
         <button
           onClick={handleToggle}
@@ -48,7 +48,7 @@ export function AICopilotDrawer() {
 
   return (
     <aside
-      className="fixed top-[var(--topbar-height)] right-0 bottom-0 w-[var(--copilot-width)] z-20 flex flex-col bg-surface-container shadow-card border-l border-outline-variant dark:backdrop-blur-[var(--glass-blur)]"
+      className="fixed top-[var(--topbar-height)] right-0 bottom-0 w-[var(--copilot-width)] z-20 flex flex-col bg-surface-container-lowest shadow-card border-l border-outline-variant dark:backdrop-blur-[var(--glass-blur)]"
       style={{
         // Glassmorphism in Obsidian mode handled via dark: classes
       }}

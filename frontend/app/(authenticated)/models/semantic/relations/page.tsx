@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, useMemo, useRef } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import { Icon } from "@/components/ui/icon";
 import {
   useSemanticModelStore,
@@ -10,6 +10,7 @@ import {
   type SemanticTable,
 } from "@/stores/semantic-model-store";
 import { SemanticWizardStepper } from "@/components/semantic-architect/semantic-wizard-stepper";
+import { WizardSidebar } from "@/components/semantic-architect/wizard-sidebar";
 import { validateRelation } from "@/lib/semantic-architect/validators";
 import { toast } from "sonner";
 import {
@@ -381,7 +382,7 @@ function EntityCard({ side, entityName, selectedCol, entities, columns, onSelect
   const accentText = isSource ? "text-primary" : "text-secondary";
 
   return (
-    <div className={`flex-1 min-w-[140px] h-full flex flex-col border-2 ${entityName ? accent : "border-outline-variant/30"} bg-white transition-all`}>
+    <div className={`flex-1 min-w-[140px] h-full flex flex-col border-2 rounded-lg overflow-hidden ${entityName ? accent : "border-outline-variant/30"} bg-white transition-all`}>
       {/* Side label — inline strip, never clipped */}
       <div className={`${accentBg} text-white px-2 py-1 font-label text-[8px] shrink-0`}>
         {isSource ? "Source Entity" : "Target Entity"}
@@ -585,37 +586,6 @@ export default function SemanticWizardRelationsPage() {
   const [form, setForm] = useState(emptyForm);
   const [isAdding, setIsAdding] = useState(false);
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
-  const [sidebarWidth, setSidebarWidth] = useState(340);
-  const isDraggingRef = useRef(false);
-  const startXRef = useRef(0);
-  const startWidthRef = useRef(340);
-
-  const handleDragStart = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    isDraggingRef.current = true;
-    startXRef.current = e.clientX;
-    startWidthRef.current = sidebarWidth;
-
-    const handleMouseMove = (ev: MouseEvent) => {
-      if (!isDraggingRef.current) return;
-      const delta = startXRef.current - ev.clientX;
-      const newWidth = Math.max(250, Math.min(600, startWidthRef.current + delta));
-      setSidebarWidth(newWidth);
-    };
-
-    const handleMouseUp = () => {
-      isDraggingRef.current = false;
-      document.removeEventListener("mousemove", handleMouseMove);
-      document.removeEventListener("mouseup", handleMouseUp);
-      document.body.style.cursor = "";
-      document.body.style.userSelect = "";
-    };
-
-    document.body.style.cursor = "col-resize";
-    document.body.style.userSelect = "none";
-    document.addEventListener("mousemove", handleMouseMove);
-    document.addEventListener("mouseup", handleMouseUp);
-  }, [sidebarWidth]);
 
   useEffect(() => {
     if (!wizardActive || !id) return;
@@ -726,13 +696,13 @@ export default function SemanticWizardRelationsPage() {
 
       <div className="flex-1 flex overflow-hidden">
         {/* Sidebar — relationship list */}
-        <aside className="w-56 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
+        <WizardSidebar>
           <div className="px-4 pt-2 pb-3 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
             <h2 className="font-headline text-base font-bold mb-3 text-on-surface">Relationships</h2>
             <button
               type="button"
               onClick={handleAdd}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-xs"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 rounded-lg font-label text-xs"
             >
               <Icon name="add" size={16} /> Add Relationship
             </button>
@@ -744,7 +714,7 @@ export default function SemanticWizardRelationsPage() {
               return (
                 <div
                   key={r.id}
-                  className={`flex items-start gap-2 p-3 cursor-pointer relative transition-colors border ${
+                  className={`flex items-start gap-2 p-3 cursor-pointer relative transition-colors border rounded-lg ${
                     isActive ? "border-primary/40 bg-primary/5" : "border-outline-variant/20 hover:bg-surface-container-low"
                   }`}
                 >
@@ -781,7 +751,7 @@ export default function SemanticWizardRelationsPage() {
               </div>
             )}
           </div>
-        </aside>
+        </WizardSidebar>
 
         {/* Main canvas */}
         <div className="flex-1 overflow-hidden bg-[#FAFAFC]">
@@ -811,7 +781,7 @@ export default function SemanticWizardRelationsPage() {
 
               {/* Interactive diagram canvas — content-sized */}
               <div className="overflow-hidden">
-                <div className="flex w-full min-h-[520px] items-stretch gap-0 bg-white border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.2)] origin-top-left scale-[0.76] sm:scale-[0.82] md:scale-[0.9] lg:scale-[0.95] xl:scale-100">
+                <div className="flex w-full min-h-[520px] items-stretch gap-0 bg-white border border-outline-variant/15 rounded-xl shadow-card origin-top-left scale-[0.76] sm:scale-[0.82] md:scale-[0.9] lg:scale-[0.95] xl:scale-100">
                 {/* Source entity */}
                 <EntityCard
                   side="source"
@@ -851,7 +821,7 @@ export default function SemanticWizardRelationsPage() {
               </div>
 
               {/* Save status bar */}
-              <div className="shrink-0 flex flex-wrap items-center gap-3 px-4 py-2 bg-white border border-outline-variant/15 text-xs font-label">
+              <div className="shrink-0 flex flex-wrap items-center gap-3 px-4 py-2 bg-white border border-outline-variant/15 rounded-lg text-xs font-label">
                 <span className={`flex items-center gap-1 ${form.sourceEntity ? "text-green-600" : "text-gray-400"}`}>
                   <span className={`w-1.5 h-1.5 rounded-full ${form.sourceEntity ? "bg-green-500" : "bg-gray-200"}`} />
                   Source entity
@@ -878,7 +848,7 @@ export default function SemanticWizardRelationsPage() {
 
               {/* Validation errors */}
               {Object.keys(validationErrors).length > 0 && (
-                <div className="shrink-0 px-4 py-2 bg-error/5 border border-error/20 text-xs text-error font-body flex flex-col gap-1">
+                <div className="shrink-0 px-4 py-2 bg-error/5 border border-error/20 rounded-lg text-xs text-error font-body flex flex-col gap-1">
                   {Object.entries(validationErrors).map(([key, msg]) => (
                     <span key={key} className="flex items-center gap-1.5">
                       <Icon name="error" size={14} className="shrink-0" />
@@ -907,18 +877,7 @@ export default function SemanticWizardRelationsPage() {
             </div>
 
             {/* Right: ER Diagram — same as Step 7 validation */}
-            <aside className="shrink-0 border-l border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-hidden relative" style={{ width: sidebarWidth }}>
-              {/* Drag handle with visible icon */}
-              <div
-                onMouseDown={handleDragStart}
-                className="absolute left-0 top-0 bottom-0 w-4 cursor-col-resize z-20 flex items-center justify-center group"
-                title="Drag to resize"
-              >
-                <div className="w-full h-full hover:bg-primary/10 active:bg-primary/20 transition-colors" />
-                <div className="absolute left-0.5 top-1/2 -translate-y-1/2 flex flex-col items-center gap-0.5 text-gray-300 group-hover:text-primary transition-colors">
-                  <Icon name="drag_indicator" size={14} />
-                </div>
-              </div>
+            <WizardSidebar side="right">
               <div className="px-4 py-2.5 border-b border-outline-variant/15 bg-[#f9fafb] shrink-0">
                 <h3 className="font-label text-xs font-bold text-gray-800">
                   Entity Relationship Topology
@@ -934,7 +893,7 @@ export default function SemanticWizardRelationsPage() {
                   <MiniERSection tables={tables} relations={relations} />
                 )}
               </div>
-            </aside>
+            </WizardSidebar>
           </div>
         </div>
       </div>

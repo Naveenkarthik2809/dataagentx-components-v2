@@ -96,7 +96,7 @@ export function Pagination({
         <select
           value={pageSize}
           onChange={(e) => handlePageSizeChange(Number(e.target.value))}
-          className="bg-surface-container-low border-b-2 border-outline px-2 py-1 font-label text-[length:var(--text-label-md)] text-on-surface focus:border-primary focus:outline-none"
+          className="bg-surface-container-low border border-outline rounded-lg px-2 py-1 font-label text-[length:var(--text-label-md)] text-on-surface focus:border-primary focus:outline-none"
           aria-label="Rows per page"
         >
           {PAGE_SIZES.map((size) => (

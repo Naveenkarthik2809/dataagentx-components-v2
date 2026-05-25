@@ -190,8 +190,8 @@ function Toggle({
             aria-invalid={!!error}
             aria-describedby={error ? `${field.name}-error` : undefined}
           />
-          <div className="w-10 h-5 bg-surface-container-high border border-outline peer-checked:bg-primary peer-checked:border-primary transition-colors" />
-          <div className="absolute top-0.5 left-0.5 w-4 h-4 bg-on-surface-variant peer-checked:bg-on-primary peer-checked:translate-x-5 transition-all" />
+          <div className="w-10 h-5 bg-surface-container-high border border-outline rounded-full peer-checked:bg-primary peer-checked:border-primary transition-colors" />
+          <div className="absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-on-surface-variant peer-checked:bg-on-primary peer-checked:translate-x-5 transition-all" />
         </div>
         <span className="text-sm font-medium text-on-surface-variant group-hover:text-on-surface transition-colors">
           {field.label}

@@ -21,11 +21,11 @@
   --sidenav-collapsed-width: 3.5rem;
   --topbar-height: 3rem;
   --copilot-width: 20rem;
-  --content-padding: 32px;
+  --content-padding: 12px;
 
-  /* ---- Color tokens — Content area (neutral slate) ---- */
-  --color-surface: #f8fafc;
-  --color-surface-container-low: #f1f5f9;
+  /* ---- Color tokens — Content area (light gray for contrast with white sidebar/cards) ---- */
+  --color-surface: #f1f5f9;
+  --color-surface-container-low: #e9eef5;
   --color-surface-container: #e2e8f0;
   --color-surface-container-high: #cbd5e1;
   --color-surface-container-highest: #94a3b8;
@@ -33,11 +33,11 @@
   --color-surface-dim: #e2e8f0;
   --color-surface-bright: #ffffff;
   --color-surface-variant: #f1f5f9;
-  --color-surface-tint: #4f46e5;
-  --color-primary: #6d28d9;
-  --color-primary-container: #7c3aed;
+  --color-surface-tint: #0d9488;
+  --color-primary: #0d9488;
+  --color-primary-container: #14b8a6;
   --color-on-primary: #ffffff;
-  --color-on-primary-container: #ede9fe;
+  --color-on-primary-container: #ccfbf1;
   --color-on-surface: #0f172a;
   --color-on-surface-variant: #64748b;
   --color-on-background: #0f172a;
@@ -55,22 +55,22 @@
   --color-on-tertiary-container: #0369a1;
   --color-inverse-surface: #1e293b;
   --color-inverse-on-surface: #f8fafc;
-  --color-inverse-primary: #c4b5fd;
+  --color-inverse-primary: #5eead4;
 
   /* ---- Accent / Interactive (keep original blue) ---- */
   --color-accent: #2563eb;
   --color-accent-muted: #dbeafe;
 
-  /* ---- Brand tokens (purple/violet for sidebar & branding) ---- */
-  --color-brand: #7c3aed;
-  --color-brand-light: #8b5cf6;
-  --color-brand-dark: #6d28d9;
-  --color-brand-muted: #ede9fe;
-  --color-brand-subtle: #f5f3ff;
+  /* ---- Brand tokens (teal for sidebar & branding) ---- */
+  --color-brand: #0d9488;
+  --color-brand-light: #14b8a6;
+  --color-brand-dark: #0f766e;
+  --color-brand-muted: #ccfbf1;
+  --color-brand-subtle: #f0fdfa;
 
-  /* ---- Sidebar tokens (light data-flow inspired — teal/cyan accents) ---- */
-  --color-sidenav-bg: #f8fafb;
-  --color-sidenav-bg-hover: #eef4f6;
+  /* ---- Sidebar tokens (clean white sidebar with teal accents) ---- */
+  --color-sidenav-bg: #ffffff;
+  --color-sidenav-bg-hover: #f1f5f9;
   --color-sidenav-bg-active: #0d9488;
   --color-sidenav-text: #1e293b;
   --color-sidenav-text-muted: #64748b;
@@ -127,20 +127,20 @@
   --color-on-surface: #fafafa;
   --color-on-background: #fafafa;
   --color-on-surface-variant: #a1a1aa;
-  --color-primary: #fafafa;
-  --color-primary-container: #27272a;
+  --color-primary: #5eead4;
+  --color-primary-container: #1a2332;
   --color-on-primary: #09090b;
   --color-outline: #27272a;
   --color-outline-variant: #3f3f46;
   --color-accent: #60a5fa;
   --color-accent-muted: #1e3a5f;
 
-  /* Brand (lighter in dark mode for contrast) */
-  --color-brand: #a78bfa;
-  --color-brand-light: #c4b5fd;
-  --color-brand-dark: #8b5cf6;
-  --color-brand-muted: #2e1065;
-  --color-brand-subtle: #1e1040;
+  /* Brand (teal in dark mode) */
+  --color-brand: #2dd4bf;
+  --color-brand-light: #5eead4;
+  --color-brand-dark: #14b8a6;
+  --color-brand-muted: #042f2e;
+  --color-brand-subtle: #0d3331;
 
   /* Sidebar (dark mode — dark slate with teal accents) */
   --color-sidenav-bg: #0f1419;

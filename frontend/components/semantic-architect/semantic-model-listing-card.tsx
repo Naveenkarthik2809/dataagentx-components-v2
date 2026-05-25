@@ -17,15 +17,15 @@ const statusColorMap: Record<string, string> = {
 
 export function SemanticModelListingCard({ model, onOpen, showRunTime }: SemanticModelListingCardProps) {
   return (
-    <article className="bg-surface-container-lowest border border-transparent shadow-sm p-3 flex flex-col">
-      <div className="flex items-center gap-2 mb-3">
-        <div className="w-8 h-8 bg-surface-container-low flex items-center justify-center shrink-0 border border-transparent">
+    <article className="bg-surface-container-lowest border border-outline-variant/15 rounded-xl shadow-card hover:shadow-card-hover p-4 flex flex-col transition-all">
+      <div className="flex items-center gap-2.5 mb-3">
+        <div className="w-8 h-8 bg-primary/8 flex items-center justify-center shrink-0 rounded-lg">
           <Icon name="schema" size={18} className="text-primary" filled />
         </div>
         <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface tracking-tight truncate flex-1 min-w-0">
           {model.name}
         </h3>
-        <button type="button" onClick={onOpen} className="text-on-surface-variant hover:text-primary p-0.5 shrink-0 transition-colors" aria-label="View">
+        <button type="button" onClick={onOpen} className="text-on-surface-variant hover:text-primary p-1 shrink-0 rounded-md hover:bg-surface-container-low transition-colors" aria-label="View">
           <Icon name="open_in_new" size={14} />
         </button>
       </div>
@@ -37,7 +37,7 @@ export function SemanticModelListingCard({ model, onOpen, showRunTime }: Semanti
         </span>
       </div>
 
-      <div className="flex items-center justify-between border-t border-outline-variant/15 pt-2 mt-auto">
+      <div className="flex items-center justify-between border-t border-outline-variant/15 pt-3 mt-auto">
         <span className="text-xs font-medium text-on-surface-variant truncate">
           {model.entityCount} Entities
           {model.team ? ` · ${model.team}` : ""}
@@ -48,7 +48,7 @@ export function SemanticModelListingCard({ model, onOpen, showRunTime }: Semanti
       </div>
 
       {showRunTime && model.lastActivity && (
-        <div className="flex items-center gap-1 mt-2 text-on-surface-variant">
+        <div className="flex items-center gap-1.5 mt-2.5 pt-2 border-t border-outline-variant/10 text-on-surface-variant">
           <Icon name="schedule" size={12} />
           <span className="text-xs font-medium">
             {model.lastActivity}

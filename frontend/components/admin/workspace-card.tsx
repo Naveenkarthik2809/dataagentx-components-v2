@@ -12,7 +12,7 @@ export function WorkspaceCard({ workspace, onOpen, onDelete }: WorkspaceCardProp
   return (
     <article className="bg-surface-container-lowest border border-transparent rounded-lg shadow-card hover:shadow-lg transition-all p-4 flex flex-col">
       <div className="flex items-center gap-2 mb-1">
-        <div className="w-9 h-9 bg-surface-container-low flex items-center justify-center shrink-0 border border-transparent">
+        <div className="w-9 h-9 bg-surface-container-low flex items-center justify-center shrink-0 rounded-lg border border-transparent">
           <Icon name="workspaces" size={20} className="text-primary" filled />
         </div>
         <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface tracking-tight truncate flex-1 min-w-0">{workspace.name}</h3>

@@ -135,7 +135,7 @@ export default function DomainModelsListingPage() {
     <div className="p-[var(--content-padding)]">
       {/* Draft continuation banner */}
       {draftActive && !draftDeployed && draftSavedAt && (
-        <div className="mb-4 flex items-center gap-3 bg-primary/10 border-l-4 border-primary px-4 py-3">
+        <div className="mb-4 flex items-center gap-3 bg-primary/10 border border-primary/20 rounded-lg px-4 py-3">
           <Icon name="edit_note" size={20} className="text-primary shrink-0" />
           <div className="flex-1">
             <span className="font-label text-sm text-on-surface">

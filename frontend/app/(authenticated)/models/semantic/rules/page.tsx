@@ -8,6 +8,7 @@ import {
   type RuleStatus,
 } from "@/stores/semantic-model-store";
 import { SemanticWizardStepper } from "@/components/semantic-architect/semantic-wizard-stepper";
+import { WizardSidebar } from "@/components/semantic-architect/wizard-sidebar";
 import { RULE_STATUS_BADGE, MOCK_OPERATORS, ACTION_TYPES } from "@/lib/semantic-architect/constants";
 import { validateRule } from "@/lib/semantic-architect/validators";
 
@@ -142,7 +143,7 @@ export default function SemanticWizardRulesPage() {
 
       {/* Save error banner */}
       {wizardStepSaveError && (
-        <div className="px-8 py-2 bg-error/10 border-b border-error/20 flex items-center gap-2">
+        <div className="px-8 py-2 mx-4 mt-2 bg-error/10 border border-error/20 rounded-lg flex items-center gap-2">
           <Icon name="error_outline" size={16} className="text-error shrink-0" />
           <p className="font-body text-sm text-error flex-1">{wizardStepSaveError}</p>
           <button
@@ -164,13 +165,13 @@ export default function SemanticWizardRulesPage() {
       )}
       <div className="flex-1 flex overflow-hidden">
         {/* Left: Rule List */}
-        <aside className="w-64 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
+        <WizardSidebar>
           <div className="px-4 pt-2 pb-3 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
             <h2 className="font-headline text-base font-bold mb-3 text-on-surface">Active Rules</h2>
             <button
               type="button"
               onClick={() => { resetForm(); setEditorOpen(true); }}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-xs"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 rounded-lg font-label text-xs"
             >
               <Icon name="add" size={16} /> New Rule
             </button>
@@ -191,7 +192,7 @@ export default function SemanticWizardRulesPage() {
                 onClick={() => handleSelect(r)}
                 className={`w-full text-left p-3 border transition-colors ${
                   selectedId === r.id
-                    ? "border-l-4 border-primary bg-surface-container-high"
+                    ? "border-l-4 border-primary bg-surface-container-high rounded-lg"
                     : "border-outline-variant/15 bg-surface-container-lowest hover:border-outline-variant/40"
                 }`}
               >
@@ -216,7 +217,7 @@ export default function SemanticWizardRulesPage() {
               </div>
             )}
           </div>
-        </aside>
+        </WizardSidebar>
 
         {/* Right: Editor */}
         <div className="flex-1 overflow-y-auto">
@@ -297,7 +298,7 @@ export default function SemanticWizardRulesPage() {
                   value={form.description}
                   onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
                   placeholder="Rule description..."
-                  className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors mb-6 min-h-[60px]"
+                  className="w-full bg-surface-container-low border border-outline rounded-lg focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors mb-6 min-h-[60px]"
                 />
 
                 {/* Target Entity */}
@@ -308,7 +309,7 @@ export default function SemanticWizardRulesPage() {
                   <select
                     value={form.targetEntity}
                     onChange={(e) => { setForm((p) => ({ ...p, targetEntity: e.target.value })); setFormErrors((prev) => { const { targetEntity, ...rest } = prev; return rest; }); }}
-                    className={`w-full bg-surface-container-low border-0 border-b-2 ${formErrors.targetEntity ? "border-error" : "border-outline"} focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors`}
+                    className={`w-full bg-surface-container-low border rounded-lg ${formErrors.targetEntity ? "border-error" : "border-outline"} focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors`}
                   >
                     <option value="">Select entity...</option>
                     {entityNames.map((e) => (
@@ -334,7 +335,7 @@ export default function SemanticWizardRulesPage() {
                           <select
                             value={conditionField}
                             onChange={(e) => { setConditionField(e.target.value); setFormErrors((prev) => { const { condition, ...rest } = prev; return rest; }); }}
-                            className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
+                            className="bg-surface-container-lowest border border-outline rounded-lg focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
                           >
                             <option value="">Field...</option>
                             {entityFields(form.targetEntity).map((f) => (
@@ -344,7 +345,7 @@ export default function SemanticWizardRulesPage() {
                           <select
                             value={conditionOp}
                             onChange={(e) => { setConditionOp(e.target.value); setFormErrors((prev) => { const { condition, ...rest } = prev; return rest; }); }}
-                            className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
+                            className="bg-surface-container-lowest border border-outline rounded-lg focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
                           >
                             <option value="">Operator...</option>
                             {MOCK_OPERATORS.map((o) => (
@@ -356,7 +357,7 @@ export default function SemanticWizardRulesPage() {
                             value={conditionValue}
                             onChange={(e) => setConditionValue(e.target.value)}
                             placeholder="Value..."
-                            className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
+                            className="bg-surface-container-lowest border border-outline rounded-lg focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
                           />
                         </div>
                         <div className="flex gap-2">
@@ -391,7 +392,7 @@ export default function SemanticWizardRulesPage() {
                           <select
                             value={actionType}
                             onChange={(e) => { setActionType(e.target.value); setFormErrors((prev) => { const { action, ...rest } = prev; return rest; }); }}
-                            className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
+                            className="bg-surface-container-lowest border border-outline rounded-lg focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
                           >
                             <option value="">Action type...</option>
                             {ACTION_TYPES.map((a) => (
@@ -403,7 +404,7 @@ export default function SemanticWizardRulesPage() {
                             value={actionMessage}
                             onChange={(e) => setActionMessage(e.target.value)}
                             placeholder="Message..."
-                            className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
+                            className="bg-surface-container-lowest border border-outline rounded-lg focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
                           />
                         </div>
                       </div>

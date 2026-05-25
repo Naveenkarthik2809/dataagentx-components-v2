@@ -12,7 +12,7 @@ export function AlertCard({ alert, onOpen, onDelete }: AlertCardProps) {
   return (
     <article className="bg-surface-container-lowest border border-transparent rounded-lg shadow-card hover:shadow-lg transition-all p-4 flex flex-col">
       <div className="flex items-center gap-2 mb-1">
-        <div className="w-9 h-9 bg-surface-container-low flex items-center justify-center shrink-0 border border-transparent">
+        <div className="w-9 h-9 bg-surface-container-low flex items-center justify-center shrink-0 rounded-lg border border-transparent">
           <Icon name="notifications_active" size={20} className="text-primary" filled />
         </div>
         <span className={`text-xs font-medium rounded-full px-3 py-1 shrink-0 ${severityColorMap[alert.severity] ?? ""}`}>{alert.severity}</span>
