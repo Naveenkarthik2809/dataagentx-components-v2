@@ -46,18 +46,18 @@ import {
   nodeConfigSchemas as mockNodeConfigSchemas,
   nodeCategories as mockNodeCategories,
 } from "./mock/node-configs-mock";
+import { toast } from "sonner";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
+import { usePipelineProjectsStore } from "@/stores/pipeline-projects-store";
+import { isConnectionValid } from "./connection-validation";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
-let nodeCounter = 100;
-let connCounter = 100;
-
 function genNodeId() {
-  return `node-${++nodeCounter}`;
+  return `node-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 function genConnId() {
-  return `conn-${++connCounter}`;
+  return `conn-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
 const NODE_DEFAULT_WIDTH = 180;
@@ -175,18 +175,43 @@ function resolveTransformationPipelineNodes(node: CanvasNode): {
 /**
  * Expands the given nodes list by replacing any "Run Transformation" nodes
  * with the nodes from their referenced transformation pipeline.
- * Returns the expanded nodes and combined connections for execution.
+ * Retrieves pipeline variables from the parent project's settings.parameters.
+ * Returns the expanded nodes, combined connections, and pipeline variables for execution.
+ *
+ * Validates: Requirements 5.1, 5.2, 5.3, 5.4
  */
 function expandRunTransformationNodes(
   nodes: CanvasNode[],
   connections: CanvasConnection[],
-): { nodes: CanvasNode[]; connections: CanvasConnection[] } {
+  projectId: string | null
+): { nodes: CanvasNode[]; connections: CanvasConnection[]; pipelineVariables: Record<string, string> } {
+  // Retrieve pipeline variables from the project store
+  let pipelineVariables: Record<string, string> = {};
+  if (projectId) {
+    const projectsStore = usePipelineProjectsStore.getState();
+    const project = projectsStore.data.find((p) => p.id === projectId);
+    if (project?.settings?.parameters) {
+      pipelineVariables = project.settings.parameters as Record<string, string>;
+    }
+  }
+
   const expandedNodes: CanvasNode[] = [];
   const expandedConnections: CanvasConnection[] = [...connections];
 
   for (const node of nodes) {
     if (isRunTransformationNode(node)) {
       const resolved = resolveTransformationPipelineNodes(node);
+
+      // Validate: only transform-type and start nodes allowed in transformation pipelines
+      const invalidNodes = resolved.nodes.filter(
+        (n) => n.type !== "transform" && n.type !== "transform-pipeline" && n.type !== "start"
+      );
+      if (invalidNodes.length > 0) {
+        throw new Error(
+          `Transformation pipeline contains invalid node types: ${invalidNodes.map((n) => n.type).join(", ")}. Only transform and start nodes are allowed.`
+        );
+      }
+
       expandedNodes.push(...resolved.nodes);
       expandedConnections.push(...resolved.connections);
     } else {
@@ -194,7 +219,7 @@ function expandRunTransformationNodes(
     }
   }
 
-  return { nodes: expandedNodes, connections: expandedConnections };
+  return { nodes: expandedNodes, connections: expandedConnections, pipelineVariables };
 }
 
 /** Detect if adding an edge would create a cycle. */
@@ -330,6 +355,12 @@ interface WorkspaceState {
   // Publish sidebar visibility
   publishSidebarOpen: boolean;
 
+  // Variables panel visibility
+  variablesPanelOpen: boolean;
+
+  // Filter builder panel (Data Source Filter)
+  filterBuilderOpen: boolean;
+
   // User-created tables (synced to schema browser)
   userCreatedTables: Array<{
     database: string;
@@ -457,6 +488,12 @@ interface WorkspaceActions {
   // Publish sidebar
   setPublishSidebarOpen: (open: boolean) => void;
 
+  // Variables panel
+  setVariablesPanelOpen: (open: boolean) => void;
+
+  // Filter builder panel
+  setFilterBuilderOpen: (open: boolean) => void;
+
   // User-created tables
   addUserCreatedTable: (table: { database: string; schema: string; tableName: string; columns: Array<{ name: string; type: string; nullable?: boolean }> }) => void;
 
@@ -561,6 +598,10 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   // Publish sidebar visibility
   publishSidebarOpen: false,
 
+  // Variables panel visibility
+  variablesPanelOpen: false,
+  filterBuilderOpen: false,
+
   // User-created tables
   userCreatedTables: [],
 
@@ -623,6 +664,39 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       config,
     };
     set((s) => ({ nodes: [...s.nodes, node], isDraft: true }));
+
+    // Auto-generate and persist SQL code for transform/SQL nodes so the FILES
+    // view shows code immediately and the backend always has it for execution.
+    const SKIP_TYPES = new Set([
+      "start", "table-input", "multi-table-input",
+      "table-output", "rewrite-table", "table-update",
+      "mapping", "source", "source-table",
+    ]);
+    if (!SKIP_TYPES.has(type)) {
+      import("@/lib/pipeline-workspace/config-code-engine").then(({ generateCode }) => {
+        import("@/stores/pipeline-components-store").then(({ usePipelineComponentsStore }) => {
+          import("@/stores/pipeline-builder-store").then(({ usePipelineBuilderStore }) => {
+            const pipelineId = usePipelineBuilderStore.getState().currentPipelineId;
+            if (!pipelineId) return;
+            try {
+              const result = generateCode(node, "sql");
+              const sql = (result.code || "").trim();
+              if (sql && !sql.includes("{{") && !sql.includes("SELECT 1")) {
+                usePipelineComponentsStore.getState().setComponent(id, {
+                  code: sql,
+                  language: "sql",
+                  config: config as Record<string, unknown>,
+                  nodeTimeoutMs: null,
+                }, pipelineId);
+              }
+            } catch {
+              // Code generation failed — not fatal, backend fallback handles it
+            }
+          });
+        });
+      });
+    }
+
     return id;
   },
 
@@ -690,9 +764,17 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     if (exists) return false;
     if (wouldCreateCycle(connections, sourceId, targetId)) return false;
 
-    // Enforce node mode constraints
+    // Connection type validation
     const sourceNode = nodes.find((n) => n.id === sourceId);
     const targetNode = nodes.find((n) => n.id === targetId);
+    if (sourceNode && targetNode) {
+      if (!isConnectionValid(sourceNode.type, targetNode.type)) {
+        toast.error(`Cannot connect ${sourceNode.type} to ${targetNode.type}`);
+        return false;
+      }
+    }
+
+    // Enforce node mode constraints
     if (sourceNode) {
       const srcMode = sourceNode.config.nodeMode
         ?? (sourceNode.type === "start" ? "output-only"
@@ -700,9 +782,12 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       if (srcMode === "input-only") return false; // can't output from input-only
     }
     if (targetNode) {
-      const tgtMode = targetNode.config.nodeMode
-        ?? (targetNode.type === "start" ? "output-only"
-          : targetNode.type === "model" ? "input-only" : "input-output");
+      // DDL nodes always accept incoming connections regardless of their stored nodeMode
+      const tgtMode = targetNode.type === "ddl"
+        ? "input-output"
+        : (targetNode.config.nodeMode
+          ?? (targetNode.type === "start" ? "output-only"
+            : targetNode.type === "model" ? "input-only" : "input-output"));
       if (tgtMode === "output-only") return false; // can't input to output-only
     }
 
@@ -790,7 +875,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   endConnecting: () => set({ connectingFrom: null }),
 
   startExecution: (mode) => {
-    const { nodes, connections, runtimeEnvironment } = get();
+    const { nodes, connections, runtimeEnvironment, projectId } = get();
 
     // Validate environment compatibility before execution
     const validationResult = validateEnvironment(nodes, runtimeEnvironment);
@@ -803,7 +888,16 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     set({ validationErrors: [] });
 
     // Expand any "Run Transformation" nodes into their sub-pipeline nodes
-    const expanded = expandRunTransformationNodes(nodes, connections);
+    // and retrieve pipeline variables from the parent project
+    let expanded: { nodes: CanvasNode[]; connections: CanvasConnection[]; pipelineVariables: Record<string, string> };
+    try {
+      expanded = expandRunTransformationNodes(nodes, connections, projectId);
+    } catch (err) {
+      // Transformation pipeline validation failed (e.g. contains source/destination nodes)
+      const message = err instanceof Error ? err.message : "Transformation pipeline validation failed";
+      set({ validationErrors: [{ nodeId: "", message }] });
+      return;
+    }
 
     // Create execution from expanded nodes and connections
     const execution = createConfigExecution(mode, expanded.nodes, expanded.connections);
@@ -892,6 +986,16 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
 
     if (isRunTransformationNode(node)) {
       const resolved = resolveTransformationPipelineNodes(node);
+
+      // Validate: only transform-type and start nodes allowed in transformation pipelines
+      const invalidNodes = resolved.nodes.filter(
+        (n) => n.type !== "transform" && n.type !== "transform-pipeline" && n.type !== "start"
+      );
+      if (invalidNodes.length > 0) {
+        set({ validationErrors: [{ nodeId: node.id, message: `Transformation pipeline contains invalid node types: ${invalidNodes.map((n) => n.type).join(", ")}. Only transform and start nodes are allowed.` }] });
+        return;
+      }
+
       executionNodes = resolved.nodes;
       executionConnections = resolved.connections;
     } else {
@@ -1352,6 +1456,9 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   // ── Publish Sidebar ───────────────────────────────────────────────────────
 
   setPublishSidebarOpen: (open) => set({ publishSidebarOpen: open }),
+
+  setVariablesPanelOpen: (open) => set({ variablesPanelOpen: open }),
+  setFilterBuilderOpen: (open) => set({ filterBuilderOpen: open }),
 
   // ── User-Created Tables ───────────────────────────────────────────────────
 

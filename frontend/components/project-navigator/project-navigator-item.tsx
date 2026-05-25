@@ -40,11 +40,11 @@ function NavigatorStatusBadge({ status }: { status: NavigatorStatus }) {
 function getChildNodeLabel(node: NavigatorPipelineNode): string {
   switch (node.type) {
     case "source-table":
-      return `${node.name} — SOURCE TABLE`;
+      return `${node.name} — BRIDGE`;
     case "transform":
       return `${node.name} — ${(node.subtype ?? node.name).toUpperCase()}`;
     case "model":
-      return `${node.name} — TARGET TABLE`;
+      return `${node.name} — BRIDGE`;
     default:
       return node.name;
   }

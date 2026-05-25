@@ -24,12 +24,17 @@ import { PipelineOnboarding } from "@/components/pipelines/pipeline-onboarding";
 import { AgentChatSidebar } from "@/components/pipeline-workspace/agent-chat-sidebar";
 import { ResizablePanel } from "@/components/pipeline-workspace/resizable-panel";
 import { DynamicConfigSidebar } from "@/components/pipeline-workspace/dynamic-config-sidebar";
+import { FilterBuilderPanel } from "@/components/pipeline-workspace/filter-builder-panel";
 import { NodeRunDrawer } from "@/components/pipeline-workspace/node-run-drawer";
 import { PublishSidebar } from "@/components/pipeline-workspace/publish-sidebar";
+import { VariablePanel } from "@/components/pipelines/variable-panel";
 import { PANEL_CONSTRAINTS } from "@/lib/pipeline-workspace/types";
 import { Icon } from "@/components/ui/icon";
+import { CloudCredentialWizard } from "@/components/pipelines/cloud-credential-wizard";
 import { useFileSyncStore } from "@/stores/file-sync-store";
 import { initForwardSync } from "@/lib/pipeline-workspace/forward-sync";
+import { generateCodeFromApi } from "@/lib/api/code-generation";
+import { generateAllLanguages } from "@/lib/pipeline-workspace/config-code-engine";
 import { getAgentChatMockResponse } from "@/lib/pipeline-workspace/mock/mock-agent-chat";
 import { AGENT_CHAT_MIN_DELAY, AGENT_CHAT_MAX_DELAY } from "@/lib/pipeline-workspace/constants";
 
@@ -50,21 +55,15 @@ export default function PipelineBuilderPage() {
   const idParam = searchParams.get("id");
   const mode = searchParams.get("mode");
 
-  // If ?id= is present with mode=canvas, treat id as a project ID and open the project
-  // Otherwise treat it as a pipeline ID for backward compatibility
-  const openProject = usePipelineBuilderStore((s) => s.openProject);
-
+  // If ?id= is present, load that pipeline ONLY on initial mount or when URL changes
+  // Do NOT re-trigger when currentPipelineId changes (e.g., from tab switching)
+  const idParamRef = useRef<string | null>(null);
   useEffect(() => {
-    if (idParam) {
-      if (mode === "canvas") {
-        // id is a project ID — open all its pipelines as tabs
-        openProject(idParam);
-      } else if (idParam !== currentPipelineId) {
-        // id is a pipeline ID (legacy/direct link)
-        openPipeline(idParam);
-      }
+    if (idParam && idParam !== idParamRef.current) {
+      idParamRef.current = idParam;
+      openPipeline(idParam);
     }
-  }, [idParam, mode, currentPipelineId, openPipeline, openProject]);
+  }, [idParam, openPipeline]);
 
   // Determine effective mode: ?id= means canvas, explicit ?mode= is next, else infer from state
   const effectiveMode = idParam
@@ -92,9 +91,11 @@ export default function PipelineBuilderPage() {
  * Config Sidebar shows when a node is selected. Add Node Sidebar overlays from the left.
  */
 function PipelineWorkspacePage() {
-  const { viewMode, inspectorOpen, sidebarOpen, contextMenu, configSidebarOpen, panelSizes, setPanelSize, publishSidebarOpen, setPublishSidebarOpen } = useWorkspaceStore();
+  const { viewMode, inspectorOpen, sidebarOpen, contextMenu, configSidebarOpen, panelSizes, setPanelSize, publishSidebarOpen, setPublishSidebarOpen, variablesPanelOpen, setVariablesPanelOpen } = useWorkspaceStore();
   const agentChatOpen = useAgentChatStore((s) => s.isOpen);
+  const projectId = useWorkspaceStore((s) => s.projectId);
   const [saveIndicator, setSaveIndicator] = useState(false);
+  const [cloudWizardOpen, setCloudWizardOpen] = useState(false);
 
   // Eager schema fetch: pre-warm schema discovery cache when a pipeline is opened
   const fetchSchemaTree = useSchemaDiscoveryStore((s) => s.fetchSchemaTree);
@@ -108,28 +109,49 @@ function PipelineWorkspacePage() {
     }
   }, [currentPipeline?.systemRuntimeId, fetchSchemaTree]);
 
-  // Initialize file sync store and forward sync at page level (not just in FileTreeView)
+  // Initialize file sync store when project/pipeline context changes.
+  // Re-initializes the virtual file tree whenever the project switches.
   useEffect(() => {
-    const { fileTree, initializeProject } = useFileSyncStore.getState();
-    const pipelineName = useWorkspaceStore.getState().pipelineName;
-    if (fileTree.name === "") {
-      initializeProject(pipelineName || "My Pipeline Project");
-      const { tabs } = usePipelineBuilderStore.getState();
-      const fsState = useFileSyncStore.getState();
-      const wsState = useWorkspaceStore.getState();
-      for (const tab of tabs) {
-        fsState.addPipelineFolder(tab.id, tab.label);
-      }
-      const activeTab = tabs.find((t) => t.isActive);
-      if (activeTab) {
-        for (const node of wsState.nodes) {
-          if (node.type === "start") continue;
-          useFileSyncStore.getState().addNodeFile(activeTab.id, node.id, node.label, wsState.templateMode || "sql");
-        }
-      }
-      useFileSyncStore.getState().updateReadme(tabs.map((t) => t.label));
+    const { initializeProject } = useFileSyncStore.getState();
+    const wsState = useWorkspaceStore.getState();
+    const { tabs } = usePipelineBuilderStore.getState();
+    const projectName = wsState.projectName || wsState.pipelineName || "My Pipeline Project";
+
+    // Always re-initialize when this effect runs (project/pipeline changed)
+    initializeProject(projectName);
+
+    const fsState = useFileSyncStore.getState();
+    for (const tab of tabs) {
+      fsState.addPipelineFolder(tab.id, tab.label);
     }
-  }, []);
+    const activeTab = tabs.find((t) => t.isActive);
+    if (activeTab) {
+      for (const node of wsState.nodes) {
+        if (node.type === "start") continue;
+        useFileSyncStore.getState().addNodeFile(activeTab.id, node.id, node.label, wsState.templateMode || "sql");
+      }
+
+      // Generate code for all existing nodes asynchronously on load
+      // This ensures restored/loaded nodes always have code in the file view
+      const nodesToCode = wsState.nodes.filter((n) => n.type !== "start");
+      for (const node of nodesToCode) {
+        generateCodeFromApi(node)
+          .then((langs) => {
+            const hasCode = langs.sql || langs.python || langs.yaml || langs.snowsql;
+            return hasCode ? langs : generateAllLanguages(node);
+          })
+          .catch(() => generateAllLanguages(node))
+          .then((langs) => {
+            const selectedLang = useWorkspaceStore.getState().selectedCodeLanguage ?? "sql";
+            useFileSyncStore.getState().updateNodeFileContent(activeTab.id, node.id, langs[selectedLang], langs);
+            if (!node.config.generatedCode) {
+              useWorkspaceStore.getState().updateNodeConfig(node.id, { generatedCode: langs });
+            }
+          });
+      }
+    }
+    useFileSyncStore.getState().updateReadme(tabs.map((t) => t.label));
+  }, [projectId, currentPipelineId]);
 
   // Initialize forward sync (canvas → file tree) at page level
   useEffect(() => {
@@ -190,156 +212,143 @@ function PipelineWorkspacePage() {
   return (
     <ReactFlowProvider>
       <div
-        className="relative overflow-hidden h-full"
+        className="relative flex flex-col overflow-hidden h-full"
       >
-        {/* Canvas area — full screen behind everything */}
-        <div className="absolute inset-0 flex">
-          {/* D.Ai Chat Sidebar — floating left */}
+        <WorkspaceTopBar />
+        {saveIndicator && (
+          <div className="absolute top-2 right-4 z-50 px-2 py-1 text-xs text-on-surface-variant bg-surface-container rounded shadow-sm animate-in fade-in duration-200">
+            ✓ Saved
+          </div>
+        )}
+        <PipelineTabBar />
+        <div className="flex flex-1 overflow-hidden relative">
+          {/* D.Ai Sidebar — left side */}
           {agentChatOpen && (
-            <div className="absolute top-[120px] left-3 bottom-3 z-30" style={{ width: `${panelSizes.aiChatWidth}px` }}>
-              <div className="relative h-full bg-surface border border-outline/40 rounded-xl shadow-sm overflow-hidden flex flex-col">
-                {/* Resize handle — right edge */}
-                <div className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize z-10 rounded-r-xl hover:bg-primary/20 active:bg-primary/30 transition-colors" onMouseDown={(e) => {
-                  e.preventDefault();
-                  const startX = e.clientX;
-                  const startWidth = panelSizes.aiChatWidth;
-                  const handleMouseMove = (ev: MouseEvent) => {
-                    const delta = ev.clientX - startX;
-                    const newWidth = Math.min(PANEL_CONSTRAINTS.aiChat.max, Math.max(PANEL_CONSTRAINTS.aiChat.min, startWidth + delta));
-                    setPanelSize('aiChatWidth', newWidth);
-                  };
-                  const handleMouseUp = () => {
-                    document.removeEventListener("mousemove", handleMouseMove);
-                    document.removeEventListener("mouseup", handleMouseUp);
-                    document.body.style.cursor = "";
-                  };
-                  document.body.style.cursor = "col-resize";
-                  document.addEventListener("mousemove", handleMouseMove);
-                  document.addEventListener("mouseup", handleMouseUp);
-                }} />
-                <AgentChatSidebar />
-              </div>
-            </div>
+            <ResizablePanel
+              direction="horizontal"
+              minSize={PANEL_CONSTRAINTS.aiChat.min}
+              maxSize={PANEL_CONSTRAINTS.aiChat.max}
+              currentSize={panelSizes.aiChatWidth}
+              topOffset={0}
+              onResize={(size) => setPanelSize('aiChatWidth', size)}
+              handlePosition="end"
+              className="shrink-0 border-r border-outline-variant"
+            >
+              <AgentChatSidebar />
+            </ResizablePanel>
           )}
 
-          {/* Canvas center */}
+          {/* Canvas area — fills remaining center space */}
           <div className="flex-1 flex flex-col overflow-hidden min-w-0 relative">
             {viewMode === "canvas" ? (
               <ReactFlowCanvas />
             ) : (
-              <div className="absolute inset-0 pt-[120px] flex flex-col">
-                <div className="flex-1 min-h-0">
-                  <div className="h-full">
-                    <FileTreeView />
-                  </div>
-                </div>
-              </div>
+              <FileTreeView />
             )}
 
-            {/* Add Node Sidebar — overlays canvas from left */}
-            <AddNodeSidebar />
-          </div>
+            {/* Floating canvas action buttons — only in canvas mode */}
+            {viewMode === "canvas" && (
+            <div className="absolute top-3 left-3 z-30 flex items-center gap-1.5">
+              {/* Floating Agent button — only when chat is closed */}
+              {!agentChatOpen && (
+                <button
+                  type="button"
+                  onClick={() => useAgentChatStore.getState().toggleChat()}
+                  className="w-10 h-10 flex items-center justify-center bg-primary text-on-primary shadow-brutalist hover:opacity-90 transition-opacity"
+                  title="Agent"
+                  aria-label="Open D.Ai"
+                >
+                  <Icon name="smart_toy" size={20} />
+                </button>
+              )}
 
-          {/* Right Panel — floating, with resize handle on left edge */}
-          {configSidebarOpen && !sidebarOpen && !inspectorOpen && (
-            <div className="absolute top-[120px] right-3 bottom-3 z-30" style={{ width: `${panelSizes.configSidebarWidth}px` }}>
-              <div className="relative h-full bg-surface border border-outline/40 rounded-xl shadow-sm overflow-hidden flex flex-col">
-                <div className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize z-10 rounded-l-xl hover:bg-primary/20 active:bg-primary/30 transition-colors" onMouseDown={(e) => {
-                  e.preventDefault();
-                  const startX = e.clientX;
-                  const startWidth = panelSizes.configSidebarWidth;
-                  const handleMouseMove = (ev: MouseEvent) => {
-                    const delta = startX - ev.clientX;
-                    const newWidth = Math.min(PANEL_CONSTRAINTS.configSidebar.max, Math.max(PANEL_CONSTRAINTS.configSidebar.min, startWidth + delta));
-                    setPanelSize('configSidebarWidth', newWidth);
-                  };
-                  const handleMouseUp = () => {
-                    document.removeEventListener("mousemove", handleMouseMove);
-                    document.removeEventListener("mouseup", handleMouseUp);
-                    document.body.style.cursor = "";
-                  };
-                  document.body.style.cursor = "col-resize";
-                  document.addEventListener("mousemove", handleMouseMove);
-                  document.addEventListener("mouseup", handleMouseUp);
-                }} />
-                <DynamicConfigSidebar />
-              </div>
-            </div>
-          )}
-          {sidebarOpen && !configSidebarOpen && (
-            <div className="absolute top-[120px] right-3 bottom-3 z-30 w-[320px]">
-              <div className="relative h-full bg-surface border border-outline/40 rounded-xl shadow-sm overflow-hidden flex flex-col">
-                <div className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize z-10 rounded-l-xl hover:bg-primary/20 active:bg-primary/30 transition-colors" />
-                <NodeSidebar />
-              </div>
-            </div>
-          )}
-          {inspectorOpen && !sidebarOpen && !configSidebarOpen && (
-            <div className="absolute top-[120px] right-3 bottom-3 z-30 w-[320px]">
-              <div className="relative h-full bg-surface border border-outline/40 rounded-xl shadow-sm overflow-hidden flex flex-col">
-                <div className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize z-10 rounded-l-xl hover:bg-primary/20 active:bg-primary/30 transition-colors" />
-                <InspectorPanel />
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Floating elements — stacked vertically with gap */}
-        <div className="absolute top-3 left-3 right-3 z-40 flex flex-col gap-2.5 pointer-events-none">
-          {/* Row 1: TopBar — left name pill + right actions pill */}
-          <div className="pointer-events-auto">
-            <WorkspaceTopBar />
-          </div>
-
-          {/* Row 2: Tabs (left) + View switcher (right end) */}
-          <div className="pointer-events-auto flex items-center gap-2 w-full">
-            <PipelineTabBar />
-          </div>
-        </div>
-
-        {/* Add node button — floats at same level as chat sidebar top */}
-        {viewMode === "canvas" && (
-          <div className="absolute z-30 flex items-center gap-1.5" style={{ top: "120px", left: agentChatOpen ? `${panelSizes.aiChatWidth + 24}px` : "15px" }}>
-            {!agentChatOpen && (
+              {/* Add Node button — same size as agent button */}
               <button
                 type="button"
-                onClick={() => useAgentChatStore.getState().toggleChat()}
-                className="w-9 h-9 flex items-center justify-center bg-surface-container-lowest border border-outline/50 rounded-xl shadow-sm hover:bg-surface-container-low transition-colors"
-                title="Open D.Ai"
-                aria-label="Open D.Ai"
+                onClick={() => useWorkspaceStore.getState().toggleAddNodeSidebar()}
+                className="w-10 h-10 flex items-center justify-center border border-outline-variant bg-surface-container-lowest/90 shadow-brutalist hover:bg-surface-container-high transition-colors"
+                aria-label="Add node"
+                title="Add node"
               >
-                <Icon name="smart_toy" size={18} className="text-on-surface" />
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <line x1="12" y1="5" x2="12" y2="19" />
+                  <line x1="5" y1="12" x2="19" y2="12" />
+                </svg>
               </button>
+
+              {/* Variables button */}
+              <button
+                type="button"
+                onClick={() => setVariablesPanelOpen(!variablesPanelOpen)}
+                className={`w-10 h-10 flex items-center justify-center border shadow-brutalist transition-colors ${
+                  variablesPanelOpen
+                    ? "bg-primary text-on-primary border-primary"
+                    : "border-outline-variant bg-surface-container-lowest/90 hover:bg-surface-container-high"
+                }`}
+                aria-label="Variables"
+                title="Variables"
+              >
+                <Icon name="data_object" size={20} />
+              </button>
+
+              {/* Cloud Credentials button */}
+              <button
+                type="button"
+                onClick={() => setCloudWizardOpen(true)}
+                className="w-10 h-10 flex items-center justify-center border border-outline-variant bg-surface-container-lowest/90 shadow-brutalist hover:bg-surface-container-high transition-colors"
+                aria-label="Cloud Credentials"
+                title="Cloud Credentials"
+              >
+                <Icon name="cloud" size={20} />
+              </button>
+
+            </div>
             )}
-            <button
-              type="button"
-              onClick={() => useWorkspaceStore.getState().toggleAddNodeSidebar()}
-              className="w-9 h-9 flex items-center justify-center bg-surface-container-lowest border border-outline/50 rounded-xl shadow-sm hover:bg-surface-container-low transition-colors"
-              aria-label="Add node"
-              title="Add node"
+
+            {/* Add Node Sidebar — absolutely positioned, overlays the canvas from left */}
+            <AddNodeSidebar />
+
+            {/* Floating chat input — centered at bottom of canvas, shown when chat sidebar is closed */}
+            {viewMode === "canvas" && (
+              <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 w-full max-w-2xl px-4">
+                <FloatingCanvasChatInput />
+              </div>
+            )}
+          </div>
+
+          {/* Right Panel — mutually exclusive: Config Sidebar OR NodeSidebar OR Inspector */}
+          {configSidebarOpen && !sidebarOpen && !inspectorOpen && (
+            <ResizablePanel
+              direction="horizontal"
+              minSize={PANEL_CONSTRAINTS.configSidebar.min}
+              maxSize={PANEL_CONSTRAINTS.configSidebar.max}
+              currentSize={panelSizes.configSidebarWidth}
+              topOffset={0}
+              onResize={(size) => setPanelSize('configSidebarWidth', size)}
+              handlePosition="start"
+              className="shrink-0 border-l border-outline-variant bg-surface-container-lowest"
             >
-              <Icon name="add" size={18} className="text-on-surface" />
-            </button>
-          </div>
-        )}
-
-        {/* Floating chat input — bottom center */}
-        {viewMode === "canvas" && !agentChatOpen && (
-          <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 w-full max-w-xl px-4">
-            <FloatingCanvasChatInput />
-          </div>
-        )}
-
-        {/* Save indicator */}
-        {saveIndicator && (
-          <div className="absolute top-3 right-4 z-50 px-2.5 py-1 text-xs text-on-surface-variant bg-surface-container-lowest border border-outline/40 rounded-lg shadow-sm">
-            ✓ Saved
-          </div>
-        )}
+              <DynamicConfigSidebar />
+            </ResizablePanel>
+          )}
+          {sidebarOpen && !configSidebarOpen && <NodeSidebar />}
+          {inspectorOpen && !sidebarOpen && !configSidebarOpen && <InspectorPanel />}
+        </div>
         <PipelineRunner />
         <NodeRunDrawer />
         <DestinationSelector />
         <ColumnMapper />
+        <FilterBuilderPanel />
         <OnboardingOverlay />
 
         {/* Context menu — rendered when right-click triggers it */}
@@ -350,6 +359,41 @@ function PipelineWorkspacePage() {
           isOpen={publishSidebarOpen}
           onClose={() => setPublishSidebarOpen(false)}
         />
+
+        {/* Cloud Credential Wizard — right sidebar panel */}
+        {cloudWizardOpen && (
+          <div className="absolute top-0 right-0 z-40 h-full w-[380px] shadow-lg overflow-hidden">
+            <CloudCredentialWizard
+              open={cloudWizardOpen}
+              onClose={() => setCloudWizardOpen(false)}
+            />
+          </div>
+        )}
+
+        {/* Variables Panel — sliding right panel for pipeline variable management */}
+        {variablesPanelOpen && (
+          <div className="absolute top-0 right-0 z-40 h-full w-[380px] bg-surface-container-lowest border-l border-outline-variant shadow-lg flex flex-col overflow-hidden">
+            {/* Header */}
+            <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant shrink-0">
+              <div className="flex items-center gap-2">
+                <Icon name="data_object" size={20} className="text-primary" />
+                <span className="font-headline text-sm text-on-surface">Variables</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVariablesPanelOpen(false)}
+                className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
+                aria-label="Close variables panel"
+              >
+                <Icon name="close" size={18} />
+              </button>
+            </div>
+            {/* Content */}
+            <div className="flex-1 overflow-y-auto p-4">
+              <VariablePanel projectId={projectId ?? ""} />
+            </div>
+          </div>
+        )}
       </div>
     </ReactFlowProvider>
   );
@@ -422,9 +466,9 @@ function FloatingCanvasChatInput() {
   }, [handleSubmit]);
 
   return (
-    <div className="bg-surface-container-lowest border border-outline/50 rounded-xl shadow-lg overflow-hidden">
+    <div className="bg-surface-container-low/95 backdrop-blur-md rounded-2xl shadow-lg overflow-hidden">
       {/* Input area */}
-      <div className="px-4 pt-3.5 pb-1.5">
+      <div className="px-4 pt-4 pb-2">
         <textarea
           ref={textareaRef}
           value={inputValue}
@@ -432,44 +476,46 @@ function FloatingCanvasChatInput() {
           onKeyDown={handleKeyDown}
           placeholder={planMode ? "Describe what you want to plan..." : "What would you like to change or create?"}
           rows={1}
-          className="w-full bg-transparent text-sm text-on-surface placeholder:text-on-surface-variant/50 border-none resize-none min-h-[24px] max-h-[120px]"
+          className="w-full bg-transparent text-sm text-on-surface placeholder:text-on-surface-variant/70 border-none resize-none min-h-[28px] max-h-[120px]"
           style={{ height: "auto", outline: "none" }}
         />
       </div>
       {/* Bottom toolbar */}
-      <div className="flex items-center justify-between px-3 pb-2.5 pt-0.5">
+      <div className="flex items-center justify-between px-4 pb-3 pt-1">
         {/* Left actions */}
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center gap-1">
           <button
             type="button"
-            className="p-1.5 text-on-surface-variant/60 hover:text-on-surface rounded-md transition-colors"
+            className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high rounded-md transition-colors"
             title="Add context"
             aria-label="Add context"
           >
-            <Icon name="add" size={16} />
+            <Icon name="add" size={18} />
           </button>
           <button
             type="button"
-            className="p-1.5 text-on-surface-variant/60 hover:text-on-surface rounded-md transition-colors"
+            className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high rounded-md transition-colors"
             title="Attach file"
             aria-label="Attach file"
           >
-            <Icon name="attach_file" size={16} />
+            <Icon name="attach_file" size={18} />
           </button>
         </div>
         {/* Right actions */}
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center gap-1">
+          {/* Plan mode toggle */}
           <button
             type="button"
             onClick={() => setPlanMode(!planMode)}
-            className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-colors ${
-              planMode ? "bg-primary/10 text-primary" : "text-on-surface-variant/60 hover:text-on-surface"
+            className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-label uppercase tracking-widest transition-colors ${
+              planMode ? "bg-primary/10 text-primary" : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high"
             }`}
             aria-label="Toggle plan mode"
           >
-            <Icon name="psychology" size={14} />
+            <Icon name="psychology" size={16} />
             {planMode && <span>Plan</span>}
           </button>
+          {/* Model selector */}
           <select
             value={activeModelId ?? ""}
             onChange={(e) => setActiveModel(e.target.value)}
@@ -485,22 +531,24 @@ function FloatingCanvasChatInput() {
               </option>
             ))}
           </select>
+          {/* Settings */}
           <button
             type="button"
-            className="p-1.5 text-on-surface-variant/60 hover:text-on-surface rounded-md transition-colors"
+            className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high rounded-md transition-colors"
             title="Settings"
             aria-label="Settings"
           >
-            <Icon name="tune" size={16} />
+            <Icon name="tune" size={18} />
           </button>
+          {/* Send */}
           <button
             type="button"
             onClick={handleSubmit}
             disabled={!inputValue.trim()}
-            className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low rounded-md transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+            className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             aria-label="Send message"
           >
-            <Icon name="arrow_upward" size={16} />
+            <Icon name="arrow_upward" size={18} />
           </button>
         </div>
       </div>

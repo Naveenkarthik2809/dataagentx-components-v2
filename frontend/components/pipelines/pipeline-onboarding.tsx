@@ -155,7 +155,7 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
         projectId = existingProject.id;
       } else {
         // Step 1: Create the pipeline project first
-        await createProject({
+        const createdProject = await createProject({
           name: projectName,
           slug: slugify(projectName) + "-" + Date.now(),
           description: template
@@ -167,14 +167,8 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
           tags: template ? [template.type.toLowerCase()] : [],
         });
 
-        // Get the newly created project from the store
-        const updatedProjects = usePipelineProjectsStore.getState().data;
-        const createdProject = updatedProjects
-          .filter((p) => p.name === projectName)
-          .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-
         if (!createdProject) {
-          setError("Pipeline project created but could not be found. Please try again.");
+          setError("Failed to create pipeline project. Please try again.");
           setCreating(false);
           return;
         }

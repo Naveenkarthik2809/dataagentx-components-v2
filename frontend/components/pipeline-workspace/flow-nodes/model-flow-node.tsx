@@ -12,7 +12,7 @@ function ModelFlowNodeComponent(props: PipelineNodeProps) {
       config={{
         icon: "table_chart",
         accentColor: "#536dfe",
-        typeLabel: "Target",
+        typeLabel: "Bridge",
       }}
     />
   );

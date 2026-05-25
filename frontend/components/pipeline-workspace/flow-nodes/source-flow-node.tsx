@@ -12,7 +12,7 @@ function SourceFlowNodeComponent(props: PipelineNodeProps) {
       config={{
         icon: "database",
         accentColor: "#1e88e5",
-        typeLabel: "Source",
+        typeLabel: "Bridge",
       }}
     />
   );

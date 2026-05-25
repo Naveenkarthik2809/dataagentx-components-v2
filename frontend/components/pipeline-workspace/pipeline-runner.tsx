@@ -10,11 +10,12 @@ import type { TaskStatus, ExecutionMetrics } from "@/lib/pipeline-workspace/type
 // ── Task status visual config ───────────────────────────────────────────────
 
 const taskStatusConfig: Record<TaskStatus, { icon: string; color: string; label: string; animate?: string }> = {
-  pending: { icon: "schedule", color: "text-on-surface-variant", label: "Pending" },
-  running: { icon: "sync", color: "text-primary", label: "Running...", animate: "animate-spin" },
-  success: { icon: "check_circle", color: "text-tertiary", label: "Success" },
-  failed: { icon: "error", color: "text-error", label: "Failed" },
-  skipped: { icon: "skip_next", color: "text-on-surface-variant", label: "Skipped" },
+  pending:           { icon: "schedule",     color: "text-on-surface-variant", label: "Pending" },
+  running:           { icon: "sync",         color: "text-primary",            label: "Running...", animate: "animate-spin" },
+  success:           { icon: "check_circle", color: "text-tertiary",           label: "Success" },
+  failed:            { icon: "error",        color: "text-error",              label: "Failed" },
+  skipped:           { icon: "skip_next",    color: "text-on-surface-variant", label: "Skipped" },
+  dry_run_completed: { icon: "science",      color: "text-blue-500",           label: "Dry Run Complete" },
 };
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -37,7 +38,7 @@ const tagColors: Record<string, string> = {
 
 // ── Component ───────────────────────────────────────────────────────────────
 
-type RunnerTab = "logs" | "metrics" | "data-preview";
+type RunnerTab = "logs" | "metrics" | "data-preview" | "variables";
 
 export function PipelineRunner() {
   // Workspace store — UI state only (runner panel open/close, collapse, height)
@@ -168,10 +169,18 @@ export function PipelineRunner() {
     timestamp: log.timestamp,
     tag: log.tag,
     message: log.message,
+    node_name: log.node_name,
   }));
 
   const filteredLogs = logFilter
-    ? allLogs.filter((l) => l.message.toLowerCase().includes(logFilter.toLowerCase()) || l.tag.toLowerCase().includes(logFilter.toLowerCase()))
+    ? allLogs.filter((l) => {
+        const filter = logFilter.toLowerCase();
+        return (
+          l.message.toLowerCase().includes(filter) ||
+          l.tag.toLowerCase().includes(filter) ||
+          (l.node_name?.toLowerCase().includes(filter) ?? false)
+        );
+      })
     : allLogs;
 
   // ── Metrics from execution store ──────────────────────────────────────
@@ -375,13 +384,15 @@ export function PipelineRunner() {
             {/* Tab bar */}
             <div className="flex items-center justify-between px-4 py-1.5 border-b border-outline-variant/50 shrink-0">
               <div className="flex items-center gap-1">
-                {(["logs", "metrics", "data-preview"] as RunnerTab[]).map((tab) => {
-                  const tabLabel = tab === "logs"
-                    ? "Live Logs"
-                    : tab === "metrics"
-                    ? "Metrics"
-                    : "Data Preview";
-                  const tabIcon = tab === "logs" ? "terminal" : tab === "metrics" ? "monitoring" : "table_view";
+                {(["logs", "metrics", "data-preview", "variables"] as RunnerTab[]).map((tab) => {
+                  const tabLabel = tab === "logs" ? "Live Logs"
+                    : tab === "metrics" ? "Metrics"
+                    : tab === "data-preview" ? "Data Preview"
+                    : "Variables";
+                  const tabIcon = tab === "logs" ? "terminal"
+                    : tab === "metrics" ? "monitoring"
+                    : tab === "data-preview" ? "table_view"
+                    : "data_object";
                   return (
                     <button
                       key={tab}
@@ -418,7 +429,7 @@ export function PipelineRunner() {
                   <button
                     type="button"
                     onClick={() => {
-                      const text = allLogs.map((l) => `${l.timestamp} [${l.tag}] ${l.message}`).join("\n");
+                      const text = allLogs.map((l) => `${l.timestamp} [${l.tag}]${l.node_name ? ` ${l.node_name}` : ""} ${l.message}`).join("\n");
                       navigator.clipboard.writeText(text);
                     }}
                     className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
@@ -444,6 +455,9 @@ export function PipelineRunner() {
                       <span className="text-on-surface-variant shrink-0 select-none w-24">{line.timestamp}</span>
                       <span className={`shrink-0 w-12 font-bold ${tagColors[line.tag] ?? "text-on-surface-variant"}`}>
                         [{line.tag}]
+                      </span>
+                      <span className="shrink-0 w-36 truncate text-cyan-600 dark:text-cyan-400 font-medium">
+                        {line.node_name ?? ""}
                       </span>
                       <span className="text-on-surface">{line.message}</span>
                     </div>
@@ -518,6 +532,74 @@ export function PipelineRunner() {
                           {isRunning ? "Metrics will appear once execution completes..." : "No metrics available"}
                         </span>
                       </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {activeTab === "variables" && (
+                <div className="p-4 space-y-4 overflow-y-auto">
+                  {executionMetrics?.variableResults && Object.keys(executionMetrics.variableResults).length > 0 ? (
+                    Object.entries(executionMetrics.variableResults).map(([varName, varValue]) => (
+                      <div key={varName} className="border border-outline-variant">
+                        {/* Variable header */}
+                        <div className="flex items-center justify-between px-3 py-2 bg-surface-container-high border-b border-outline-variant">
+                          <div className="flex items-center gap-2">
+                            <Icon name={Array.isArray(varValue) ? "table_chart" : "data_object"} size={14} className="text-primary" />
+                            <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface font-semibold">{varName}</span>
+                          </div>
+                          <span className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
+                            {Array.isArray(varValue) ? `grid · ${varValue.length} rows` : "scalar"}
+                          </span>
+                        </div>
+
+                        {/* Grid variable — table view */}
+                        {Array.isArray(varValue) && varValue.length > 0 ? (
+                          <div className="overflow-x-auto max-h-60">
+                            <table className="w-full text-sm">
+                              <thead>
+                                <tr className="bg-surface-container-low border-b border-outline-variant">
+                                  <th className="px-3 py-1.5 text-left font-label text-[10px] uppercase tracking-widest text-on-surface-variant w-8">#</th>
+                                  {Object.keys(varValue[0] as Record<string, unknown>).map((col) => (
+                                    <th key={col} className="px-3 py-1.5 text-left font-label text-[10px] uppercase tracking-widest text-on-surface-variant">{col}</th>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {(varValue as Record<string, unknown>[]).map((row, idx) => (
+                                  <tr key={idx} className="border-b border-outline-variant/40 last:border-b-0 hover:bg-surface-container-high/40 transition-colors">
+                                    <td className="px-3 py-1.5 font-mono text-xs text-on-surface-variant">{idx + 1}</td>
+                                    {Object.values(row).map((cell, ci) => (
+                                      <td key={ci} className="px-3 py-1.5 font-mono text-xs text-on-surface whitespace-nowrap">
+                                        {cell === null || cell === undefined
+                                          ? <span className="text-on-surface-variant/50 italic">NULL</span>
+                                          : String(cell)}
+                                      </td>
+                                    ))}
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        ) : Array.isArray(varValue) && varValue.length === 0 ? (
+                          <div className="px-3 py-4 text-center font-label text-[length:var(--text-label-sm)] text-on-surface-variant">No rows captured</div>
+                        ) : (
+                          /* Scalar variable */
+                          <div className="px-3 py-2 font-mono text-sm text-on-surface">
+                            {typeof varValue === "object" && varValue !== null && "error" in varValue
+                              ? <span className="text-error">{String((varValue as Record<string, unknown>).error)}</span>
+                              : String(varValue)}
+                          </div>
+                        )}
+                      </div>
+                    ))
+                  ) : (
+                    <div className="flex flex-col items-center justify-center h-32 gap-2 text-on-surface-variant">
+                      <Icon name="data_object" size={24} className="opacity-40" />
+                      <span className="font-label text-[length:var(--text-label-sm)]">
+                        {isRunning ? "Variable results will appear after execution..." : "No variable results for this run."}
+                      </span>
+                      <span className="font-label text-[10px] text-on-surface-variant/60">Configure scalar or grid variables in the Post-processing section of any node.</span>
                     </div>
                   )}
                 </div>

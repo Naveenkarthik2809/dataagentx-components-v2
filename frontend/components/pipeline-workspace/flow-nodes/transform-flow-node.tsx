@@ -32,6 +32,7 @@ const nodeTypeColors: Partial<Record<NodeType, string>> = {
   transaction: "#455a64",
   import: "#2e7d32",
   custom: "#c2185b",
+  "s3-load": "#0277bd",
 };
 
 /** Fallback icons per node type when no transformType is set */
@@ -46,6 +47,7 @@ const nodeTypeFallbackIcons: Partial<Record<NodeType, string>> = {
   transaction: "sync_alt",
   import: "upload",
   custom: "code",
+  "s3-load": "cloud_download",
 };
 
 /** Transform — accent color and icon vary by node type and subtype */

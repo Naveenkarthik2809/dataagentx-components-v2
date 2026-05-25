@@ -10,11 +10,45 @@
 import type { CanvasNode, NodeConfig } from "../types";
 import type { LanguageMap } from "../file-sync-types";
 
+import { useCodeTemplatesStore } from "@/stores/code-templates-store";
+
 import sqlTemplates from "./sql-templates.json";
 import pythonTemplates from "./python-templates.json";
 import yamlTemplates from "./yaml-templates.json";
 import jsonTemplates from "./json-templates.json";
 import snowsqlTemplates from "./snowsql-templates.json";
+
+// ── Static Fallback Map ─────────────────────────────────────────────────────
+
+/**
+ * Static JSON templates grouped by language — used as fallback when the
+ * backend-backed store is not yet initialized or returns undefined.
+ */
+const STATIC_TEMPLATES: Record<string, Record<string, string>> = {
+  sql: sqlTemplates as Record<string, string>,
+  python: pythonTemplates as Record<string, string>,
+  yaml: yamlTemplates as Record<string, string>,
+  json: jsonTemplates as Record<string, string>,
+  snowsql: snowsqlTemplates as Record<string, string>,
+};
+
+// ── Store-First Template Resolution ─────────────────────────────────────────
+
+/**
+ * Resolves a template by key and language using store-first strategy:
+ *   1. Check the Code Templates Store (populated from backend API)
+ *   2. Fall back to static JSON imports if store returns undefined
+ *
+ * Requirements: 4.3, 4.4
+ */
+export function resolveTemplate(key: string, language: string): string | undefined {
+  // 1. Try the Zustand store (backend-backed, fetched on login)
+  const storeTemplate = useCodeTemplatesStore.getState().getTemplate(key, language);
+  if (storeTemplate !== undefined) return storeTemplate;
+
+  // 2. Fallback to bundled static JSON
+  return STATIC_TEMPLATES[language]?.[key];
+}
 
 // ── Template Key Resolution ─────────────────────────────────────────────────
 
@@ -176,6 +210,8 @@ function getTemplateKey(node: CanvasNode): string {
       return "semantic_model";
     case "domain-model":
       return "domain_model";
+    case "s3-load":
+      return "s3_load";
     case "source":
     case "source-table": {
       const connector = (config.connector as string) || "generic";
@@ -226,11 +262,19 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.api_endpoint = (tc.endpoint as string) || (tc.url as string) || "https://api.example.com/data";
 
   // All columns
-  const columns = config.columns || [];
+  const columns = Array.isArray(config.columns) ? config.columns : [];
   const allColNames = columns.length > 0
-    ? columns.map((c) => c.name).join(", ")
+    ? columns.filter((c) => c && c.name).map((c) => c.name).join(", ")
     : "*";
   placeholders.all_columns_sql = allColNames;
+
+  // Source node filter / limit / column selection from wizard step 3
+  const _rawFilter = (config as Record<string, unknown>).dataSourceFilter as string || "";
+  const _rawLimit = (config as Record<string, unknown>).rowLimit as string || "";
+  const _rawSelection = (config as Record<string, unknown>).dataSelection as string || "";
+  placeholders.source_where_sql = _rawFilter ? `\nWHERE ${_rawFilter}` : "";
+  placeholders.source_limit_sql = _rawLimit ? `\nLIMIT ${_rawLimit}` : "";
+  placeholders.source_columns_sql = _rawSelection || allColNames || "*";
 
   // Dedup placeholders
   const keyCol = (tc.column as string) || "id";
@@ -289,18 +333,36 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.standardize_rules_yaml = `- column: ${stdCol}\n          method: ${stdMethod}`;
 
   // PII placeholders
-  const piiCol = (tc.column as string) || "ssn";
-  const piiStrategy = (tc.strategy as string) || "full_mask";
-  if (piiStrategy === "hash") {
-    placeholders.pii_select_sql = `MD5(${piiCol}) AS ${piiCol}_masked, *`;
-    placeholders.pii_select_snowsql = `SHA2(${piiCol}, 256) AS ${piiCol}_masked, *`;
-  } else {
-    placeholders.pii_select_sql = `REPEAT('*', LENGTH(${piiCol})) AS ${piiCol}_masked, *`;
-    placeholders.pii_select_snowsql = `REPEAT('*', LENGTH(${piiCol})) AS ${piiCol}_masked, *`;
+  // Support both legacy singular field (tc.column/tc.strategy) and new multi-select fields (tc.columns/tc.maskingStrategy)
+  const piiColumns = Array.isArray(tc.columns) ? tc.columns : [];
+  const piiCol = piiColumns.length > 0 ? piiColumns[0] : (tc.column as string) || "ssn";
+  const piiStrategy = (tc.maskingStrategy as string) || (tc.strategy as string) || "full_mask";
+
+  // Build multi-column PII select expressions
+  const piiSelectParts: string[] = [];
+  const piiSelectSnowParts: string[] = [];
+  const piiTargetCols = piiColumns.length > 0 ? piiColumns : [piiCol];
+  for (const col of piiTargetCols) {
+    if (piiStrategy === "hash") {
+      piiSelectParts.push(`MD5(${col}) AS ${col}_masked`);
+      piiSelectSnowParts.push(`SHA2(${col}, 256) AS ${col}_masked`);
+    } else if (piiStrategy === "partial_mask") {
+      piiSelectParts.push(`CONCAT(LEFT(${col}, 1), REPEAT('*', LENGTH(${col}) - 2), RIGHT(${col}, 1)) AS ${col}_masked`);
+      piiSelectSnowParts.push(`CONCAT(LEFT(${col}, 1), REPEAT('*', LENGTH(${col}) - 2), RIGHT(${col}, 1)) AS ${col}_masked`);
+    } else {
+      piiSelectParts.push(`REPEAT('*', LENGTH(${col})) AS ${col}_masked`);
+      piiSelectSnowParts.push(`REPEAT('*', LENGTH(${col})) AS ${col}_masked`);
+    }
   }
-  placeholders.pii_rules_py = `("${piiCol}", "${piiStrategy}")`;
-  placeholders.pii_rules_json = `{"column": "${piiCol}", "method": "${piiStrategy}"}`;
-  placeholders.pii_rules_yaml = `- column: ${piiCol}\n          method: ${piiStrategy}`;
+  placeholders.pii_select_sql = piiSelectParts.length > 0
+    ? `${piiSelectParts.join(",\n  ")}, *`
+    : `REPEAT('*', LENGTH(${piiCol})) AS ${piiCol}_masked, *`;
+  placeholders.pii_select_snowsql = piiSelectSnowParts.length > 0
+    ? `${piiSelectSnowParts.join(",\n  ")}, *`
+    : `REPEAT('*', LENGTH(${piiCol})) AS ${piiCol}_masked, *`;
+  placeholders.pii_rules_py = piiTargetCols.map((c) => `("${c}", "${piiStrategy}")`).join(", ");
+  placeholders.pii_rules_json = piiTargetCols.map((c) => `{"column": "${c}", "method": "${piiStrategy}"}`).join(", ");
+  placeholders.pii_rules_yaml = piiTargetCols.map((c) => `- column: ${c}\n          method: ${piiStrategy}`).join("\n        ");
 
   // Filter placeholders
   const filterCol = (tc.column as string) || "status";
@@ -335,12 +397,12 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.join_condition_sql = `l.${leftKey} = r.${rightKey}`;
 
   // Aggregate placeholders
-  const groupBy = (tc.groupBy as string[]) || (typeof tc.groupBy === "string" && tc.groupBy ? [tc.groupBy as string] : []);
+  const groupBy = Array.isArray(tc.groupBy) ? tc.groupBy : (typeof tc.groupBy === "string" && tc.groupBy ? [tc.groupBy as string] : []);
   // Support both nested aggregations array and flat aggregateFunction/aggregateColumn fields
   const aggFunc = (tc.aggregateFunction as string) || "";
   const aggCol = (tc.aggregateColumn as string) || "";
   const aggAlias = (tc.alias as string) || "";
-  const aggregations = (tc.aggregations as Array<{ column: string; function: string }>) ||
+  const aggregations = Array.isArray(tc.aggregations) ? tc.aggregations :
     (aggFunc && aggCol ? [{ column: aggCol, function: aggFunc.toUpperCase() }] : [{ column: "amount", function: "SUM" }]);
   const aggSelectParts = [
     ...groupBy,
@@ -359,9 +421,37 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.aggregate_metrics_yaml = aggregations.map((a) => `- function: ${a.function}\n          column: ${a.column}`).join("\n        ");
 
   // DDL placeholders
-  const ddlColumns = config.columns || [];
+  const ddlColumns = Array.isArray(config.columns) ? config.columns : [];
   placeholders.column_definitions_sql = ddlColumns.length > 0
-    ? ddlColumns.map((c) => `${c.name} ${c.type}${c.nullable === false ? " NOT NULL" : ""}`).join(",\n  ")
+    ? ddlColumns.map((c) => {
+        const col = c as unknown as Record<string, unknown>;
+        let def = `${c.name} ${c.type}`;
+        // Add precision/scale for numeric types (e.g., NUMBER(38,0), DECIMAL(10,2))
+        const precision = col.precision;
+        const scale = col.scale;
+        if (precision) {
+          def = `${c.name} ${c.type}(${precision}${scale ? `,${scale}` : ""})`;
+        }
+        // Add default value
+        const defaultValue = col.defaultValue as string;
+        if (defaultValue) {
+          def += ` DEFAULT ${defaultValue}`;
+        }
+        // NOT NULL constraint
+        if (c.nullable === false || col.notNull === true || col.notNull === "Yes") {
+          def += " NOT NULL";
+        }
+        // UNIQUE constraint
+        if (col.unique === true || col.unique === "Yes") {
+          def += " UNIQUE";
+        }
+        // Masking policy (Snowflake column-level)
+        const colMaskingPolicy = col.maskingPolicy as string;
+        if (colMaskingPolicy) {
+          def += ` WITH MASKING POLICY ${colMaskingPolicy}`;
+        }
+        return def;
+      }).join(",\n  ")
     : "id INTEGER NOT NULL,\n  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP";
   placeholders.column_definitions_py = placeholders.column_definitions_sql;
   placeholders.column_definitions_json = ddlColumns.length > 0
@@ -370,6 +460,36 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.column_definitions_yaml = ddlColumns.length > 0
     ? ddlColumns.map((c) => `- name: ${c.name}\n          type: ${c.type}\n          nullable: ${c.nullable !== false}`).join("\n        ")
     : "- name: id\n          type: INTEGER\n          nullable: false";
+
+  // Create Table DDL options
+  const createMethod = (config as Record<string, unknown>).createMethod as string || "create";
+  const tableType = (config as Record<string, unknown>).tableType as string || "permanent";
+  const ifNotExists = (config as Record<string, unknown>).ifNotExists !== false; // default true
+  const primaryKeys = (config as Record<string, unknown>).primaryKeys as string || "";
+  const clusteringKeys = (config as Record<string, unknown>).clusteringKeys as string || "";
+  const ddlCollation = (config as Record<string, unknown>).ddlCollation as string || "";
+  const dataRetention = (config as Record<string, unknown>).dataRetention as string || "";
+  const tableComment = (config as Record<string, unknown>).comment as string || "";
+
+  // Build CREATE statement prefix
+  let createPrefix = "CREATE";
+  if (createMethod === "create_or_replace") createPrefix = "CREATE OR REPLACE";
+  const tableTypeClause = tableType !== "permanent" ? ` ${tableType.toUpperCase()}` : "";
+  const ifNotExistsClause = ifNotExists && createMethod !== "create_or_replace" ? " IF NOT EXISTS" : "";
+
+  placeholders.create_prefix = createPrefix;
+  placeholders.table_type_clause = tableTypeClause;
+  placeholders.if_not_exists_clause = ifNotExistsClause;
+
+  // Constraints and options
+  placeholders.primary_key_clause = primaryKeys ? `\n  PRIMARY KEY (${primaryKeys})` : "";
+  placeholders.clustering_clause = clusteringKeys ? `\nCLUSTER BY (${clusteringKeys})` : "";
+  placeholders.collation_clause = ddlCollation ? `\nDEFAULT_DDL_COLLATION = '${ddlCollation}'` : "";
+  placeholders.retention_clause = dataRetention ? `\nDATA_RETENTION_TIME_IN_DAYS = ${dataRetention}` : "";
+  placeholders.table_comment_clause = tableComment ? `\nCOMMENT = '${tableComment.replace(/'/g, "''")}'` : "";
+  const maskingPolicy = (config as Record<string, unknown>).maskingPolicy as string || "";
+  placeholders.masking_policy_clause = maskingPolicy ? `\nWITH MASKING POLICY ${maskingPolicy}` : "";
+
   placeholders.alter_operations_sql = "ADD COLUMN new_column VARCHAR(255)";
   placeholders.alter_operations_py = "ADD COLUMN new_column VARCHAR(255)";
   placeholders.alter_operations_json = `{"action": "add_column", "name": "new_column", "type": "VARCHAR(255)"}`;
@@ -559,7 +679,7 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.limit_count = "1000";
   placeholders.multi_edit_select_sql = allColNames;
   placeholders.multi_rename_select_sql = columns.length > 0
-    ? columns.map((c) => `${c.name} AS ${c.name.toLowerCase()}`).join(",\n  ")
+    ? columns.filter((c) => c && c.name).map((c) => `${c.name} AS ${c.name.toLowerCase()}`).join(",\n  ")
     : "* -- rename columns here";
   placeholders.order_by_columns_sql = keyCol;
   placeholders.order_by_columns_py = `"${keyCol}"`;
@@ -622,6 +742,81 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.powerbi_dataset = "pipeline_output";
   placeholders.tableau_project = "Analytics";
 
+  // S3 Load placeholders
+  if (type === "s3-load") {
+    const s3Database = (config as Record<string, unknown>).database as string || "MY_DB";
+    const s3Schema = (config as Record<string, unknown>).schema as string || "PUBLIC";
+    const s3TargetTable = (config as Record<string, unknown>).targetTable as string || "MY_TABLE";
+    const s3StageName = (config as Record<string, unknown>).stageName as string || "my_stage";
+    const s3Prefix = (config as Record<string, unknown>).s3Prefix as string || "";
+    const s3Pattern = (config as Record<string, unknown>).pattern as string || "";
+    const s3LoadColumns = (config as Record<string, unknown>).loadColumns as string || "";
+    const s3FileType = (config as Record<string, unknown>).fileType as string || "";
+    const s3Compression = (config as Record<string, unknown>).compression as string || "";
+    const s3RecordDelimiter = (config as Record<string, unknown>).recordDelimiter as string || "";
+    const s3FieldDelimiter = (config as Record<string, unknown>).fieldDelimiter as string || "";
+    const s3SkipHeader = (config as Record<string, unknown>).skipHeader as number | undefined;
+    const s3SkipBlankLines = (config as Record<string, unknown>).skipBlankLines as boolean | undefined;
+    const s3DateFormat = (config as Record<string, unknown>).dateFormat as string || "";
+    const s3TimeFormat = (config as Record<string, unknown>).timeFormat as string || "";
+    const s3TimestampFormat = (config as Record<string, unknown>).timestampFormat as string || "";
+    const s3Escape = (config as Record<string, unknown>).escape as string || "";
+    const s3EscapeUnenclosed = (config as Record<string, unknown>).escapeUnenclosedField as string || "";
+    const s3TrimSpace = (config as Record<string, unknown>).trimSpace as boolean | undefined;
+    const s3FieldOptionallyEnclosed = (config as Record<string, unknown>).fieldOptionallyEnclosed as string || "";
+    const s3NullIf = (config as Record<string, unknown>).nullIf as string || "";
+    const s3OnError = (config as Record<string, unknown>).onError as string || "";
+    const s3SizeLimit = (config as Record<string, unknown>).sizeLimit as number | undefined;
+    const s3Purge = (config as Record<string, unknown>).purge as boolean | undefined;
+    const s3TruncateColumns = (config as Record<string, unknown>).truncateColumns as boolean | undefined;
+    const s3Force = (config as Record<string, unknown>).force as boolean | undefined;
+    const s3ErrorOnColumnCount = (config as Record<string, unknown>).errorOnColumnCountMismatch as boolean | undefined;
+    const s3EmptyFieldAsNull = (config as Record<string, unknown>).emptyFieldAsNull as boolean | undefined;
+    const s3ReplaceInvalidChars = (config as Record<string, unknown>).replaceInvalidCharacters as boolean | undefined;
+    const s3EncodingType = (config as Record<string, unknown>).encodingType as string || "";
+
+    placeholders.s3_database = s3Database;
+    placeholders.s3_schema = s3Schema;
+    placeholders.s3_target_table = s3TargetTable;
+    placeholders.s3_stage_name = s3StageName;
+    placeholders.s3_prefix_clause = s3Prefix ? `/${s3Prefix}` : "";
+    placeholders.s3_load_columns_clause = s3LoadColumns ? ` (${s3LoadColumns})` : "";
+
+    // Build FILE_FORMAT clause
+    const formatParts: string[] = [];
+    if (s3FileType) formatParts.push(`TYPE = '${s3FileType}'`);
+    if (s3Compression) formatParts.push(`COMPRESSION = '${s3Compression}'`);
+    if (s3RecordDelimiter) formatParts.push(`RECORD_DELIMITER = '${s3RecordDelimiter}'`);
+    if (s3FieldDelimiter) formatParts.push(`FIELD_DELIMITER = '${s3FieldDelimiter}'`);
+    if (s3SkipHeader !== undefined && s3SkipHeader !== null) formatParts.push(`SKIP_HEADER = ${s3SkipHeader}`);
+    if (s3SkipBlankLines !== undefined && s3SkipBlankLines !== null) formatParts.push(`SKIP_BLANK_LINES = ${String(s3SkipBlankLines).toUpperCase()}`);
+    if (s3DateFormat) formatParts.push(`DATE_FORMAT = '${s3DateFormat}'`);
+    if (s3TimeFormat) formatParts.push(`TIME_FORMAT = '${s3TimeFormat}'`);
+    if (s3TimestampFormat) formatParts.push(`TIMESTAMP_FORMAT = '${s3TimestampFormat}'`);
+    if (s3Escape) formatParts.push(`ESCAPE = '${s3Escape}'`);
+    if (s3EscapeUnenclosed) formatParts.push(`ESCAPE_UNENCLOSED_FIELD = '${s3EscapeUnenclosed}'`);
+    if (s3TrimSpace !== undefined && s3TrimSpace !== null) formatParts.push(`TRIM_SPACE = ${String(s3TrimSpace).toUpperCase()}`);
+    if (s3FieldOptionallyEnclosed) formatParts.push(`FIELD_OPTIONALLY_ENCLOSED_BY = '${s3FieldOptionallyEnclosed}'`);
+    if (s3NullIf) formatParts.push(`NULL_IF = '${s3NullIf}'`);
+    placeholders.s3_file_format_clause = formatParts.length > 0 ? `FILE_FORMAT = (${formatParts.join(", ")})\n` : "";
+
+    // Pattern clause
+    placeholders.s3_pattern_clause = s3Pattern ? `PATTERN = '${s3Pattern}'\n` : "";
+
+    // Options clause
+    const optionParts: string[] = [];
+    if (s3OnError) optionParts.push(`ON_ERROR = '${s3OnError}'`);
+    if (s3SizeLimit !== undefined && s3SizeLimit !== null) optionParts.push(`SIZE_LIMIT = ${s3SizeLimit}`);
+    if (s3Purge !== undefined && s3Purge !== null) optionParts.push(`PURGE = ${String(s3Purge).toUpperCase()}`);
+    if (s3TruncateColumns !== undefined && s3TruncateColumns !== null) optionParts.push(`TRUNCATECOLUMNS = ${String(s3TruncateColumns).toUpperCase()}`);
+    if (s3Force !== undefined && s3Force !== null) optionParts.push(`FORCE = ${String(s3Force).toUpperCase()}`);
+    if (s3ErrorOnColumnCount !== undefined && s3ErrorOnColumnCount !== null) optionParts.push(`ERROR_ON_COLUMN_COUNT_MISMATCH = ${String(s3ErrorOnColumnCount).toUpperCase()}`);
+    if (s3EmptyFieldAsNull !== undefined && s3EmptyFieldAsNull !== null) optionParts.push(`EMPTY_FIELD_AS_NULL = ${String(s3EmptyFieldAsNull).toUpperCase()}`);
+    if (s3ReplaceInvalidChars !== undefined && s3ReplaceInvalidChars !== null) optionParts.push(`REPLACE_INVALID_CHARACTERS = ${String(s3ReplaceInvalidChars).toUpperCase()}`);
+    if (s3EncodingType) optionParts.push(`ENCODING_TYPE = '${s3EncodingType}'`);
+    placeholders.s3_options_clause = optionParts.length > 0 ? optionParts.join("\n") + "\n" : "";
+  }
+
   return placeholders;
 }
 
@@ -637,32 +832,64 @@ function interpolate(template: string, placeholders: Record<string, string>): st
   });
 }
 
+/**
+ * Replaces {{placeholder}} tokens with values from the map.
+ * Unlike `interpolate`, unresolved placeholders are LEFT AS-IS (not replaced with "").
+ */
+export function interpolateWithFallthrough(
+  template: string,
+  variables: Record<string, string>
+): string {
+  return template.replace(/\{\{(\w+)\}\}/g, (match, key) => {
+    return variables[key] !== undefined ? variables[key] : match;
+  });
+}
+
 // ── Public API ──────────────────────────────────────────────────────────────
 
 /**
  * Generate all 5 language code outputs for a node using the template system.
+ * Uses store-first resolution with static JSON fallback.
  * Falls back gracefully if a template key is not found.
+ *
+ * Optionally accepts pipeline-level variables that are resolved AFTER node-config
+ * placeholders, giving node-config precedence on name collisions.
+ *
+ * Requirements: 4.1, 4.3, 4.4
  */
-export function generateFromTemplates(node: CanvasNode): LanguageMap {
+export function generateFromTemplates(
+  node: CanvasNode,
+  pipelineVariables?: Record<string, string>
+): LanguageMap {
   const templateKey = getTemplateKey(node);
   const placeholders = buildPlaceholders(node);
 
   // Try exact template key first, then fall back to generic "source_table" for source nodes
   const fallbackKey = (node.type === "source-table" || node.type === "source") ? "source_table" : "custom";
 
-  const sqlTemplate = (sqlTemplates as Record<string, string>)[templateKey] || (sqlTemplates as Record<string, string>)[fallbackKey] || "";
-  const pythonTemplate = (pythonTemplates as Record<string, string>)[templateKey] || (pythonTemplates as Record<string, string>)[fallbackKey] || "";
-  const yamlTemplate = (yamlTemplates as Record<string, string>)[templateKey] || (yamlTemplates as Record<string, string>)[fallbackKey] || "";
-  const jsonTemplate = (jsonTemplates as Record<string, string>)[templateKey] || (jsonTemplates as Record<string, string>)[fallbackKey] || "";
-  const snowsqlTemplate = (snowsqlTemplates as Record<string, string>)[templateKey] || (snowsqlTemplates as Record<string, string>)[fallbackKey] || "";
+  const sqlTemplate = resolveTemplate(templateKey, "sql") || resolveTemplate(fallbackKey, "sql") || "";
+  const pythonTemplate = resolveTemplate(templateKey, "python") || resolveTemplate(fallbackKey, "python") || "";
+  const yamlTemplate = resolveTemplate(templateKey, "yaml") || resolveTemplate(fallbackKey, "yaml") || "";
+  const jsonTemplate = resolveTemplate(templateKey, "json") || resolveTemplate(fallbackKey, "json") || "";
+  const snowsqlTemplate = resolveTemplate(templateKey, "snowsql") || resolveTemplate(fallbackKey, "snowsql") || "";
 
-  return {
-    sql: sqlTemplate ? interpolate(sqlTemplate, placeholders) : `-- No template for: ${node.type}`,
-    python: pythonTemplate ? interpolate(pythonTemplate, placeholders) : `# No template for: ${node.type}`,
-    yaml: yamlTemplate ? interpolate(yamlTemplate, placeholders) : `# No template for: ${node.type}`,
-    json: jsonTemplate ? interpolate(jsonTemplate, placeholders) : `{"error": "No template for: ${node.type}"}`,
-    snowsql: snowsqlTemplate ? interpolate(snowsqlTemplate, placeholders) : `-- No template for: ${node.type}`,
-  };
+  // First pass: resolve with node-config placeholders
+  let sql = sqlTemplate ? interpolate(sqlTemplate, placeholders) : `-- No template for: ${node.type}`;
+  let python = pythonTemplate ? interpolate(pythonTemplate, placeholders) : `# No template for: ${node.type}`;
+  let yaml = yamlTemplate ? interpolate(yamlTemplate, placeholders) : `# No template for: ${node.type}`;
+  let json = jsonTemplate ? interpolate(jsonTemplate, placeholders) : `{"error": "No template for: ${node.type}"}`;
+  let snowsql = snowsqlTemplate ? interpolate(snowsqlTemplate, placeholders) : `-- No template for: ${node.type}`;
+
+  // Second pass: resolve pipeline variables (unmatched tokens remain as literals)
+  if (pipelineVariables && Object.keys(pipelineVariables).length > 0) {
+    sql = interpolateWithFallthrough(sql, pipelineVariables);
+    python = interpolateWithFallthrough(python, pipelineVariables);
+    yaml = interpolateWithFallthrough(yaml, pipelineVariables);
+    json = interpolateWithFallthrough(json, pipelineVariables);
+    snowsql = interpolateWithFallthrough(snowsql, pipelineVariables);
+  }
+
+  return { sql, python, yaml, json, snowsql };
 }
 
 /**

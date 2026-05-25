@@ -31,13 +31,23 @@ const transformIcons: Partial<Record<TransformSubtype, string>> = {
 function getShapeConfig(node: CanvasNodeType): ShapeConfig {
   switch (node.type) {
     case "source":
-      return { icon: "database", gradient: "linear-gradient(135deg, #42a5f5, #1e88e5)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Source" };
+      return { icon: "database", gradient: "linear-gradient(135deg, #42a5f5, #1e88e5)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Bridge" };
     case "source-table":
-      return { icon: "table_chart", gradient: "linear-gradient(135deg, #42a5f5, #1e88e5)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Source Table" };
+      return { icon: "table_chart", gradient: "linear-gradient(135deg, #42a5f5, #1e88e5)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Bridge" };
+    case "table-input":
+      return { icon: "table_view", gradient: "linear-gradient(135deg, #42a5f5, #1e88e5)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Bridge" };
+    case "multi-table-input":
+      return { icon: "table_chart", gradient: "linear-gradient(135deg, #42a5f5, #1565c0)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Bridge" };
+    case "table-output":
+      return { icon: "output", gradient: "linear-gradient(135deg, #ef5350, #b71c1c)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Table Output" };
+    case "rewrite-table":
+      return { icon: "table_rows", gradient: "linear-gradient(135deg, #f57c00, #e65100)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Rewrite Table" };
+    case "table-update":
+      return { icon: "edit_note", gradient: "linear-gradient(135deg, #fbc02d, #f57f17)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Table Update" };
     case "transform":
       return { icon: node.config.transformType ? (transformIcons[node.config.transformType] ?? "transform") : "transform", gradient: "linear-gradient(135deg, #26c6da, #00897b)", borderRadius: "14px", typeLabel: node.config.transformType?.replace(/-/g, " ") ?? "Transform" };
     case "model":
-      return { icon: "table_chart", gradient: "linear-gradient(135deg, #7c4dff, #536dfe)", borderRadius: "50%", typeLabel: "Target" };
+      return { icon: "table_chart", gradient: "linear-gradient(135deg, #7c4dff, #536dfe)", borderRadius: "50%", typeLabel: "Bridge" };
     case "virtual-object":
       return { icon: "layers", gradient: "linear-gradient(135deg, #ffb74d, #f57c00)", clipPath: "polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)", typeLabel: "Virtual Object" };
     case "test":
@@ -50,6 +60,8 @@ function getShapeConfig(node: CanvasNodeType): ShapeConfig {
       return { icon: "hub", gradient: "linear-gradient(135deg, #b388ff, #7c4dff)", clipPath: "polygon(10% 0%, 90% 0%, 100% 50%, 90% 100%, 10% 100%, 0% 50%)", typeLabel: "Semantic Model" };
     case "domain-model":
       return { icon: "account_tree", gradient: "linear-gradient(135deg, #4db6ac, #00695c)", clipPath: "polygon(50% 0%, 100% 38%, 82% 100%, 18% 100%, 0% 38%)", typeLabel: "Domain Model" };
+    case "s3-load":
+      return { icon: "cloud_upload", gradient: "linear-gradient(135deg, #ff9800, #e65100)", borderRadius: "14px", typeLabel: "S3 Load" };
     default:
       return { icon: "transform", gradient: "linear-gradient(135deg, #26c6da, #00897b)", borderRadius: "14px", typeLabel: "Node" };
   }

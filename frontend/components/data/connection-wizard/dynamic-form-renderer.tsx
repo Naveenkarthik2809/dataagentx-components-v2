@@ -141,11 +141,17 @@ function SelectDropdown({
         aria-describedby={error ? `${field.name}-error` : undefined}
       >
         <option value="">{field.placeholder ?? "Select an option..."}</option>
-        {field.options?.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            {opt.label}
-          </option>
-        ))}
+        {field.options?.map((opt) => {
+          // Backend may return plain strings or {label, value} objects
+          const value = typeof opt === "string" ? opt : opt.value;
+          const label = typeof opt === "string" ? opt : (opt.label ?? opt.value);
+          if (!value && !label) return null;
+          return (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          );
+        })}
       </select>
       {error && (
         <p

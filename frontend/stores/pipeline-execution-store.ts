@@ -172,11 +172,17 @@ function startLogStream(
           try {
             const parsed = JSON.parse(data);
 
-            // Check for completion event
-            if (parsed._event === "complete") {
+            // Check for completion event (includes dry_run_completed)
+            if (parsed._event === "complete" || parsed.status === "dry_run_completed") {
               set((state) => ({
                 currentExecution: state.currentExecution
-                  ? { ...state.currentExecution, phase: "completed", completedAt: new Date().toISOString() }
+                  ? {
+                      ...state.currentExecution,
+                      phase: "completed",
+                      completedAt: new Date().toISOString(),
+                      // Preserve dry-run distinction for the UI badge
+                      ...(parsed.status === "dry_run_completed" ? { isDryRun: true } : {}),
+                    }
                   : null,
               }));
               reader.cancel();
@@ -208,6 +214,7 @@ function startLogStream(
               tag: parsed.tag ?? parsed.state ?? "INFO",
               message: parsed.message ?? parsed.state ?? JSON.stringify(parsed),
               taskId: parsed.node_id ?? parsed.taskId ?? "",
+              node_name: parsed.node_name ?? undefined,
             };
             set((state) => ({ logs: [...state.logs, logLine] }));
           } catch {
@@ -249,18 +256,28 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
 
       // Force sync components for this specific pipeline
       const { usePipelineComponentsStore } = await import("@/stores/pipeline-components-store");
+      const { useWorkspaceStore } = await import("@/lib/pipeline-workspace/workspace-store");
+      const { generateCode } = await import("@/lib/pipeline-workspace/config-code-engine");
       const compStore = usePipelineComponentsStore.getState();
+      const ws = useWorkspaceStore.getState();
 
-      // If components store is empty for this pipeline, build from current canvas nodes
-      if (!compStore.componentsMap[id] || Object.keys(compStore.componentsMap[id]).length === 0) {
-        const { useWorkspaceStore } = await import("@/lib/pipeline-workspace/workspace-store");
-        const ws = useWorkspaceStore.getState();
-        for (const node of ws.nodes) {
-          if (node.type === "start") continue;
-          const cfg = node.config as Record<string, unknown>;
-          const connectionId = cfg.connectionId || cfg.connection_id;
-          if (connectionId) {
-            // Source node — build component config
+      // Ensure every non-bridge, non-start node has a component with generated code.
+      // This covers cases where nodes were added but never explicitly saved in the
+      // code editor — the code is generated from node type + config and persisted.
+      const BRIDGE_TYPES = new Set([
+        "table-input", "multi-table-input",
+        "table-output", "rewrite-table", "table-update",
+        "start", "mapping",
+      ]);
+      for (const node of ws.nodes) {
+        if (node.type === "start") continue;
+        const cfg = node.config as Record<string, unknown>;
+        const existing = compStore.componentsMap[id]?.[node.id];
+        const connectionId = cfg.connectionId || cfg.connection_id;
+
+        if (connectionId) {
+          // Source node — build component config if missing
+          if (!existing) {
             const targetDb = (cfg.targetDatabase as string) ?? "";
             const targetSch = (cfg.targetSchema as string) ?? "";
             const targetTbl = (cfg.targetTable as string) ?? "";
@@ -279,16 +296,36 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
             compStore.setComponent(node.id, {
               code: null, language: "sql", nodeTimeoutMs: null,
               config: {
-                connection_id: connectionId,
-                schema_name: schemaName,
-                table_name: tableName,
-                target_table: targetFqn,
-                batch_size: 250000,
-                file_format: "parquet",
-                max_retries: 3,
-                column_mappings: cfg.columnMappings ?? [],
+                connection_id: connectionId, schema_name: schemaName, table_name: tableName,
+                target_table: targetFqn, batch_size: 250000, file_format: "parquet",
+                max_retries: 3, column_mappings: cfg.columnMappings ?? [], node_label: node.label,
+                mode: cfg.mode ?? "basic", load_type: cfg.loadType ?? "full_load",
+                data_selection: cfg.dataSelection ?? "", data_source_filter: cfg.dataSourceFilter ?? "",
+                combine_filters: cfg.combineFilters ?? "and", row_limit: String(cfg.rowLimit ?? ""),
+                sql_query: cfg.sqlQuery ?? "",
               },
             }, id);
+          }
+        } else if (!BRIDGE_TYPES.has(node.type)) {
+          // Transform / SQL node — generate code if not already saved
+          const hasCode = existing?.code && existing.code.trim().length > 0
+            && !existing.code.includes("SELECT 1")
+            && !existing.code.includes("{{");
+          if (!hasCode) {
+            try {
+              const result = generateCode(node, "sql");
+              const generatedSql = (result.code || "").trim();
+              if (generatedSql && !generatedSql.includes("{{") && !generatedSql.includes("SELECT 1")) {
+                compStore.setComponent(node.id, {
+                  code: generatedSql,
+                  language: "sql",
+                  config: cfg,
+                  nodeTimeoutMs: null,
+                }, id);
+              }
+            } catch {
+              // Code generation failed — skip, backend fallback will handle it
+            }
           }
         }
       }
@@ -465,11 +502,14 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
           durationMs: (n.duration_ms as number) ?? 0,
         }));
 
+        const variableResults = raw.variable_results as Record<string, unknown> | undefined;
+
         const metrics: ExecutionMetrics = {
           rowsExtracted: totalRows,
           rowsTransformed: totalRows,
           rowsLoaded: totalRows,
           stepDurations,
+          ...(variableResults ? { variableResults } : {}),
         };
 
         set({ executionMetrics: metrics });

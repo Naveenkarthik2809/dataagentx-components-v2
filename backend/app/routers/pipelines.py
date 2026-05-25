@@ -908,13 +908,20 @@ async def get_execution_metrics(
             },
         }
 
-    return success_response(data=_build_metrics_response(
+    response = _build_metrics_response(
         run_id=transfer_run.id,
         pipeline_id=pipeline_id,
         execution_metrics=execution_metrics,
         cached=True,
         stale_warning=stale_warning,
-    ).model_dump(mode="json"))
+    ).model_dump(mode="json")
+
+    # Include variable_results from post-processing if present
+    variable_results = metrics_data.get("variable_results")
+    if variable_results:
+        response["variable_results"] = variable_results
+
+    return success_response(data=response)
 
 
 def _compute_aggregate_metrics(node_metrics_list: list[dict]) -> dict:
@@ -1162,13 +1169,20 @@ async def stream_pipeline_run_logs(
                     if not status_info.get("is_running", False):
                         # Workflow completed — emit final event
                         wf_status = status_info.get("status", "COMPLETED")
-                        event_type = "complete" if "COMPLETED" in wf_status else "error"
+                        # Map Temporal status + TransferRun status to SSE event type
+                        db_status = transfer_run.status or ""
+                        if db_status == "dry_run_completed":
+                            event_type = "complete"
+                        elif "COMPLETED" in wf_status or db_status == "success":
+                            event_type = "complete"
+                        else:
+                            event_type = "error"
                         yield {
                             "event": event_type,
                             "data": _json3.dumps({
                                 "_event": event_type,
                                 "message": f"Pipeline extraction {wf_status.lower()}",
-                                "status": wf_status,
+                                "status": db_status or wf_status,
                                 "workflow_id": workflow_id,
                             }),
                         }
@@ -1178,7 +1192,7 @@ async def stream_pipeline_run_logs(
 
             return EventSourceResponse(_stream_temporal_logs())
 
-        elif execution_mode in ("per_node", "temporal") or transfer_run.status in ("success", "failed"):
+        elif execution_mode in ("per_node", "temporal") or transfer_run.status in ("success", "failed", "dry_run_completed"):
             # Fallback: stream persisted logs from metrics
             async def _stream_persisted_logs():
                 import json as _json3
@@ -1189,9 +1203,9 @@ async def stream_pipeline_run_logs(
                         "event": "log",
                         "data": _json3.dumps(payload),
                     }
-                # Final event
+                # Final event — dry_run_completed is treated as a success variant
                 status = transfer_run.status or "unknown"
-                event_type = "complete" if status == "success" else "error"
+                event_type = "complete" if status in ("success", "dry_run_completed") else "error"
                 node_results = (transfer_run.metrics or {}).get("node_results", {})
                 yield {
                     "event": event_type,
@@ -1385,7 +1399,7 @@ async def batch_sync_pipeline_components(
     """
     pipeline_id = UUID(id)
 
-    # Verify pipeline exists and belongs to workspace
+    # Verify pipeline exists and belongs to workspacee
     pipeline = (
         db.query(Pipeline)
         .filter(

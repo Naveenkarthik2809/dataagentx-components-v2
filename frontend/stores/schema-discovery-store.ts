@@ -111,9 +111,38 @@ export interface SchemaDiscoveryActions {
       database: string;
       schema: string;
       tableName: string;
-      columns: Array<{ name: string; data_type: string; nullable?: boolean; default?: string | null }>;
+      columns: Array<{ name: string; data_type: string; nullable?: boolean; default?: string | null; precision?: string; scale?: string; unique?: boolean; masking_policy?: string }>;
       tableType?: string;
       ifNotExists?: boolean;
+      primaryKeys?: string;
+      clusteringKeys?: string;
+      dataRetention?: number;
+      comment?: string;
+      maskingPolicy?: string;
+    },
+    ctx?: SchemaDiscoveryContext,
+  ) => Promise<{ success: boolean; sql?: string; error?: string }>;
+  /** INSERT / TRUNCATE+INSERT into an existing table (Table Output node) */
+  writeTable: (
+    params: {
+      database: string; schema: string; tableName: string;
+      sourceQuery: string; writeMode?: "append" | "truncate";
+      columnMapping?: string; fixDataTypes?: boolean; orderBy?: string;
+    },
+    ctx?: SchemaDiscoveryContext,
+  ) => Promise<{ success: boolean; sql?: string; error?: string }>;
+  /** CREATE OR REPLACE TABLE AS SELECT (Rewrite Table node) */
+  rewriteTable: (
+    params: { database: string; schema: string; tableName: string; sourceQuery: string; orderBy?: string },
+    ctx?: SchemaDiscoveryContext,
+  ) => Promise<{ success: boolean; sql?: string; error?: string }>;
+  /** MERGE INTO (Table Update node) */
+  updateTable: (
+    params: {
+      database: string; schema: string; tableName: string;
+      targetAlias: string; sourceAlias: string; joinExpression: string;
+      whenMatched?: string; updateMapping: string; includeNotMatched: boolean;
+      sourceQuery: string;
     },
     ctx?: SchemaDiscoveryContext,
   ) => Promise<{ success: boolean; sql?: string; error?: string }>;
@@ -317,6 +346,11 @@ export const useSchemaDiscoveryStore = create<
         columns: params.columns,
         table_type: params.tableType ?? "permanent",
         if_not_exists: params.ifNotExists ?? true,
+        ...(params.primaryKeys ? { primary_keys: params.primaryKeys } : {}),
+        ...(params.clusteringKeys ? { clustering_keys: params.clusteringKeys } : {}),
+        ...(params.dataRetention != null ? { data_retention: params.dataRetention } : {}),
+        ...(params.comment ? { comment: params.comment } : {}),
+        ...(params.maskingPolicy ? { masking_policy: params.maskingPolicy } : {}),
       });
 
       const res = await apiClient.post<{
@@ -338,6 +372,86 @@ export const useSchemaDiscoveryStore = create<
       const errorMsg = (e as Error).message;
       set({ error: errorMsg });
       return { success: false, error: errorMsg };
+    }
+  },
+
+  writeTable: async (params, ctx) => {
+    const context = ctx ?? get().discoveryContext;
+    try {
+      const body = buildRequestBody(context, {
+        database: params.database,
+        schema: params.schema,
+        table_name: params.tableName,
+        source_query: params.sourceQuery,
+        write_mode: params.writeMode ?? "append",
+        column_mapping: params.columnMapping ?? null,
+        fix_data_types: params.fixDataTypes ?? false,
+        order_by: params.orderBy ?? null,
+      });
+      const res = await apiClient.post<{ status: string; sql: string; error?: string }>(
+        "/schema-discovery/execute-write", body,
+      );
+      if (res.success && res.data?.status === "success") return { success: true, sql: res.data.sql };
+      const errorMsg = res.data?.error || res.message || "Write failed";
+      set({ error: errorMsg });
+      return { success: false, error: errorMsg };
+    } catch (e) {
+      const msg = (e as Error).message;
+      set({ error: msg });
+      return { success: false, error: msg };
+    }
+  },
+
+  rewriteTable: async (params, ctx) => {
+    const context = ctx ?? get().discoveryContext;
+    try {
+      const body = buildRequestBody(context, {
+        database: params.database,
+        schema: params.schema,
+        table_name: params.tableName,
+        source_query: params.sourceQuery,
+        order_by: params.orderBy ?? null,
+      });
+      const res = await apiClient.post<{ status: string; sql: string; error?: string }>(
+        "/schema-discovery/execute-rewrite", body,
+      );
+      if (res.success && res.data?.status === "success") return { success: true, sql: res.data.sql };
+      const errorMsg = res.data?.error || res.message || "Rewrite failed";
+      set({ error: errorMsg });
+      return { success: false, error: errorMsg };
+    } catch (e) {
+      const msg = (e as Error).message;
+      set({ error: msg });
+      return { success: false, error: msg };
+    }
+  },
+
+  updateTable: async (params, ctx) => {
+    const context = ctx ?? get().discoveryContext;
+    try {
+      const body = buildRequestBody(context, {
+        database: params.database,
+        schema: params.schema,
+        table_name: params.tableName,
+        target_alias: params.targetAlias,
+        source_alias: params.sourceAlias,
+        join_expression: params.joinExpression,
+        when_matched: params.whenMatched ?? null,
+        update_mapping: params.updateMapping,
+        include_not_matched: params.includeNotMatched,
+        source_query: params.sourceQuery,
+      });
+      const res = await apiClient.post<{ status: string; sql: string; error?: string }>(
+        "/schema-discovery/execute-update", body,
+      );
+      if (res.success && res.data?.status === "success") return { success: true, sql: res.data.sql };
+      const errorMsg = res.data?.error || res.message || "Update failed";
+      set({ error: errorMsg });
+      return { success: false, error: errorMsg };
+    } catch (e) {
+      const msg = (e as Error).message;
+      set({ error: msg });
+      return { success: false, error: msg };
     }
   },
 

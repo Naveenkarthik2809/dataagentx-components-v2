@@ -57,7 +57,7 @@ export interface PipelineProjectsState extends BaseStoreState<PipelineProject> {
 
 export interface PipelineProjectsActions extends BaseStoreActions<PipelineProject> {
   fetchProjects: (params?: Record<string, unknown>) => Promise<void>;
-  createProject: (data: PipelineProjectCreate) => Promise<void>;
+  createProject: (data: PipelineProjectCreate) => Promise<PipelineProject | null>;
   updateProject: (id: string, data: PipelineProjectUpdate) => Promise<void>;
   deleteProject: (id: string) => Promise<void>;
 }
@@ -172,13 +172,16 @@ export const usePipelineProjectsStore = create<
         "/pipeline-projects",
         data
       );
-      if (res.success) {
+      if (res.success && res.data) {
         set((s) => ({ data: [...s.data, res.data], loading: false }));
+        return res.data;
       } else {
         set({ error: res.message, loading: false });
+        return null;
       }
     } catch (e) {
       set({ error: (e as Error).message, loading: false });
+      return null;
     }
   },
 

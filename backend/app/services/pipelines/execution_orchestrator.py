@@ -4,6 +4,10 @@ ExecutionOrchestrator — coordinates the full pipeline execution lifecycle.
 Manages the end-to-end flow: concurrency check, TransferRun creation,
 runtime resolution, code merging, session management, query execution,
 metrics collection, and error handling with retry logic.
+
+The orchestrator uses a generic node dispatch mechanism via NODE_EXECUTOR_MAP
+to route each pipeline node to its registered executor class. Nodes are
+processed in topological order derived from the pipeline draft's connections.
 """
 
 from __future__ import annotations
@@ -12,7 +16,7 @@ import logging
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -23,6 +27,7 @@ from app.models.pipelines import Pipeline
 from app.models.system_runtimes import SystemRuntime
 from app.services.pipelines.code_merger import CodeMergerService
 from app.services.pipelines.concurrency import ConcurrencyController
+from app.services.pipelines.node_executors import NODE_EXECUTOR_MAP, NodeExecutor
 from app.services.runtimes.error_classifier import ErrorClassifier
 from app.services.runtimes.factory import get_runtime_provider
 from app.services.runtimes.session_pool import SessionPoolManager
@@ -708,6 +713,473 @@ class ExecutionOrchestrator:
         # Should not reach here, but just in case
         raise last_error  # type: ignore[misc]
 
+    # ─── Pipeline Type Validation ────────────────────────────────────────────────
+
+    # Node types allowed in each pipeline type. Used by _validate_pipeline_type_constraints
+    # to ensure nodes are appropriate for the pipeline's execution context.
+    # Adding a new pipeline type only requires adding an entry here.
+    ORCHESTRATION_ALLOWED_NODE_TYPES: set[str] = {
+        "pipeline-start",
+        "create-table",
+        "connector",
+        "mapping",
+        "run-transformation",
+    }
+
+    TRANSFORMATION_ALLOWED_NODE_TYPES: set[str] = {
+        "table-input",
+        "multi-table-input",
+        "custom-sql",
+        "python-script",
+        "transformation",
+        "create-table",
+        "mapping",
+        "pipeline-start",
+    }
+
+    SUPPORTED_PIPELINE_TYPES: set[str] = {"orchestration", "transformation"}
+
+    def _validate_pipeline_type_constraints(
+        self,
+        pipeline_type: str,
+        nodes: list[dict[str, Any]],
+    ) -> None:
+        """Validate that pipeline nodes conform to the pipeline type's constraints.
+
+        Each pipeline type has a set of allowed node types. This method checks
+        that every node in the draft uses a node type permitted for the given
+        pipeline type.
+
+        Args:
+            pipeline_type: The pipeline's type ("orchestration" or "transformation").
+            nodes: List of node dicts from the pipeline draft.
+
+        Raises:
+            ValueError: If pipeline_type is unsupported or a node uses a
+                disallowed type for the pipeline.
+        """
+        if pipeline_type not in self.SUPPORTED_PIPELINE_TYPES:
+            raise ValueError(f"Unsupported pipeline_type: {pipeline_type}")
+
+        if pipeline_type == "orchestration":
+            allowed = self.ORCHESTRATION_ALLOWED_NODE_TYPES
+        else:
+            allowed = self.TRANSFORMATION_ALLOWED_NODE_TYPES
+
+        for node in nodes:
+            node_data = node.get("data", {})
+            node_type = node_data.get("node_type") or node.get("type", "")
+            if node_type and node_type not in allowed:
+                raise ValueError(
+                    f"Node type '{node_type}' is not allowed in "
+                    f"'{pipeline_type}' pipelines. "
+                    f"Allowed types: {sorted(allowed)}"
+                )
+
+    # ─── Topological Execution Engine ───────────────────────────────────────────
+
+    async def _execute_topological(
+        self,
+        db: Session,
+        pipeline_id: UUID,
+        workspace_id: UUID,
+        runtime: SystemRuntime,
+        transfer_run: TransferRun,
+        options: ExecutionOptions,
+        start_time: float,
+    ) -> TransferRun:
+        """Execute pipeline nodes in topological order using the node dispatch map.
+
+        This is the primary execution mechanism for all pipeline types. It:
+        1. Loads the pipeline's active draft (nodes + connections)
+        2. Validates pipeline type constraints (node type allowlists)
+        3. Computes topological order via Kahn's algorithm
+        4. For each node in order, resolves the executor from NODE_EXECUTOR_MAP
+        5. Instantiates the executor with the runtime provider and config
+        6. Calls executor.execute(config, dry_run) and stores the result
+
+        Both orchestration and transformation pipelines use the same topological
+        sort and node dispatch mechanism — the difference is in which node types
+        are valid within each pipeline type.
+
+        This method is generic and future-proof — adding a new node type only
+        requires registering it in NODE_EXECUTOR_MAP with a conforming executor
+        and adding it to the appropriate pipeline type's allowed set.
+
+        Args:
+            db: Database session.
+            pipeline_id: UUID of the pipeline to execute.
+            workspace_id: UUID of the workspace owning the pipeline.
+            runtime: Resolved SystemRuntime with connection config.
+            transfer_run: The TransferRun record tracking this execution.
+            options: Execution options (dry_run, retry_count, etc.).
+            start_time: Timestamp when execution started (for duration calc).
+
+        Returns:
+            Updated TransferRun with execution results and metrics.
+
+        Raises:
+            ValueError: If pipeline_type is unsupported, a node type is not
+                allowed for the pipeline type, or a node type has no registered
+                executor.
+            HTTPException: If the pipeline or draft is invalid.
+        """
+        # 1. Load pipeline and active draft
+        pipeline = (
+            db.query(Pipeline)
+            .filter(
+                Pipeline.id == pipeline_id,
+                Pipeline.workspace_id == workspace_id,
+                Pipeline.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if pipeline is None:
+            raise HTTPException(status_code=404, detail="Pipeline not found")
+
+        drafts = pipeline.drafts or []
+        if not drafts:
+            raise HTTPException(
+                status_code=422, detail="Pipeline has no drafts"
+            )
+
+        active_draft = drafts[-1]
+        nodes = active_draft.get("nodes", [])
+        connections = active_draft.get("connections", [])
+
+        if not nodes:
+            raise HTTPException(
+                status_code=422, detail="Pipeline draft has no nodes"
+            )
+
+        # 2. Validate pipeline type constraints
+        pipeline_type = getattr(pipeline, "pipeline_type", "orchestration")
+        self._validate_pipeline_type_constraints(pipeline_type, nodes)
+
+        logger.info(
+            "Executing %s pipeline %s with %d nodes",
+            pipeline_type,
+            pipeline_id,
+            len(nodes),
+        )
+
+        # 3. Compute topological order from nodes + connections
+        node_ids = [node["id"] for node in nodes]
+        edges: list[tuple[str, str]] = []
+        for conn in connections:
+            source = conn.get("source") or conn.get("source_node")
+            target = conn.get("target") or conn.get("target_node")
+            if source and target:
+                edges.append((source, target))
+
+        sorted_node_ids = self.code_merger._topological_sort(node_ids, edges)
+
+        # Build lookup maps
+        nodes_by_id: dict[str, dict[str, Any]] = {
+            node["id"]: node for node in nodes
+        }
+
+        # 2b. Validate pipeline-type-specific structural constraints
+        self._validate_pipeline_constraints(
+            pipeline=pipeline,
+            nodes=nodes,
+            nodes_by_id=nodes_by_id,
+            edges=edges,
+        )
+
+        # 4. Get runtime provider
+        provider = get_runtime_provider(runtime.runtime_type, runtime.config)
+        runtime_config: dict[str, Any] = runtime.config or {}
+
+        # 4. Execute each node in topological order
+        node_results: dict[str, dict[str, Any]] = {}
+
+        for node_id in sorted_node_ids:
+            node = nodes_by_id.get(node_id, {})
+            node_data = node.get("data", {})
+            node_type = node_data.get("node_type") or node.get("type", "")
+
+            # Resolve executor class from the dispatch map
+            executor_cls = NODE_EXECUTOR_MAP.get(node_type)
+            if executor_cls is None:
+                raise ValueError(
+                    f"No executor registered for node_type: {node_type}"
+                )
+
+            # Instantiate executor with runtime provider and config
+            # Special case: RunTransformationExecutor needs pipeline_service
+            # to trigger nested pipeline execution
+            if node_type == "run-transformation":
+                from app.services.pipelines.node_executors.run_transformation_executor import RunTransformationExecutor as _RTE
+                executor = _RTE(
+                    runtime_provider=provider,
+                    runtime_config=runtime_config,
+                    pipeline_service=self._build_nested_pipeline_service(
+                        db=db,
+                        workspace_id=workspace_id,
+                        runtime=runtime,
+                        options=options,
+                    ),
+                )
+            elif node_type == "s3-load":
+                from app.services.pipelines.node_executors.s3_load_executor import S3LoadExecutor as _S3E
+                executor = _S3E(
+                    runtime_provider=provider,
+                    runtime_config=runtime_config,
+                    db=db,
+                )
+            else:
+                executor = executor_cls(
+                    runtime_provider=provider,
+                    runtime_config=runtime_config,
+                )
+
+            # Get node config from the node data
+            config: dict[str, Any] = node_data.get("config", {})
+
+            # Execute the node
+            logger.info(
+                "Executing node %s (type=%s) in topological order",
+                node_id,
+                node_type,
+            )
+            result = executor.execute(config, dry_run=options.dry_run)
+
+            # Store result for downstream consumption
+            node_results[node_id] = result
+
+        # 5. Update TransferRun with results
+        transfer_run.status = "success"
+        transfer_run.completed_at = datetime.now(timezone.utc)
+        transfer_run.duration_ms = self._calculate_duration_ms(start_time)
+
+        existing_metrics = dict(transfer_run.metrics or {})
+        existing_metrics.update({
+            "execution_mode": "topological",
+            "node_results": node_results,
+        })
+        transfer_run.metrics = existing_metrics
+        db.flush()
+
+        return transfer_run
+
+    # ─── Nested Pipeline Execution Support ────────────────────────────────────
+
+    def _build_nested_pipeline_service(
+        self,
+        db: Session,
+        workspace_id: UUID,
+        runtime: SystemRuntime,
+        options: "ExecutionOptions",
+    ) -> Any:
+        """Build a pipeline service adapter for RunTransformationExecutor.
+
+        Creates a lightweight adapter that satisfies the PipelineServiceProtocol
+        expected by RunTransformationExecutor. When called, it recursively
+        executes the referenced transformation pipeline using the same runtime
+        context and execution options.
+
+        Args:
+            db: Active database session.
+            workspace_id: Current workspace UUID.
+            runtime: Resolved SystemRuntime for the current execution.
+            options: Current execution options (dry_run, etc.).
+
+        Returns:
+            An object with an execute_pipeline(pipeline_id) method.
+        """
+
+        orchestrator = self
+
+        class _NestedPipelineService:
+            """Adapter that triggers nested pipeline execution."""
+
+            def execute_pipeline(
+                self,
+                pipeline_id: str,
+                state_variables: list[dict[str, str]] | None = None,
+                state_tables: list[dict[str, Any]] | None = None,
+            ) -> dict[str, Any]:
+                """Execute a transformation pipeline by ID.
+
+                Args:
+                    pipeline_id: UUID string of the pipeline to execute.
+                    state_variables: Optional list of key-value dicts to inject
+                        as state variables into the nested pipeline execution context.
+                    state_tables: Optional list of table dicts (columns + rows) to
+                        inject as state tables into the nested pipeline execution context.
+
+                Returns:
+                    Result dict with run_id and status.
+                """
+                import asyncio
+                import time as _time
+                from uuid import UUID as _UUID
+
+                target_pipeline_id = _UUID(pipeline_id)
+
+                # Create a nested TransferRun for the transformation pipeline
+                nested_run = TransferRun(
+                    workspace_id=workspace_id,
+                    runner_type="pipeline",
+                    runner_id=target_pipeline_id,
+                    status="running",
+                    mode="run" if not options.dry_run else "dry_run",
+                    triggered_by="nested",
+                    started_at=datetime.now(timezone.utc),
+                    metrics={
+                        "state_variables": state_variables or [],
+                        "state_tables": state_tables or [],
+                    },
+                    tasks=[],
+                )
+                db.add(nested_run)
+                db.flush()
+
+                start = _time.time()
+
+                try:
+                    # Use the same orchestrator to execute the nested pipeline
+                    # via _execute_topological (recursive call)
+                    loop = asyncio.get_event_loop()
+                    if loop.is_running():
+                        # We're already in an async context — create a task
+                        import concurrent.futures
+                        with concurrent.futures.ThreadPoolExecutor() as pool:
+                            result = pool.submit(
+                                asyncio.run,
+                                orchestrator._execute_topological(
+                                    db=db,
+                                    pipeline_id=target_pipeline_id,
+                                    workspace_id=workspace_id,
+                                    runtime=runtime,
+                                    transfer_run=nested_run,
+                                    options=options,
+                                    start_time=start,
+                                ),
+                            ).result()
+                    else:
+                        result = asyncio.run(
+                            orchestrator._execute_topological(
+                                db=db,
+                                pipeline_id=target_pipeline_id,
+                                workspace_id=workspace_id,
+                                runtime=runtime,
+                                transfer_run=nested_run,
+                                options=options,
+                                start_time=start,
+                            )
+                        )
+
+                    return {
+                        "run_id": str(nested_run.id),
+                        "status": nested_run.status,
+                    }
+                except Exception as e:
+                    nested_run.status = "failed"
+                    nested_run.error = str(e)
+                    nested_run.completed_at = datetime.now(timezone.utc)
+                    db.flush()
+                    raise
+
+        return _NestedPipelineService()
+
+    # ─── Pipeline Constraint Validation ────────────────────────────────────────
+
+    def _validate_pipeline_constraints(
+        self,
+        pipeline: Pipeline,
+        nodes: list[dict[str, Any]],
+        nodes_by_id: dict[str, dict[str, Any]],
+        edges: list[tuple[str, str]],
+    ) -> None:
+        """Validate pipeline-type-specific structural constraints.
+
+        Dispatches to the appropriate validator based on pipeline_type.
+        This is the extension point for adding new pipeline type validations.
+
+        Args:
+            pipeline: The Pipeline model instance.
+            nodes: List of node dicts from the active draft.
+            nodes_by_id: Lookup map of node_id → node dict.
+            edges: List of (source_id, target_id) tuples from connections.
+
+        Raises:
+            ValueError: If any structural constraint is violated.
+        """
+        pipeline_type = getattr(pipeline, "pipeline_type", "orchestration")
+
+        if pipeline_type == "transformation":
+            self._validate_transformation_pipeline(nodes, nodes_by_id, edges)
+        elif pipeline_type == "orchestration":
+            # Orchestration-specific validations can be added here in the future
+            pass
+        # Unknown pipeline types are allowed to pass through without validation
+        # (the pipeline_type CHECK constraint on the model handles invalid values)
+
+    def _validate_transformation_pipeline(
+        self,
+        nodes: list[dict[str, Any]],
+        nodes_by_id: dict[str, dict[str, Any]],
+        edges: list[tuple[str, str]],
+    ) -> None:
+        """Validate structural constraints specific to transformation pipelines.
+
+        Constraints:
+        - Table-input and multi-table-input nodes must be entry points
+          (i.e., they must have zero incoming connections).
+
+        Args:
+            nodes: List of node dicts from the active draft.
+            nodes_by_id: Lookup map of node_id → node dict.
+            edges: List of (source_id, target_id) tuples from connections.
+
+        Raises:
+            ValueError: If a table-input node has incoming connections.
+        """
+        self._validate_table_input_entry_points(nodes, edges)
+
+    def _validate_table_input_entry_points(
+        self,
+        nodes: list[dict[str, Any]],
+        edges: list[tuple[str, str]],
+    ) -> None:
+        """Verify that table-input nodes have no incoming connections.
+
+        In transformation pipelines, table-input and multi-table-input nodes
+        serve as entry points (source nodes) and must not have upstream
+        connections. Having incoming connections would indicate an invalid
+        pipeline structure.
+
+        Args:
+            nodes: List of node dicts from the active draft.
+            edges: List of (source_id, target_id) tuples from connections.
+
+        Raises:
+            ValueError: If any table-input or multi-table-input node has
+                incoming connections.
+        """
+        # Identify table-input node IDs
+        table_input_types = ("table-input", "multi-table-input")
+        table_input_node_ids: set[str] = set()
+
+        for node in nodes:
+            node_data = node.get("data", {})
+            node_type = node_data.get("node_type") or node.get("type", "")
+            if node_type in table_input_types:
+                table_input_node_ids.add(node["id"])
+
+        if not table_input_node_ids:
+            return
+
+        # Check if any edge targets a table-input node
+        for source_id, target_id in edges:
+            if target_id in table_input_node_ids:
+                raise ValueError(
+                    "Table input nodes must be entry points (no incoming "
+                    "connections) in transformation pipelines"
+                )
+
     # ─── Per-Node Execution (source node batch extraction) ────────────────────
 
     def _pipeline_has_source_nodes(
@@ -752,10 +1224,13 @@ class ExecutionOrchestrator:
         Execute pipeline nodes sequentially in topological order.
 
         Source-table nodes trigger batch extraction via Temporal workflows.
+        Table-input / multi-table-input nodes generate and execute SQL via
+        the TableInputNodeExecutor.
         All other nodes execute their SQL code directly on the runtime.
         """
         from app.models.pipeline_components import PipelineComponent
         from app.services.pipelines.node_executors.source_executor import SourceNodeExecutor
+        from app.services.pipelines.node_executors.table_input_executor import TableInputNodeExecutor
         from app.temporal.pipeline_service import TemporalPipelineService
 
         # Get pipeline and active draft
@@ -892,6 +1367,50 @@ class ExecutionOrchestrator:
                     logger.error("Source node %s failed: %s", node_id, e)
                     node_results[node_id] = {"status": "failed", "error": str(e)}
                     raise
+
+            elif node_type in ("table-input", "multi-table-input"):
+                # ─── Table input node: SQL generation via executor ─────────
+                logger.info(
+                    "Executing %s node %s via TableInputNodeExecutor",
+                    node_type, node_id,
+                )
+                executor = TableInputNodeExecutor(
+                    runtime_provider=provider,
+                    runtime_config=runtime.config,
+                )
+                try:
+                    result = executor.execute(
+                        config=component.config or {},
+                        dry_run=options.dry_run,
+                        node_type=node_type,
+                    )
+                    # Store generated SQL as component code for downstream merge
+                    component.code = result["sql"]
+                    db.flush()
+
+                    node_results[node_id] = {
+                        "status": "success",
+                        "sql": result["sql"],
+                        "executed": result["executed"],
+                        "query_id": result.get("query_id"),
+                    }
+
+                    if result.get("query_id"):
+                        query_ids[node_id] = result["query_id"]
+
+                    logger.info(
+                        "Table input node %s complete: executed=%s",
+                        node_id, result["executed"],
+                    )
+                except ValueError as e:
+                    logger.error("Table input node %s failed: %s", node_id, e)
+                    node_results[node_id] = {"status": "failed", "error": str(e)}
+                    raise
+                except Exception as e:
+                    logger.error("Table input node %s failed: %s", node_id, e)
+                    node_results[node_id] = {"status": "failed", "error": str(e)}
+                    raise
+
             else:
                 # ─── SQL node: execute code on runtime ─────────────────────
                 if component.code:

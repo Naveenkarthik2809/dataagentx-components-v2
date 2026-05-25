@@ -1,6 +1,7 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "@/components/ui/icon";
 
 interface WorkspaceModalProps {
@@ -16,7 +17,8 @@ interface WorkspaceModalProps {
 
 /**
  * Shared modal shell for all pipeline workspace modals.
- * Provides consistent backdrop, header, and footer layout.
+ * Renders via createPortal at document.body to escape any parent
+ * stacking context created by overflow-hidden or transforms.
  */
 export function WorkspaceModal({
   open,
@@ -28,12 +30,18 @@ export function WorkspaceModal({
   children,
   footer,
 }: WorkspaceModalProps) {
-  if (!open) return null;
+  const [mounted, setMounted] = useState(false);
 
-  return (
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  if (!open || !mounted) return null;
+
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center">
       <div
-        className="absolute inset-0 bg-surface/80 backdrop-blur-sm"
+        className="absolute inset-0 bg-black/40"
         onClick={onClose}
       />
 
@@ -68,7 +76,8 @@ export function WorkspaceModal({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

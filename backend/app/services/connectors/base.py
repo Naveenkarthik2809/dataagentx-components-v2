@@ -240,6 +240,7 @@ class BaseConnector(ABC):
         *,
         cursor_column: Optional[str] = None,
         cursor_state: Optional[dict[str, Any]] = None,
+        custom_query: Optional[str] = None,
     ) -> Any:
         """
         Open a server-side cursor for batch reading.
@@ -256,6 +257,8 @@ class BaseConnector(ABC):
             cursor_column: Column used for keyset pagination (must be indexed).
                            If None, no ORDER BY is applied.
             cursor_state: Resume state from a previous run, e.g. {"last_value": "uuid-xxx"}
+            custom_query: Optional custom SQL query from the Configure step.
+                          If provided, overrides the default SELECT * FROM schema.table.
 
         Returns:
             A cursor handle (opaque to the caller, passed to fetch_batch/close_batch_cursor).
