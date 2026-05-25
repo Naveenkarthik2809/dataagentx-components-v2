@@ -53,7 +53,7 @@ function StepContent({ step }: { step: WizardStep }) {
       return (
         <div className="flex-1 flex items-center justify-center p-6">
           <div className="text-center">
-            <div className="w-16 h-16 bg-surface-container-high flex items-center justify-center mx-auto mb-4">
+            <div className="w-16 h-16 bg-surface-container-high rounded-xl flex items-center justify-center mx-auto mb-4">
               <span className="font-headline text-2xl font-bold text-on-surface-variant">
                 {step}
               </span>
@@ -212,7 +212,7 @@ export function ConnectionWizardPanel({ open, onClose }: ConnectionWizardPanelPr
         aria-modal="true"
         aria-label="New Connection Wizard"
         style={{ width: `${width}px`, maxWidth: `calc(100vw - ${VIEWPORT_MARGIN}px)`, right: rightOffset }}
-        className={`fixed top-[var(--topbar-height)] bottom-0 z-[101] bg-surface-container-lowest border-l-2 border-outline-variant shadow-[-4px_0_24px_rgba(0,0,0,0.15)] flex flex-col transition-[transform,right] duration-300 ease-out ${
+        className={`fixed top-[var(--topbar-height)] bottom-0 z-[101] bg-surface-container-lowest border-l border-outline-variant/15 shadow-[-4px_0_24px_rgba(0,0,0,0.08)] rounded-l-xl flex flex-col transition-[transform,right] duration-300 ease-out ${
           open ? "translate-x-0" : "translate-x-full"
         }`}
       >
@@ -227,9 +227,9 @@ export function ConnectionWizardPanel({ open, onClose }: ConnectionWizardPanelPr
           <div className="absolute top-1/2 left-0.5 -translate-y-1/2 w-0.5 h-8 bg-outline-variant/50 group-hover:bg-primary transition-colors" />
         </div>
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-outline-variant/30 shrink-0">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-outline-variant/15 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 bg-primary text-on-primary flex items-center justify-center">
+            <div className="w-8 h-8 bg-primary/10 text-primary flex items-center justify-center rounded-lg">
               <Icon name="cable" size={18} />
             </div>
             <h2 className="font-headline text-[length:var(--text-headline-md)] font-bold text-on-surface">
@@ -243,7 +243,7 @@ export function ConnectionWizardPanel({ open, onClose }: ConnectionWizardPanelPr
               onClose();
               useConnectionWizardStore.getState().resetWizard();
             }}
-            className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/5 transition-colors border border-outline-variant/30"
+            className="p-1.5 rounded-lg text-on-surface-variant hover:text-error hover:bg-error/5 transition-colors"
             aria-label="Close wizard"
           >
             <Icon name="close" size={18} />
@@ -266,7 +266,7 @@ export function ConnectionWizardPanel({ open, onClose }: ConnectionWizardPanelPr
         </div>
 
         {/* Navigation Controls */}
-        <div className="px-6 py-4 border-t border-outline-variant/30 shrink-0">
+        <div className="px-6 py-4 border-t border-outline-variant/15 shrink-0">
           <NavigationControls
             canGoBack={currentStep > minStep}
             canGoNext={canProceedValue}

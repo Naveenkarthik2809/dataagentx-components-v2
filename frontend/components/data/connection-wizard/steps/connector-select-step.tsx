@@ -57,20 +57,20 @@ export function ConnectorSelectStep() {
                 key={connector.id}
                 type="button"
                 onClick={() => handleSelect(connector)}
-                className={`flex items-center gap-4 w-full p-4 text-left border-2 transition-colors ${
+                className={`flex items-center gap-4 w-full p-4 text-left border transition-all rounded-xl ${
                   isSelected
-                    ? "border-primary bg-primary/5"
-                    : "border-outline-variant/30 bg-surface-container hover:border-outline-variant hover:bg-surface-container-high"
+                    ? "border-primary bg-primary/5 shadow-sm"
+                    : "border-outline-variant/20 bg-surface-container-lowest hover:border-outline-variant/40 hover:shadow-card"
                 }`}
                 aria-pressed={isSelected}
                 aria-label={`Select ${connector.name} connector`}
               >
                 {/* Connector Icon */}
                 <div
-                  className={`w-10 h-10 flex items-center justify-center shrink-0 overflow-hidden ${
+                  className={`w-10 h-10 flex items-center justify-center shrink-0 overflow-hidden rounded-lg ${
                     isSelected
                       ? "bg-primary text-on-primary"
-                      : "bg-surface-container-high text-on-surface-variant"
+                      : "bg-surface-container-low text-on-surface-variant"
                   }`}
                 >
                   <ConnectorIcon connectorName={connector.name} size={20} className={isSelected ? "text-on-primary" : "text-primary"} />

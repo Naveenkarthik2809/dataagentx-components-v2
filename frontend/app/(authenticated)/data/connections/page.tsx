@@ -115,39 +115,40 @@ export default function ConnectionsPage() {
   );
 
   return (
-    <div className="p-[var(--content-padding)]">
-      <div className="flex justify-end mb-6">
+    <div className="p-[var(--content-padding)] min-h-[calc(100vh-var(--topbar-height))] flex flex-col">
+      {/* Toolbar: Search + Filters + New Connection — single row */}
+      <div className="flex items-center justify-between gap-4 mb-6 flex-wrap">
+        <SourcesSearchFilterBar />
         <button
           type="button"
           onClick={handleOpenWizard}
-          className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2.5 font-headline text-sm font-medium rounded-full shadow-card hover:shadow-lg transition-all"
+          className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2 font-label text-sm font-medium rounded-lg shadow-sm hover:opacity-90 transition-all shrink-0"
         >
-          <Icon name="add" size={20} />
+          <Icon name="add" size={18} />
           New Connection
         </button>
       </div>
 
-
-      <SourcesSearchFilterBar />
-
-      <h2 className="font-headline text-[length:var(--text-headline-md)] font-semibold text-on-surface mb-4">
-        Active Connections
-      </h2>
-
       {filteredSorted.length === 0 ? (
-        <div className="text-center py-12 text-on-surface-variant font-body text-[length:var(--text-body-md)]">
-          No connections match the current criteria.
+        <div className="flex flex-col items-center justify-center py-20 text-center flex-1">
+          <div className="w-12 h-12 rounded-xl bg-surface-container-low flex items-center justify-center mb-4">
+            <Icon name="cable" size={24} className="text-on-surface-variant/50" />
+          </div>
+          <h3 className="text-sm font-medium text-on-surface mb-1">No connections found</h3>
+          <p className="text-xs text-on-surface-variant max-w-xs">
+            No connections match the current criteria.
+          </p>
         </div>
       ) : (
-        <>
+        <div className="flex flex-col flex-1">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-4 mb-4">
             {paginatedData.map((source) => (
               <div
                 key={source.id}
-                className={`bg-surface-container-lowest p-3 flex flex-col gap-2 ${
+                className={`bg-surface-container-lowest p-4 flex flex-col gap-2 rounded-xl transition-all ${
                   source.status === "failed"
                     ? "border border-error-container shadow-[var(--shadow-error)]"
-                    : "border border-outline-variant shadow-sm"
+                    : "border border-outline-variant/15 shadow-card hover:shadow-card-hover"
                 }`}
               >
                 {/* Name + status + edit on the same row */}
@@ -160,7 +161,7 @@ export default function ConnectionsPage() {
                     <button
                       type="button"
                       onClick={() => handleOpenForEdit(source.id)}
-                      className="p-1 text-on-surface-variant hover:text-primary hover:bg-primary/5 transition-colors border border-outline-variant/30"
+                      className="p-1 rounded-md text-on-surface-variant hover:text-primary hover:bg-primary/5 transition-colors"
                       aria-label={`Open ${source.name}`}
                     >
                       <Icon name="open_in_new" size={14} />
@@ -188,14 +189,16 @@ export default function ConnectionsPage() {
             ))}
           </div>
 
-          <Pagination
-            page={page}
-            pageSize={pageSize}
-            totalCount={filteredSorted.length}
-            onPageChange={handlePageChange}
-            onPageSizeChange={handlePageSizeChange}
-          />
-        </>
+          <div className="mt-auto pt-4">
+            <Pagination
+              page={page}
+              pageSize={pageSize}
+              totalCount={filteredSorted.length}
+              onPageChange={handlePageChange}
+              onPageSizeChange={handlePageSizeChange}
+            />
+          </div>
+        </div>
       )}
 
       <DataPreviewDrawer
