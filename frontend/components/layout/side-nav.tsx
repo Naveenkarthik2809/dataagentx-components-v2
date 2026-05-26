@@ -56,7 +56,7 @@ export function SideNav() {
 
   return (
     <aside
-      className={`fixed top-0 left-0 bottom-0 z-40 flex flex-col bg-sidenav-bg border-r border-sidenav-border transition-[width] duration-200 ${
+      className={`fixed top-0 left-0 bottom-0 z-40 flex flex-col bg-sidenav-bg backdrop-blur-xl border-r border-sidenav-border transition-[width] duration-200 ${
         collapsed ? "w-[var(--sidenav-collapsed-width)]" : "w-[var(--sidenav-width)]"
       }`}
     >

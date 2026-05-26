@@ -23,16 +23,16 @@
   --copilot-width: 20rem;
   --content-padding: 12px;
 
-  /* ---- Color tokens — Content area (light gray for contrast with white sidebar/cards) ---- */
-  --color-surface: #f1f5f9;
-  --color-surface-container-low: #e9eef5;
-  --color-surface-container: #e2e8f0;
-  --color-surface-container-high: #cbd5e1;
-  --color-surface-container-highest: #94a3b8;
+  /* ---- Color tokens — Content area (lavender-tinted like login page sidebar) ---- */
+  --color-surface: #f5f2ff;
+  --color-surface-container-low: #eeebf8;
+  --color-surface-container: #e8e5f2;
+  --color-surface-container-high: #dddaed;
+  --color-surface-container-highest: #c8c5d8;
   --color-surface-container-lowest: #ffffff;
-  --color-surface-dim: #e2e8f0;
+  --color-surface-dim: #e8e5f2;
   --color-surface-bright: #ffffff;
-  --color-surface-variant: #f1f5f9;
+  --color-surface-variant: #f0edf8;
   --color-surface-tint: #6366f1;
   --color-primary: #6366f1;
   --color-primary-container: #818cf8;
@@ -41,8 +41,8 @@
   --color-on-surface: #0f172a;
   --color-on-surface-variant: #64748b;
   --color-on-background: #0f172a;
-  --color-outline: #e2e8f0;
-  --color-outline-variant: #f1f5f9;
+  --color-outline: #e0ddf0;
+  --color-outline-variant: #ebe8f5;
   --color-error: #dc2626;
   --color-error-container: #fef2f2;
   --color-on-error: #ffffff;
@@ -68,20 +68,20 @@
   --color-brand-muted: #eef2ff;
   --color-brand-subtle: #f5f3ff;
 
-  /* ---- Sidebar tokens (clean white sidebar with indigo accents) ---- */
-  --color-sidenav-bg: #ffffff;
-  --color-sidenav-bg-hover: #f1f5f9;
+  /* ---- Sidebar tokens (frosted glass on lavender gradient) ---- */
+  --color-sidenav-bg: rgba(255, 255, 255, 0.65);
+  --color-sidenav-bg-hover: rgba(99, 102, 241, 0.06);
   --color-sidenav-bg-active: #6366f1;
-  --color-sidenav-text: #1e293b;
-  --color-sidenav-text-muted: #64748b;
+  --color-sidenav-text: #1e1b3a;
+  --color-sidenav-text-muted: #5c5880;
   --color-sidenav-text-heading: #4338ca;
-  --color-sidenav-border: #e2e8f0;
-  --color-sidenav-icon: #818cf8;
+  --color-sidenav-border: rgba(99, 102, 241, 0.10);
+  --color-sidenav-icon: #6366f1;
 
-  /* ---- Animated orb colors ---- */
-  --orb-color-1: rgba(99, 102, 241, 0.12);
-  --orb-color-2: rgba(129, 140, 248, 0.08);
-  --orb-color-3: rgba(165, 180, 252, 0.06);
+  /* ---- Animated orb colors (matching login page sidebar) ---- */
+  --orb-color-1: rgba(79, 70, 229, 0.22);
+  --orb-color-2: rgba(53, 37, 205, 0.15);
+  --orb-color-3: rgba(0, 104, 122, 0.12);
 
   /* ---- Shadow tokens ---- */
   --shadow-brutalist: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.02);
@@ -120,70 +120,70 @@
    ============================================================ */
 
 .dark {
-  --color-surface: #111118;
-  --color-surface-container-low: #1c1c28;
-  --color-surface-container: #222232;
-  --color-surface-container-high: #2c2c3c;
-  --color-surface-container-highest: #3a3a4a;
-  --color-surface-container-lowest: #181822;
-  --color-surface-dim: #0e0e14;
-  --color-surface-bright: #1e1e2a;
-  --color-surface-variant: #1e1e2a;
-  --color-on-surface: #f5f5fa;
-  --color-on-background: #f5f5fa;
-  --color-on-surface-variant: #d0d0e0;
-  --color-primary: #a5b4fc;
-  --color-primary-container: #2a2654;
-  --color-on-primary: #111118;
-  --color-outline: #2a2a3a;
-  --color-outline-variant: #3a3a4e;
-  --color-accent: #a5b4fc;
-  --color-accent-muted: #2a2654;
+  --color-surface: #0e0e14;
+  --color-surface-container-low: #1c1c26;
+  --color-surface-container: #222230;
+  --color-surface-container-high: #2c2c3a;
+  --color-surface-container-highest: #363644;
+  --color-surface-container-lowest: #16161e;
+  --color-surface-dim: #0a0a10;
+  --color-surface-bright: #1c1c26;
+  --color-surface-variant: #363644;
+  --color-on-surface: #e8e5f0;
+  --color-on-background: #e8e5f0;
+  --color-on-surface-variant: #b0adc0;
+  --color-primary: #b8b4ff;
+  --color-primary-container: #4f46e5;
+  --color-on-primary: #1b1b24;
+  --color-outline: #3d3d4e;
+  --color-outline-variant: #3d3d4e;
+  --color-accent: #b8b4ff;
+  --color-accent-muted: #2d2860;
 
   /* Error, secondary, tertiary for dark mode */
-  --color-error: #f87171;
-  --color-error-container: #2d1a1a;
-  --color-on-error: #111118;
-  --color-on-error-container: #fca5a5;
-  --color-secondary: #d0d0e0;
-  --color-secondary-container: #2c2c3c;
-  --color-on-secondary-container: #e8e8f2;
-  --color-tertiary: #67e8f9;
+  --color-error: #ffb4ab;
+  --color-error-container: #93000a;
+  --color-on-error: #0e0e14;
+  --color-on-error-container: #ffdad6;
+  --color-secondary: #b0adc0;
+  --color-secondary-container: #2c2c3a;
+  --color-on-secondary-container: #e8e5f0;
+  --color-tertiary: #4cd7f6;
   --color-tertiary-container: #1a2e33;
   --color-on-tertiary-container: #a5f3fc;
-  --color-inverse-surface: #ffffff;
-  --color-inverse-on-surface: #111118;
-  --color-inverse-primary: #6366f1;
+  --color-inverse-surface: #e8e5f0;
+  --color-inverse-on-surface: #0e0e14;
+  --color-inverse-primary: #4f46e5;
 
   /* Brand (indigo in dark mode) */
-  --color-brand: #a5b4fc;
+  --color-brand: #b8b4ff;
   --color-brand-light: #c7d2fe;
   --color-brand-dark: #818cf8;
-  --color-brand-muted: #1e1b4b;
-  --color-brand-subtle: #1a1840;
+  --color-brand-muted: #2d2860;
+  --color-brand-subtle: #1b1b24;
 
-  /* Sidebar (dark mode) */
-  --color-sidenav-bg: #141420;
-  --color-sidenav-bg-hover: #1e1e2e;
-  --color-sidenav-bg-active: #6366f1;
-  --color-sidenav-text: #f2f2f8;
-  --color-sidenav-text-muted: #d0d0e0;
-  --color-sidenav-text-heading: #a5b4fc;
-  --color-sidenav-border: #2a2a3a;
-  --color-sidenav-icon: #818cf8;
+  /* Sidebar (dark mode — glass on dark gradient) */
+  --color-sidenav-bg: rgba(19, 19, 32, 0.75);
+  --color-sidenav-bg-hover: rgba(79, 70, 229, 0.10);
+  --color-sidenav-bg-active: #4f46e5;
+  --color-sidenav-text: #e8e5f0;
+  --color-sidenav-text-muted: #b0adc0;
+  --color-sidenav-text-heading: #b8b4ff;
+  --color-sidenav-border: rgba(79, 70, 229, 0.15);
+  --color-sidenav-icon: #b8b4ff;
 
-  /* ---- Animated orb colors (brighter for dark bg) ---- */
-  --orb-color-1: rgba(99, 102, 241, 0.20);
-  --orb-color-2: rgba(129, 140, 248, 0.12);
-  --orb-color-3: rgba(165, 180, 252, 0.08);
+  /* ---- Animated orb colors (matching login page dark mode) ---- */
+  --orb-color-1: rgba(79, 70, 229, 0.28);
+  --orb-color-2: rgba(195, 192, 255, 0.14);
+  --orb-color-3: rgba(76, 215, 246, 0.10);
 
   --shadow-brutalist: none;
   --shadow-brutalist-soft: none;
   --shadow-brutalist-left: none;
-  --shadow-card: none;
-  --shadow-card-hover: 0 4px 20px rgba(99, 102, 241, 0.10);
+  --shadow-card: 0 4px 24px -4px rgba(0, 0, 0, 0.4), 0 1px 2px rgba(0, 0, 0, 0.2);
+  --shadow-card-hover: 0 4px 20px rgba(79, 70, 229, 0.15);
   --shadow-ambient: none;
-  --shadow-error: 0 4px 12px rgba(248, 113, 113, 0.15);
+  --shadow-error: 0 4px 12px rgba(255, 180, 171, 0.15);
 
   --glass-bg-opacity: 0.6;
 }
