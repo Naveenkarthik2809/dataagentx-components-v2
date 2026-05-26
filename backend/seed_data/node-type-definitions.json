@@ -2155,7 +2155,7 @@
     "label": "Table Input",
     "description": "Load data from a single runtime table",
     "icon": "table_view",
-    "category": "bridge",
+    "category": "input-output",
     "default_config": {
       "preview_sql": false,
       "database": "",
@@ -2174,7 +2174,7 @@
     "label": "Multi Table Input",
     "description": "Load and union data from pattern-matched tables",
     "icon": "table_chart",
-    "category": "bridge",
+    "category": "input-output",
     "default_config": {
       "preview_sql": false,
       "database": "",
@@ -2195,7 +2195,7 @@
     "label": "Table Output",
     "description": "Write data into an existing table (append or truncate+insert)",
     "icon": "output",
-    "category": "bridge",
+    "category": "input-output",
     "default_config": {
       "preview_sql": false,
       "warehouse": "",
@@ -2217,7 +2217,7 @@
     "label": "Rewrite Table",
     "description": "Replace table with fresh data via CREATE OR REPLACE TABLE AS SELECT",
     "icon": "table_rows",
-    "category": "bridge",
+    "category": "input-output",
     "default_config": {
       "preview_sql": false,
       "warehouse": "",
@@ -2236,7 +2236,7 @@
     "label": "Table Update",
     "description": "Modify existing rows using MERGE INTO",
     "icon": "edit_note",
-    "category": "bridge",
+    "category": "input-output",
     "default_config": {
       "preview_sql": false,
       "warehouse": "",

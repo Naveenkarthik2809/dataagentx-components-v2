@@ -13,6 +13,7 @@ const MAX_WIDTH = 720;
 const categoryColors: Record<string, string> = {
   "source-target": "text-blue-600",
   "bridge": "text-blue-600",
+  "input-output": "text-blue-600",
   "transform": "text-teal-600",
   "prepare": "text-purple-600",
   "join-parse": "text-purple-600",
@@ -30,6 +31,7 @@ const categoryColors: Record<string, string> = {
 const categoryIcons: Record<string, string> = {
   "source-target": "swap_horiz",
   "bridge": "swap_horiz",
+  "input-output": "swap_horiz",
   "transform": "transform",
   "prepare": "cleaning_services",
   "join-parse": "merge_type",
@@ -48,6 +50,7 @@ const categoryIcons: Record<string, string> = {
 const categoryLabels: Record<string, string> = {
   "source-target": "Bridge",
   "bridge": "Bridge",
+  "input-output": "Input/Output",
   "transform": "Transform",
   "prepare": "Prepare",
   "join-parse": "Join & Parse",
