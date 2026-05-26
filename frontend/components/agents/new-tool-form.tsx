@@ -23,10 +23,10 @@ const typeLabels: Record<string, string> = {
 };
 
 const typeBadgeColors: Record<string, string> = {
-  mcp: "bg-primary text-on-primary",
-  function: "bg-tertiary text-on-primary",
-  api: "bg-secondary text-on-primary",
-  webhook: "bg-surface-container-high text-on-surface-variant",
+  mcp: "bg-primary/10 text-primary",
+  function: "bg-[#34c759]/10 text-[#34c759]",
+  api: "bg-primary/10 text-primary",
+  webhook: "bg-surface-container-low text-on-surface-variant",
 };
 
 const authLabels: Record<string, string> = {
@@ -108,14 +108,14 @@ export function NewToolForm({ onSuccess, onCancel, initialData }: NewToolFormPro
   return (
     <form onSubmit={handleSubmit} className="max-w-4xl space-y-6">
       {/* Basic info */}
-      <div className="bg-surface-container-lowest shadow-brutalist p-6 space-y-4">
-        <h2 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface">
+      <div className="bg-surface-container-lowest rounded-lg shadow-card p-6 space-y-4">
+        <h2 className="font-headline text-[length:var(--text-headline-md)] font-semibold text-on-surface">
           Tool Configuration
         </h2>
 
         {/* Tool Name */}
         <div>
-          <label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">
+          <label className="block text-sm font-medium text-on-surface mb-1.5">
             Tool Name
           </label>
           <input
@@ -123,27 +123,27 @@ export function NewToolForm({ onSuccess, onCancel, initialData }: NewToolFormPro
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="e.g. query_database"
-            className="w-full bg-surface-container-low border-b-2 border-outline px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none"
+            className="w-full rounded-lg border border-outline-variant bg-surface px-4 py-3 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
           />
           {errors.name && <p className="text-error font-label text-[length:var(--text-label-sm)] mt-1">{errors.name}</p>}
         </div>
 
         {/* Type */}
         <div>
-          <label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">
+          <label className="block text-sm font-medium text-on-surface mb-1.5">
             Type
           </label>
           <div className="flex items-center gap-3">
             <select
               value={type}
               onChange={(e) => setType(e.target.value as (typeof toolTypes)[number])}
-              className="flex-1 bg-surface-container-low border-b-2 border-outline px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none"
+              className="flex-1 rounded-lg border border-outline-variant bg-surface px-4 py-3 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
             >
               {toolTypes.map((t) => (
                 <option key={t} value={t}>{typeLabels[t]}</option>
               ))}
             </select>
-            <span className={`px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest ${typeBadgeColors[type]}`}>
+            <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${typeBadgeColors[type]}`}>
               {typeLabels[type]}
             </span>
           </div>
@@ -151,7 +151,7 @@ export function NewToolForm({ onSuccess, onCancel, initialData }: NewToolFormPro
 
         {/* Description */}
         <div>
-          <label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">
+          <label className="block text-sm font-medium text-on-surface mb-1.5">
             Description
           </label>
           <textarea
@@ -159,14 +159,14 @@ export function NewToolForm({ onSuccess, onCancel, initialData }: NewToolFormPro
             onChange={(e) => setDescription(e.target.value)}
             rows={3}
             placeholder="Describe what this tool does..."
-            className="w-full bg-surface-container-low border border-outline-variant p-3 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none resize-y"
+            className="w-full rounded-lg border border-outline-variant bg-surface px-4 py-3 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none resize-y"
           />
           {errors.description && <p className="text-error font-label text-[length:var(--text-label-sm)] mt-1">{errors.description}</p>}
         </div>
 
         {/* Endpoint URL */}
         <div>
-          <label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">
+          <label className="block text-sm font-medium text-on-surface mb-1.5">
             Endpoint URL
           </label>
           <input
@@ -174,27 +174,27 @@ export function NewToolForm({ onSuccess, onCancel, initialData }: NewToolFormPro
             value={endpoint}
             onChange={(e) => setEndpoint(e.target.value)}
             placeholder="https://tools.example.com/v1/my-tool"
-            className="w-full bg-surface-container-low border-b-2 border-outline px-3 py-2 font-mono text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none"
+            className="w-full rounded-lg border border-outline-variant bg-surface px-4 py-3 font-mono text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
           />
           {errors.endpoint && <p className="text-error font-label text-[length:var(--text-label-sm)] mt-1">{errors.endpoint}</p>}
         </div>
       </div>
 
       {/* Advanced settings */}
-      <div className="bg-surface-container-lowest shadow-brutalist p-6 space-y-4">
-        <h2 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface">
+      <div className="bg-surface-container-lowest rounded-lg shadow-card p-6 space-y-4">
+        <h2 className="font-headline text-[length:var(--text-headline-md)] font-semibold text-on-surface">
           Advanced
         </h2>
 
         {/* Authentication */}
         <div>
-          <label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">
+          <label className="block text-sm font-medium text-on-surface mb-1.5">
             Authentication
           </label>
           <select
             value={auth}
             onChange={(e) => setAuth(e.target.value as (typeof authOptions)[number])}
-            className="w-full bg-surface-container-low border-b-2 border-outline px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none"
+            className="w-full rounded-lg border border-outline-variant bg-surface px-4 py-3 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
           >
             {authOptions.map((a) => (
               <option key={a} value={a}>{authLabels[a]}</option>
@@ -204,7 +204,7 @@ export function NewToolForm({ onSuccess, onCancel, initialData }: NewToolFormPro
 
         {/* Timeout */}
         <div>
-          <label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">
+          <label className="block text-sm font-medium text-on-surface mb-1.5">
             Timeout (ms)
           </label>
           <input
@@ -212,13 +212,13 @@ export function NewToolForm({ onSuccess, onCancel, initialData }: NewToolFormPro
             value={timeoutMs}
             onChange={(e) => setTimeoutMs(parseInt(e.target.value) || 0)}
             min={0}
-            className="w-full bg-surface-container-low border-b-2 border-outline px-3 py-2 font-mono text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none"
+            className="w-full rounded-lg border border-outline-variant bg-surface px-4 py-3 font-mono text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
           />
         </div>
 
         {/* Tags */}
         <div>
-          <label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">
+          <label className="block text-sm font-medium text-on-surface mb-1.5">
             Tags
           </label>
           <div className="flex flex-wrap gap-1.5 mb-2">
@@ -237,7 +237,7 @@ export function NewToolForm({ onSuccess, onCancel, initialData }: NewToolFormPro
             onChange={(e) => setTagInput(e.target.value)}
             onKeyDown={handleTagKeyDown}
             placeholder="Type a tag and press Enter or comma..."
-            className="w-full bg-surface-container-low border-b-2 border-outline px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none"
+            className="w-full rounded-lg border border-outline-variant bg-surface px-4 py-3 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
           />
         </div>
       </div>
@@ -247,13 +247,13 @@ export function NewToolForm({ onSuccess, onCancel, initialData }: NewToolFormPro
         <button
           type="button"
           onClick={onCancel}
-          className="px-6 py-2.5 font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface border border-outline hover:bg-surface-container-high transition-colors"
+          className="px-6 py-2.5 font-label text-[length:var(--text-label-md)] text-primary font-medium hover:bg-surface-container-low rounded-lg transition-colors"
         >
           Cancel
         </button>
         <button
           type="submit"
-          className="bg-primary text-on-primary px-6 py-2.5 font-label text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
+          className="bg-primary text-on-primary px-6 py-2.5 font-label text-[length:var(--text-label-md)] font-medium rounded-full shadow-card hover:shadow-lg transition-all"
         >
           {isEdit ? "Save Tool" : "Create Tool"}
         </button>

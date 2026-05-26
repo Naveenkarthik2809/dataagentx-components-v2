@@ -17,3 +17,8 @@ next-env.d.ts
 designs
 __tests__
 .turbo
+README.md
+.eslintrc*
+.prettierrc*
+vitest.config.*
+tsconfig.tsbuildinfo

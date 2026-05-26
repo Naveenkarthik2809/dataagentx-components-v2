@@ -263,11 +263,11 @@ export function SourceTargetPicker() {
   return (
     <div className="flex flex-col h-full overflow-x-hidden">
       {/* Source / Target toggle */}
-      <div className="flex border-b border-outline-variant">
+      <div className="flex border-b border-outline-variant/50">
         <button
           type="button"
           onClick={() => setMode("source")}
-          className={`flex-1 flex items-center justify-center gap-2 px-3 py-2.5 font-label text-[length:var(--text-label-md)] uppercase tracking-widest transition-colors ${
+          className={`flex-1 flex items-center justify-center gap-2 px-3 py-2.5 font-medium text-sm transition-colors ${
             mode === "source"
               ? "bg-primary text-on-primary"
               : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high"
@@ -279,7 +279,7 @@ export function SourceTargetPicker() {
         <button
           type="button"
           onClick={() => setMode("target")}
-          className={`flex-1 flex items-center justify-center gap-2 px-3 py-2.5 font-label text-[length:var(--text-label-md)] uppercase tracking-widest transition-colors ${
+          className={`flex-1 flex items-center justify-center gap-2 px-3 py-2.5 font-medium text-sm transition-colors ${
             mode === "target"
               ? "bg-secondary text-on-secondary"
               : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high"
@@ -294,10 +294,10 @@ export function SourceTargetPicker() {
       {view === "wizard" && (
         <div className="flex flex-col flex-1 overflow-hidden">
           {/* Wizard header with cancel */}
-          <div className="flex items-center justify-between px-3 py-2 border-b border-outline-variant">
+          <div className="flex items-center justify-between px-3 py-2 border-b border-outline-variant/50">
             <div className="flex items-center gap-2">
               <Icon name="cable" size={16} className="text-primary" />
-              <span className="font-label text-[length:var(--text-label-md)] font-bold text-on-surface">
+              <span className="font-medium text-sm text-on-surface">
                 New Connection
               </span>
             </div>
@@ -333,7 +333,7 @@ export function SourceTargetPicker() {
               <div className="mx-3 mt-3 p-3 border border-error/30 bg-error/5">
                 <div className="flex items-start gap-2">
                   <Icon name="error" size={16} className="text-error shrink-0 mt-0.5" />
-                  <p className="font-label text-[length:var(--text-body-sm)] text-error">
+                  <p className="text-sm text-error">
                     {wizardSubmitError}
                   </p>
                 </div>
@@ -359,8 +359,8 @@ export function SourceTargetPicker() {
       {view === "listing" && (
         <>
           {/* Hint */}
-          <div className="px-3 py-2 bg-surface-container-low border-b border-outline-variant">
-            <p className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
+          <div className="px-3 py-2 bg-surface-container-low border-b border-outline-variant/50">
+            <p className="font-medium text-sm text-on-surface-variant">
               Click a connection to add it as a {isSource ? "source" : "target"} node. Configure details in the inspector after.
             </p>
           </div>
@@ -369,7 +369,7 @@ export function SourceTargetPicker() {
           {isLoading && (
             <div className="flex flex-col items-center justify-center py-12 px-4">
               <Icon name="progress_activity" size={32} className="text-primary animate-spin" />
-              <p className="mt-3 font-label text-[length:var(--text-body-sm)] text-on-surface-variant">
+              <p className="mt-3 text-sm text-on-surface-variant">
                 Loading connections…
               </p>
             </div>
@@ -379,13 +379,13 @@ export function SourceTargetPicker() {
           {!isLoading && error && (
             <div className="flex flex-col items-center justify-center py-12 px-4 text-center">
               <Icon name="error" size={32} className="text-error" />
-              <p className="mt-3 font-label text-[length:var(--text-body-sm)] text-error">
+              <p className="mt-3 text-sm text-error">
                 {error}
               </p>
               <button
                 type="button"
                 onClick={handleRetry}
-                className="mt-4 px-4 py-2 font-label text-[length:var(--text-label-md)] text-primary border border-primary hover:bg-primary/10 transition-colors"
+                className="mt-4 px-4 py-2 font-medium text-sm text-primary border border-primary hover:bg-primary/10 transition-colors"
               >
                 Retry
               </button>
@@ -399,7 +399,7 @@ export function SourceTargetPicker() {
               <button
                 type="button"
                 onClick={handleNewConnection}
-                className="w-full flex items-center justify-center gap-2 px-3 py-2.5 border-2 border-dashed border-primary/50 text-primary font-label text-[length:var(--text-label-md)] font-bold uppercase tracking-widest hover:bg-primary/5 hover:border-primary transition-colors"
+                className="w-full flex items-center justify-center gap-2 px-3 py-2.5 border-2 border-dashed border-primary/50 text-primary font-medium text-sm hover:bg-primary/5 hover:border-primary transition-colors"
               >
                 <Icon name="add" size={16} />
                 New Connection
@@ -411,7 +411,7 @@ export function SourceTargetPicker() {
                 placeholder="Search connections…"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full border border-outline-variant bg-surface-container-lowest px-2 py-1.5 text-[length:var(--text-body-sm)] text-on-surface placeholder:text-on-surface-variant font-label focus:outline-none focus:border-primary"
+                className="w-full border border-outline-variant/50 bg-surface-container-lowest px-2 py-1.5 text-[length:var(--text-body-sm)] text-on-surface placeholder:text-on-surface-variant font-label focus:outline-none focus:border-primary"
                 aria-label="Search connections"
               />
 
@@ -419,7 +419,7 @@ export function SourceTargetPicker() {
               <select
                 value={connectorTypeFilter}
                 onChange={(e) => setConnectorTypeFilter(e.target.value)}
-                className="w-full border border-outline-variant bg-surface-container-lowest px-2 py-1.5 text-[length:var(--text-body-sm)] text-on-surface font-label focus:outline-none focus:border-primary"
+                className="w-full border border-outline-variant/50 bg-surface-container-lowest px-2 py-1.5 text-[length:var(--text-body-sm)] text-on-surface font-label focus:outline-none focus:border-primary"
                 aria-label="Filter by connector type"
               >
                 <option value="all">All connector types</option>
@@ -434,7 +434,7 @@ export function SourceTargetPicker() {
               {dataSources.length === 0 && (
                 <div className="flex flex-col items-center justify-center py-12 px-4 text-center">
                   <Icon name="link_off" size={32} className="text-on-surface-variant" />
-                  <p className="mt-3 font-label text-[length:var(--text-body-sm)] text-on-surface-variant">
+                  <p className="mt-3 text-sm text-on-surface-variant">
                     No connections available. Create a new connection to get started.
                   </p>
                 </div>
@@ -456,7 +456,7 @@ export function SourceTargetPicker() {
                   {filteredDataSources.length === 0 && (
                     <div className="flex flex-col items-center justify-center py-8 px-4 text-center">
                       <Icon name="search_off" size={28} className="text-on-surface-variant" />
-                      <p className="mt-2 font-label text-[length:var(--text-body-sm)] text-on-surface-variant">
+                      <p className="mt-2 text-sm text-on-surface-variant">
                         No connections match your search or filter.
                       </p>
                     </div>

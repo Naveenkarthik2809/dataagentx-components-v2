@@ -74,16 +74,16 @@ export function PromptDesignerForm({ onSuccess, initialData }: PromptDesignerFor
 
   return (
     <div className="space-y-6">
-      <div className="bg-surface-container-lowest shadow-brutalist p-6 space-y-4 max-w-4xl">
+      <div className="bg-surface-container-lowest rounded-lg shadow-card p-6 space-y-4 max-w-4xl">
         <h2 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface">Prompt Details</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">Prompt Name</label>
+            <label className="block font-label text-[length:var(--text-label-sm)] text-on-surface-variant mb-1">Prompt Name</label>
             <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Data Quality Checker Prompt v1" className="w-full bg-surface-container-low border-b-2 border-outline px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none" />
             {nameError && <p className="text-error font-label text-[length:var(--text-label-sm)] mt-1">{nameError}</p>}
           </div>
           <div>
-            <label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">Version</label>
+            <label className="block font-label text-[length:var(--text-label-sm)] text-on-surface-variant mb-1">Version</label>
             <input type="text" value={version} onChange={(e) => setVersion(e.target.value)} className="w-full bg-surface-container-low border-b-2 border-outline px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none" />
           </div>
         </div>
@@ -91,11 +91,11 @@ export function PromptDesignerForm({ onSuccess, initialData }: PromptDesignerFor
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="space-y-4">
-          <div className="bg-surface-container-lowest shadow-brutalist p-6">
+          <div className="bg-surface-container-lowest rounded-lg shadow-card p-6">
             <h2 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface mb-3">Template</h2>
             <textarea value={template} onChange={(e) => setTemplate(e.target.value)} rows={12} className="w-full bg-surface-container-low border border-outline-variant p-3 font-mono text-[length:var(--text-body-sm)] text-on-surface focus:border-primary focus:outline-none resize-y" />
           </div>
-          <div className="bg-surface-container-lowest shadow-brutalist p-6">
+          <div className="bg-surface-container-lowest rounded-lg shadow-card p-6">
             <h2 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface mb-3">Variables ({variables.length})</h2>
             <div className="flex flex-wrap gap-2">
               {variables.map((v) => (<span key={v} className="px-2 py-1 bg-primary text-on-primary font-mono text-[length:var(--text-label-sm)]">{`{{${v}}}`}</span>))}
@@ -104,21 +104,21 @@ export function PromptDesignerForm({ onSuccess, initialData }: PromptDesignerFor
           </div>
         </div>
         <div className="space-y-4">
-          <div className="bg-surface-container-lowest shadow-brutalist p-6">
+          <div className="bg-surface-container-lowest rounded-lg shadow-card p-6">
             <h2 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface mb-3">Test Variables</h2>
             <div className="space-y-3">
-              {variables.map((v) => (<div key={v}><label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">{v}</label><input type="text" value={testVars[v] ?? ""} onChange={(e) => setTestVars((prev) => ({ ...prev, [v]: e.target.value }))} placeholder={`Enter ${v}...`} className="w-full bg-surface-container-low border-b-2 border-outline px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none" /></div>))}
+              {variables.map((v) => (<div key={v}><label className="block font-label text-[length:var(--text-label-sm)] text-on-surface-variant mb-1">{v}</label><input type="text" value={testVars[v] ?? ""} onChange={(e) => setTestVars((prev) => ({ ...prev, [v]: e.target.value }))} placeholder={`Enter ${v}...`} className="w-full bg-surface-container-low border-b-2 border-outline px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none" /></div>))}
             </div>
-            <button type="button" onClick={handleTest} className="mt-4 flex items-center gap-1.5 bg-surface-container-high text-on-surface px-4 py-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform">
+            <button type="button" onClick={handleTest} className="mt-4 flex items-center gap-1.5 bg-surface-container-high text-on-surface px-4 py-2 font-label text-[length:var(--text-label-sm)] rounded-lg shadow-card hover:shadow-lg transition-all">
               <Icon name="play_arrow" size={16} />Test Prompt
             </button>
           </div>
-          {testResult && (<div className="bg-surface-container-lowest shadow-brutalist p-6"><h2 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface mb-3">Preview</h2><pre className="bg-surface-container-low p-3 font-mono text-[length:var(--text-body-sm)] text-on-surface whitespace-pre-wrap overflow-auto max-h-[300px]">{testResult}</pre></div>)}
+          {testResult && (<div className="bg-surface-container-lowest rounded-lg shadow-card p-6"><h2 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface mb-3">Preview</h2><pre className="bg-surface-container-low p-3 font-mono text-[length:var(--text-body-sm)] text-on-surface whitespace-pre-wrap overflow-auto max-h-[300px]">{testResult}</pre></div>)}
         </div>
       </div>
 
       <div className="flex justify-end max-w-4xl">
-        <button type="button" onClick={handleSave} className="bg-primary text-on-primary px-6 py-2.5 font-label text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform">
+        <button type="button" onClick={handleSave} className="bg-primary text-on-primary px-6 py-2.5 font-label text-[length:var(--text-label-md)] font-medium rounded-full shadow-card hover:shadow-lg transition-all">
           {isEdit ? "Save Prompt" : "Create Prompt"}
         </button>
       </div>

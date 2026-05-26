@@ -78,7 +78,7 @@ export function MetricEditor({ metric }: MetricEditorProps) {
             key={tab.key}
             type="button"
             onClick={() => setActiveTab(tab.key)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 font-label text-[length:var(--text-label-sm)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 font-label text-[length:var(--text-label-sm)] rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
               activeTab === tab.key
                 ? "bg-primary text-on-primary"
                 : "bg-surface-container-low text-on-surface-variant hover:text-on-surface"
@@ -100,7 +100,7 @@ export function MetricEditor({ metric }: MetricEditorProps) {
                 type="text"
                 value={metric.name}
                 onChange={(e) => updateMetric(metric.id, { name: e.target.value })}
-                className="border border-outline-variant bg-surface-container-lowest px-3 py-2 text-on-surface focus:border-primary focus:outline-none"
+                className="border border-outline-variant bg-surface-container-lowest px-3 py-2 rounded-lg text-on-surface focus:border-primary focus:outline-none"
               />
             </label>
 
@@ -109,7 +109,7 @@ export function MetricEditor({ metric }: MetricEditorProps) {
               <select
                 value={metric.entity}
                 onChange={(e) => updateMetric(metric.id, { entity: e.target.value })}
-                className="border border-outline-variant bg-surface-container-lowest px-3 py-2 text-on-surface focus:border-primary focus:outline-none"
+                className="border border-outline-variant bg-surface-container-lowest px-3 py-2 rounded-lg text-on-surface focus:border-primary focus:outline-none"
               >
                 {selectedTables.map((t) => (
                   <option key={t.id} value={t.name}>{t.name}</option>
@@ -123,7 +123,7 @@ export function MetricEditor({ metric }: MetricEditorProps) {
                 <select
                   value={metric.aggregation}
                   onChange={(e) => updateMetric(metric.id, { aggregation: e.target.value as AggregationType })}
-                  className="border border-outline-variant bg-surface-container-lowest px-3 py-2 text-on-surface focus:border-primary focus:outline-none"
+                  className="border border-outline-variant bg-surface-container-lowest px-3 py-2 rounded-lg text-on-surface focus:border-primary focus:outline-none"
                 >
                   {AGGREGATION_OPTIONS.map((opt) => (
                     <option key={opt} value={opt}>{opt}</option>
@@ -135,7 +135,7 @@ export function MetricEditor({ metric }: MetricEditorProps) {
                 <select
                   value={metric.dataType}
                   onChange={(e) => updateMetric(metric.id, { dataType: e.target.value as MetricDataType })}
-                  className="border border-outline-variant bg-surface-container-lowest px-3 py-2 text-on-surface focus:border-primary focus:outline-none"
+                  className="border border-outline-variant bg-surface-container-lowest px-3 py-2 rounded-lg text-on-surface focus:border-primary focus:outline-none"
                 >
                   {DATA_TYPE_OPTIONS.map((opt) => (
                     <option key={opt} value={opt}>{opt}</option>
@@ -157,13 +157,13 @@ export function MetricEditor({ metric }: MetricEditorProps) {
               {metricPreviewExpanded && (
                 <div className="mt-2">
                   {metric.previewData.length === 0 ? (
-                    <div className="flex flex-col items-center gap-3 border border-dashed border-outline-variant py-8">
+                    <div className="flex flex-col items-center gap-3 border border-dashed border-outline-variant rounded-lg py-8">
                       <Icon name="table_view" size={32} className="text-on-surface-variant" />
                       <button
                         type="button"
                         onClick={generatePreview}
                         disabled={!sourceTable}
-                        className="inline-flex items-center gap-2 bg-primary px-4 py-2 font-label text-[length:var(--text-label-sm)] text-on-primary disabled:opacity-50"
+                        className="inline-flex items-center gap-2 bg-primary px-4 py-2 rounded-lg font-label text-[length:var(--text-label-sm)] text-on-primary disabled:opacity-50"
                       >
                         <Icon name="play_arrow" size={16} />
                         Generate Preview
@@ -177,7 +177,7 @@ export function MetricEditor({ metric }: MetricEditorProps) {
                           Refresh
                         </button>
                       </div>
-                      <div className="overflow-auto border border-outline-variant">
+                      <div className="overflow-auto border border-outline-variant rounded-lg">
                         <table className="w-full border-collapse text-[length:var(--text-body-sm)]">
                           <thead>
                             <tr className="bg-surface-container-low">
@@ -204,7 +204,7 @@ export function MetricEditor({ metric }: MetricEditorProps) {
             </section>
 
             <div className="border-t border-outline-variant pt-3">
-              <button type="button" onClick={() => removeMetric(metric.id)} className="inline-flex items-center gap-1 px-4 py-2 font-label text-error">
+              <button type="button" onClick={() => removeMetric(metric.id)} className="inline-flex items-center gap-1 px-4 py-2 rounded-lg font-label text-error">
                 <Icon name="delete" size={16} />
                 Remove Metric
               </button>
@@ -221,7 +221,7 @@ export function MetricEditor({ metric }: MetricEditorProps) {
                 type="button"
                 onClick={generatePreview}
                 disabled={!sourceTable}
-                className="inline-flex items-center gap-1.5 bg-primary px-3 py-1.5 font-label text-[length:var(--text-label-sm)] text-on-primary disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 bg-primary px-3 py-1.5 rounded-lg font-label text-[length:var(--text-label-sm)] text-on-primary disabled:opacity-50"
               >
                 <Icon name="play_arrow" size={14} />
                 Run Preview
@@ -232,7 +232,7 @@ export function MetricEditor({ metric }: MetricEditorProps) {
               onChange={(e) => updateMetric(metric.id, { expression: e.target.value })}
               spellCheck={false}
               rows={10}
-              className="w-full resize-y border border-outline-variant bg-surface-container-low p-3 font-mono text-[length:var(--text-body-sm)] text-on-surface focus:border-primary focus:outline-none"
+              className="w-full resize-y border border-outline-variant bg-surface-container-low p-3 rounded-lg font-mono text-[length:var(--text-body-sm)] text-on-surface focus:border-primary focus:outline-none"
             />
           </div>
         )}
@@ -249,13 +249,13 @@ export function MetricEditor({ metric }: MetricEditorProps) {
               onChange={(e) => setAiPrompt(e.target.value)}
               placeholder="e.g. Count unique patients admitted in the last 30 days"
               rows={4}
-              className="w-full resize-none border border-outline-variant bg-surface-container-lowest p-3 text-[length:var(--text-body-sm)] text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+              className="w-full resize-none border border-outline-variant bg-surface-container-lowest p-3 rounded-lg text-[length:var(--text-body-sm)] text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
             />
             <button
               type="button"
               onClick={handleAiGenerate}
               disabled={!aiPrompt.trim() || aiLoading}
-              className="inline-flex items-center gap-2 bg-primary px-4 py-2 font-label text-[length:var(--text-label-sm)] text-on-primary disabled:opacity-50"
+              className="inline-flex items-center gap-2 bg-primary px-4 py-2 rounded-lg font-label text-[length:var(--text-label-sm)] text-on-primary disabled:opacity-50"
             >
               {aiLoading ? <Icon name="hourglass_empty" size={14} /> : <Icon name="auto_awesome" size={14} />}
               {aiLoading ? "Generating…" : "Generate Metric"}
@@ -272,7 +272,7 @@ export function MetricEditor({ metric }: MetricEditorProps) {
                     Apply
                   </button>
                 </div>
-                <pre className="overflow-auto border border-outline-variant bg-surface-container-low p-3 font-mono text-[length:var(--text-body-sm)] text-on-surface">
+                <pre className="overflow-auto border border-outline-variant bg-surface-container-low p-3 rounded-lg font-mono text-[length:var(--text-body-sm)] text-on-surface">
                   {aiResponse}
                 </pre>
               </div>

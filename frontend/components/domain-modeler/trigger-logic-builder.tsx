@@ -19,31 +19,31 @@ export function TriggerLogicBuilder({ conditionGroup, onChange }: TriggerLogicBu
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
           <Icon name="account_tree" size={20} className="text-primary" />
-          <h3 className="font-headline text-[length:var(--text-title-md)] uppercase tracking-wider text-on-surface">
+          <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface">
             Event Trigger Logic
           </h3>
         </div>
-        <div className="flex gap-0">
+        <div className="flex gap-1">
           <button type="button" onClick={() => setTriggerViewMode("visual")}
-            className={`px-4 py-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest border-2 ${
+            className={`px-3 py-1 text-sm rounded-full transition-colors ${
               triggerViewMode === "visual"
-                ? "border-primary text-primary bg-surface-container-lowest"
-                : "border-outline text-on-surface-variant"
+                ? "bg-primary/10 text-primary font-medium"
+                : "text-on-surface-variant"
             }`}>
-            VISUAL BUILDER
+            Visual Builder
           </button>
           <button type="button" onClick={() => setTriggerViewMode("json")}
-            className={`px-4 py-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest border-2 border-l-0 ${
+            className={`px-3 py-1 text-sm rounded-full transition-colors ${
               triggerViewMode === "json"
-                ? "border-primary text-primary bg-surface-container-lowest"
-                : "border-outline text-on-surface-variant"
+                ? "bg-primary/10 text-primary font-medium"
+                : "text-on-surface-variant"
             }`}>
-            JSON VIEW
+            JSON View
           </button>
         </div>
       </div>
 
-      <div className="bg-surface-container-lowest shadow-brutalist p-6">
+      <div className="bg-surface-container-lowest rounded-lg shadow-card p-6">
         {triggerViewMode === "visual" ? (
           <ConditionGroupComponent conditionGroup={conditionGroup} onChange={onChange} />
         ) : (

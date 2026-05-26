@@ -51,11 +51,12 @@ class WorkspaceServiceConfig(Base, BaseModel):
 
     __table_args__ = (
         CheckConstraint(
-            "service_type IN ('github', 'snowflake')",
+            "service_type IN ('github', 'snowflake', 'postgres', 'mysql', 'mongodb', "
+            "'api', 'http', 's3', 'file', 'bigquery', 'quickbooks', 'salesforce')",
             name="ck_wsc_service_type",
         ),
         CheckConstraint(
-            "auth_method IN ('oauth', 'manual', 'pat')",
+            "auth_method IN ('oauth', 'manual', 'pat', 'key_pair')",
             name="ck_wsc_auth_method",
         ),
         CheckConstraint(

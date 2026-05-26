@@ -44,8 +44,8 @@ function SimpleLineChart({ data, color, label, unit }: { data: { label: string; 
     .join(" ");
 
   return (
-    <div className="bg-surface-container-lowest shadow-brutalist p-5">
-      <h3 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface mb-4">
+    <div className="bg-surface-container-lowest rounded-lg shadow-card p-5">
+      <h3 className="font-headline text-[length:var(--text-headline-md)] font-semibold text-on-surface mb-4">
         {label}
       </h3>
       <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} className="w-full h-auto">

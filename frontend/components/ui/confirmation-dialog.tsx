@@ -73,10 +73,10 @@ export function ConfirmationDialog({
         : "text-primary";
   const confirmBtnClass =
     variant === "danger"
-      ? "bg-error text-on-error hover:bg-error/90"
+      ? "bg-error text-on-error rounded-full hover:bg-error/90"
       : variant === "warning"
-        ? "bg-warning text-on-warning hover:bg-warning/90"
-        : "bg-primary text-on-primary hover:bg-primary/90";
+        ? "bg-warning text-on-warning rounded-full hover:bg-warning/90"
+        : "bg-primary text-on-primary rounded-full hover:bg-primary/90";
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center" role="presentation">
@@ -94,7 +94,7 @@ export function ConfirmationDialog({
         aria-modal="true"
         aria-labelledby="confirm-dialog-title"
         aria-describedby="confirm-dialog-message"
-        className="relative z-10 w-full max-w-md bg-surface-container-lowest shadow-brutalist p-6 flex flex-col gap-4"
+        className="relative z-10 w-full max-w-md bg-surface-container-lowest rounded-lg shadow-card p-6 flex flex-col gap-4"
       >
         {/* Icon + Title */}
         <div className="flex items-center gap-3">
@@ -121,14 +121,14 @@ export function ConfirmationDialog({
             type="button"
             data-cancel
             onClick={onCancel}
-            className="border border-outline-variant px-4 py-2 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface transition-colors hover:bg-surface-container-low"
+            className="px-4 py-2 font-headline text-[length:var(--text-label-md)] text-primary font-medium transition-colors hover:bg-surface-container-low rounded-lg"
           >
             {cancelLabel}
           </button>
           <button
             type="button"
             onClick={onConfirm}
-            className={`px-4 py-2 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest transition-colors ${confirmBtnClass}`}
+            className={`px-4 py-2 font-headline text-[length:var(--text-label-md)] font-medium transition-colors ${confirmBtnClass}`}
           >
             {confirmLabel}
           </button>

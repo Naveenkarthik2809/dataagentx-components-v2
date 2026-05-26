@@ -123,7 +123,7 @@ function NodeCardGrid({
               key={item.label}
               type="button"
               onClick={() => handleClick(item.label)}
-              className="flex items-start gap-3 p-3 border border-outline-variant text-left transition-colors hover:border-outline hover:bg-surface-container-high"
+              className="flex items-start gap-3 p-3 rounded-lg border border-outline-variant/50 text-left transition-colors hover:border-outline hover:bg-surface-container-high"
             >
               <Icon
                 name={item.icon}
@@ -203,21 +203,21 @@ export function NodeSidebar() {
   const title = tabTitles[sidebarTab] ?? sidebarTab;
 
   return (
-    <div className="border-l border-outline-variant bg-surface-container-lowest flex flex-col shrink-0 overflow-hidden relative" style={{ width: `${sidebarWidth}px` }}>
+    <div className="flex flex-col h-full overflow-hidden relative" style={{ width: `${sidebarWidth}px` }}>
       {/* Resize handle — left edge */}
       <div
-        className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-blue-400/40 active:bg-blue-500/50 z-10"
+        className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-primary/20 active:bg-primary/30 z-10"
         onMouseDown={handleResizeStart}
       />
       {/* Header */}
-      <div className="flex items-center justify-between px-3 py-2 border-b border-outline-variant">
-        <span className="font-headline text-[length:var(--text-title-sm)] text-on-surface uppercase tracking-widest">
+      <div className="flex items-center justify-between px-3 py-2.5 border-b border-outline/30">
+        <span className="font-semibold text-sm text-on-surface">
           {title}
         </span>
         <button
           type="button"
           onClick={closeSidebar}
-          className="p-1 hover:bg-surface-container-high transition-colors"
+          className="p-1.5 rounded-md bg-surface-container-low hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors"
           aria-label="Close sidebar"
         >
           <Icon name="close" size={16} />
@@ -258,7 +258,7 @@ export function NodeSidebar() {
           sidebarTab === "browse") && (
           <div className="flex flex-col items-center justify-center gap-3 py-16 text-on-surface-variant">
             <Icon name="construction" size={48} className="opacity-40" />
-            <span className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest">
+            <span className="font-medium text-sm text-on-surface-variant">
               Coming Soon
             </span>
           </div>

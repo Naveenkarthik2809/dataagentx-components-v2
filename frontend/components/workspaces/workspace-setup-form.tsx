@@ -97,14 +97,14 @@ export function WorkspaceSetupForm({ editingWorkspace, onCancel }: WorkspaceSetu
           className="flex items-center gap-1 mb-6 font-label text-[length:var(--text-label-md)] text-on-surface-variant hover:text-primary transition-colors"
         >
           <Icon name="arrow_back" size={20} />
-          <span className="uppercase tracking-widest">Back to Workspaces</span>
+          <span>Back to Workspaces</span>
         </button>
       )}
       <div className="mb-10">
         <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface tracking-tight leading-none mb-4">
           {editingWorkspace ? "Edit Workspace" : "Workspace Setup"}
         </h1>
-        <p className="text-lg text-on-surface-variant font-body border-l-4 border-primary pl-4">
+        <p className="text-lg text-on-surface-variant font-body">
           {editingWorkspace
             ? "Update your workspace configuration and source storage settings."
             : "Configure your workspace details and connect your source storage to get started."}
@@ -119,7 +119,7 @@ export function WorkspaceSetupForm({ editingWorkspace, onCancel }: WorkspaceSetu
             id="ws-name"
             {...register("name")}
             placeholder="My Workspace"
-            className="w-full bg-transparent border-b-2 border-outline py-2 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none transition-colors"
+            className="w-full rounded-lg border border-outline-variant bg-surface px-4 py-3 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none transition-colors"
           />
         </FieldGroup>
 
@@ -129,7 +129,7 @@ export function WorkspaceSetupForm({ editingWorkspace, onCancel }: WorkspaceSetu
             id="ws-slug"
             {...register("slug")}
             placeholder="my-workspace (auto-generated if empty)"
-            className="w-full bg-transparent border-b-2 border-outline py-2 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none transition-colors"
+            className="w-full rounded-lg border border-outline-variant bg-surface px-4 py-3 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none transition-colors"
           />
         </FieldGroup>
 
@@ -140,7 +140,7 @@ export function WorkspaceSetupForm({ editingWorkspace, onCancel }: WorkspaceSetu
             {...register("description")}
             rows={3}
             placeholder="Optional workspace description…"
-            className="w-full bg-transparent border-b-2 border-outline py-2 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none transition-colors resize-none"
+            className="w-full rounded-lg border border-outline-variant bg-surface px-4 py-3 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none transition-colors resize-none"
           />
         </FieldGroup>
 
@@ -149,7 +149,7 @@ export function WorkspaceSetupForm({ editingWorkspace, onCancel }: WorkspaceSetu
           <select
             id="ws-region"
             {...register("region")}
-            className="w-full bg-transparent border-b-2 border-outline py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none transition-colors"
+            className="w-full rounded-lg border border-outline-variant bg-surface px-4 py-3 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none transition-colors"
           >
             <option value="">Select region…</option>
             {regions.map((r) => (
@@ -163,7 +163,7 @@ export function WorkspaceSetupForm({ editingWorkspace, onCancel }: WorkspaceSetu
           <select
             id="ws-timezone"
             {...register("timezone")}
-            className="w-full bg-transparent border-b-2 border-outline py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none transition-colors"
+            className="w-full rounded-lg border border-outline-variant bg-surface px-4 py-3 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none transition-colors"
           >
             {timezones.map((tz) => (
               <option key={tz.value} value={tz.value}>{tz.label}</option>
@@ -173,7 +173,7 @@ export function WorkspaceSetupForm({ editingWorkspace, onCancel }: WorkspaceSetu
 
         {/* Source Storage — commented out until fully implemented
         <div className="flex flex-col gap-3">
-          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+          <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
             Source Storage
           </span>
           <div className="grid grid-cols-2 gap-4">
@@ -183,7 +183,7 @@ export function WorkspaceSetupForm({ editingWorkspace, onCancel }: WorkspaceSetu
               className="flex flex-col items-center gap-3 p-6 border transition-all border-outline-variant hover:border-primary hover:bg-surface-container-low"
             >
               <GitHubIcon size={36} className="text-on-surface-variant" />
-              <span className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface">
+              <span className="font-label text-[length:var(--text-label-md)] text-on-surface">
                 GitHub
               </span>
             </button>
@@ -193,7 +193,7 @@ export function WorkspaceSetupForm({ editingWorkspace, onCancel }: WorkspaceSetu
               className="flex flex-col items-center gap-3 p-6 border transition-all border-outline-variant hover:border-primary hover:bg-surface-container-low"
             >
               <GitLabIcon size={36} className="text-on-surface-variant" />
-              <span className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface">
+              <span className="font-label text-[length:var(--text-label-md)] text-on-surface">
                 GitLab
               </span>
             </button>
@@ -206,7 +206,7 @@ export function WorkspaceSetupForm({ editingWorkspace, onCancel }: WorkspaceSetu
           <button
             type="submit"
             disabled={isSubmitting}
-            className="px-6 py-3 bg-primary text-on-primary font-headline text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform disabled:opacity-50"
+            className="px-6 py-3 bg-primary text-on-primary font-headline text-[length:var(--text-label-md)] font-medium rounded-full shadow-card hover:shadow-lg transition-all disabled:opacity-50"
           >
             {isSubmitting ? "Saving…" : editingWorkspace ? "Update Workspace" : "Save Configuration"}
           </button>
@@ -231,7 +231,7 @@ function FieldGroup({
   const errorId = `${id}-error`;
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+      <label htmlFor={id} className="text-sm font-medium text-on-surface mb-1.5">
         {label}
       </label>
       {children}

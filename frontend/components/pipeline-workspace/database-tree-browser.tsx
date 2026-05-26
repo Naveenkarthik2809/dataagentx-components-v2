@@ -63,10 +63,10 @@ export function DatabaseTreeBrowser({
 
   const selectedContainerClass =
     accentColor === "secondary"
-      ? "bg-secondary-container text-on-secondary-container"
-      : "bg-primary-container text-on-primary-container";
+      ? "bg-primary/10 text-primary"
+      : "bg-primary/10 text-primary";
   const selectedIconClass =
-    accentColor === "secondary" ? "text-secondary" : "text-primary";
+    accentColor === "secondary" ? "text-primary" : "text-primary";
   const dbIconClass =
     accentColor === "secondary" ? "text-secondary" : "text-primary";
 
@@ -99,7 +99,7 @@ export function DatabaseTreeBrowser({
           <button
             type="button"
             onClick={() => fetchFullMetadata(connectorType, authConfig)}
-            className="mt-2 px-3 py-1 border border-outline-variant text-[length:var(--text-label-sm)] font-label text-on-surface hover:bg-surface-container-high transition-colors"
+            className="mt-2 px-3 py-1 border border-outline-variant/50 text-[length:var(--text-label-sm)] font-label text-on-surface hover:bg-surface-container-high transition-colors"
           >
             Retry
           </button>
@@ -134,7 +134,7 @@ export function DatabaseTreeBrowser({
           <span className="font-headline text-sm text-on-surface">
             {displayDbName}
           </span>
-          <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant ml-auto">
+          <span className="font-medium text-sm text-on-surface-variant ml-auto">
             {schemas.length} schema{schemas.length !== 1 ? "s" : ""}
           </span>
         </div>
@@ -164,7 +164,7 @@ export function DatabaseTreeBrowser({
               />
               <Icon name="folder" size={16} className={dbIconClass} />
               <span className="text-sm text-on-surface">{schema.schema_name}</span>
-              <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant ml-auto">
+              <span className="font-medium text-sm text-on-surface-variant ml-auto">
                 {schema.tables.length} table{schema.tables.length !== 1 ? "s" : ""}
               </span>
             </button>
@@ -218,7 +218,7 @@ export function DatabaseTreeBrowser({
                       }
                     />
                     <span className="text-sm truncate">{table.table_name}</span>
-                    <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant ml-auto shrink-0 whitespace-nowrap">
+                    <span className="font-medium text-sm text-on-surface-variant ml-auto shrink-0 whitespace-nowrap">
                       {table.columns.length} col{table.columns.length !== 1 ? "s" : ""}
                     </span>
                   </button>
@@ -238,13 +238,13 @@ export function SelectedTablePreview({
   selectedTable: SelectedTableInfo;
 }) {
   return (
-    <div className="border-t border-outline-variant px-4 py-3 bg-surface-container-low">
+    <div className="border-t border-outline-variant/50 px-4 py-3 bg-surface-container-low">
       <div className="flex items-center justify-between mb-2">
         <span className="font-headline text-sm text-on-surface">
           {selectedTable.db}.{selectedTable.schema}.
           {selectedTable.table.name}
         </span>
-        <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
+        <span className="font-medium text-sm text-on-surface-variant">
           {selectedTable.table.columns.length} columns
         </span>
       </div>
@@ -254,8 +254,8 @@ export function SelectedTablePreview({
             key={col.name}
             className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-xs font-mono ${
               col.isPii
-                ? "bg-error-container text-on-error-container"
-                : "bg-surface-container-high text-on-surface-variant"
+                ? "bg-error/10 text-error"
+                : "bg-surface-container-low text-on-surface-variant"
             }`}
           >
             {col.isPii && <Icon name="shield" size={10} />}

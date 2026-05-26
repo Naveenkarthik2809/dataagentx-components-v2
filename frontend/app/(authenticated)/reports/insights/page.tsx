@@ -45,13 +45,13 @@ export default function InsightsPage() {
         <MetricCard label="Recommendations" value={insights.filter((i) => i.type === "recommendation").length} trend="neutral" />
       </div>
 
-      <h2 className="border-l-4 border-primary pl-3 py-2 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface mb-4">
+      <h2 className="font-headline text-[length:var(--text-headline-md)] font-semibold text-on-surface mb-4">
         Recent Insights
       </h2>
 
       <div className="space-y-3">
         {insights.map((insight) => (
-          <div key={insight.id} className="bg-surface-container-lowest shadow-brutalist p-5 flex gap-4">
+          <div key={insight.id} className="bg-surface-container-lowest rounded-lg shadow-card p-5 flex gap-4">
             <div className={`flex-shrink-0 ${severityColors[insight.severity]}`}>
               <Icon name={insightIcons[insight.type]} size={24} />
             </div>
@@ -60,21 +60,21 @@ export default function InsightsPage() {
                 <h3 className="font-headline text-[length:var(--text-title-sm)] text-on-surface">
                   {insight.title}
                 </h3>
-                <span className={`px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest ${
-                  insight.severity === "high" ? "bg-error-container text-on-error-container" :
-                  insight.severity === "medium" ? "bg-surface-container-high text-primary" :
-                  "bg-surface-container-high text-on-surface-variant"
+                <span className={`px-2 py-0.5 font-label text-sm ${
+                  insight.severity === "high" ? "bg-error/10 text-error" :
+                  insight.severity === "medium" ? "bg-primary/10 text-primary" :
+                  "bg-surface-container-low text-on-surface-variant"
                 }`}>
                   {insight.severity}
                 </span>
-                <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+                <span className="px-2 py-0.5 bg-surface-container-low font-label text-sm text-on-surface-variant">
                   {insight.type}
                 </span>
               </div>
               <p className="font-body text-[length:var(--text-body-md)] text-on-surface-variant mb-2">
                 {insight.description}
               </p>
-              <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
+              <span className="font-label text-sm text-on-surface-variant">
                 Detected {new Date(insight.detectedAt).toLocaleDateString()}
               </span>
             </div>

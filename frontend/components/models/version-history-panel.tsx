@@ -75,14 +75,14 @@ export function VersionHistoryPanel({
 
   if (loading && versions.length === 0) {
     return (
-      <div className="xl:col-span-4 bg-surface-container-lowest border border-outline-variant/15 shadow-brutalist">
+      <div className="xl:col-span-4 bg-surface-container-lowest border border-outline-variant/15 rounded-lg shadow-card">
         <div className="p-6 border-b border-outline-variant/15 bg-surface-container-low">
           <h2 className="font-headline font-bold text-lg text-on-surface tracking-tight">Version History</h2>
         </div>
         <div className="p-6 flex items-center justify-center">
           <div className="flex items-center gap-2 text-on-surface-variant">
             <Icon name="hourglass_empty" size={18} />
-            <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest">Loading...</span>
+            <span className="font-label text-[length:var(--text-label-sm)]">Loading...</span>
           </div>
         </div>
       </div>
@@ -93,12 +93,12 @@ export function VersionHistoryPanel({
 
   if (error && versions.length === 0) {
     return (
-      <div className="xl:col-span-4 bg-surface-container-lowest border border-outline-variant/15 shadow-brutalist">
+      <div className="xl:col-span-4 bg-surface-container-lowest border border-outline-variant/15 rounded-lg shadow-card">
         <div className="p-6 border-b border-outline-variant/15 bg-surface-container-low">
           <h2 className="font-headline font-bold text-lg text-on-surface tracking-tight">Version History</h2>
         </div>
         <div className="p-6 flex items-center justify-center">
-          <span className="font-label text-[length:var(--text-label-sm)] text-error uppercase tracking-widest">
+          <span className="font-label text-[length:var(--text-label-sm)] text-error">
             Failed to load versions
           </span>
         </div>
@@ -110,11 +110,11 @@ export function VersionHistoryPanel({
 
   return (
     <>
-      <div className="xl:col-span-4 bg-surface-container-lowest border border-outline-variant/15 shadow-brutalist">
+      <div className="xl:col-span-4 bg-surface-container-lowest border border-outline-variant/15 rounded-lg shadow-card">
         <div className="p-6 border-b border-outline-variant/15 bg-surface-container-low flex justify-between items-center">
           <h2 className="font-headline font-bold text-lg text-on-surface tracking-tight">Version History</h2>
           {versions.length > 3 && (
-            <span className="text-primary font-label text-[length:var(--text-label-sm)] font-bold uppercase tracking-widest">
+            <span className="text-primary font-label text-[length:var(--text-label-sm)] font-bold">
               {versions.length} versions
             </span>
           )}
@@ -122,7 +122,7 @@ export function VersionHistoryPanel({
 
         <div className="p-6 flex flex-col gap-6">
           {versions.length === 0 ? (
-            <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant text-center py-4">
+            <p className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant text-center py-4">
               No version history yet
             </p>
           ) : (
@@ -142,7 +142,7 @@ export function VersionHistoryPanel({
                   <span className="font-label text-sm font-bold text-on-surface">
                     v{entry.version_number}
                     {entry.is_default && (
-                      <span className="ml-2 px-2 py-0.5 bg-primary/10 text-primary text-[10px] font-bold uppercase tracking-widest">
+                      <span className="ml-2 text-xs font-medium rounded-full px-3 py-1 bg-primary/10 text-primary">
                         Default
                       </span>
                     )}
@@ -157,14 +157,14 @@ export function VersionHistoryPanel({
                       <Icon name="more_vert" size={16} />
                     </button>
                     {menuOpenId === entry.id && (
-                      <div className="absolute right-0 top-full mt-1 z-20 bg-surface-container-lowest border border-outline-variant/30 shadow-brutalist min-w-[140px]">
+                      <div className="absolute right-0 top-full mt-1 z-20 bg-surface-container-lowest border border-outline-variant/30 rounded-lg shadow-card min-w-[140px]">
                         {!entry.is_default && (
                           <button
                             type="button"
                             onClick={() => {
                               handleSetDefault(entry.id);
                             }}
-                            className="w-full text-left px-4 py-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface hover:bg-surface-container-low transition-colors"
+                            className="w-full text-left px-4 py-2 font-label text-[length:var(--text-label-sm)] text-on-surface hover:bg-surface-container-low transition-colors"
                           >
                             Set as Default
                           </button>
@@ -175,7 +175,7 @@ export function VersionHistoryPanel({
                             setRestoreTarget(entry);
                             setMenuOpenId(null);
                           }}
-                          className="w-full text-left px-4 py-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface hover:bg-surface-container-low transition-colors"
+                          className="w-full text-left px-4 py-2 font-label text-[length:var(--text-label-sm)] text-on-surface hover:bg-surface-container-low transition-colors"
                         >
                           Restore
                         </button>

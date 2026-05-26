@@ -17,7 +17,7 @@ export default function AuthErrorPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-surface p-8">
       <div className="flex max-w-md flex-col items-center gap-6 text-center">
-        <div className="flex h-16 w-16 items-center justify-center bg-error-container">
+        <div className="flex h-16 w-16 items-center justify-center bg-error/10">
           <Icon name="cloud_off" size={32} className="text-on-error-container" />
         </div>
 
@@ -33,7 +33,7 @@ export default function AuthErrorPage() {
         <button
           type="button"
           onClick={handleRetry}
-          className="flex items-center gap-2 bg-primary px-6 py-3 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest text-on-primary shadow-brutalist transition-transform hover:-translate-y-0.5 hover:translate-x-0.5"
+          className="flex items-center gap-2 bg-primary px-6 py-3 font-headline text-[length:var(--text-label-md)] text-on-primary rounded-lg shadow-card hover:shadow-lg transition-all"
         >
           <Icon name="refresh" size={18} />
           Retry

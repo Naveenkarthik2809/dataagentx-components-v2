@@ -29,11 +29,11 @@ export function ActionSequenceItem({ action, onRemove, onUpdateConfig }: ActionS
       </div>
 
       {/* Content */}
-      <div className="flex-1 bg-surface-container-lowest shadow-brutalist">
+      <div className="flex-1 bg-surface-container-lowest rounded-lg shadow-card">
         <div className="flex items-center justify-between p-4">
           <div className="flex items-center gap-3">
-            <span className="bg-surface-container-high px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-              STEP {action.order}
+            <span className="bg-surface-container-low px-2 py-0.5 text-xs font-medium text-on-surface-variant rounded-full">
+              Step {action.order}
             </span>
             <span className="font-headline text-[length:var(--text-body-md)] text-on-surface">
               {action.label}
@@ -56,7 +56,7 @@ export function ActionSequenceItem({ action, onRemove, onUpdateConfig }: ActionS
         {expanded && (
           <div className="px-4 pb-3 border-t border-outline-variant/30 flex gap-2 pt-2">
             <button type="button" onClick={onRemove}
-              className="text-error font-label text-[length:var(--text-label-sm)] uppercase tracking-widest hover:underline">
+              className="text-error text-sm font-medium hover:underline">
               Remove
             </button>
           </div>

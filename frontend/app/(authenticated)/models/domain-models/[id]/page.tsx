@@ -44,8 +44,8 @@ export default function DomainModelDetailPage() {
   if (!selectedItem) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4 p-[var(--content-padding)]">
-        <p className="font-body text-[length:var(--text-body-lg)] text-on-surface-variant">Model not found</p>
-        <Link href="/models/domain-models" className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-primary hover:underline">
+        <p className="text-on-surface-variant font-normal text-lg">Model not found</p>
+        <Link href="/models/domain-models" className="font-label text-sm text-primary hover:underline">
           ← Back to Domain Models
         </Link>
       </div>
@@ -68,16 +68,16 @@ export default function DomainModelDetailPage() {
       <div className="mb-10 max-w-5xl">
         <div className="flex items-center gap-3 mb-4">
           {model.tags[0] && (
-            <span className="bg-surface-container-high text-on-surface px-3 py-1 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest border border-outline-variant/15">
+            <span className="bg-surface-container-high text-on-surface px-3 py-1 font-label text-sm border border-outline-variant/15">
               {model.tags[0]}
             </span>
           )}
-          <span className="flex items-center gap-1.5 font-label text-[length:var(--text-label-sm)] text-on-surface-variant uppercase tracking-widest">
+          <span className="flex items-center gap-1.5 font-label text-sm text-on-surface-variant">
             <span className="w-2 h-2 bg-primary inline-block" />
             Active Model
           </span>
         </div>
-        <h1 className="font-headline text-[length:var(--text-display-lg)] font-bold text-on-surface tracking-tight leading-none mb-6">
+        <h1 className="font-headline text-[length:var(--text-display-lg)] font-semibold text-on-surface leading-none mb-6">
           {model.name}
         </h1>
         <p className="font-body text-lg text-on-surface-variant max-w-3xl leading-relaxed border-l-4 border-outline-variant/30 pl-6">
@@ -85,27 +85,27 @@ export default function DomainModelDetailPage() {
         </p>
         <div className="mt-6 flex items-center gap-3">
           <button type="button" onClick={handleEdit}
-            className="flex items-center gap-2 bg-primary text-on-primary px-6 py-3 font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist">
+            className="flex items-center gap-2 bg-primary text-on-primary px-6 py-3 font-label font-medium text-sm rounded-full shadow-card">
             <Icon name="edit" size={18} />
             Edit
           </button>
           {confirmDelete ? (
             <div className="flex items-center gap-2">
-              <span className="font-label text-[length:var(--text-label-sm)] text-error uppercase tracking-widest">
+              <span className="font-label text-sm text-error">
                 Delete?
               </span>
               <button type="button" onClick={handleDelete}
-                className="flex items-center gap-2 bg-error text-on-primary px-5 py-3 font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist">
+                className="flex items-center gap-2 bg-error text-on-primary px-5 py-3 font-label font-medium text-sm rounded-full shadow-card">
                 Confirm
               </button>
               <button type="button" onClick={() => setConfirmDelete(false)}
-                className="flex items-center gap-2 border border-outline-variant/30 px-5 py-3 font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:bg-surface-container-low">
+                className="flex items-center gap-2 border border-outline-variant/30 px-5 py-3 font-label font-medium text-sm text-on-surface-variant hover:bg-surface-container-low rounded-full">
                 Cancel
               </button>
             </div>
           ) : (
             <button type="button" onClick={() => setConfirmDelete(true)}
-              className="flex items-center gap-2 border border-error/40 text-error px-6 py-3 font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-error/5 transition-colors">
+              className="flex items-center gap-2 border border-error/40 text-error px-6 py-3 font-label font-medium text-sm hover:bg-error/5 transition-colors rounded-full">
               <Icon name="delete" size={18} />
               Delete
             </button>
@@ -119,7 +119,7 @@ export default function DomainModelDetailPage() {
           <Link
             key={tab.href}
             href={tab.href}
-            className={`px-8 py-4 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest -mb-[2px] transition-colors whitespace-nowrap ${
+            className={`px-8 py-4 font-label text-sm -mb-[2px] transition-colors whitespace-nowrap ${
               tab.active
                 ? "text-primary border-b-4 border-primary bg-surface-container-lowest"
                 : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low"
@@ -135,38 +135,38 @@ export default function DomainModelDetailPage() {
         {/* Metric Cards */}
         <div className="xl:col-span-8 grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Total Entities */}
-          <div className="bg-surface-container-lowest p-8 border border-outline-variant/15 hover:shadow-brutalist transition-shadow cursor-pointer group">
+          <div className="bg-surface-container-lowest p-8 border border-outline-variant/15 rounded-lg hover:shadow-lg transition-shadow cursor-pointer group">
             <div className="flex justify-between items-start mb-10">
-              <h3 className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant group-hover:text-primary transition-colors">
+              <h3 className="font-label text-sm text-on-surface-variant group-hover:text-primary transition-colors">
                 Total Entities
               </h3>
               <Icon name="database" size={22} className="text-on-surface-variant/30" />
             </div>
             <div className="flex items-end gap-3">
-              <span className="font-headline text-6xl font-bold tracking-tighter text-on-surface">
+              <span className="font-headline text-6xl font-semibold text-on-surface">
                 {model.entities.length.toLocaleString()}
               </span>
-              <span className="font-label text-[length:var(--text-label-sm)] text-primary font-bold mb-2">
+              <span className="font-label text-sm text-primary font-bold mb-2">
                 +{model.entities.length} mapped
               </span>
             </div>
           </div>
 
           {/* Active Events */}
-          <div className="bg-surface-container-lowest p-8 border border-outline-variant/15 hover:shadow-brutalist transition-shadow cursor-pointer group relative overflow-hidden">
+          <div className="bg-surface-container-lowest p-8 border border-outline-variant/15 rounded-lg hover:shadow-lg transition-shadow cursor-pointer group relative overflow-hidden">
             <div className="absolute -right-12 -top-12 w-48 h-48 bg-surface-container-low opacity-50 rotate-45" />
             <div className="relative z-10">
               <div className="flex justify-between items-start mb-10">
-                <h3 className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant group-hover:text-primary transition-colors">
+                <h3 className="font-label text-sm text-on-surface-variant group-hover:text-primary transition-colors">
                   Active Events
                 </h3>
                 <Icon name="bolt" size={22} className="text-on-surface-variant/30" />
               </div>
               <div className="flex items-end gap-3">
-                <span className="font-headline text-6xl font-bold tracking-tighter text-on-surface">
+                <span className="font-headline text-6xl font-semibold text-on-surface">
                   {model.events.length}
                 </span>
-                <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant mb-2">
+                <span className="font-label text-sm text-on-surface-variant mb-2">
                   Streaming
                 </span>
               </div>
@@ -174,36 +174,36 @@ export default function DomainModelDetailPage() {
           </div>
 
           {/* Semantic Models */}
-          <div className="bg-surface-container-lowest p-8 border border-outline-variant/15 hover:shadow-brutalist transition-shadow cursor-pointer group">
+          <div className="bg-surface-container-lowest p-8 border border-outline-variant/15 rounded-lg hover:shadow-lg transition-shadow cursor-pointer group">
             <div className="flex justify-between items-start mb-10">
-              <h3 className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant group-hover:text-primary transition-colors">
+              <h3 className="font-label text-sm text-on-surface-variant group-hover:text-primary transition-colors">
                 Semantic Models
               </h3>
               <Icon name="account_tree" size={22} className="text-on-surface-variant/30" />
             </div>
             <div className="flex items-end gap-3">
-              <span className="font-headline text-6xl font-bold tracking-tighter text-on-surface">
+              <span className="font-headline text-6xl font-semibold text-on-surface">
                 {model.semanticModels.length}
               </span>
-              <span className="font-label text-[length:var(--text-label-sm)] text-primary font-bold mb-2">
+              <span className="font-label text-sm text-primary font-bold mb-2">
                 100% Mapped
               </span>
             </div>
           </div>
 
           {/* Conformance Rules */}
-          <div className="bg-surface-container-lowest p-8 border border-outline-variant/15 hover:shadow-brutalist transition-shadow cursor-pointer group">
+          <div className="bg-surface-container-lowest p-8 border border-outline-variant/15 rounded-lg hover:shadow-lg transition-shadow cursor-pointer group">
             <div className="flex justify-between items-start mb-10">
-              <h3 className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant group-hover:text-primary transition-colors">
+              <h3 className="font-label text-sm text-on-surface-variant group-hover:text-primary transition-colors">
                 Conformance Rules
               </h3>
               <Icon name="rule" size={22} className="text-on-surface-variant/30" />
             </div>
             <div className="flex items-end gap-3">
-              <span className="font-headline text-6xl font-bold tracking-tighter text-on-surface">
+              <span className="font-headline text-6xl font-semibold text-on-surface">
                 {model.rules.length}
               </span>
-              <span className="font-label text-[length:var(--text-label-sm)] text-error font-bold mb-2">
+              <span className="font-label text-sm text-error font-bold mb-2">
                 {model.rules.length > 0 ? "3 Failing" : "0 Failing"}
               </span>
             </div>

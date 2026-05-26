@@ -80,7 +80,7 @@ export default function DestinationsPage() {
         <button
           type="button"
           onClick={() => {}}
-          className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2.5 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
+          className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2.5 font-headline text-sm font-medium rounded-full shadow-card hover:shadow-lg transition-all"
         >
           <Icon name="add" size={20} />
           New Destination
@@ -89,7 +89,7 @@ export default function DestinationsPage() {
 
       <DestinationsSearchFilterBar />
 
-      <h2 className="border-l-4 border-primary pl-3 py-2 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface mb-4">
+      <h2 className="font-headline text-[length:var(--text-headline-md)] font-semibold text-on-surface mb-4">
         Active Destinations
       </h2>
 
@@ -106,7 +106,7 @@ export default function DestinationsPage() {
                 className="bg-surface-container-lowest border border-outline-variant shadow-sm p-3 flex flex-col gap-2"
               >
                 <div className="flex items-center justify-between">
-                  <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+                  <span className="px-2 py-0.5 bg-surface-container-high font-label text-sm text-on-surface-variant">
                     {dest.type}
                   </span>
                   <StatusBadge status={statusMap[dest.status] ?? "pending"} />
@@ -117,10 +117,10 @@ export default function DestinationsPage() {
                 </span>
 
                 <div className="flex items-center justify-between text-on-surface-variant">
-                  <span className="font-label text-[length:var(--text-label-sm)]">
+                  <span className="font-label text-sm">
                     {dest.recordsWritten.toLocaleString()} records
                   </span>
-                  <span className="font-label text-[length:var(--text-label-sm)]">
+                  <span className="font-label text-sm">
                     {new Date(dest.lastWriteAt).toLocaleDateString()}
                   </span>
                 </div>

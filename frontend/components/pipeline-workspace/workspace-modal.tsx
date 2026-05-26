@@ -46,10 +46,10 @@ export function WorkspaceModal({
       />
 
       <div
-        className={`relative bg-surface-container-lowest border border-outline-variant shadow-brutalist w-full ${maxWidth} max-h-[80vh] flex flex-col`}
+        className={`relative bg-surface-container-lowest border border-outline-variant/50 rounded-lg shadow-card w-full ${maxWidth} max-h-[80vh] flex flex-col`}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant/50">
           <div className="flex items-center gap-2">
             <Icon name={icon} size={20} className={iconColor} />
             <h2 className="font-headline text-[length:var(--text-title-md)] text-on-surface">
@@ -71,7 +71,7 @@ export function WorkspaceModal({
 
         {/* Footer */}
         {footer && (
-          <div className="flex items-center justify-end gap-3 px-4 py-3 border-t border-outline-variant">
+          <div className="flex items-center justify-end gap-3 px-4 py-3 border-t border-outline-variant/50">
             {footer}
           </div>
         )}
@@ -87,7 +87,7 @@ export function ModalCancelButton({ onClick }: { onClick: () => void }) {
     <button
       type="button"
       onClick={onClick}
-      className="px-4 py-2 border border-outline-variant font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-on-surface transition-colors"
+      className="px-4 py-2 border border-outline-variant/50 font-medium text-sm text-on-surface-variant hover:text-on-surface transition-colors"
     >
       Cancel
     </button>
@@ -109,7 +109,7 @@ export function ModalPrimaryButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="px-4 py-2 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
+      className="px-4 py-2 bg-primary text-on-primary font-medium text-sm rounded-full shadow-card hover:shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed"
     >
       {children}
     </button>

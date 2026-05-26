@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, DragEvent, MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, DragEvent, MouseEvent } from "react";
 import {
   ReactFlow,
   Controls,
@@ -204,11 +204,97 @@ export function ReactFlowCanvas() {
     useWorkspaceStore.getState().closeContextMenu();
   }, [deselectAll]);
 
+  // ── Cursor proximity dot effect ────────────────────────────────────────
+  const containerRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const animFrameRef = useRef<number>(0);
+  const cursorRef = useRef<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    const canvas = canvasRef.current;
+    if (!container || !canvas) return;
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const DOT_GAP = 20;
+    const DOT_SIZE = 1.2;
+    const RADIUS = 120;
+    const BASE_ALPHA = 0.15;
+    const ACTIVE_ALPHA = 0.6;
+
+    const resize = () => {
+      const rect = container.getBoundingClientRect();
+      canvas.width = rect.width;
+      canvas.height = rect.height;
+    };
+    resize();
+
+    const resizeObserver = new ResizeObserver(resize);
+    resizeObserver.observe(container);
+
+    const draw = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const cursor = cursorRef.current;
+
+      for (let x = DOT_GAP; x < canvas.width; x += DOT_GAP) {
+        for (let y = DOT_GAP; y < canvas.height; y += DOT_GAP) {
+          let alpha = BASE_ALPHA;
+
+          if (cursor) {
+            const dx = x - cursor.x;
+            const dy = y - cursor.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist < RADIUS) {
+              const t = 1 - dist / RADIUS;
+              alpha = BASE_ALPHA + (ACTIVE_ALPHA - BASE_ALPHA) * t * t;
+            }
+          }
+
+          ctx.beginPath();
+          ctx.arc(x, y, DOT_SIZE, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(0, 0, 0, ${alpha})`;
+          ctx.fill();
+        }
+      }
+
+      animFrameRef.current = requestAnimationFrame(draw);
+    };
+
+    draw();
+
+    const handleMouseMove = (e: globalThis.MouseEvent) => {
+      const rect = container.getBoundingClientRect();
+      cursorRef.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    };
+
+    const handleMouseLeave = () => {
+      cursorRef.current = null;
+    };
+
+    container.addEventListener("mousemove", handleMouseMove);
+    container.addEventListener("mouseleave", handleMouseLeave);
+
+    return () => {
+      cancelAnimationFrame(animFrameRef.current);
+      resizeObserver.disconnect();
+      container.removeEventListener("mousemove", handleMouseMove);
+      container.removeEventListener("mouseleave", handleMouseLeave);
+    };
+  }, []);
+
   // ── Render ───────────────────────────────────────────────────────────────
 
   return (
-    <div className="flex-1 h-full w-full relative" role="application" aria-label="Pipeline canvas">
-      <ReactFlow
+    <div
+      ref={containerRef}
+      className="flex-1 h-full w-full relative"
+      role="application"
+      aria-label="Pipeline canvas"
+    >
+      {/* Custom dot grid with cursor proximity effect */}
+      <canvas ref={canvasRef} className="absolute inset-0 pointer-events-none z-[1]" />  <ReactFlow
         nodes={flowNodes}
         edges={flowEdges}
         nodeTypes={nodeTypes}
@@ -230,15 +316,15 @@ export function ReactFlowCanvas() {
         proOptions={{ hideAttribution: true }}
       >
         <Controls
-          className="!bg-surface-container-lowest/90 !border !border-outline-variant !shadow-brutalist"
+          className="!bg-surface-container-lowest/90 !border !border-outline-variant/50 !shadow-card"
           showInteractive={false}
         />
         <Background
           variant={BackgroundVariant.Dots}
           gap={20}
-          size={3}
-          color="#D3D3D3"
-          style={{ backgroundColor: "#f1f3f4" }}
+          size={1.5}
+          color="var(--color-outline)"
+          style={{ backgroundColor: "var(--color-surface-container-low)" }}
         />
       </ReactFlow>
     </div>

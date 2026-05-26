@@ -61,7 +61,7 @@ export function WorkspaceSwitcher({ className = "" }: WorkspaceSwitcherProps) {
             className="fixed inset-0 z-40"
             onClick={() => setOpen(false)}
           />
-          <div className="absolute right-0 top-full mt-1 z-50 w-56 bg-surface-container border border-outline-variant shadow-brutalist py-1">
+          <div className="absolute right-0 top-full mt-1 z-50 w-56 bg-surface-container border border-outline-variant rounded-lg shadow-card py-1">
             {workspaces.map((ws) => {
               const isSelected = ws.id === (activeWorkspaceId ?? workspaces[0]?.id);
               return (

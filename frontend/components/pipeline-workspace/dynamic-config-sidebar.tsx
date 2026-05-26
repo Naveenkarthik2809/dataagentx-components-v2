@@ -153,7 +153,7 @@ function TextField({
       value={value ?? ""}
       onChange={(e) => onChange(e.target.value)}
       placeholder={field.description ?? field.label}
-      className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+      className="w-full rounded-lg border border-outline/30 bg-surface-container-lowest px-3 py-2 text-sm text-on-surface placeholder-on-surface-variant/50 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
     />
   );
 }
@@ -173,7 +173,7 @@ function NumberField({
       value={value ?? ""}
       onChange={(e) => onChange(Number(e.target.value))}
       placeholder={field.description ?? field.label}
-      className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+      className="w-full rounded-lg border border-outline/30 bg-surface-container-lowest px-3 py-2 text-sm text-on-surface placeholder-on-surface-variant/50 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
     />
   );
 }
@@ -192,7 +192,7 @@ function SelectField({
       value={value ?? ""}
       onChange={(e) => onChange(e.target.value)}
       disabled={field.disabled}
-      className={`w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 ${field.disabled ? "cursor-not-allowed opacity-60 bg-gray-100" : ""}`}
+      className={`w-full rounded-lg border border-outline/30 bg-surface-container-lowest px-3 py-2 text-sm text-on-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary ${field.disabled ? "cursor-not-allowed opacity-60 bg-surface-container-low" : ""}`}
     >
       <option value="">Select {field.label}...</option>
       {field.options?.map((opt) => (
@@ -228,13 +228,13 @@ function MultiSelectField({
       {field.options?.map((opt) => (
         <label
           key={opt.value}
-          className="flex items-center gap-2 rounded px-2 py-1 text-sm text-gray-700 hover:bg-gray-50"
+          className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-on-surface-variant hover:bg-surface-container-low"
         >
           <input
             type="checkbox"
             checked={selected.includes(opt.value)}
             onChange={() => toggleOption(opt.value)}
-            className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+            className="h-4 w-4 rounded border-outline/40 text-primary focus:ring-primary"
           />
           {opt.label}
         </label>
@@ -340,30 +340,30 @@ function TableOutputConfig({ nodeId, label, currentConfig, onFieldChange, onClos
     : `INSERT INTO ${schemaValue}.${table}\nSELECT * FROM (${sourceQuery})${orderBy ? ` ORDER BY ${orderBy}` : ""}`;
 
   const SelectWrapper = ({ children }: { children: React.ReactNode }) => (
-    <div className="relative">{children}<Icon name="expand_more" size={16} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-gray-400" /></div>
+    <div className="relative">{children}<Icon name="expand_more" size={16} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant/60" /></div>
   );
 
   return (
-    <div className="flex flex-col h-full border-l border-gray-200 bg-white">
+    <div className="flex flex-col h-full border-l border-outline/20 bg-surface-container-lowest">
       <SidebarHeader label={label} subLabel="Table Output" onClose={onClose} />
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
         {/* Preview SQL toggle */}
         <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Preview SQL</span>
+          <span className="text-xs font-semibold text-on-surface-variant uppercase tracking-wider">Preview SQL</span>
           <button type="button" onClick={() => onFieldChange("preview_sql", !previewSql)}
-            className={`relative w-10 h-5 rounded-full transition-colors ${previewSql ? "bg-blue-600" : "bg-gray-300"}`}>
-            <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${previewSql ? "translate-x-5 left-0.5" : "left-0.5"}`} />
+            className={`relative w-10 h-5 rounded-full transition-colors ${previewSql ? "bg-primary" : "bg-outline/40"}`}>
+            <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-surface-container-lowest shadow transition-transform ${previewSql ? "translate-x-5 left-0.5" : "left-0.5"}`} />
           </button>
         </div>
         {previewSql && (
-          <pre className="bg-gray-50 border border-gray-200 p-2 text-xs font-mono text-gray-700 overflow-auto max-h-40 whitespace-pre-wrap">{previewSQL}</pre>
+          <pre className="bg-surface-container-low border border-outline/20 p-2 text-xs font-mono text-on-surface-variant overflow-auto max-h-40 whitespace-pre-wrap">{previewSQL}</pre>
         )}
 
         {/* Database */}
         <SidebarField label="Database">
           <SelectWrapper>
             <select value={dbValue} onChange={(e) => { onFieldChange("database", e.target.value); onFieldChange("schema", ""); onFieldChange("table", ""); }}
-              className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none">
+              className="w-full appearance-none border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface focus:border-primary focus:outline-none">
               <option value="">[Environment Default]</option>
               {schemaTree.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}
             </select>
@@ -376,7 +376,7 @@ function TableOutputConfig({ nodeId, label, currentConfig, onFieldChange, onClos
           <SelectWrapper>
             <select value={schemaValue} onChange={(e) => { onFieldChange("schema", e.target.value); onFieldChange("table", ""); }}
               disabled={!dbNode}
-              className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none disabled:opacity-50">
+              className="w-full appearance-none border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface focus:border-primary focus:outline-none disabled:opacity-50">
               <option value="">[Environment Default]</option>
               {(dbNode?.schemas ?? []).map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
             </select>
@@ -397,7 +397,7 @@ function TableOutputConfig({ nodeId, label, currentConfig, onFieldChange, onClos
                 }
               }}
               disabled={!schemaNode}
-              className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none disabled:opacity-50">
+              className="w-full appearance-none border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface focus:border-primary focus:outline-none disabled:opacity-50">
               <option value=""></option>
               {tables.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
             </select>
@@ -408,7 +408,7 @@ function TableOutputConfig({ nodeId, label, currentConfig, onFieldChange, onClos
         <SidebarField label="Fix data type mismatches">
           <SelectWrapper>
             <select value={fixDataTypes} onChange={(e) => onFieldChange("fix_data_types", e.target.value)}
-              className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none">
+              className="w-full appearance-none border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface focus:border-primary focus:outline-none">
               <option value="no">No</option>
               <option value="yes">Yes</option>
             </select>
@@ -420,14 +420,14 @@ function TableOutputConfig({ nodeId, label, currentConfig, onFieldChange, onClos
           <button
             type="button"
             onClick={handleOpenMapping}
-            className="w-full flex items-center justify-between border border-gray-300 bg-white px-3 py-2 text-sm text-left hover:border-blue-400 transition-colors"
+            className="w-full flex items-center justify-between border border-outline/30 bg-surface-container-lowest px-3 py-2 text-sm text-left hover:border-blue-400 transition-colors"
           >
-            <span className={savedMappings.length > 0 ? "text-gray-900" : "text-gray-400"}>
+            <span className={savedMappings.length > 0 ? "text-on-surface" : "text-on-surface-variant/60"}>
               {savedMappings.length > 0
                 ? `${savedMappings.length} column${savedMappings.length > 1 ? "s" : ""} mapped`
                 : "Click to configure column mapping…"}
             </span>
-            <Icon name="settings" size={14} className="text-gray-400 shrink-0" />
+            <Icon name="settings" size={14} className="text-on-surface-variant/60 shrink-0" />
           </button>
         </SidebarField>
 
@@ -440,7 +440,7 @@ function TableOutputConfig({ nodeId, label, currentConfig, onFieldChange, onClos
         <SidebarField label="Write mode">
           <SelectWrapper>
             <select value={writeMode} onChange={(e) => onFieldChange("write_mode", e.target.value)}
-              className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none">
+              className="w-full appearance-none border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface focus:border-primary focus:outline-none">
               <option value="append">Append</option>
               <option value="truncate">Truncate</option>
             </select>
@@ -552,28 +552,28 @@ function RewriteTableConfig({ nodeId, label, currentConfig, onFieldChange, onClo
   const previewSQL = `CREATE OR REPLACE TABLE ${schemaValue}.${table} AS\nSELECT * FROM (${sourceQuery})${orderBy ? ` ORDER BY ${orderBy}` : ""}`;
 
   const SelectWrapper = ({ children }: { children: React.ReactNode }) => (
-    <div className="relative">{children}<Icon name="expand_more" size={16} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-gray-400" /></div>
+    <div className="relative">{children}<Icon name="expand_more" size={16} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant/60" /></div>
   );
 
   return (
-    <div className="flex flex-col h-full border-l border-gray-200 bg-white">
+    <div className="flex flex-col h-full border-l border-outline/20 bg-surface-container-lowest">
       <SidebarHeader label={label} subLabel="Rewrite Table" onClose={onClose} />
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
         {/* Preview SQL */}
         <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Preview SQL</span>
+          <span className="text-xs font-semibold text-on-surface-variant uppercase tracking-wider">Preview SQL</span>
           <button type="button" onClick={() => onFieldChange("preview_sql", !previewSql)}
-            className={`relative w-10 h-5 rounded-full transition-colors ${previewSql ? "bg-blue-600" : "bg-gray-300"}`}>
-            <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${previewSql ? "translate-x-5 left-0.5" : "left-0.5"}`} />
+            className={`relative w-10 h-5 rounded-full transition-colors ${previewSql ? "bg-primary" : "bg-outline/40"}`}>
+            <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-surface-container-lowest shadow transition-transform ${previewSql ? "translate-x-5 left-0.5" : "left-0.5"}`} />
           </button>
         </div>
-        {previewSql && <pre className="bg-gray-50 border border-gray-200 p-2 text-xs font-mono text-gray-700 overflow-auto max-h-40 whitespace-pre-wrap">{previewSQL}</pre>}
+        {previewSql && <pre className="bg-surface-container-low border border-outline/20 p-2 text-xs font-mono text-on-surface-variant overflow-auto max-h-40 whitespace-pre-wrap">{previewSQL}</pre>}
 
         {/* Database */}
         <SidebarField label="Database">
           <SelectWrapper>
             <select value={dbValue} onChange={(e) => { onFieldChange("database", e.target.value); onFieldChange("schema", ""); onFieldChange("table", ""); }}
-              className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none">
+              className="w-full appearance-none border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface focus:border-primary focus:outline-none">
               <option value="">[Environment Default]</option>
               {schemaTree.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}
             </select>
@@ -585,7 +585,7 @@ function RewriteTableConfig({ nodeId, label, currentConfig, onFieldChange, onClo
         <SidebarField label="Schema">
           <SelectWrapper>
             <select value={schemaValue} onChange={(e) => { onFieldChange("schema", e.target.value); onFieldChange("table", ""); }} disabled={!dbNode}
-              className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none disabled:opacity-50">
+              className="w-full appearance-none border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface focus:border-primary focus:outline-none disabled:opacity-50">
               <option value="">[Environment Default]</option>
               {(dbNode?.schemas ?? []).map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
             </select>
@@ -600,7 +600,7 @@ function RewriteTableConfig({ nodeId, label, currentConfig, onFieldChange, onClo
               value={table}
               onChange={(e) => onFieldChange("table", e.target.value)}
               disabled={!schemaNode}
-              className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none disabled:opacity-50"
+              className="w-full appearance-none border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface focus:border-primary focus:outline-none disabled:opacity-50"
             >
               <option value="">Select table…</option>
               {tables.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
@@ -656,28 +656,28 @@ function TableUpdateConfig({ nodeId, label, currentConfig, onFieldChange, onClos
   const previewSQL = `MERGE INTO ${schemaValue}.${table} AS ${targetAlias}\nUSING (${sourceQuery}) AS ${sourceAlias}\nON ${joinExpression || "<join condition>"}\nWHEN MATCHED${whenMatched ? ` AND ${whenMatched}` : ""} THEN UPDATE SET ${updateMapping || "<update mapping>"}${notMatchedClause}`;
 
   const SelectWrapper = ({ children }: { children: React.ReactNode }) => (
-    <div className="relative">{children}<Icon name="expand_more" size={16} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-gray-400" /></div>
+    <div className="relative">{children}<Icon name="expand_more" size={16} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant/60" /></div>
   );
 
   return (
-    <div className="flex flex-col h-full border-l border-gray-200 bg-white">
+    <div className="flex flex-col h-full border-l border-outline/20 bg-surface-container-lowest">
       <SidebarHeader label={label} subLabel="Table Update" onClose={onClose} />
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
         {/* Preview SQL */}
         <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Preview SQL</span>
+          <span className="text-xs font-semibold text-on-surface-variant uppercase tracking-wider">Preview SQL</span>
           <button type="button" onClick={() => onFieldChange("preview_sql", !previewSql)}
-            className={`relative w-10 h-5 rounded-full transition-colors ${previewSql ? "bg-blue-600" : "bg-gray-300"}`}>
-            <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${previewSql ? "translate-x-5 left-0.5" : "left-0.5"}`} />
+            className={`relative w-10 h-5 rounded-full transition-colors ${previewSql ? "bg-primary" : "bg-outline/40"}`}>
+            <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-surface-container-lowest shadow transition-transform ${previewSql ? "translate-x-5 left-0.5" : "left-0.5"}`} />
           </button>
         </div>
-        {previewSql && <pre className="bg-gray-50 border border-gray-200 p-2 text-xs font-mono text-gray-700 overflow-auto max-h-40 whitespace-pre-wrap">{previewSQL}</pre>}
+        {previewSql && <pre className="bg-surface-container-low border border-outline/20 p-2 text-xs font-mono text-on-surface-variant overflow-auto max-h-40 whitespace-pre-wrap">{previewSQL}</pre>}
 
         {/* Database */}
         <SidebarField label="Database">
           <SelectWrapper>
             <select value={dbValue} onChange={(e) => { onFieldChange("database", e.target.value); onFieldChange("schema", ""); onFieldChange("table", ""); }}
-              className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none">
+              className="w-full appearance-none border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface focus:border-primary focus:outline-none">
               <option value="">[Environment Default]</option>
               {schemaTree.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}
             </select>
@@ -689,7 +689,7 @@ function TableUpdateConfig({ nodeId, label, currentConfig, onFieldChange, onClos
         <SidebarField label="Schema">
           <SelectWrapper>
             <select value={schemaValue} onChange={(e) => { onFieldChange("schema", e.target.value); onFieldChange("table", ""); }} disabled={!dbNode}
-              className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none disabled:opacity-50">
+              className="w-full appearance-none border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface focus:border-primary focus:outline-none disabled:opacity-50">
               <option value="">[Environment Default]</option>
               {(dbNode?.schemas ?? []).map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
             </select>
@@ -701,7 +701,7 @@ function TableUpdateConfig({ nodeId, label, currentConfig, onFieldChange, onClos
         <SidebarField label="Target table">
           <SelectWrapper>
             <select value={table} onChange={(e) => onFieldChange("table", e.target.value)} disabled={!schemaNode}
-              className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none disabled:opacity-50">
+              className="w-full appearance-none border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface focus:border-primary focus:outline-none disabled:opacity-50">
               <option value=""></option>
               {tables.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
             </select>
@@ -723,8 +723,8 @@ function TableUpdateConfig({ nodeId, label, currentConfig, onFieldChange, onClos
           <div className="relative">
             <input type="text" value={joinExpression} onChange={(e) => onFieldChange("join_expression", e.target.value)}
               placeholder={`e.g. ${targetAlias}.id = ${sourceAlias}.id`}
-              className="w-full border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none" />
-            <Icon name="settings" size={14} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-gray-400" />
+              className="w-full border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface placeholder:text-on-surface-variant/60 focus:border-primary focus:outline-none" />
+            <Icon name="settings" size={14} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant/60" />
           </div>
         </SidebarField>
 
@@ -733,8 +733,8 @@ function TableUpdateConfig({ nodeId, label, currentConfig, onFieldChange, onClos
           <div className="relative">
             <input type="text" value={whenMatched} onChange={(e) => onFieldChange("when_matched", e.target.value)}
               placeholder="e.g. target.status != 'deleted'"
-              className="w-full border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none" />
-            <Icon name="settings" size={14} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-gray-400" />
+              className="w-full border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface placeholder:text-on-surface-variant/60 focus:border-primary focus:outline-none" />
+            <Icon name="settings" size={14} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant/60" />
           </div>
         </SidebarField>
 
@@ -743,8 +743,8 @@ function TableUpdateConfig({ nodeId, label, currentConfig, onFieldChange, onClos
           <div className="relative">
             <input type="text" value={updateMapping} onChange={(e) => onFieldChange("update_mapping", e.target.value)}
               placeholder={`e.g. ${targetAlias}.name = ${sourceAlias}.name`}
-              className="w-full border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none" />
-            <Icon name="settings" size={14} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-gray-400" />
+              className="w-full border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface placeholder:text-on-surface-variant/60 focus:border-primary focus:outline-none" />
+            <Icon name="settings" size={14} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant/60" />
           </div>
         </SidebarField>
 
@@ -752,7 +752,7 @@ function TableUpdateConfig({ nodeId, label, currentConfig, onFieldChange, onClos
         <SidebarField label="Include not matched">
           <SelectWrapper>
             <select value={includeNotMatched ? "yes" : "no"} onChange={(e) => onFieldChange("include_not_matched", e.target.value)}
-              className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none">
+              className="w-full appearance-none border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface focus:border-primary focus:outline-none">
               <option value="no">No</option>
               <option value="yes">Yes</option>
             </select>
@@ -763,7 +763,7 @@ function TableUpdateConfig({ nodeId, label, currentConfig, onFieldChange, onClos
         {execSuccess && <p className="text-xs text-green-600 bg-green-50 border border-green-200 px-3 py-2 rounded">✓ Update executed successfully</p>}
         {execError && <p className="text-xs text-red-600 bg-red-50 border border-red-200 px-3 py-2 rounded">{execError}</p>}
         <button type="button" onClick={handleExecute} disabled={!table || !joinExpression || !updateMapping || executing}
-          className="w-full flex items-center justify-center gap-2 rounded bg-yellow-600 px-4 py-2 text-sm font-medium text-white hover:bg-yellow-700 disabled:opacity-40">
+          className="w-full flex items-center justify-center gap-2 rounded bg-yellow-600 px-4 py-2 text-sm font-medium text-on-primary hover:bg-yellow-700 disabled:opacity-40">
           {executing ? <><Icon name="hourglass_empty" size={14} className="animate-spin" />Executing...</> : <><Icon name="edit_note" size={14} />Execute Update</>}
         </button>
       </div>
@@ -782,12 +782,12 @@ function BooleanField({
   onChange: (val: boolean) => void;
 }) {
   return (
-    <label className="flex items-center gap-2 text-sm text-gray-700">
+    <label className="flex items-center gap-2 text-sm text-on-surface-variant">
       <input
         type="checkbox"
         checked={value ?? false}
         onChange={(e) => onChange(e.target.checked)}
-        className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+        className="h-4 w-4 rounded border-outline/30 text-primary focus:ring-primary"
       />
       {field.description ?? "Enabled"}
     </label>
@@ -809,7 +809,7 @@ function TextareaField({
       onChange={(e) => onChange(e.target.value)}
       placeholder={field.description ?? field.label}
       rows={4}
-      className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 resize-y"
+      className="w-full rounded border border-outline/30 bg-surface-container-lowest px-3 py-2 text-sm text-on-surface placeholder-on-surface-variant/50 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary resize-y"
     />
   );
 }
@@ -849,19 +849,19 @@ function ColumnDefinitionListField({
             value={col.name}
             onChange={(e) => updateColumn(index, "name", e.target.value)}
             placeholder="Column name"
-            className="flex-1 rounded border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            className="flex-1 rounded border border-outline/30 bg-surface-container-lowest px-2 py-1.5 text-sm text-on-surface placeholder-on-surface-variant/50 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
           />
           <input
             type="text"
             value={col.type}
             onChange={(e) => updateColumn(index, "type", e.target.value)}
             placeholder="Type"
-            className="w-28 rounded border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            className="w-28 rounded border border-outline/30 bg-surface-container-lowest px-2 py-1.5 text-sm text-on-surface placeholder-on-surface-variant/50 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
           />
           <button
             type="button"
             onClick={() => removeColumn(index)}
-            className="rounded p-1 text-gray-400 hover:bg-red-50 hover:text-red-500"
+            className="rounded p-1 text-on-surface-variant/60 hover:bg-red-50 hover:text-error"
             aria-label="Remove column"
           >
             ✕
@@ -871,7 +871,7 @@ function ColumnDefinitionListField({
       <button
         type="button"
         onClick={addColumn}
-        className="text-sm text-blue-600 hover:text-blue-700"
+        className="text-sm text-primary hover:text-blue-700"
       >
         + Add column
       </button>
@@ -908,27 +908,27 @@ function KeyValueListField({
   return (
     <div className="space-y-2">
       {entries.map((entry, index) => (
-        <div key={index} className="flex items-start gap-1.5 rounded border border-gray-200 bg-gray-50 p-2">
+        <div key={index} className="flex items-start gap-1.5 rounded border border-outline/20 bg-surface-container-low p-2">
           <div className="flex-1 min-w-0 space-y-1.5">
             <input
               type="text"
               value={entry.key}
               onChange={(e) => updateEntry(index, "key", e.target.value)}
               placeholder="Variable name"
-              className="w-full rounded border border-gray-300 bg-white px-2 py-1.5 text-xs text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="w-full rounded border border-outline/30 bg-surface-container-lowest px-2 py-1.5 text-xs text-on-surface placeholder-on-surface-variant/50 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
             />
             <input
               type="text"
               value={entry.value}
               onChange={(e) => updateEntry(index, "value", e.target.value)}
               placeholder="Value"
-              className="w-full rounded border border-gray-300 bg-white px-2 py-1.5 text-xs text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="w-full rounded border border-outline/30 bg-surface-container-lowest px-2 py-1.5 text-xs text-on-surface placeholder-on-surface-variant/50 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
             />
           </div>
           <button
             type="button"
             onClick={() => removeEntry(index)}
-            className="shrink-0 mt-1 rounded p-1 text-gray-400 hover:bg-red-50 hover:text-red-500"
+            className="shrink-0 mt-1 rounded p-1 text-on-surface-variant/60 hover:bg-red-50 hover:text-error"
             aria-label="Remove entry"
           >
             ✕
@@ -938,7 +938,7 @@ function KeyValueListField({
       <button
         type="button"
         onClick={addEntry}
-        className="text-sm text-blue-600 hover:text-blue-700"
+        className="text-sm text-primary hover:text-blue-700"
       >
         + Add variable
       </button>
@@ -1004,7 +1004,7 @@ function StateTableField({
         <div className="space-y-2">
           {/* Column definitions */}
           <div className="space-y-1.5">
-            <span className="text-xs font-medium text-gray-500 uppercase tracking-wider">Columns</span>
+            <span className="text-xs font-medium text-on-surface-variant uppercase tracking-wider">Columns</span>
             {tableData.columns.map((col, colIndex) => (
               <div key={colIndex} className="flex items-center gap-1.5">
                 <input
@@ -1012,12 +1012,12 @@ function StateTableField({
                   value={col}
                   onChange={(e) => updateColumnName(colIndex, e.target.value)}
                   placeholder={`Column ${colIndex + 1}`}
-                  className="flex-1 min-w-0 rounded border border-gray-300 bg-white px-2 py-1.5 text-xs text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  className="flex-1 min-w-0 rounded border border-outline/30 bg-surface-container-lowest px-2 py-1.5 text-xs text-on-surface placeholder-on-surface-variant/50 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
                 />
                 <button
                   type="button"
                   onClick={() => removeColumn(colIndex)}
-                  className="shrink-0 rounded p-1 text-gray-400 hover:bg-red-50 hover:text-red-500"
+                  className="shrink-0 rounded p-1 text-on-surface-variant/60 hover:bg-red-50 hover:text-error"
                   aria-label="Remove column"
                 >
                   ✕
@@ -1029,13 +1029,13 @@ function StateTableField({
           {/* Row data */}
           {tableData.rows.length > 0 && (
             <div className="space-y-1.5">
-              <span className="text-xs font-medium text-gray-500 uppercase tracking-wider">Rows</span>
+              <span className="text-xs font-medium text-on-surface-variant uppercase tracking-wider">Rows</span>
               {tableData.rows.map((row, rowIndex) => (
-                <div key={rowIndex} className="flex items-start gap-1.5 rounded border border-gray-200 bg-gray-50 p-2">
+                <div key={rowIndex} className="flex items-start gap-1.5 rounded border border-outline/20 bg-surface-container-low p-2">
                   <div className="flex-1 min-w-0 space-y-1">
                     {row.map((cell, colIndex) => (
                       <div key={colIndex} className="flex items-center gap-1.5">
-                        <span className="shrink-0 text-[10px] text-gray-400 w-14 truncate" title={tableData.columns[colIndex] || `Col ${colIndex + 1}`}>
+                        <span className="shrink-0 text-[10px] text-on-surface-variant/60 w-14 truncate" title={tableData.columns[colIndex] || `Col ${colIndex + 1}`}>
                           {tableData.columns[colIndex] || `Col ${colIndex + 1}`}
                         </span>
                         <input
@@ -1043,7 +1043,7 @@ function StateTableField({
                           value={cell}
                           onChange={(e) => updateCell(rowIndex, colIndex, e.target.value)}
                           placeholder="—"
-                          className="flex-1 min-w-0 rounded border border-gray-200 bg-white px-2 py-1 text-xs text-gray-900 placeholder-gray-300 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                          className="flex-1 min-w-0 rounded border border-outline/20 bg-surface-container-lowest px-2 py-1 text-xs text-on-surface placeholder-on-surface-variant/40 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
                         />
                       </div>
                     ))}
@@ -1051,7 +1051,7 @@ function StateTableField({
                   <button
                     type="button"
                     onClick={() => removeRow(rowIndex)}
-                    className="shrink-0 mt-0.5 rounded p-0.5 text-gray-400 hover:bg-red-50 hover:text-red-500"
+                    className="shrink-0 mt-0.5 rounded p-0.5 text-on-surface-variant/60 hover:bg-red-50 hover:text-error"
                     aria-label="Remove row"
                   >
                     ✕
@@ -1065,7 +1065,7 @@ function StateTableField({
 
       {/* Empty state */}
       {tableData.columns.length === 0 && (
-        <p className="text-xs text-gray-400 italic">No columns defined. Add a column to start building the grid.</p>
+        <p className="text-xs text-on-surface-variant/60 italic">No columns defined. Add a column to start building the grid.</p>
       )}
 
       {/* Action buttons */}
@@ -1073,7 +1073,7 @@ function StateTableField({
         <button
           type="button"
           onClick={addColumn}
-          className="text-sm text-blue-600 hover:text-blue-700"
+          className="text-sm text-primary hover:text-blue-700"
         >
           + Add column
         </button>
@@ -1081,7 +1081,7 @@ function StateTableField({
           <button
             type="button"
             onClick={addRow}
-            className="text-sm text-blue-600 hover:text-blue-700"
+            className="text-sm text-primary hover:text-blue-700"
           >
             + Add row
           </button>
@@ -1143,20 +1143,20 @@ function ConnectionAuthSection({
   };
 
   return (
-    <div className="space-y-3 border-b border-gray-200 pb-4 mb-4">
-      <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+    <div className="space-y-3 border-b border-outline/20 pb-4 mb-4">
+      <h4 className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant">
         Connection
       </h4>
 
       {/* Connector type selector */}
       <div className="space-y-1">
-        <label className="block text-xs font-medium text-gray-700">
-          Connector Type<span className="ml-0.5 text-red-500">*</span>
+        <label className="block text-xs font-medium text-on-surface-variant">
+          Connector Type<span className="ml-0.5 text-error">*</span>
         </label>
         <select
           value={selectedConnectorId}
           onChange={(e) => handleConnectorChange(e.target.value)}
-          className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+          className="w-full rounded border border-outline/30 bg-surface-container-lowest px-3 py-2 text-sm text-on-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
         >
           <option value="">Select connector...</option>
           {connectorAuthConfigs.map((c) => (
@@ -1170,14 +1170,14 @@ function ConnectionAuthSection({
       {/* Auth method selector (if connector has multiple methods) */}
       {selectedConnector && selectedConnector.authMethods.length > 1 && (
         <div className="space-y-1">
-          <label className="block text-xs font-medium text-gray-700">
+          <label className="block text-xs font-medium text-on-surface-variant">
             Authentication Method
-            <span className="ml-0.5 text-red-500">*</span>
+            <span className="ml-0.5 text-error">*</span>
           </label>
           <select
             value={selectedAuthMethodId || selectedConnector.authMethods[0]?.id}
             onChange={(e) => handleAuthMethodChange(e.target.value)}
-            className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            className="w-full rounded border border-outline/30 bg-surface-container-lowest px-3 py-2 text-sm text-on-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
           >
             {selectedConnector.authMethods.map((m) => (
               <option key={m.id} value={m.id}>
@@ -1186,7 +1186,7 @@ function ConnectionAuthSection({
             ))}
           </select>
           {selectedAuthMethod?.description && (
-            <p className="text-xs text-gray-400">
+            <p className="text-xs text-on-surface-variant/60">
               {selectedAuthMethod.description}
             </p>
           )}
@@ -1198,14 +1198,14 @@ function ConnectionAuthSection({
         const fieldValue = connectionAuth[field.name];
         return (
           <div key={field.name} className="space-y-1">
-            <label className="block text-xs font-medium text-gray-700">
+            <label className="block text-xs font-medium text-on-surface-variant">
               {field.label}
               {field.validation?.required && (
-                <span className="ml-0.5 text-red-500">*</span>
+                <span className="ml-0.5 text-error">*</span>
               )}
             </label>
             {field.description && field.type !== "boolean" && (
-              <p className="text-xs text-gray-400">{field.description}</p>
+              <p className="text-xs text-on-surface-variant/60">{field.description}</p>
             )}
             {field.type === "select" ? (
               <select
@@ -1213,7 +1213,7 @@ function ConnectionAuthSection({
                 onChange={(e) =>
                   handleAuthFieldChange(field.name, e.target.value)
                 }
-                className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="w-full rounded border border-outline/30 bg-surface-container-lowest px-3 py-2 text-sm text-on-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
               >
                 <option value="">Select {field.label}...</option>
                 {field.options?.map((opt) => (
@@ -1223,14 +1223,14 @@ function ConnectionAuthSection({
                 ))}
               </select>
             ) : field.type === "boolean" ? (
-              <label className="flex items-center gap-2 text-sm text-gray-700">
+              <label className="flex items-center gap-2 text-sm text-on-surface-variant">
                 <input
                   type="checkbox"
                   checked={(fieldValue as boolean) ?? false}
                   onChange={(e) =>
                     handleAuthFieldChange(field.name, e.target.checked)
                   }
-                  className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                  className="h-4 w-4 rounded border-outline/30 text-primary focus:ring-primary"
                 />
                 {field.description ?? "Enabled"}
               </label>
@@ -1242,7 +1242,7 @@ function ConnectionAuthSection({
                   handleAuthFieldChange(field.name, e.target.value)
                 }
                 placeholder={field.description ?? field.label}
-                className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="w-full rounded border border-outline/30 bg-surface-container-lowest px-3 py-2 text-sm text-on-surface placeholder-on-surface-variant/50 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
               />
             )}
           </div>
@@ -1793,7 +1793,7 @@ export function DynamicConfigSidebar() {
         );
       default:
         return (
-          <p className="text-xs text-gray-400">
+          <p className="text-xs text-on-surface-variant/60">
             Unsupported field type: {field.type}
           </p>
         );
@@ -1880,17 +1880,17 @@ export function DynamicConfigSidebar() {
       );
     }
     return (
-      <div className="flex h-full flex-col border-l border-gray-200 bg-white">
+      <div className="flex h-full flex-col bg-transparent">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
+        <div className="flex items-center justify-between border-b border-outline/20 px-4 py-3">
           <div>
-            <h3 className="text-sm font-semibold text-gray-900">Run Transformation</h3>
-            <p className="text-xs text-gray-500">Execute a transformation pipeline</p>
+            <h3 className="text-sm font-medium text-on-surface">Run Transformation</h3>
+            <p className="text-xs text-on-surface-variant">Execute a transformation pipeline</p>
           </div>
           <button
             type="button"
             onClick={() => useWorkspaceStore.getState().deselectAll()}
-            className="p-1 text-gray-400 hover:text-gray-600 transition-colors"
+            className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
             aria-label="Close"
           >
             <Icon name="close" size={18} />
@@ -1903,11 +1903,11 @@ export function DynamicConfigSidebar() {
         </div>
 
         {/* Save button */}
-        <div className="border-t border-gray-200 px-4 py-3">
+        <div className="border-t border-outline/20 px-4 py-3">
           <button
             type="button"
             onClick={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
-            className="w-full rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+            className="w-full rounded bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2"
           >
             Save
           </button>
@@ -1932,17 +1932,17 @@ export function DynamicConfigSidebar() {
   }
 
   return (
-    <div className="flex h-full flex-col border-l border-gray-200 bg-white">
+    <div className="flex h-full flex-col bg-transparent">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
+      <div className="flex items-center justify-between border-b border-outline/20 px-4 py-3">
         <div>
-          <h3 className="text-sm font-semibold text-gray-900">{schema.label}</h3>
-          <p className="text-xs text-gray-500">{selectedNode.type}</p>
+          <h3 className="text-sm font-medium text-on-surface">{schema.label}</h3>
+          <p className="text-xs text-on-surface-variant">{selectedNode.type}</p>
         </div>
         <button
           type="button"
           onClick={() => useWorkspaceStore.getState().deselectAll()}
-          className="p-1 text-gray-400 hover:text-gray-600 transition-colors"
+          className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
           aria-label="Close"
         >
           <Icon name="close" size={18} />
@@ -1969,14 +1969,14 @@ export function DynamicConfigSidebar() {
 
             return (
               <div key={field.name} className="space-y-1">
-                <label className="block text-xs font-medium text-gray-700">
+                <label className="block text-xs font-medium text-on-surface-variant">
                   {field.label}
                   {field.validation?.required && (
-                    <span className="ml-0.5 text-red-500">*</span>
+                    <span className="ml-0.5 text-error">*</span>
                   )}
                 </label>
                 {field.description && field.type !== "boolean" && (
-                  <p className="text-xs text-gray-400">{field.description}</p>
+                  <p className="text-xs text-on-surface-variant/60">{field.description}</p>
                 )}
                 {field.disabled && field.name === "database" && (
                   <p className="text-xs text-amber-600">
@@ -1990,7 +1990,7 @@ export function DynamicConfigSidebar() {
         </div>
 
         {/* Variable Bindings — collapsible section */}
-        <div className="mt-6 border-t border-gray-200 pt-4">
+        <div className="mt-6 border-t border-outline/20 pt-4">
           <button
             type="button"
             onClick={() => setVariableBindingsOpen((prev) => !prev)}
@@ -1998,13 +1998,13 @@ export function DynamicConfigSidebar() {
             aria-expanded={variableBindingsOpen}
             aria-controls="variable-bindings-section"
           >
-            <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+            <span className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant">
               Variable Bindings
             </span>
             <Icon
               name={variableBindingsOpen ? "expand_less" : "expand_more"}
               size={18}
-              className="text-gray-400"
+              className="text-on-surface-variant/60"
             />
           </button>
           {variableBindingsOpen && (
@@ -2016,11 +2016,11 @@ export function DynamicConfigSidebar() {
       </div>
 
       {/* Save button at the bottom */}
-      <div className="border-t border-gray-200 px-4 py-3">
+      <div className="border-t border-outline/20 px-4 py-3">
         <button
           type="button"
           onClick={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
-          className="w-full rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+          className="w-full rounded bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2"
         >
           Save
         </button>
@@ -2033,12 +2033,12 @@ export function DynamicConfigSidebar() {
 
 function SidebarHeader({ label, subLabel, onClose }: { label: string; subLabel: string; onClose: () => void }) {
   return (
-    <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3 shrink-0">
+    <div className="flex items-center justify-between border-b border-outline/20 px-4 py-3 shrink-0">
       <div>
-        <h3 className="text-sm font-semibold text-gray-900">{label}</h3>
-        <p className="text-xs text-gray-500 uppercase tracking-wider">{subLabel}</p>
+        <h3 className="text-sm font-medium text-on-surface">{label}</h3>
+        <p className="text-xs text-on-surface-variant uppercase tracking-wider">{subLabel}</p>
       </div>
-      <button type="button" onClick={onClose} className="p-1 text-gray-400 hover:text-gray-600 transition-colors" aria-label="Close">
+      <button type="button" onClick={onClose} className="p-1 text-on-surface-variant hover:text-on-surface transition-colors" aria-label="Close">
         <Icon name="close" size={18} />
       </button>
     </div>
@@ -2048,9 +2048,9 @@ function SidebarHeader({ label, subLabel, onClose }: { label: string; subLabel: 
 function SidebarField({ label, optional, children }: { label: string; optional?: boolean; children: React.ReactNode }) {
   return (
     <div className="space-y-1.5">
-      <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider">
+      <label className="block text-xs font-medium text-on-surface-variant">
         {label}
-        {optional && <span className="ml-1 text-gray-400 normal-case font-normal">(optional)</span>}
+        {optional && <span className="ml-1 text-on-surface-variant/60 font-normal">(optional)</span>}
       </label>
       {children}
     </div>
@@ -2066,11 +2066,11 @@ function SidebarSelect({ value, onChange, disabled, children }: {
         value={value}
         onChange={(e) => onChange(e.target.value)}
         disabled={disabled}
-        className="w-full appearance-none border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none disabled:bg-gray-50 disabled:text-gray-400"
+        className="w-full appearance-none rounded-lg border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface focus:border-primary focus:outline-none disabled:bg-surface-container-low disabled:text-on-surface-variant/50"
       >
         {children}
       </select>
-      <Icon name="expand_more" size={16} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-gray-400" />
+      <Icon name="expand_more" size={16} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant/50" />
     </div>
   );
 }
@@ -2085,21 +2085,21 @@ function SidebarTextInput({ value, onChange, placeholder, icon }: {
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none"
+        className="w-full rounded-lg border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none"
       />
-      {icon && <Icon name={icon} size={14} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-gray-400" />}
+      {icon && <Icon name={icon} size={14} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant/50" />}
     </div>
   );
 }
 
 function SidebarSubValue({ children }: { children: React.ReactNode }) {
-  return <p className="text-xs text-orange-500 font-mono mt-0.5">{children}</p>;
+  return <p className="text-xs text-tertiary font-mono mt-0.5">{children}</p>;
 }
 
 function SidebarSaveBtn({ onClick }: { onClick: () => void }) {
   return (
-    <div className="border-t border-gray-200 px-4 py-3 shrink-0">
-      <button type="button" onClick={onClick} className="w-full rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none">
+    <div className="border-t border-outline/20 px-4 py-3 shrink-0">
+      <button type="button" onClick={onClick} className="w-full rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 transition-opacity focus:outline-none">
         Save
       </button>
     </div>
@@ -2163,19 +2163,19 @@ function TableInputConfig({ nodeId, label, currentConfig, onFieldChange, onClose
   };
 
   return (
-    <div className="flex flex-col h-full border-l border-gray-200 bg-white">
+    <div className="flex flex-col h-full border-l border-outline/20 bg-surface-container-lowest">
       <SidebarHeader label={label} subLabel="Bridge" onClose={onClose} />
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
         {/* Preview SQL toggle */}
         <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Preview SQL</span>
+          <span className="text-xs font-semibold text-on-surface-variant uppercase tracking-wider">Preview SQL</span>
           <button
             type="button"
             onClick={() => onFieldChange("preview_sql", !previewSql)}
-            className={`relative w-10 h-5 rounded-full transition-colors ${previewSql ? "bg-blue-600" : "bg-gray-300"}`}
+            className={`relative w-10 h-5 rounded-full transition-colors ${previewSql ? "bg-primary" : "bg-outline/40"}`}
             aria-label="Toggle Preview SQL"
           >
-            <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${previewSql ? "translate-x-5 left-0.5" : "left-0.5"}`} />
+            <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-surface-container-lowest shadow transition-transform ${previewSql ? "translate-x-5 left-0.5" : "left-0.5"}`} />
           </button>
         </div>
 
@@ -2236,14 +2236,14 @@ function TableInputConfig({ nodeId, label, currentConfig, onFieldChange, onClose
               value={columnNames}
               readOnly
               placeholder={table ? "Click ⚙ to select columns (all by default)" : "Select a table first"}
-              className="w-full border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none cursor-pointer"
+              className="w-full border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none cursor-pointer"
               onClick={table ? handleOpenPicker : undefined}
             />
             <button
               type="button"
               onClick={table ? handleOpenPicker : undefined}
               disabled={!table}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-blue-600 disabled:opacity-30 transition-colors"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant/60 hover:text-primary disabled:opacity-30 transition-colors"
               aria-label="Select columns"
             >
               <Icon name="settings" size={14} />
@@ -2268,11 +2268,11 @@ function TableInputConfig({ nodeId, label, currentConfig, onFieldChange, onClose
         >
           <div className="flex-1 overflow-y-auto px-4 py-3 space-y-1">
             {allTableCols.length === 0 ? (
-              <p className="text-sm text-gray-400 py-4 text-center">No columns found. Select a table first.</p>
+              <p className="text-sm text-on-surface-variant/60 py-4 text-center">No columns found. Select a table first.</p>
             ) : (
               <>
                 {/* Select all / deselect all */}
-                <div className="flex items-center gap-3 pb-2 border-b border-gray-100 mb-2">
+                <div className="flex items-center gap-3 pb-2 border-b border-outline/15 mb-2">
                   <input
                     type="checkbox"
                     id="col-select-all"
@@ -2280,13 +2280,13 @@ function TableInputConfig({ nodeId, label, currentConfig, onFieldChange, onClose
                     onChange={(e) => setPickerSelected(e.target.checked ? allTableCols.map((c) => c.name) : [])}
                     className="w-4 h-4 accent-blue-600"
                   />
-                  <label htmlFor="col-select-all" className="text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer">
+                  <label htmlFor="col-select-all" className="text-xs font-semibold text-on-surface-variant uppercase tracking-wider cursor-pointer">
                     {pickerSelected.length === allTableCols.length ? "Deselect All" : "Select All"}
                   </label>
-                  <span className="ml-auto text-xs text-gray-400">{pickerSelected.length}/{allTableCols.length} selected</span>
+                  <span className="ml-auto text-xs text-on-surface-variant/60">{pickerSelected.length}/{allTableCols.length} selected</span>
                 </div>
                 {allTableCols.map((col) => (
-                  <label key={col.name} className="flex items-center gap-3 px-2 py-1.5 hover:bg-gray-50 rounded cursor-pointer">
+                  <label key={col.name} className="flex items-center gap-3 px-2 py-1.5 hover:bg-surface-container-low rounded cursor-pointer">
                     <input
                       type="checkbox"
                       checked={pickerSelected.includes(col.name)}
@@ -2295,8 +2295,8 @@ function TableInputConfig({ nodeId, label, currentConfig, onFieldChange, onClose
                       )}
                       className="w-4 h-4 accent-blue-600 shrink-0"
                     />
-                    <span className="text-sm text-gray-900 flex-1">{col.name}</span>
-                    <span className="text-xs text-gray-400 font-mono shrink-0">{col.type}</span>
+                    <span className="text-sm text-on-surface flex-1">{col.name}</span>
+                    <span className="text-xs text-on-surface-variant/60 font-mono shrink-0">{col.type}</span>
                   </label>
                 ))}
               </>
@@ -2354,19 +2354,19 @@ function MultiTableInputConfig({ nodeId, label, currentConfig, onFieldChange, on
   const schemaValue = schema || schemaNode?.name || "";
 
   return (
-    <div className="flex flex-col h-full border-l border-gray-200 bg-white">
+    <div className="flex flex-col h-full border-l border-outline/20 bg-surface-container-lowest">
       <SidebarHeader label={label} subLabel="Bridge" onClose={onClose} />
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
         {/* Preview SQL toggle */}
         <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Preview SQL</span>
+          <span className="text-xs font-semibold text-on-surface-variant uppercase tracking-wider">Preview SQL</span>
           <button
             type="button"
             onClick={() => onFieldChange("preview_sql", !previewSql)}
-            className={`relative w-10 h-5 rounded-full transition-colors ${previewSql ? "bg-blue-600" : "bg-gray-300"}`}
+            className={`relative w-10 h-5 rounded-full transition-colors ${previewSql ? "bg-primary" : "bg-outline/40"}`}
             aria-label="Toggle Preview SQL"
           >
-            <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${previewSql ? "translate-x-5 left-0.5" : "left-0.5"}`} />
+            <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-surface-container-lowest shadow transition-transform ${previewSql ? "translate-x-5 left-0.5" : "left-0.5"}`} />
           </button>
         </div>
 
@@ -2664,47 +2664,47 @@ function PostProcessingPanel({ currentConfig, onFieldChange }: {
     <div className="space-y-4">
       {/* Additional output message — plain text field */}
       <div className="space-y-1.5">
-        <label className="block text-sm font-medium text-gray-700">
-          Additional output message <span className="text-gray-400 font-normal">(optional)</span>
+        <label className="block text-sm font-medium text-on-surface-variant">
+          Additional output message <span className="text-on-surface-variant/60 font-normal">(optional)</span>
         </label>
         <input
           type="text"
           value={(pp.additionalOutputMessage as string) ?? ""}
           onChange={(e) => set("additionalOutputMessage", e.target.value)}
           placeholder="e.g. Node completed successfully"
-          className="w-full border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none"
+          className="w-full border border-outline/30 px-3 py-2 text-sm text-on-surface focus:border-primary focus:outline-none"
         />
       </div>
 
       {/* Scalar variables */}
       <div className="space-y-1.5">
-        <label className="block text-sm font-medium text-gray-700">
-          Update scalar variables <span className="text-gray-400 font-normal">(optional)</span>
+        <label className="block text-sm font-medium text-on-surface-variant">
+          Update scalar variables <span className="text-on-surface-variant/60 font-normal">(optional)</span>
         </label>
         <button type="button" onClick={() => setScalarOpen(true)}
-          className="w-full flex items-center justify-between border border-gray-300 bg-white px-3 py-2 text-sm text-left hover:border-blue-400 transition-colors">
-          <span className={scalarRows.length > 0 ? "text-gray-900" : "text-gray-400"}>
+          className="w-full flex items-center justify-between border border-outline/30 bg-surface-container-lowest px-3 py-2 text-sm text-left hover:border-blue-400 transition-colors">
+          <span className={scalarRows.length > 0 ? "text-on-surface" : "text-on-surface-variant/60"}>
             {scalarRows.length > 0
               ? scalarRows.map((r) => `${r.variable} = ${r.expression || "…"}`).join(", ")
               : "Click ⚙ to configure"}
           </span>
-          <Icon name="settings" size={14} className="text-gray-400 shrink-0 ml-2" />
+          <Icon name="settings" size={14} className="text-on-surface-variant/60 shrink-0 ml-2" />
         </button>
       </div>
 
       {/* Grid variables */}
       <div className="space-y-1.5">
-        <label className="block text-sm font-medium text-gray-700">
-          Update grid variables <span className="text-gray-400 font-normal">(optional)</span>
+        <label className="block text-sm font-medium text-on-surface-variant">
+          Update grid variables <span className="text-on-surface-variant/60 font-normal">(optional)</span>
         </label>
         <button type="button" onClick={() => setGridOpen(true)}
-          className="w-full flex items-center justify-between border border-gray-300 bg-white px-3 py-2 text-sm text-left hover:border-blue-400 transition-colors">
-          <span className={gridRows.length > 0 ? "text-gray-900" : "text-gray-400"}>
+          className="w-full flex items-center justify-between border border-outline/30 bg-surface-container-lowest px-3 py-2 text-sm text-left hover:border-blue-400 transition-colors">
+          <span className={gridRows.length > 0 ? "text-on-surface" : "text-on-surface-variant/60"}>
             {gridRows.length > 0
               ? gridRows.map((r) => `${r.variable || "?"} (${r.columns?.length ?? 0} cols, ${r.dataRows?.length ?? 0} rows)`).join(", ")
               : "Click ⚙ to configure"}
           </span>
-          <Icon name="settings" size={14} className="text-gray-400 shrink-0 ml-2" />
+          <Icon name="settings" size={14} className="text-on-surface-variant/60 shrink-0 ml-2" />
         </button>
       </div>
 
@@ -2799,7 +2799,7 @@ function NodeNameHeader({
   };
 
   return (
-    <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3 shrink-0">
+    <div className="flex items-center justify-between border-b border-outline/20 px-4 py-3 shrink-0">
       <div className="min-w-0 flex-1 mr-2">
         {editing ? (
           <input
@@ -2811,7 +2811,7 @@ function NodeNameHeader({
               if (e.key === "Enter") commit();
               if (e.key === "Escape") { setDraft(nodeLabel); setEditing(false); }
             }}
-            className="w-full text-sm font-semibold text-gray-900 border-b border-blue-500 outline-none bg-transparent"
+            className="w-full text-sm font-medium text-on-surface border-b border-blue-500 outline-none bg-transparent"
           />
         ) : (
           <button
@@ -2820,16 +2820,16 @@ function NodeNameHeader({
             className="group flex items-center gap-1.5 text-left w-full"
             title="Click to rename"
           >
-            <span className="text-sm font-semibold text-gray-900 truncate">{nodeLabel}</span>
-            <Icon name="edit" size={12} className="text-gray-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+            <span className="text-sm font-medium text-on-surface truncate">{nodeLabel}</span>
+            <Icon name="edit" size={12} className="text-on-surface-variant/60 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
           </button>
         )}
-        <p className="text-xs text-gray-500 uppercase tracking-wider mt-0.5">{nodeType}</p>
+        <p className="text-xs text-on-surface-variant uppercase tracking-wider mt-0.5">{nodeType}</p>
       </div>
       <button
         type="button"
         onClick={onClose}
-        className="p-1 text-gray-400 hover:text-gray-600 transition-colors shrink-0"
+        className="p-1 text-on-surface-variant hover:text-on-surface transition-colors shrink-0"
         aria-label="Close"
       >
         <Icon name="close" size={18} />
@@ -2858,7 +2858,7 @@ function GenericNodeSummary({
   const summaryItems = getNodeSummaryItems(nodeType, currentConfig);
 
   return (
-    <div className="flex h-full flex-col border-l border-gray-200 bg-white">
+    <div className="flex h-full flex-col bg-transparent">
       <NodeNameHeader nodeId={nodeId} nodeLabel={nodeLabel} nodeType={nodeType} onClose={onClose} />
 
       {/* Accordions */}
@@ -2874,8 +2874,8 @@ function GenericNodeSummary({
             <div className="space-y-2 text-sm mb-3">
               {summaryItems.map(({ label, value }) => (
                 <div key={label} className="flex justify-between gap-2">
-                  <span className="text-gray-500 shrink-0">{label}</span>
-                  <span className="font-medium text-gray-900 truncate text-right">{value}</span>
+                  <span className="text-on-surface-variant shrink-0">{label}</span>
+                  <span className="font-medium text-on-surface truncate text-right">{value}</span>
                 </div>
               ))}
             </div>
@@ -2901,11 +2901,11 @@ function GenericNodeSummary({
       </div>
 
       {/* Save */}
-      <div className="border-t border-gray-200 px-4 py-3 shrink-0">
+      <div className="border-t border-outline/20 px-4 py-3 shrink-0">
         <button
           type="button"
           onClick={onClose}
-          className="w-full rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none"
+          className="w-full rounded bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 focus:outline-none"
         >
           Save
         </button>
@@ -2933,19 +2933,19 @@ function StepAccordion({
   children: React.ReactNode;
 }) {
   return (
-    <div className="border-b border-gray-200 bg-white">
+    <div className="border-b border-outline/20 bg-surface-container-lowest">
       <button
         type="button"
         onClick={onToggle}
-        className="w-full flex items-center justify-between px-4 py-3 hover:bg-gray-50 transition-colors"
+        className="w-full flex items-center justify-between px-4 py-3 hover:bg-surface-container-low transition-colors"
       >
         <div className="flex items-center gap-3">
-          <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${completed ? "bg-green-500 text-white" : "bg-gray-200 text-gray-600"}`}>
+          <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${completed ? "bg-green-500 text-on-primary" : "bg-surface-container-high text-on-surface-variant"}`}>
             {completed ? <Icon name="check" size={14} /> : step}
           </div>
-          <span className="text-sm font-semibold text-gray-900">{title}</span>
+          <span className="text-sm font-medium text-on-surface">{title}</span>
         </div>
-        <Icon name={open ? "expand_less" : "expand_more"} size={18} className="text-gray-400 shrink-0" />
+        <Icon name={open ? "expand_less" : "expand_more"} size={18} className="text-on-surface-variant/60 shrink-0" />
       </button>
       {open && <div className="px-4 pb-4 pt-2 space-y-4">{children}</div>}
     </div>
@@ -2963,9 +2963,9 @@ function ConfigField({
 }) {
   return (
     <div className="space-y-1.5">
-      <label className="block text-sm font-medium text-gray-700">
+      <label className="block text-sm font-medium text-on-surface-variant">
         {label}
-        {required && <span className="ml-0.5 text-red-500">*</span>}
+        {required && <span className="ml-0.5 text-error">*</span>}
       </label>
       {children}
     </div>
@@ -3062,11 +3062,11 @@ function BridgeNodeConfigSummary({
   }, [tableMetadata, dataSource, dataSelection, onFieldChange]);
 
   const SelectWrapper = ({ children }: { children: React.ReactNode }) => (
-    <div className="relative">{children}<Icon name="expand_more" size={16} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-gray-400" /></div>
+    <div className="relative">{children}<Icon name="expand_more" size={16} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant/60" /></div>
   );
 
   return (
-    <div className="flex h-full flex-col border-l border-gray-200 bg-white">
+    <div className="flex h-full flex-col bg-transparent">
       <NodeNameHeader nodeId={nodeId} nodeLabel={nodeLabel} nodeType={nodeType} onClose={onClose} />
 
       {/* Accordions */}
@@ -3074,8 +3074,8 @@ function BridgeNodeConfigSummary({
         {/* Connect accordion */}
         <StepAccordion step={1} title="Connect" completed open={connectOpen} onToggle={() => setConnectOpen((v) => !v)}>
           <div className="space-y-2 text-sm">
-            <div className="flex justify-between"><span className="text-gray-500">Connector</span><span className="font-medium text-gray-900">{connectorName}</span></div>
-            <div className="flex justify-between"><span className="text-gray-500">Tables</span><span className="font-medium text-gray-900">{selectedTablesCount}</span></div>
+            <div className="flex justify-between"><span className="text-on-surface-variant">Connector</span><span className="font-medium text-on-surface">{connectorName}</span></div>
+            <div className="flex justify-between"><span className="text-on-surface-variant">Tables</span><span className="font-medium text-on-surface">{selectedTablesCount}</span></div>
           </div>
           <button
             type="button"
@@ -3093,11 +3093,11 @@ function BridgeNodeConfigSummary({
       </div>
 
       {/* Save */}
-      <div className="border-t border-gray-200 px-4 py-3 shrink-0">
+      <div className="border-t border-outline/20 px-4 py-3 shrink-0">
         <button
           type="button"
           onClick={onClose}
-          className="w-full rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none"
+          className="w-full rounded bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 focus:outline-none"
         >
           Save
         </button>

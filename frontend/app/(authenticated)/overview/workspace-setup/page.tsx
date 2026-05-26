@@ -128,7 +128,7 @@ export default function WorkspaceSetupPage() {
         <button
           type="submit"
           disabled={isSubmitting}
-          className="self-start px-6 py-3 bg-primary text-on-primary font-headline text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform disabled:opacity-50"
+          className="self-start px-6 py-3 bg-primary text-on-primary font-headline text-sm font-medium rounded-full shadow-card hover:shadow-lg transition-all disabled:opacity-50"
         >
           {isSubmitting ? "Saving…" : "Save Configuration"}
         </button>
@@ -152,12 +152,12 @@ function FieldGroup({
   const errorId = `${id}-error`;
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+      <label htmlFor={id} className="font-label text-sm text-on-surface-variant">
         {label}
       </label>
       {children}
       {error && (
-        <span id={errorId} role="alert" className="font-label text-[length:var(--text-label-sm)] text-error">
+        <span id={errorId} role="alert" className="font-label text-sm text-error">
           {error}
         </span>
       )}

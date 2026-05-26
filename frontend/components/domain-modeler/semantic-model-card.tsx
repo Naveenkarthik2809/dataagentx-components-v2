@@ -9,9 +9,9 @@ interface SemanticModelCardProps {
 
 export function SemanticModelCard({ model }: SemanticModelCardProps) {
   return (
-    <div className="bg-surface-container-lowest shadow-brutalist p-4">
+    <div className="bg-surface-container-lowest rounded-lg shadow-card p-4">
       <div className="flex items-center justify-between mb-2">
-        <span className="bg-primary text-on-primary px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase">
+        <span className="bg-primary text-on-primary px-2 py-0.5 font-label text-[length:var(--text-label-sm)] font-medium rounded-full">
           {model.type}
         </span>
         <button type="button" className="text-on-surface-variant hover:text-primary">

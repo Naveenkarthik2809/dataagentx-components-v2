@@ -78,7 +78,7 @@ export default function PromptsPage() {
           return (
             <div className="flex flex-wrap gap-1">
               {vars.map((v) => (
-                <span key={v} className="px-1.5 py-0.5 bg-surface-container-high font-mono text-[length:var(--text-label-sm)] text-on-surface-variant">
+                <span key={v} className="px-1.5 py-0.5 bg-surface-container-high font-mono text-sm text-on-surface-variant">
                   {`{{${v}}}`}
                 </span>
               ))}
@@ -118,7 +118,7 @@ export default function PromptsPage() {
           {filteredSorted.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-3 py-16 text-on-surface-variant">
               <Icon name="description" size={48} className="opacity-40" />
-              <span className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest">
+              <span className="font-label text-sm">
                 No prompts match the current criteria
               </span>
             </div>

@@ -356,7 +356,7 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
   return (
     <div className="flex flex-col h-full bg-surface-container-lowest">
       {/* Header */}
-      <div className="px-4 py-3 border-b border-outline-variant">
+      <div className="px-4 py-3 border-b border-outline-variant/50">
         <div className="flex items-center justify-between">
           <h2 className="font-headline text-base text-on-surface">
             {mode === "source" ? "Add Source" : "Add Target"}
@@ -393,11 +393,11 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
       </div>
 
       {/* Footer */}
-      <div className="px-4 py-3 border-t border-outline-variant flex items-center justify-between">
+      <div className="px-4 py-3 border-t border-outline-variant/50 flex items-center justify-between">
         <button
           type="button"
           onClick={closeSidebar}
-          className="px-3 py-1.5 font-label text-[length:var(--text-label-sm)] text-on-surface-variant hover:text-on-surface transition-colors"
+          className="px-3 py-1.5 font-medium text-sm text-on-surface-variant hover:text-on-surface transition-colors"
         >
           Cancel
         </button>
@@ -406,7 +406,7 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
             <button
               type="button"
               onClick={handleBack}
-              className="px-3 py-1.5 border border-outline-variant font-label text-[length:var(--text-label-sm)] text-on-surface hover:bg-surface-container-high transition-colors"
+              className="px-3 py-1.5 border border-outline-variant/50 font-medium text-sm text-on-surface hover:bg-surface-container-high transition-colors"
             >
               Back
             </button>
@@ -416,7 +416,7 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
               type="button"
               onClick={handleNext}
               disabled={!canAdvance}
-              className="px-3 py-1.5 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              className="px-3 py-1.5 bg-primary text-on-primary font-medium text-sm hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
             >
               Next
             </button>
@@ -425,7 +425,7 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
             <button
               type="button"
               onClick={handleConfirm}
-              className="px-3 py-1.5 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] hover:bg-primary/90 transition-colors"
+              className="px-3 py-1.5 bg-primary text-on-primary font-medium text-sm hover:bg-primary/90 transition-colors"
             >
               Confirm
             </button>
@@ -470,7 +470,7 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
           <select
             value={filterCategory}
             onChange={(e) => setFilterCategory(e.target.value as typeof filterCategory)}
-            className="bg-surface-container-low border border-outline-variant px-2 py-1.5 font-label text-[length:var(--text-label-sm)] text-on-surface focus:border-primary focus:outline-none"
+            className="bg-surface-container-low border border-outline-variant/50 px-2 py-1.5 font-medium text-sm text-on-surface focus:border-primary focus:outline-none"
           >
             {filterOptions.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -489,7 +489,7 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search connectors…"
-              className="w-full bg-surface-container-low border border-outline-variant pl-8 pr-3 py-1.5 font-body text-[length:var(--text-body-sm)] text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+              className="w-full bg-surface-container-low border border-outline-variant/50 pl-8 pr-3 py-1.5 font-body text-[length:var(--text-body-sm)] text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
             />
           </div>
         </div>
@@ -500,7 +500,7 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
             if (items.length === 0) return null;
             return (
               <div key={category}>
-                <h3 className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-2">
+                <h3 className="font-medium text-sm text-on-surface-variant mb-2">
                   {categoryLabels[category]}
                 </h3>
                 <div className="grid grid-cols-2 gap-2">
@@ -511,8 +511,8 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
                       onClick={() => handleSelectConnector(connector)}
                       className={`flex items-center gap-2 p-2.5 border transition-colors text-left ${
                         selectedConnector?.id === connector.id
-                          ? "border-primary bg-primary-container text-on-primary-container"
-                          : "border-outline-variant hover:bg-surface-container-high text-on-surface"
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-outline-variant/50 hover:bg-surface-container-high text-on-surface"
                       }`}
                     >
                       <Icon
@@ -552,13 +552,13 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
       <div className="p-4 space-y-4">
         {/* Existing connections collapsible */}
         {(matchingDataSources.length > 0 || dataSourcesStore.loading) && (
-          <div className="border border-outline-variant">
+          <div className="border border-outline-variant/50">
             <button
               type="button"
               onClick={() => setExistingConnectionsExpanded(!existingConnectionsExpanded)}
               className="flex items-center justify-between w-full px-3 py-2 hover:bg-surface-container-high transition-colors"
             >
-              <span className="font-label text-[length:var(--text-label-sm)] text-on-surface">
+              <span className="font-medium text-sm text-on-surface">
                 Select Existing Connection
               </span>
               <div className="flex items-center gap-2">
@@ -573,7 +573,7 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
               </div>
             </button>
             {existingConnectionsExpanded && (
-              <div className="border-t border-outline-variant px-3 py-2 space-y-1.5">
+              <div className="border-t border-outline-variant/50 px-3 py-2 space-y-1.5">
                 {dataSourcesStore.loading && matchingDataSources.length === 0 && (
                   <div className="flex items-center gap-2 py-2 justify-center">
                     <Icon name="sync" size={16} className="text-on-surface-variant animate-spin" />
@@ -583,7 +583,7 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
                   </div>
                 )}
                 {dataSourcesStore.error && (
-                  <div className="flex items-center gap-2 px-2 py-1.5 bg-error-container text-on-error-container">
+                  <div className="flex items-center gap-2 px-2 py-1.5 bg-error/10 text-error">
                     <Icon name="error" size={14} className="text-error shrink-0" />
                     <span className="font-body text-[length:var(--text-body-sm)]">
                       Failed to load connections. Data may be outdated.
@@ -597,7 +597,7 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
                     onClick={() => handleSelectExistingConnection(ds)}
                     className={`flex items-center justify-between w-full px-2 py-1.5 transition-colors ${
                       existingConnectionId === ds.id
-                        ? "bg-primary-container text-on-primary-container"
+                        ? "bg-primary/10 text-primary"
                         : "hover:bg-surface-container-high text-on-surface"
                     }`}
                   >
@@ -619,7 +619,7 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
         {(matchingDataSources.length > 0 || dataSourcesStore.loading) && (
           <div className="flex items-center gap-3">
             <div className="flex-1 h-px bg-outline-variant" />
-            <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
+            <span className="font-medium text-sm text-on-surface-variant">
               or configure new
             </span>
             <div className="flex-1 h-px bg-outline-variant" />
@@ -629,7 +629,7 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
         {/* Auth method selector */}
         {hasAuthMethods && authMethods.length > 1 && (
           <div>
-            <label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">
+            <label className="block font-medium text-sm text-on-surface-variant mb-1">
               Auth Method
             </label>
             <select
@@ -683,7 +683,7 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
       return (
         <div className="p-4 space-y-4">
           <div>
-            <label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">
+            <label className="block font-medium text-sm text-on-surface-variant mb-1">
               File Path / URI
             </label>
             <input
@@ -696,7 +696,7 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
             />
           </div>
           <div>
-            <label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">
+            <label className="block font-medium text-sm text-on-surface-variant mb-1">
               Format
             </label>
             <select
@@ -732,11 +732,11 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
         />
         {selectedTable && <SelectedTablePreview selectedTable={selectedTable} />}
         {selectedTable && (
-          <div className="px-4 py-2 border-t border-outline-variant">
+          <div className="px-4 py-2 border-t border-outline-variant/50">
             <button
               type="button"
               onClick={() => setStep(4)}
-              className="w-full px-3 py-2 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] hover:bg-primary/90 transition-colors"
+              className="w-full px-3 py-2 bg-primary text-on-primary font-medium text-sm hover:bg-primary/90 transition-colors"
             >
               Create Connection
             </button>
@@ -756,7 +756,7 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
       return (
         <div className="p-4 space-y-4">
           <h3 className="font-headline text-sm text-on-surface">Semantic Model</h3>
-          <div className="border border-outline-variant p-3 space-y-2">
+          <div className="border border-outline-variant/50 p-3 space-y-2">
             <div className="flex items-center justify-between">
               <span className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant">
                 Name
@@ -800,7 +800,7 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
 
           {/* Alias override */}
           <div>
-            <label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">
+            <label className="block font-medium text-sm text-on-surface-variant mb-1">
               Node Label (optional)
             </label>
             <input
@@ -819,7 +819,7 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
     return (
       <div className="p-4 space-y-4">
         <h3 className="font-headline text-sm text-on-surface">Summary</h3>
-        <div className="border border-outline-variant p-3 space-y-2">
+        <div className="border border-outline-variant/50 p-3 space-y-2">
           <div className="flex items-center justify-between">
             <span className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant">
               Connector
@@ -872,7 +872,7 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
         {mode === "target" && (
           <div className="space-y-3">
             <div>
-              <label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">
+              <label className="block font-medium text-sm text-on-surface-variant mb-1">
                 Materialization
               </label>
               <select
@@ -887,7 +887,7 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
               </select>
             </div>
             <div>
-              <label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">
+              <label className="block font-medium text-sm text-on-surface-variant mb-1">
                 Target Schema
               </label>
               <select
@@ -906,7 +906,7 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
 
         {/* Alias override */}
         <div>
-          <label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">
+          <label className="block font-medium text-sm text-on-surface-variant mb-1">
             Node Label (optional)
           </label>
           <input

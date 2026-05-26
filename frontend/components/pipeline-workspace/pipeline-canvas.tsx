@@ -126,11 +126,11 @@ export function PipelineCanvas() {
   return (
     <div className="flex-1 flex flex-col overflow-hidden relative">
       {/* Canvas controls (bottom-left) */}
-      <div className="absolute bottom-3 left-3 z-30 flex gap-1 bg-surface-container-lowest/90 border border-outline-variant shadow-brutalist backdrop-blur-sm">
+      <div className="absolute bottom-3 left-3 z-30 flex gap-1 bg-surface-container-lowest/90 border border-outline-variant/50 shadow-card backdrop-blur-sm">
         <button type="button" onClick={() => zoomCanvas(0.1)} className="p-1.5 hover:bg-surface-container-high transition-colors" aria-label="Zoom in">
           <Icon name="add" size={16} />
         </button>
-        <button type="button" onClick={resetView} className="px-2 py-1.5 font-label text-[length:var(--text-label-sm)] text-on-surface-variant hover:text-on-surface transition-colors">
+        <button type="button" onClick={resetView} className="px-2 py-1.5 font-medium text-sm text-on-surface-variant hover:text-on-surface transition-colors">
           {Math.round(canvasZoom * 100)}%
         </button>
         <button type="button" onClick={() => zoomCanvas(-0.1)} className="p-1.5 hover:bg-surface-container-high transition-colors" aria-label="Zoom out">
@@ -203,7 +203,7 @@ export function PipelineCanvas() {
         };
 
         return (
-          <div className="absolute bottom-3 right-3 z-30 w-48 h-32 bg-surface-container-lowest/90 border border-outline-variant shadow-brutalist backdrop-blur-sm overflow-hidden">
+          <div className="absolute bottom-3 right-3 z-30 w-48 h-32 bg-surface-container-lowest/90 border border-outline-variant/50 shadow-card backdrop-blur-sm overflow-hidden">
             <svg
               width={mapW}
               height={mapH}

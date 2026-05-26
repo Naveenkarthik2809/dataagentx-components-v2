@@ -74,7 +74,7 @@ export function RuleBuilder({ rule }: RuleBuilderProps) {
             role="tab"
             aria-selected={ruleActiveTab === tab.key}
             onClick={() => setRuleActiveTab(tab.key)}
-            className={`px-4 py-2 font-label text-[length:var(--text-label-sm)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+            className={`px-4 py-2 font-label text-[length:var(--text-label-sm)] rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
               ruleActiveTab === tab.key
                 ? "bg-primary text-on-primary"
                 : "bg-surface-container-low text-on-surface-variant"
@@ -97,7 +97,7 @@ export function RuleBuilder({ rule }: RuleBuilderProps) {
               <select
                 value={rule.targetEntity}
                 onChange={(e) => updateRule(rule.id, { targetEntity: e.target.value })}
-                className="w-fit border border-outline-variant bg-surface-container-lowest px-3 py-2 text-on-surface focus:border-primary focus:outline-none"
+                className="w-fit border border-outline-variant bg-surface-container-lowest px-3 py-2 rounded-lg text-on-surface focus:border-primary focus:outline-none"
               >
                 {selectedTables.map((t) => (
                   <option key={t.id} value={t.name}>{t.name}</option>
@@ -169,7 +169,7 @@ export function RuleBuilder({ rule }: RuleBuilderProps) {
                   type="button"
                   onClick={handleAiGenerate}
                   disabled={aiLoading || !aiPrompt.trim()}
-                  className="inline-flex items-center gap-2 bg-primary px-4 py-2 font-label text-[length:var(--text-label-sm)] text-on-primary transition-opacity disabled:opacity-50"
+                  className="inline-flex items-center gap-2 bg-primary px-4 py-2 rounded-lg font-label text-[length:var(--text-label-sm)] text-on-primary transition-opacity disabled:opacity-50"
                 >
                   <Icon name="smart_toy" size={16} />
                   {aiLoading ? "Generating..." : "Generate"}
@@ -197,7 +197,7 @@ export function RuleBuilder({ rule }: RuleBuilderProps) {
                       updateRuleSqlExpression(rule.id, aiResponse);
                       setRuleActiveTab("sql");
                     }}
-                    className="inline-flex items-center gap-1 bg-primary px-4 py-2 font-label text-[length:var(--text-label-sm)] text-on-primary"
+                    className="inline-flex items-center gap-1 bg-primary px-4 py-2 rounded-lg font-label text-[length:var(--text-label-sm)] text-on-primary"
                   >
                     <Icon name="check" size={16} />
                     Apply to Rule
@@ -205,7 +205,7 @@ export function RuleBuilder({ rule }: RuleBuilderProps) {
                   <button
                     type="button"
                     onClick={() => setAiResponse(null)}
-                    className="border border-outline-variant bg-surface px-4 py-2 font-label text-[length:var(--text-label-sm)] text-on-surface"
+                    className="border border-outline-variant bg-surface px-4 py-2 rounded-lg font-label text-[length:var(--text-label-sm)] text-on-surface"
                   >
                     Discard
                   </button>

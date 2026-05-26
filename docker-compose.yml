@@ -1,3 +1,5 @@
+name: dataagentx
+
 services:
   # ──────────────────────────────────────────────
   # Active Services
@@ -76,6 +78,7 @@ services:
     environment:
       - WATCHPACK_POLLING=true
       - CHOKIDAR_USEPOLLING=true
+      - NEXT_TELEMETRY_DISABLED=1
     volumes:
       - ./frontend:/app
       - /app/node_modules
@@ -221,13 +224,15 @@ services:
   temporal-worker:
     build:
       context: ./backend
-    entrypoint: ["python", "-m", "app.temporal.worker"]
+    entrypoint: ["python", "-m", "watchfiles", "--filter", "python", "python -m app.temporal.worker", "/app"]
     environment:
       - PYTHONUNBUFFERED=1
       - TEMPORAL_HOST=temporal:7233
       - TEMPORAL_NAMESPACE=default
     env_file: ./env/local.env
     depends_on:
+      fastapi:
+        condition: service_healthy
       temporal:
         condition: service_healthy
       postgres:

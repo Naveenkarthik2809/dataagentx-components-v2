@@ -28,7 +28,7 @@ export default function WorkspaceDetailPage() {
   if (!hydrated) {
     return (
       <div className="flex h-64 items-center justify-center">
-        <p className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface-variant">
+        <p className="font-label text-sm text-on-surface-variant">
           Loading…
         </p>
       </div>
@@ -47,7 +47,7 @@ export default function WorkspaceDetailPage() {
           </h1>
           <Link
             href="/projects"
-            className="px-4 py-2 bg-primary text-on-primary font-headline text-[length:var(--text-label-md)] uppercase tracking-widest hover:bg-primary/90 transition-colors"
+            className="px-4 py-2 bg-primary text-on-primary font-headline text-sm font-medium rounded-full hover:bg-primary/90 transition-colors"
           >
             Back to Workspaces
           </Link>

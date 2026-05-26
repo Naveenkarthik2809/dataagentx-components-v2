@@ -151,13 +151,13 @@ export function CreateProjectSidebar() {
   return (
     <aside
       ref={drawerRef}
-      className="fixed top-[var(--topbar-height)] right-0 bottom-0 w-[var(--copilot-width)] z-20 flex flex-col bg-surface-container shadow-brutalist-left border-l border-outline-variant"
+      className="fixed top-[var(--topbar-height)] right-0 bottom-0 w-[var(--copilot-width)] z-20 flex flex-col bg-surface-container border-l border-outline-variant/30"
     >
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant shrink-0">
         <div className="flex items-center gap-2">
           <Icon name={isEditMode ? "edit" : "create_new_folder"} className="text-primary" size={20} />
-          <span className="font-headline font-bold text-on-surface text-sm uppercase tracking-widest">
+          <span className="font-headline font-bold text-on-surface text-sm">
             {isEditMode ? "Edit Project" : "Create Project"}
           </span>
         </div>
@@ -176,7 +176,7 @@ export function CreateProjectSidebar() {
         <div className="flex flex-col gap-1">
           <label
             htmlFor="sidebar-project-name"
-            className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant"
+            className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant"
           >
             Project Name
           </label>
@@ -195,7 +195,7 @@ export function CreateProjectSidebar() {
         <div className="flex flex-col gap-1">
           <label
             htmlFor="sidebar-project-description"
-            className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant"
+            className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant"
           >
             Description
           </label>
@@ -213,7 +213,7 @@ export function CreateProjectSidebar() {
         <div className="flex flex-col gap-1">
           <label
             htmlFor="sidebar-project-owner"
-            className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant"
+            className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant"
           >
             Owner
           </label>
@@ -233,7 +233,7 @@ export function CreateProjectSidebar() {
         <div className="flex flex-col gap-1">
           <label
             htmlFor="sidebar-project-environment"
-            className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant"
+            className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant"
           >
             Environment
           </label>
@@ -253,7 +253,7 @@ export function CreateProjectSidebar() {
         <div className="flex flex-col gap-1">
           <label
             htmlFor="sidebar-project-tags"
-            className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant"
+            className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant"
           >
             Tags
           </label>
@@ -281,7 +281,7 @@ export function CreateProjectSidebar() {
               {tags.map((tag) => (
                 <span
                   key={tag}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-surface-container-high font-label text-[length:var(--text-label-sm)] text-on-surface-variant"
                 >
                   {tag}
                   <button
@@ -304,7 +304,7 @@ export function CreateProjectSidebar() {
         <button
           type="button"
           onClick={() => { resetForm(); close(); }}
-          className="border border-outline-variant px-4 py-2 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface transition-colors hover:bg-surface-container-low"
+          className="px-4 py-2 font-headline text-[length:var(--text-label-md)] text-primary font-medium transition-colors hover:bg-surface-container-low rounded-lg"
         >
           Cancel
         </button>
@@ -312,7 +312,7 @@ export function CreateProjectSidebar() {
           type="button"
           onClick={handleSubmit}
           disabled={!name.trim()}
-          className="px-4 py-2 bg-primary text-on-primary font-headline text-[length:var(--text-label-md)] uppercase tracking-widest transition-colors hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="px-4 py-2 bg-primary text-on-primary font-headline text-[length:var(--text-label-md)] font-medium rounded-full transition-colors hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {isEditMode ? "Save Changes" : "Create Project"}
         </button>

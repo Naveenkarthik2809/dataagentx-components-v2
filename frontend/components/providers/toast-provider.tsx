@@ -19,7 +19,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           unstyled: false,
           classNames: {
             toast:
-              "bg-surface-container-lowest text-on-surface border border-outline-variant rounded-none shadow-brutalist font-body",
+              "bg-surface-container-lowest text-on-surface border border-outline-variant rounded-lg shadow-card font-body",
             title: "font-label text-sm uppercase tracking-wide",
             description: "text-on-surface-variant text-sm",
             success: "border-l-4 border-l-tertiary",

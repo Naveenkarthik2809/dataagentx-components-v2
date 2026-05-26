@@ -13,7 +13,6 @@ export function PipelineSidebar() {
   const toggleCollapse = useSidebarCollapseStore((s) => s.toggle);
   const resetSection = useSidebarCollapseStore((s) => s.resetSection);
 
-  // Reset to expanded when entering the pipelines section
   useEffect(() => {
     resetSection("pipelines");
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -30,49 +29,53 @@ export function PipelineSidebar() {
     router.push("/pipelines/builder?mode=onboarding");
   };
 
+  const handleMenuToggle = () => {
+    router.push("/overview/dashboard");
+  };
+
   return (
     <aside
-      className={`fixed top-0 left-0 bottom-0 z-40 flex flex-col bg-surface-container-lowest border-r border-outline-variant shadow-brutalist transition-all duration-200 ease-in-out overflow-hidden ${
-        collapsed ? "w-[56px]" : "w-[var(--sidenav-width)]"
+      className={`fixed top-0 left-0 bottom-0 z-40 flex flex-col bg-sidenav-bg border-r border-sidenav-border transition-all duration-200 ease-in-out overflow-hidden ${
+        collapsed ? "w-[var(--sidenav-collapsed-width)]" : "w-[var(--sidenav-width)]"
       }`}
     >
-      {/* App brand — matches main sidebar */}
-      <div className={`flex items-center gap-2 h-[var(--topbar-height)] shrink-0 border-b border-outline-variant/30 ${collapsed ? "justify-center px-2" : "px-4"}`}>
-        <Icon name="hub" className="text-primary shrink-0" size={24} />
-        {!collapsed && (
-          <span className="font-headline text-[length:var(--text-headline-md)] font-bold text-on-surface truncate">DataAgentX</span>
-        )}
-      </div>
-
-      {/* Back */}
-      <div className={`py-2 border-b border-outline-variant/30 shrink-0 ${collapsed ? "px-2" : "px-4"}`}>
+      {/* Top bar — back button */}
+      <div className={`flex items-center h-[var(--topbar-height)] shrink-0 border-b border-sidenav-border ${collapsed ? "justify-center px-2" : "px-4 gap-2"}`}>
         <button
           type="button"
-          onClick={() => router.push("/overview/dashboard")}
-          className={`flex items-center gap-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-primary transition-colors ${collapsed ? "justify-center" : ""}`}
-          title={collapsed ? "Back" : undefined}
+          onClick={handleMenuToggle}
+          className="flex items-center gap-2 text-[13px] font-medium text-sidenav-text-muted hover:text-sidenav-text transition-colors"
+          title="Back to main menu"
+          aria-label="Back to main menu"
         >
-          <Icon name="arrow_back" size={16} />
-          {!collapsed && "Back"}
+          <Icon name={collapsed ? "menu" : "menu_open"} size={18} />
+          {!collapsed && <span>Back</span>}
         </button>
       </div>
 
       {/* Branding block */}
-      <div className={`border-b border-outline-variant/30 ${collapsed ? "px-2 py-4 flex flex-col items-center" : "px-6 py-6"}`}>
+      <div className={`border-b border-sidenav-border ${collapsed ? "px-2 py-4 flex flex-col items-center" : "px-4 pt-5 pb-4"}`}>
         {!collapsed && (
           <>
-            <h2 className="text-xl font-bold font-headline text-on-surface tracking-tight">
-              Pipelines
-            </h2>
-            <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mt-1">
-              Data Integration Hub
-            </p>
+            <div className="flex items-center gap-3 mb-4">
+              <span className="flex items-center justify-center w-9 h-9 bg-sidenav-bg-active/12 text-sidenav-bg-active rounded-lg">
+                <Icon name="conversion_path" size={20} />
+              </span>
+              <div className="min-w-0">
+                <h2 className="text-[15px] font-bold font-headline text-sidenav-text tracking-tight leading-snug truncate">
+                  Pipeline Studio
+                </h2>
+                <p className="text-xs text-sidenav-text-muted leading-tight mt-0.5">
+                  Data Pipeline Management
+                </p>
+              </div>
+            </div>
             <button
               type="button"
               onClick={handleNewPipeline}
-              className="mt-6 w-full bg-primary text-on-primary font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest py-3 hover:opacity-90 transition-opacity flex items-center justify-center gap-2"
+              className="w-full bg-sidenav-bg-active text-white font-label font-medium text-xs rounded-lg py-2 hover:opacity-90 transition-opacity flex items-center justify-center gap-1.5"
             >
-              <Icon name="add" size={18} />
+              <Icon name="add" size={14} />
               New Project
             </button>
           </>
@@ -81,16 +84,16 @@ export function PipelineSidebar() {
           <button
             type="button"
             onClick={handleNewPipeline}
-            className="mt-3 w-10 h-10 bg-primary text-on-primary flex items-center justify-center hover:opacity-90 transition-opacity"
+            className="w-8 h-8 bg-sidenav-bg-active text-white flex items-center justify-center rounded-lg hover:opacity-90 transition-opacity"
             title="New Project"
           >
-            <Icon name="add" size={18} />
+            <Icon name="add" size={14} />
           </button>
         )}
       </div>
 
       {/* Nav items */}
-      <nav className="flex-1 flex flex-col gap-1 px-2 pt-4" aria-label="Pipelines navigation">
+      <nav className="flex-1 flex flex-col gap-0.5 px-2 pt-2" aria-label="Pipelines navigation">
         {navItems.map((item) => {
           const active = isActive(item.href);
           return (
@@ -98,45 +101,33 @@ export function PipelineSidebar() {
               key={item.href}
               href={item.href}
               title={collapsed ? item.label : undefined}
-              className={`py-3 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
-                collapsed ? "px-2 justify-center" : "px-4"
+              className={`px-3 py-1.5 flex items-center gap-2.5 text-[13px] font-medium rounded-md transition-colors ${
+                collapsed ? "justify-center" : ""
               } ${
                 active
-                  ? "bg-surface-container-low text-primary border-l-4 border-primary"
-                  : "text-on-surface hover:bg-surface-container-low border-l-4 border-transparent"
+                  ? "bg-sidenav-bg-active text-white"
+                  : "text-sidenav-text-muted hover:bg-sidenav-bg-hover hover:text-sidenav-text"
               }`}
             >
-              <Icon name={item.icon} size={20} filled={active} />
+              <Icon name={item.icon} size={16} filled={active} />
               {!collapsed && item.label}
             </Link>
           );
         })}
       </nav>
 
-      <div className="mt-auto border-t border-outline-variant/30 p-2">
-        <Link
-          href="/pipelines/builder?mode=canvas"
-          title={collapsed ? "Builder" : undefined}
-          className={`text-on-surface py-3 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-surface-container-low transition-colors ${
-            collapsed ? "px-2 justify-center" : "px-4"
-          }`}
-        >
-          <Icon name="build" size={20} />
-          {!collapsed && "Builder"}
-        </Link>
-      </div>
-
-      <div className="border-t border-outline-variant/30 p-2">
+      {/* Collapse toggle */}
+      <div className="border-t border-sidenav-border p-2">
         <button
           type="button"
           onClick={() => toggleCollapse("pipelines")}
-          className="w-full py-2 flex items-center justify-center font-label text-[length:var(--text-label-sm)] text-on-surface-variant hover:text-primary transition-colors"
+          className="w-full py-1.5 flex items-center justify-center text-sidenav-text-muted hover:text-sidenav-text transition-colors rounded-md"
           title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
         >
           <Icon
             name={collapsed ? "chevron_right" : "chevron_left"}
-            size={20}
+            size={16}
           />
         </button>
       </div>

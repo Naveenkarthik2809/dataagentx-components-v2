@@ -1,0 +1,8 @@
+node_modules
+.next
+.git
+*.log
+.DS_Store
+k8s
+ref-project
+.env*

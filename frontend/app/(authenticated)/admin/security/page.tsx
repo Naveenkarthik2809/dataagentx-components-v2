@@ -13,12 +13,12 @@ export default function SecurityPage() {
     <div className="p-[var(--content-padding)]">
       <div className="max-w-3xl space-y-6">
         {/* OIDC Configuration */}
-        <div className="bg-surface-container-lowest shadow-brutalist p-6 space-y-4">
-          <h2 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface">
+        <div className="bg-surface-container-lowest rounded-lg shadow-card p-6 space-y-4">
+          <h2 className="font-headline text-[length:var(--text-headline-md)] font-semibold text-on-surface">
             OIDC Configuration
           </h2>
           <div>
-            <label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">
+            <label className="block font-label text-sm text-on-surface-variant mb-1">
               Issuer URL
             </label>
             <input
@@ -28,7 +28,7 @@ export default function SecurityPage() {
             />
           </div>
           <div>
-            <label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">
+            <label className="block font-label text-sm text-on-surface-variant mb-1">
               Client ID
             </label>
             <input
@@ -40,16 +40,16 @@ export default function SecurityPage() {
         </div>
 
         {/* Session Settings */}
-        <div className="bg-surface-container-lowest shadow-brutalist p-6 space-y-4">
-          <h2 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface">
+        <div className="bg-surface-container-lowest rounded-lg shadow-card p-6 space-y-4">
+          <h2 className="font-headline text-[length:var(--text-headline-md)] font-semibold text-on-surface">
             Session Settings
           </h2>
           <div>
             <div className="flex justify-between mb-1">
-              <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+              <label className="font-label text-sm text-on-surface-variant">
                 Session Timeout (minutes)
               </label>
-              <span className="font-mono text-[length:var(--text-label-md)] text-on-surface">{sessionTimeout}</span>
+              <span className="font-mono text-sm text-on-surface">{sessionTimeout}</span>
             </div>
             <input
               type="range"
@@ -64,12 +64,12 @@ export default function SecurityPage() {
         </div>
 
         {/* IP Allowlist */}
-        <div className="bg-surface-container-lowest shadow-brutalist p-6 space-y-4">
-          <h2 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface">
+        <div className="bg-surface-container-lowest rounded-lg shadow-card p-6 space-y-4">
+          <h2 className="font-headline text-[length:var(--text-headline-md)] font-semibold text-on-surface">
             IP Allowlist
           </h2>
           <div>
-            <label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">
+            <label className="block font-label text-sm text-on-surface-variant mb-1">
               Allowed CIDRs (one per line)
             </label>
             <textarea
@@ -84,7 +84,7 @@ export default function SecurityPage() {
         <div className="flex justify-end">
           <button
             type="button"
-            className="bg-primary text-on-primary px-6 py-2.5 font-label text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
+            className="bg-primary text-on-primary px-6 py-2.5 font-label text-sm font-medium rounded-full shadow-card hover:shadow-lg transition-all"
           >
             Save Settings
           </button>

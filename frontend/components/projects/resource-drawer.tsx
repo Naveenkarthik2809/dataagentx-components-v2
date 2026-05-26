@@ -35,7 +35,7 @@ export function ResourceDrawer() {
 
   return (
     <aside
-      className="fixed top-[var(--topbar-height)] right-0 bottom-0 w-[var(--copilot-width)] z-20 flex flex-col bg-surface-container shadow-brutalist-left border-l border-outline-variant"
+      className="fixed top-[var(--topbar-height)] right-0 bottom-0 w-[var(--copilot-width)] z-20 flex flex-col bg-surface-container shadow-card border-l border-outline-variant"
       role="complementary"
       aria-label={`${name} details`}
     >
@@ -64,7 +64,7 @@ export function ResourceDrawer() {
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
         {/* Type badge */}
         <div>
-          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+          <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
             Type
           </span>
           <p className="mt-1 text-sm text-on-surface">
@@ -75,7 +75,7 @@ export function ResourceDrawer() {
         {/* Data properties */}
         {Object.entries(data).map(([key, value]) => (
           <div key={key}>
-            <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+            <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
               {key.replace(/([A-Z])/g, " $1").replace(/^./, (s) => s.toUpperCase())}
             </span>
             <p className="mt-1 text-sm text-on-surface break-words">

@@ -21,9 +21,9 @@ export function MetricCard({
 }: MetricCardProps) {
   return (
     <div
-      className={`bg-surface-container-lowest border border-outline-variant shadow-sm p-3 flex flex-col gap-2 ${className}`}
+      className={`bg-surface-container-lowest border border-transparent rounded-lg shadow-card hover:shadow-lg transition-all p-3 flex flex-col gap-2 ${className}`}
     >
-      <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+      <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
         {label}
       </span>
 

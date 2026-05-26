@@ -100,7 +100,7 @@ function EventEditor({ event }: { event: CreationEvent }) {
         {/* Form fields — always visible */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
         <div className="flex flex-col gap-1">
-          <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
+          <label className="font-label text-sm text-on-surface-variant">
             Event Name
           </label>
           <input
@@ -111,7 +111,7 @@ function EventEditor({ event }: { event: CreationEvent }) {
           />
         </div>
         <div className="flex flex-col gap-1">
-          <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
+          <label className="font-label text-sm text-on-surface-variant">
             Classification
           </label>
           <select
@@ -129,7 +129,7 @@ function EventEditor({ event }: { event: CreationEvent }) {
           </select>
         </div>
         <div className="flex flex-col gap-1 md:col-span-2">
-          <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
+          <label className="font-label text-sm text-on-surface-variant">
             Description
           </label>
           <textarea
@@ -155,7 +155,7 @@ function EventEditor({ event }: { event: CreationEvent }) {
             key={tab.key}
             type="button"
             onClick={() => setActiveTab(tab.key)}
-            className={`flex items-center gap-1.5 px-4 py-3 font-label text-[10px] uppercase tracking-widest border-b-2 -mb-px transition-colors ${
+            className={`flex items-center gap-1.5 px-4 py-3 font-label text-sm font-medium border-b-2 -mb-px transition-colors ${
               activeTab === tab.key
                 ? "border-primary text-primary"
                 : "border-transparent text-on-surface-variant hover:text-on-surface"
@@ -177,7 +177,7 @@ function EventEditor({ event }: { event: CreationEvent }) {
           <button
             type="button"
             onClick={() => addTrigger(event.id)}
-            className="bg-surface-container-high px-3 py-1.5 font-label text-[10px] uppercase tracking-widest text-on-surface hover:bg-surface-dim transition-colors flex items-center gap-1"
+            className="bg-surface-container-high px-3 py-1.5 font-label text-sm font-medium text-on-surface hover:bg-surface-dim transition-colors flex items-center gap-1"
           >
             <Icon name="add" size={14} /> Add Rule
           </button>
@@ -191,7 +191,7 @@ function EventEditor({ event }: { event: CreationEvent }) {
                 {index > 0 && (
                   <div className="flex items-center gap-3 my-2">
                     <div className="h-px bg-outline-variant flex-1" />
-                    <span className="bg-surface-container-high px-2 py-0.5 font-label text-[10px] uppercase tracking-widest text-on-surface">
+                    <span className="bg-surface-container-high px-2 py-0.5 font-label text-sm text-on-surface">
                       AND
                     </span>
                     <div className="h-px bg-outline-variant flex-1" />
@@ -199,7 +199,7 @@ function EventEditor({ event }: { event: CreationEvent }) {
                 )}
                 <div className="flex gap-3 items-center overflow-hidden">
                   <span
-                    className={`font-label text-[10px] uppercase tracking-widest text-on-surface-variant w-5 shrink-0 ${index > 0 ? "opacity-0" : ""}`}
+                    className={`font-label text-sm text-on-surface-variant w-5 shrink-0 ${index > 0 ? "opacity-0" : ""}`}
                   >
                     IF
                   </span>
@@ -286,7 +286,7 @@ function EventEditor({ event }: { event: CreationEvent }) {
       {/* SQL Editor tab — trigger conditions only */}
       {activeTab === "sql" && (
         <div>
-          <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant block mb-2">
+          <label className="font-label text-sm text-on-surface-variant block mb-2">
             Trigger Conditions — SQL
           </label>
           <textarea
@@ -313,7 +313,7 @@ function EventEditor({ event }: { event: CreationEvent }) {
             />
             <button
               type="button"
-              className="px-4 py-1.5 bg-primary/10 text-primary border border-primary/20 font-label text-[10px] uppercase tracking-widest hover:bg-primary/20 transition-colors flex items-center gap-1.5 mx-auto"
+              className="px-4 py-1.5 bg-primary/10 text-primary border border-primary/20 font-label text-sm font-medium hover:bg-primary/20 transition-colors flex items-center gap-1.5 mx-auto"
             >
               <Icon name="auto_awesome" size={14} /> Generate
             </button>
@@ -331,7 +331,7 @@ function EventEditor({ event }: { event: CreationEvent }) {
             <button
               type="button"
               onClick={() => setShowActionPicker(!showActionPicker)}
-              className="bg-surface-container-high px-3 py-1.5 font-label text-[10px] uppercase tracking-widest text-on-surface hover:bg-surface-dim transition-colors flex items-center gap-1"
+              className="bg-surface-container-high px-3 py-1.5 font-label text-sm font-medium text-on-surface hover:bg-surface-dim transition-colors flex items-center gap-1"
             >
               <Icon name="add" size={14} /> Add Action
             </button>
@@ -362,7 +362,7 @@ function EventEditor({ event }: { event: CreationEvent }) {
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-2">
                     <Icon name={action.icon} size={16} className="text-secondary" />
-                    <span className="font-label text-xs font-bold uppercase tracking-widest text-on-surface">{action.label}</span>
+                    <span className="font-label text-xs font-bold text-on-surface">{action.label}</span>
                   </div>
                   <button
                     type="button"
@@ -377,21 +377,21 @@ function EventEditor({ event }: { event: CreationEvent }) {
                 {action.type === "apply_rule" && (
                   <div className="flex flex-col gap-3">
                     <div className="flex flex-col gap-1">
-                      <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">Rule Name</label>
+                      <label className="font-label text-sm text-on-surface-variant">Rule Name</label>
                       <input type="text" value={action.ruleName ?? ""} onChange={(e) => updateAction(action.id, { ruleName: e.target.value })}
                         placeholder="e.g. ValidatePremiumStatus"
                         className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors" />
                     </div>
                     <div className="flex justify-between items-center">
-                      <span className="font-label text-[10px] font-bold uppercase tracking-widest text-on-surface-variant">Conditions</span>
+                      <span className="font-label text-sm font-bold text-on-surface-variant">Conditions</span>
                       <button type="button" onClick={() => addRuleCondition(action.id)}
-                        className="font-label text-[10px] uppercase tracking-widest text-primary flex items-center gap-1">
+                        className="font-label text-sm font-medium text-primary flex items-center gap-1">
                         <Icon name="add" size={14} /> Add Rule
                       </button>
                     </div>
                     {(action.ruleConditions ?? []).map((cond, ci) => (
                       <div key={cond.id} className="flex gap-3 items-center overflow-hidden">
-                        <span className={`font-label text-[10px] uppercase tracking-widest text-on-surface-variant w-5 shrink-0 ${ci > 0 ? "opacity-0" : ""}`}>IF</span>
+                        <span className={`font-label text-sm text-on-surface-variant w-5 shrink-0 ${ci > 0 ? "opacity-0" : ""}`}>IF</span>
                         <select value={cond.field} onChange={(e) => updateRuleCondition(action.id, cond.id, "field", e.target.value)}
                           className="flex-1 min-w-0 bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary py-1.5 px-2 font-body text-sm outline-none">
                           <option value="">Field…</option>
@@ -417,7 +417,7 @@ function EventEditor({ event }: { event: CreationEvent }) {
                 {/* ── Update Query ── */}
                 {action.type === "update_query" && (
                   <div className="flex flex-col gap-1">
-                    <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">SQL Query</label>
+                    <label className="font-label text-sm text-on-surface-variant">SQL Query</label>
                     <textarea value={action.query ?? ""} onChange={(e) => updateAction(action.id, { query: e.target.value })}
                       placeholder="UPDATE patients SET status = 'admitted' WHERE id = :patient_id" rows={3}
                       className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-mono text-sm p-2 outline-none transition-colors resize-none" />
@@ -427,7 +427,7 @@ function EventEditor({ event }: { event: CreationEvent }) {
                 {/* ── Trigger Event ── */}
                 {action.type === "trigger_event" && (
                   <div className="flex flex-col gap-1">
-                    <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">Select Event</label>
+                    <label className="font-label text-sm text-on-surface-variant">Select Event</label>
                     <select value={action.eventName ?? ""} onChange={(e) => updateAction(action.id, { eventName: e.target.value })}
                       className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors">
                       <option value="">Choose an event…</option>
@@ -439,7 +439,7 @@ function EventEditor({ event }: { event: CreationEvent }) {
                 {/* ── Execute Python ── */}
                 {action.type === "execute_python" && (
                   <div className="flex flex-col gap-1">
-                    <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">Python Code</label>
+                    <label className="font-label text-sm text-on-surface-variant">Python Code</label>
                     <textarea value={action.pythonCode ?? ""} onChange={(e) => updateAction(action.id, { pythonCode: e.target.value })}
                       placeholder={"def handler(event):\n    return process(event.data)"} rows={4}
                       className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-mono text-sm p-2 outline-none transition-colors resize-none" />
@@ -451,13 +451,13 @@ function EventEditor({ event }: { event: CreationEvent }) {
                   <div className="flex flex-col gap-3">
                     <div className="grid grid-cols-3 gap-3">
                       <div className="col-span-2 flex flex-col gap-1">
-                        <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">Webhook URL</label>
+                        <label className="font-label text-sm text-on-surface-variant">Webhook URL</label>
                         <input type="text" value={action.webhookUrl ?? ""} onChange={(e) => updateAction(action.id, { webhookUrl: e.target.value })}
                           placeholder="https://api.example.com/webhook"
                           className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors" />
                       </div>
                       <div className="flex flex-col gap-1">
-                        <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">Method</label>
+                        <label className="font-label text-sm text-on-surface-variant">Method</label>
                         <select value={action.webhookMethod ?? "POST"} onChange={(e) => updateAction(action.id, { webhookMethod: e.target.value })}
                           className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors">
                           <option value="POST">POST</option><option value="PUT">PUT</option><option value="PATCH">PATCH</option><option value="DELETE">DELETE</option>
@@ -465,7 +465,7 @@ function EventEditor({ event }: { event: CreationEvent }) {
                       </div>
                     </div>
                     <div className="flex flex-col gap-1">
-                      <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">Request Body (JSON)</label>
+                      <label className="font-label text-sm text-on-surface-variant">Request Body (JSON)</label>
                       <textarea value={action.webhookBody ?? ""} onChange={(e) => updateAction(action.id, { webhookBody: e.target.value })}
                         placeholder={'{\n  "event": "{{event.name}}"\n}'} rows={3}
                         className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-mono text-sm p-2 outline-none transition-colors resize-none" />
@@ -527,7 +527,7 @@ export default function EventsActionsPage() {
             <button
               type="button"
               onClick={handleAddEvent}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-xs uppercase tracking-wider"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-xs"
             >
               <Icon name="add" size={16} /> Add Event
             </button>
@@ -589,7 +589,7 @@ export default function EventsActionsPage() {
                 <button
                   type="button"
                   onClick={handleAddEvent}
-                  className="px-5 py-2 bg-primary text-on-primary font-label text-xs uppercase tracking-wider"
+                  className="px-5 py-2 bg-primary text-on-primary font-label text-xs font-medium rounded-full"
                 >
                   + Add Event
                 </button>

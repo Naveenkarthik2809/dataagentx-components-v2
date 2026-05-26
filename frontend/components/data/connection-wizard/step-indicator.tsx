@@ -1,7 +1,5 @@
 "use client";
 
-import { useState } from "react";
-
 // ── Step Indicator ──────────────────────────────────────────────────────────
 
 export interface StepIndicatorProps {
@@ -11,47 +9,47 @@ export interface StepIndicatorProps {
   compact?: boolean;
 }
 
-export function StepIndicator({ currentStep, totalSteps, steps }: StepIndicatorProps) {
-  const [hoveredStep, setHoveredStep] = useState<number | null>(null);
-
+export function StepIndicator({ currentStep, totalSteps, steps, compact }: StepIndicatorProps) {
   return (
-    <div className="flex items-center gap-1 overflow-x-auto">
+    <div className="flex items-center gap-1 overflow-x-auto scrollbar-none">
       {steps.map((step, i) => {
         const stepNum = i + 1;
         const isActive = stepNum === currentStep;
         const isDone = step.completed;
 
         return (
-          <div key={stepNum} className="flex items-center relative">
+          <div key={stepNum} className="flex items-center">
             {i > 0 && (
-              <div className="w-3 h-px bg-outline-variant/40 shrink-0" />
+              <div
+                className={`w-4 sm:w-6 h-px mx-0.5 transition-colors duration-300 ${
+                  isDone ? "bg-primary/60" : "bg-outline/20"
+                }`}
+              />
             )}
+
             <div
-              className="flex items-center gap-1 shrink-0 relative"
-              onMouseEnter={() => setHoveredStep(stepNum)}
-              onMouseLeave={() => setHoveredStep(null)}
+              className={`relative flex items-center gap-1.5 px-2 py-1 sm:px-3 sm:py-1.5 rounded-md text-xs font-label font-medium whitespace-nowrap transition-all duration-200 ${
+                isActive
+                  ? "bg-primary text-on-primary shadow-sm"
+                  : isDone
+                    ? "bg-primary/8 text-primary"
+                    : "text-on-surface-variant/60"
+              }`}
             >
               <span
-                className={`w-5 h-5 flex items-center justify-center font-headline font-bold text-[10px] shrink-0 transition-colors ${
+                className={`w-4 h-4 flex items-center justify-center text-[10px] font-bold rounded-full shrink-0 ${
                   isActive
-                    ? "bg-primary text-on-primary"
+                    ? "bg-on-primary/20 text-on-primary"
                     : isDone
-                      ? "bg-tertiary text-on-primary"
-                      : "bg-surface-container-high text-on-surface-variant"
+                      ? "bg-primary/15 text-primary"
+                      : "bg-surface-container text-on-surface-variant/60"
                 }`}
-                aria-label={step.label}
               >
                 {isDone ? "✓" : stepNum}
               </span>
-              {/* Tooltip */}
-              {hoveredStep === stepNum && (
-                <div
-                  role="tooltip"
-                  aria-label={step.label}
-                  className="absolute top-full left-1/2 -translate-x-1/2 mt-1 px-2 py-1 bg-inverse-surface text-inverse-on-surface text-[10px] font-label whitespace-nowrap z-50 shadow-md"
-                >
-                  {step.label}
-                </div>
+              {/* Show label on non-compact or for active step */}
+              {(!compact || isActive) && (
+                <span>{step.label}</span>
               )}
             </div>
           </div>

@@ -81,7 +81,7 @@ export function OverlayPanel({
           ref={backBtnRef}
           type="button"
           onClick={onClose}
-          className="flex items-center gap-2 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface transition-colors hover:text-primary"
+          className="flex items-center gap-2 font-headline text-[length:var(--text-label-md)] text-on-surface transition-colors hover:text-primary"
         >
           <Icon name="arrow_back" size={20} />
           {backLabel}

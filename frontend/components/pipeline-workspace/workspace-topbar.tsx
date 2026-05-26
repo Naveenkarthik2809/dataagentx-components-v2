@@ -9,6 +9,7 @@ import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import { usePipelineExecutionStore } from "@/stores/pipeline-execution-store";
 import { useSystemRuntimesStore } from "@/stores/system-runtimes-store";
 import { RUNTIME_CONFIGS } from "@/lib/pipeline-workspace/types";
+import { PipelineTabDropdown, ViewSwitcher } from "./pipeline-tab-bar";
 
 export function WorkspaceTopBar() {
   const router = useRouter();
@@ -141,165 +142,164 @@ export function WorkspaceTopBar() {
   const selectedCount = selectedNodeIds.size;
 
   return (
-    <div className="shrink-0">
-      {/* ── Row 1: Main topbar ──────────────────────────────────────────── */}
-      <div className="h-11 md:h-12 lg:h-14 flex items-center justify-between px-2 md:px-4 lg:px-6 border-b border-outline-variant bg-surface-container-lowest">
-        {/* Left section */}
-        <div className="flex items-center gap-2 md:gap-3 lg:gap-4 min-w-0">
-          {/* Back to Pipelines */}
-          <button
-            type="button"
-            onClick={() => {
-              usePipelineBuilderStore.getState().saveAllProgress();
-              router.push("/pipelines/dashboard");
-              usePipelineBuilderStore.getState().closePipeline();
-            }}
-            className="p-1 md:p-1.5 text-on-surface-variant hover:text-primary transition-colors shrink-0"
-            aria-label="Back to Pipelines"
-          >
-            <Icon name="arrow_back" size={18} />
-          </button>
+    <div className="relative flex items-center justify-between gap-3 pointer-events-none">
+      {/* Left floating element: back + project/pipeline name + tab dropdown */}
+      <div className="pointer-events-auto flex items-center gap-2 px-3 py-2 h-10 bg-surface-container-lowest/95 backdrop-blur-sm border border-outline/40 rounded-xl shadow-sm">
+        {/* Back */}
+        <button
+          type="button"
+          onClick={() => {
+            usePipelineBuilderStore.getState().saveAllProgress();
+            router.push("/pipelines/dashboard");
+            usePipelineBuilderStore.getState().closePipeline();
+          }}
+          className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low rounded-md transition-colors shrink-0"
+          aria-label="Back to Pipelines"
+        >
+          <Icon name="menu" size={16} />
+        </button>
 
-          {/* Project name (editable) */}
-          {projectName && (
-            <div className="flex items-center gap-1 min-w-0">
-              {editingProject ? (
-                <input
-                  ref={projectInputRef}
-                  value={projectEditValue}
-                  onChange={(e) => setProjectEditValue(e.target.value)}
-                  onBlur={handleProjectNameSubmit}
-                  onKeyDown={(e) => { if (e.key === "Enter") handleProjectNameSubmit(); if (e.key === "Escape") setEditingProject(false); }}
-                  className="bg-transparent border-b-2 border-primary px-1 py-0.5 font-headline text-xs md:text-sm text-on-surface-variant outline-none w-32 md:w-48"
-                />
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => { setProjectEditValue(projectName); setEditingProject(true); }}
-                  className="group flex items-center gap-1 font-headline text-xs md:text-sm text-on-surface-variant hover:text-primary transition-colors truncate max-w-[100px] md:max-w-[180px] border-b border-dashed border-transparent hover:border-on-surface-variant"
-                  title="Click to rename project"
-                >
-                  {projectName}
-                  <Icon name="edit" size={12} className="opacity-0 group-hover:opacity-60 transition-opacity shrink-0" />
-                </button>
-              )}
-              <span className="text-on-surface-variant/40 mx-1 shrink-0">/</span>
-            </div>
-          )}
-
-          {/* Pipeline name (editable) */}
-          <div className="flex items-center gap-2 min-w-0">
-            {editingPipeline ? (
+        {/* Project name */}
+        {projectName && (
+          <div className="flex items-center gap-1 min-w-0">
+            {editingProject ? (
               <input
-                ref={pipelineInputRef}
-                value={pipelineEditValue}
-                onChange={(e) => setPipelineEditValue(e.target.value)}
-                onBlur={handlePipelineNameSubmit}
-                onKeyDown={(e) => { if (e.key === "Enter") handlePipelineNameSubmit(); if (e.key === "Escape") setEditingPipeline(false); }}
-                className="bg-transparent border-b-2 border-primary px-1 py-0.5 font-headline text-sm md:text-[length:var(--text-title-md)] text-on-surface outline-none w-40 md:w-64"
+                ref={projectInputRef}
+                value={projectEditValue}
+                onChange={(e) => setProjectEditValue(e.target.value)}
+                onBlur={handleProjectNameSubmit}
+                onKeyDown={(e) => { if (e.key === "Enter") handleProjectNameSubmit(); if (e.key === "Escape") setEditingProject(false); }}
+                className="bg-transparent border-b border-primary px-1 py-0.5 font-headline text-xs text-on-surface-variant outline-none w-28"
               />
             ) : (
               <button
                 type="button"
-                onClick={() => { setPipelineEditValue(pipelineName); setEditingPipeline(true); }}
-                className="group flex items-center gap-1.5 font-headline text-sm md:text-[length:var(--text-title-md)] text-on-surface hover:text-primary transition-colors truncate max-w-[120px] md:max-w-none border-b border-dashed border-transparent hover:border-on-surface-variant"
-                title="Click to rename pipeline"
+                onClick={() => { setProjectEditValue(projectName); setEditingProject(true); }}
+                className="font-headline text-xs text-on-surface-variant hover:text-on-surface transition-colors truncate max-w-[120px]"
+                title="Click to rename project"
               >
-                {pipelineName}
-                <Icon name="edit" size={14} className="opacity-0 group-hover:opacity-60 transition-opacity shrink-0" />
+                {projectName}
               </button>
             )}
-            {isDraft && (
-              <span className="px-1.5 py-0.5 bg-secondary-container text-on-secondary-container font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest shrink-0">
-                Draft
-              </span>
-            )}
-            {!isDraft && (
-              <span className="px-1.5 py-0.5 bg-tertiary-container text-on-tertiary-container font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest shrink-0">
-                Active
-              </span>
-            )}
+            <span className="text-on-surface-variant/30 mx-0.5 shrink-0">/</span>
           </div>
-        </div>
+        )}
 
-        {/* Right section */}
-        <div className="flex items-center gap-1.5 md:gap-2 lg:gap-3 shrink-0">
-          {/* Schemas button */}
-          <button
-            type="button"
-            onClick={() => setSidebarTab("schemas")}
-            className={`flex items-center gap-1 md:gap-1.5 px-1.5 py-0.5 md:px-2.5 md:py-1 lg:px-3 lg:py-1.5 border font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
-              sidebarOpen && sidebarTab === "schemas"
-                ? "border-primary bg-primary/10 text-primary"
-                : "border-outline-variant text-on-surface-variant hover:text-on-surface hover:border-primary"
-            }`}
-          >
-            <Icon name="storage" size={14} />
-            <span className="hidden md:inline">Schemas</span>
-          </button>
-
-          {/* Runtime Environment — locked after initial selection */}
-          <div className="relative">
-            <div
-              className="flex items-center gap-1 md:gap-1.5 px-1.5 py-0.5 md:px-2.5 md:py-1 lg:px-3 lg:py-1.5 border border-outline-variant font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant/60 cursor-not-allowed"
-              title="Runtime is locked — set during pipeline creation"
-              aria-label={`Runtime: ${runtimeLabel} (locked)`}
-            >
-              <Icon name={runtimeIcon} size={14} />
-              <span className="hidden md:inline">{runtimeLabel}</span>
-              <Icon name="lock" size={12} className="ml-0.5 opacity-50" />
-            </div>
-          </div>
-
-          {/* Branch selector — disabled */}
-          <div className="relative hidden md:block">
+        {/* Pipeline name */}
+        <div className="flex items-center gap-2 min-w-0 shrink-0">
+          {editingPipeline ? (
+            <input
+              ref={pipelineInputRef}
+              value={pipelineEditValue}
+              onChange={(e) => setPipelineEditValue(e.target.value)}
+              onBlur={handlePipelineNameSubmit}
+              onKeyDown={(e) => { if (e.key === "Enter") handlePipelineNameSubmit(); if (e.key === "Escape") setEditingPipeline(false); }}
+              className="bg-transparent border-b border-primary px-1 py-0.5 font-headline text-sm font-semibold text-on-surface outline-none w-40"
+            />
+          ) : (
             <button
               type="button"
-              className="flex items-center gap-1.5 px-2.5 py-1 lg:px-3 lg:py-1.5 border border-outline-variant font-label text-[length:var(--text-label-sm)] tracking-widest text-on-surface-variant/50 cursor-not-allowed"
+              onClick={() => { setPipelineEditValue(pipelineName); setEditingPipeline(true); }}
+              className="group flex items-center gap-1 font-headline text-sm font-semibold text-on-surface hover:text-primary transition-colors truncate max-w-[180px]"
+              title="Click to rename pipeline"
             >
-              <Icon name="fork_right" size={14} />
-              {branch}
-              <Icon name="expand_more" size={14} />
+              {pipelineName}
+              <Icon name="edit" size={11} className="opacity-0 group-hover:opacity-50 transition-opacity shrink-0" />
             </button>
-          </div>
-
-          {/* Dry Run */}
-          <button
-            type="button"
-            onClick={() => handleStartExecution("dry-run")}
-            className="flex items-center gap-1 md:gap-1.5 px-2 py-1 md:px-3 md:py-1.5 lg:px-4 lg:py-2 border border-outline-variant font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-on-surface hover:border-primary transition-colors"
-          >
-            <Icon name="science" size={14} />
-            <span className="hidden sm:inline">Dry Run</span>
-          </button>
-
-          {/* Run */}
-          <button
-            type="button"
-            onClick={() => handleStartExecution("run")}
-            className="flex items-center gap-1 md:gap-1.5 px-2 py-1 md:px-3 md:py-1.5 lg:px-4 lg:py-2 bg-primary text-on-primary font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
-          >
-            <Icon name="play_arrow" size={14} />
-            Run{selectedCount > 0 ? ` (${selectedCount})` : ""}
-          </button>
-
-          {/* Publish */}
-          <button
-            type="button"
-            onClick={() => setPublishSidebarOpen(true)}
-            className="flex items-center gap-1 md:gap-1.5 px-2 py-1 md:px-3 md:py-1.5 lg:px-4 lg:py-2 border border-primary text-primary font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-primary hover:text-on-primary transition-colors"
-          >
-            <Icon name="cloud_upload" size={14} />
-            <span className="hidden sm:inline">Publish</span>
-          </button>
+          )}
+          {isDraft && (
+            <span className="text-[10px] font-semibold rounded-full px-2 py-0.5 bg-accent-muted text-accent shrink-0">
+              Draft
+            </span>
+          )}
+          {!isDraft && (
+            <span className="text-[10px] font-semibold rounded-full px-2 py-0.5 bg-tertiary-container text-on-tertiary-container shrink-0">
+              Active
+            </span>
+          )}
         </div>
+
+        {/* Pipeline tab dropdown — after name + status badge */}
+        <div className="w-px h-5 bg-outline/30 mx-1" />
+        <PipelineTabDropdown />
       </div>
 
-      {/* Toast — portal to body so it's above everything */}
+      {/* Center floating element: view switcher */}
+      <div className="pointer-events-auto absolute left-1/2 -translate-x-1/2 top-0">
+        <ViewSwitcher />
+      </div>
+
+      {/* Right floating element: actions */}
+      <div className="pointer-events-auto flex items-center gap-1 px-2 py-2 h-10 bg-surface-container-lowest/95 backdrop-blur-sm border border-outline/40 rounded-xl shadow-sm">
+        {/* Schemas */}
+        <button
+          type="button"
+          onClick={() => setSidebarTab("schemas")}
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-medium text-xs transition-colors ${
+            sidebarOpen && sidebarTab === "schemas"
+              ? "bg-primary/10 text-primary"
+              : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low"
+          }`}
+        >
+          <Icon name="storage" size={13} />
+          <span className="hidden md:inline">Schemas</span>
+        </button>
+
+        {/* Runtime */}
+        <div
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-on-surface-variant/50 cursor-not-allowed"
+          title="Runtime is locked"
+        >
+          <Icon name={runtimeIcon} size={13} />
+          <span className="hidden md:inline">{runtimeLabel}</span>
+          <Icon name="lock" size={10} className="opacity-40" />
+        </div>
+
+        {/* Branch */}
+        <div className="hidden md:flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-on-surface-variant/50 cursor-not-allowed">
+          <Icon name="fork_right" size={13} />
+          {branch}
+        </div>
+
+        {/* Divider */}
+        <div className="w-px h-5 bg-outline/30 mx-0.5" />
+
+        {/* Dry Run */}
+        <button
+          type="button"
+          onClick={() => handleStartExecution("dry-run")}
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-medium text-xs text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors"
+        >
+          <Icon name="science" size={13} />
+          <span className="hidden sm:inline">Dry Run</span>
+        </button>
+
+        {/* Run */}
+        <button
+          type="button"
+          onClick={() => handleStartExecution("run")}
+          className="flex items-center gap-1.5 px-2.5 py-1.5 bg-primary text-on-primary font-medium text-xs rounded-lg transition-colors hover:opacity-90"
+        >
+          <Icon name="play_arrow" size={13} />
+          Run{selectedCount > 0 ? ` (${selectedCount})` : ""}
+        </button>
+
+        {/* Publish */}
+        <button
+          type="button"
+          onClick={() => setPublishSidebarOpen(true)}
+          className="flex items-center gap-1.5 px-2.5 py-1.5 border border-outline/50 text-on-surface font-medium text-xs rounded-lg hover:bg-surface-container-low transition-colors"
+        >
+          <Icon name="cloud_upload" size={13} />
+          <span className="hidden sm:inline">Publish</span>
+        </button>
+      </div>
+
+      {/* Toast */}
       {toast && typeof document !== "undefined" && createPortal(
-        <div className="fixed top-5 right-6 z-[99999] flex items-center gap-2 px-5 py-3 bg-primary text-on-primary shadow-brutalist">
-          <Icon name="info" size={16} className="shrink-0" />
-          <span className="font-label text-sm whitespace-nowrap">{toast}</span>
+        <div className="fixed top-5 right-6 z-[99999] flex items-center gap-2 px-4 py-2.5 bg-surface-container-lowest border border-outline/40 text-on-surface rounded-lg shadow-lg">
+          <Icon name="check_circle" size={14} className="text-tertiary shrink-0" />
+          <span className="text-xs font-medium">{toast}</span>
         </div>,
         document.body,
       )}

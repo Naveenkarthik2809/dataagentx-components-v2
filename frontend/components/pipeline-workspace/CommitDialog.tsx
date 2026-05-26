@@ -83,7 +83,7 @@ export function CommitDialog({ isOpen, onClose }: CommitDialogProps) {
         {/* File list with staging checkboxes */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-on-surface-variant uppercase tracking-wide">
+            <span className="font-medium text-sm text-on-surface-variant">
               Changed Files
             </span>
             <button
@@ -111,7 +111,7 @@ export function CommitDialog({ isOpen, onClose }: CommitDialogProps) {
                     type="checkbox"
                     checked={stagedFiles.includes(file.path)}
                     onChange={() => handleToggleFile(file.path)}
-                    className="h-3.5 w-3.5 rounded border-outline-variant text-primary focus:ring-primary"
+                    className="h-3.5 w-3.5 rounded border-outline-variant/50 text-primary focus:ring-primary"
                     aria-label={`Stage ${file.path}`}
                   />
                   <span className="text-sm text-on-surface truncate flex-1">
@@ -138,7 +138,7 @@ export function CommitDialog({ isOpen, onClose }: CommitDialogProps) {
             value={commitMessage}
             onChange={(e) => setCommitMessage(e.target.value)}
             placeholder="Describe your changes..."
-            className="w-full rounded border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm text-on-surface placeholder-on-surface-variant/60 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+            className="w-full rounded-lg border border-outline-variant/50 bg-surface-container-lowest px-3 py-2 text-sm text-on-surface placeholder-on-surface-variant/60 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
           />
         </div>
       </div>
@@ -149,16 +149,16 @@ export function CommitDialog({ isOpen, onClose }: CommitDialogProps) {
 /** Badge showing file status with color coding */
 function FileStatusBadge({ status }: { status: "added" | "modified" | "deleted" }) {
   const config = {
-    added: { label: "A", className: "bg-green-100 text-green-700 border-green-300" },
-    modified: { label: "M", className: "bg-amber-100 text-amber-700 border-amber-300" },
-    deleted: { label: "D", className: "bg-red-100 text-red-700 border-red-300" },
+    added: { label: "A", className: "bg-[#34c759]/10 text-[#34c759]" },
+    modified: { label: "M", className: "bg-primary/10 text-primary" },
+    deleted: { label: "D", className: "bg-error/10 text-error" },
   };
 
   const { label, className } = config[status];
 
   return (
     <span
-      className={`inline-flex items-center justify-center w-5 h-5 text-[10px] font-bold border rounded ${className}`}
+      className={`inline-flex items-center justify-center w-5 h-5 text-[10px] font-medium border rounded ${className}`}
       title={status}
     >
       {label}

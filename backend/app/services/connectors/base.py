@@ -37,6 +37,10 @@ class ConnectorCapabilities:
     supported_pagination: list[str] = field(default_factory=list)
     write_modes: list[str] = field(default_factory=lambda: ["append"])
     triggers: TriggerCapabilities = field(default_factory=TriggerCapabilities)
+    # Workspace service integration support
+    oauth: bool = False
+    workspace_service: bool = False
+    service_operations: list[str] = field(default_factory=list)
 
 
 class BaseConnector(ABC):
@@ -300,4 +304,85 @@ class BaseConnector(ABC):
         raise NotImplementedError(
             f"{self.__class__.__name__} does not support batch extraction. "
             "Implement close_batch_cursor() to enable it."
+        )
+
+    # ─── OAuth Support (opt-in, non-abstract) ─────────────────────────────────
+
+    def supports_oauth(self) -> bool:
+        """Whether this connector supports OAuth authentication."""
+        return False
+
+    def get_oauth_config(self) -> dict[str, Any]:
+        """Return OAuth configuration (authorization_url, token_url, scopes, etc.)."""
+        return {}
+
+    def oauth_initiate(self, config: dict[str, Any], redirect_uri: str) -> dict[str, Any]:
+        """
+        Generate OAuth authorization URL.
+
+        Args:
+            config: Connector config containing client_id, etc.
+            redirect_uri: The callback URL after authorization.
+
+        Returns:
+            dict with keys: redirect_url (str), state (str)
+        """
+        raise NotImplementedError(f"{self.__class__.__name__} does not support OAuth")
+
+    def oauth_callback(self, code: str, state: str, config: dict[str, Any]) -> dict[str, Any]:
+        """
+        Exchange authorization code for tokens.
+
+        Args:
+            code: Authorization code from OAuth provider.
+            state: State parameter for CSRF verification.
+            config: Connector config containing client_id, client_secret, etc.
+
+        Returns:
+            dict with keys: access_token, refresh_token (optional), expires_at (optional)
+        """
+        raise NotImplementedError(f"{self.__class__.__name__} does not support OAuth")
+
+    def oauth_refresh(self, refresh_token: str, config: dict[str, Any]) -> dict[str, Any]:
+        """
+        Refresh an expired OAuth token.
+
+        Args:
+            refresh_token: The refresh token to exchange.
+            config: Connector config containing client_id, client_secret, etc.
+
+        Returns:
+            dict with keys: access_token, expires_at
+        """
+        raise NotImplementedError(f"{self.__class__.__name__} does not support OAuth")
+
+    # ─── Workspace Service Operations (opt-in, non-abstract) ──────────────────
+
+    def is_workspace_service(self) -> bool:
+        """Whether this connector can serve as a workspace-level service integration."""
+        return False
+
+    def get_service_operations(self) -> list[str]:
+        """Return list of named operations this connector supports beyond read/write."""
+        return []
+
+    def execute_operation(
+        self, operation: str, config: dict[str, Any], params: dict[str, Any]
+    ) -> dict[str, Any]:
+        """
+        Execute a named service operation.
+
+        Connectors that declare workspace_service=True should override this
+        to dispatch to internal operation methods.
+
+        Args:
+            operation: Name of the operation to execute.
+            config: Connection credentials/config.
+            params: Operation-specific parameters.
+
+        Returns:
+            dict with operation results.
+        """
+        raise NotImplementedError(
+            f"Operation '{operation}' not supported by {self.__class__.__name__}"
         )

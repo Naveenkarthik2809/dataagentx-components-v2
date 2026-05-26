@@ -90,7 +90,7 @@ function CallbackHandler() {
   if (error) {
     return (
       <div className="flex h-screen flex-col items-center justify-center gap-4 bg-surface">
-        <p className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-error">
+        <p className="font-label text-[length:var(--text-label-md)] text-error">
           Authentication Error
         </p>
         <p className="max-w-md text-center font-body text-[length:var(--text-body-md)] text-on-surface-variant">
@@ -98,7 +98,7 @@ function CallbackHandler() {
         </p>
         <a
           href="/login"
-          className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-primary underline"
+          className="font-label text-[length:var(--text-label-md)] text-primary underline"
         >
           Try again
         </a>
@@ -108,7 +108,7 @@ function CallbackHandler() {
 
   return (
     <div className="flex h-screen items-center justify-center bg-surface">
-      <p className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface-variant">
+      <p className="font-label text-[length:var(--text-label-md)] text-on-surface-variant">
         Completing authentication...
       </p>
     </div>
@@ -120,7 +120,7 @@ export default function CallbackPage() {
     <Suspense
       fallback={
         <div className="flex h-screen items-center justify-center bg-surface">
-          <p className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface-variant">
+          <p className="font-label text-[length:var(--text-label-md)] text-on-surface-variant">
             Loading...
           </p>
         </div>

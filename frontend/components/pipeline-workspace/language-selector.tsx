@@ -27,7 +27,7 @@ export function LanguageSelector() {
           setSelectedCodeLanguage(e.target.value as SupportedLanguage)
         }
         aria-label="Select code language"
-        className="appearance-none pl-2 pr-6 py-1 md:pl-2.5 md:pr-7 md:py-1 border border-outline-variant bg-surface-container-lowest text-on-surface-variant font-label text-[10px] md:text-[length:var(--text-label-sm)] uppercase tracking-widest hover:text-on-surface hover:border-primary focus:border-primary focus:outline-none transition-colors cursor-pointer"
+        className="appearance-none pl-2 pr-6 py-1 md:pl-2.5 md:pr-7 md:py-1 border border-outline-variant/50 bg-surface-container-lowest text-on-surface-variant font-label text-sm md:text-[length:var(--text-label-sm)] font-medium hover:text-on-surface hover:border-primary focus:border-primary focus:outline-none transition-colors cursor-pointer"
       >
         {LANGUAGE_OPTIONS.map((opt) => (
           <option key={opt.value} value={opt.value}>

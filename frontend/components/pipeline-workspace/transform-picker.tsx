@@ -63,7 +63,7 @@ export function TransformPicker() {
       <div className="flex-1 overflow-y-auto p-4 space-y-6">
         {/* Transform operations */}
         <div>
-          <h3 className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-3">Transformations</h3>
+          <h3 className="font-medium text-sm text-on-surface-variant mb-3">Transformations</h3>
           <div className="grid grid-cols-2 gap-2">
             {transformOptions.map((t) => {
               const isSelected = selected === t.key;
@@ -72,10 +72,10 @@ export function TransformPicker() {
                   key={t.key}
                   type="button"
                   onClick={() => setSelected(t.key)}
-                  className={`flex items-start gap-3 p-3 border text-left transition-colors ${
+                  className={`flex items-start gap-3 p-3 rounded-lg border text-left transition-colors ${
                     isSelected
-                      ? "border-tertiary bg-tertiary-container/20"
-                      : "border-outline-variant hover:border-outline hover:bg-surface-container-high"
+                      ? "border-primary bg-primary/10"
+                      : "border-outline-variant/50 hover:border-outline hover:bg-surface-container-high"
                   }`}
                 >
                   <Icon name={t.icon} size={20} className={isSelected ? "text-tertiary" : "text-on-surface-variant"} />
@@ -91,7 +91,7 @@ export function TransformPicker() {
 
         {/* DDL operations */}
         <div>
-          <h3 className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-3">DDL Operations</h3>
+          <h3 className="font-medium text-sm text-on-surface-variant mb-3">DDL Operations</h3>
           <div className="grid grid-cols-2 gap-2">
             {ddlOptions.map((t) => {
               const isSelected = selected === t.key;
@@ -100,10 +100,10 @@ export function TransformPicker() {
                   key={t.key}
                   type="button"
                   onClick={() => setSelected(t.key)}
-                  className={`flex items-start gap-3 p-3 border text-left transition-colors ${
+                  className={`flex items-start gap-3 p-3 rounded-lg border text-left transition-colors ${
                     isSelected
-                      ? "border-tertiary bg-tertiary-container/20"
-                      : "border-outline-variant hover:border-outline hover:bg-surface-container-high"
+                      ? "border-primary bg-primary/10"
+                      : "border-outline-variant/50 hover:border-outline hover:bg-surface-container-high"
                   }`}
                 >
                   <Icon name={t.icon} size={20} className={isSelected ? "text-tertiary" : "text-primary"} />
@@ -119,7 +119,7 @@ export function TransformPicker() {
       </div>
 
       {/* Footer */}
-      <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-outline-variant">
+      <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-outline-variant/50">
         <button
           type="button"
           onClick={closeSidebar}
@@ -131,7 +131,7 @@ export function TransformPicker() {
           type="button"
           onClick={handleAdd}
           disabled={!selected}
-          className="px-4 py-2 text-sm font-medium bg-primary text-on-primary hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          className="px-4 py-2 text-sm font-medium bg-primary text-on-primary rounded-full hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
         >
           Add Transform
         </button>

@@ -9,7 +9,6 @@ import { useAgentChatStore, llmModels } from "@/stores/agent-chat-store";
 import { useSidebarCollapseStore } from "@/stores/sidebar-collapse-store";
 import { useSchemaDiscoveryStore } from "@/stores/schema-discovery-store";
 import { WorkspaceTopBar } from "@/components/pipeline-workspace/workspace-topbar";
-import { PipelineTabBar } from "@/components/pipeline-workspace/pipeline-tab-bar";
 import { AddNodeSidebar } from "@/components/pipeline-workspace/add-node-sidebar";
 import { ReactFlowCanvas } from "@/components/pipeline-workspace/react-flow-canvas";
 import { ContextMenu } from "@/components/pipeline-workspace/context-menu";
@@ -214,31 +213,13 @@ function PipelineWorkspacePage() {
       <div
         className="relative flex flex-col overflow-hidden h-full"
       >
-        <WorkspaceTopBar />
         {saveIndicator && (
           <div className="absolute top-2 right-4 z-50 px-2 py-1 text-xs text-on-surface-variant bg-surface-container rounded shadow-sm animate-in fade-in duration-200">
             ✓ Saved
           </div>
         )}
-        <PipelineTabBar />
         <div className="flex flex-1 overflow-hidden relative">
-          {/* D.Ai Sidebar — left side */}
-          {agentChatOpen && (
-            <ResizablePanel
-              direction="horizontal"
-              minSize={PANEL_CONSTRAINTS.aiChat.min}
-              maxSize={PANEL_CONSTRAINTS.aiChat.max}
-              currentSize={panelSizes.aiChatWidth}
-              topOffset={0}
-              onResize={(size) => setPanelSize('aiChatWidth', size)}
-              handlePosition="end"
-              className="shrink-0 border-r border-outline-variant"
-            >
-              <AgentChatSidebar />
-            </ResizablePanel>
-          )}
-
-          {/* Canvas area — fills remaining center space */}
+          {/* Canvas area — fills full space */}
           <div className="flex-1 flex flex-col overflow-hidden min-w-0 relative">
             {viewMode === "canvas" ? (
               <ReactFlowCanvas />
@@ -246,15 +227,50 @@ function PipelineWorkspacePage() {
               <FileTreeView />
             )}
 
+            {/* D.Ai Sidebar — floating panel inside canvas */}
+            {agentChatOpen && (
+              <div
+                className="absolute top-[64px] left-3 bottom-3 z-40 bg-surface-container-lowest/95 backdrop-blur-sm border border-outline/40 rounded-2xl shadow-lg overflow-hidden flex flex-col transition-all duration-200"
+                style={{ width: `${panelSizes.aiChatWidth}px`, maxWidth: "50vw" }}
+              >
+                {/* Resize handle — right edge, visible on hover */}
+                <div
+                  className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize opacity-0 hover:opacity-100 hover:bg-primary/30 active:opacity-100 active:bg-primary/50 z-10 transition-opacity rounded-r-2xl"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    const startX = e.clientX;
+                    const startWidth = panelSizes.aiChatWidth;
+                    const handleMouseMove = (ev: MouseEvent) => {
+                      const delta = ev.clientX - startX;
+                      const newWidth = Math.min(Math.max(startWidth + delta, PANEL_CONSTRAINTS.aiChat.min), window.innerWidth * 0.5);
+                      setPanelSize('aiChatWidth', newWidth);
+                    };
+                    const handleMouseUp = () => {
+                      document.removeEventListener('mousemove', handleMouseMove);
+                      document.removeEventListener('mouseup', handleMouseUp);
+                    };
+                    document.addEventListener('mousemove', handleMouseMove);
+                    document.addEventListener('mouseup', handleMouseUp);
+                  }}
+                />
+                <AgentChatSidebar />
+              </div>
+            )}
+
+            {/* Floating workspace topbar — overlays inside the canvas */}
+            <div className="absolute top-3 left-3 right-3 z-40">
+              <WorkspaceTopBar />
+            </div>
+
             {/* Floating canvas action buttons — only in canvas mode */}
             {viewMode === "canvas" && (
-            <div className="absolute top-3 left-3 z-30 flex items-center gap-1.5">
+            <div className="absolute top-[60px] left-3 z-30 flex items-center gap-3">
               {/* Floating Agent button — only when chat is closed */}
               {!agentChatOpen && (
                 <button
                   type="button"
                   onClick={() => useAgentChatStore.getState().toggleChat()}
-                  className="w-10 h-10 flex items-center justify-center bg-primary text-on-primary shadow-brutalist hover:opacity-90 transition-opacity"
+                  className="w-10 h-10 flex items-center justify-center bg-primary text-on-primary rounded-xl shadow-brutalist hover:opacity-90 transition-opacity"
                   title="Agent"
                   aria-label="Open D.Ai"
                 >
@@ -266,7 +282,7 @@ function PipelineWorkspacePage() {
               <button
                 type="button"
                 onClick={() => useWorkspaceStore.getState().toggleAddNodeSidebar()}
-                className="w-10 h-10 flex items-center justify-center border border-outline-variant bg-surface-container-lowest/90 shadow-brutalist hover:bg-surface-container-high transition-colors"
+                className="w-10 h-10 flex items-center justify-center border border-outline-variant bg-surface-container-lowest/90 rounded-xl shadow-brutalist hover:bg-surface-container-high transition-colors"
                 aria-label="Add node"
                 title="Add node"
               >
@@ -290,7 +306,7 @@ function PipelineWorkspacePage() {
               <button
                 type="button"
                 onClick={() => setVariablesPanelOpen(!variablesPanelOpen)}
-                className={`w-10 h-10 flex items-center justify-center border shadow-brutalist transition-colors ${
+                className={`w-10 h-10 flex items-center justify-center border rounded-xl shadow-brutalist transition-colors ${
                   variablesPanelOpen
                     ? "bg-primary text-on-primary border-primary"
                     : "border-outline-variant bg-surface-container-lowest/90 hover:bg-surface-container-high"
@@ -305,7 +321,7 @@ function PipelineWorkspacePage() {
               <button
                 type="button"
                 onClick={() => setCloudWizardOpen(true)}
-                className="w-10 h-10 flex items-center justify-center border border-outline-variant bg-surface-container-lowest/90 shadow-brutalist hover:bg-surface-container-high transition-colors"
+                className="w-10 h-10 flex items-center justify-center border border-outline-variant bg-surface-container-lowest/90 rounded-xl shadow-brutalist hover:bg-surface-container-high transition-colors"
                 aria-label="Cloud Credentials"
                 title="Cloud Credentials"
               >
@@ -328,18 +344,32 @@ function PipelineWorkspacePage() {
 
           {/* Right Panel — mutually exclusive: Config Sidebar OR NodeSidebar OR Inspector */}
           {configSidebarOpen && !sidebarOpen && !inspectorOpen && (
-            <ResizablePanel
-              direction="horizontal"
-              minSize={PANEL_CONSTRAINTS.configSidebar.min}
-              maxSize={PANEL_CONSTRAINTS.configSidebar.max}
-              currentSize={panelSizes.configSidebarWidth}
-              topOffset={0}
-              onResize={(size) => setPanelSize('configSidebarWidth', size)}
-              handlePosition="start"
-              className="shrink-0 border-l border-outline-variant bg-surface-container-lowest"
+            <div
+              className="absolute top-[64px] right-3 bottom-3 z-40 bg-surface-container-lowest/95 backdrop-blur-sm border border-outline/40 rounded-2xl shadow-lg overflow-hidden flex flex-col transition-all duration-200"
+              style={{ width: `${panelSizes.configSidebarWidth}px`, maxWidth: "50vw" }}
             >
+              {/* Resize handle — left edge, visible on hover */}
+              <div
+                className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize opacity-0 hover:opacity-100 hover:bg-primary/30 active:opacity-100 active:bg-primary/50 z-10 transition-opacity rounded-l-2xl"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  const startX = e.clientX;
+                  const startWidth = panelSizes.configSidebarWidth;
+                  const handleMouseMove = (ev: MouseEvent) => {
+                    const delta = startX - ev.clientX;
+                    const newWidth = Math.min(Math.max(startWidth + delta, PANEL_CONSTRAINTS.configSidebar.min), window.innerWidth * 0.5);
+                    setPanelSize('configSidebarWidth', newWidth);
+                  };
+                  const handleMouseUp = () => {
+                    document.removeEventListener('mousemove', handleMouseMove);
+                    document.removeEventListener('mouseup', handleMouseUp);
+                  };
+                  document.addEventListener('mousemove', handleMouseMove);
+                  document.addEventListener('mouseup', handleMouseUp);
+                }}
+              />
               <DynamicConfigSidebar />
-            </ResizablePanel>
+            </div>
           )}
           {sidebarOpen && !configSidebarOpen && <NodeSidebar />}
           {inspectorOpen && !sidebarOpen && !configSidebarOpen && <InspectorPanel />}
@@ -360,9 +390,9 @@ function PipelineWorkspacePage() {
           onClose={() => setPublishSidebarOpen(false)}
         />
 
-        {/* Cloud Credential Wizard — right sidebar panel */}
+        {/* Cloud Credential Wizard — floating right sidebar panel */}
         {cloudWizardOpen && (
-          <div className="absolute top-0 right-0 z-40 h-full w-[380px] shadow-lg overflow-hidden">
+          <div className="absolute top-[64px] right-3 bottom-3 z-40 w-[380px] max-w-[50vw] bg-surface-container-lowest/95 backdrop-blur-sm border border-outline/40 rounded-2xl shadow-lg overflow-hidden">
             <CloudCredentialWizard
               open={cloudWizardOpen}
               onClose={() => setCloudWizardOpen(false)}
@@ -370,22 +400,22 @@ function PipelineWorkspacePage() {
           </div>
         )}
 
-        {/* Variables Panel — sliding right panel for pipeline variable management */}
+        {/* Variables Panel — floating right panel for pipeline variable management */}
         {variablesPanelOpen && (
-          <div className="absolute top-0 right-0 z-40 h-full w-[380px] bg-surface-container-lowest border-l border-outline-variant shadow-lg flex flex-col overflow-hidden">
+          <div className="absolute top-[64px] right-3 bottom-3 z-40 w-[380px] max-w-[50vw] bg-surface-container-lowest/95 backdrop-blur-sm border border-outline/40 rounded-2xl shadow-lg flex flex-col overflow-hidden">
             {/* Header */}
-            <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant shrink-0">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-outline/20 shrink-0">
               <div className="flex items-center gap-2">
-                <Icon name="data_object" size={20} className="text-primary" />
-                <span className="font-headline text-sm text-on-surface">Variables</span>
+                <Icon name="data_object" size={18} className="text-primary" />
+                <span className="font-medium text-sm text-on-surface">Variables</span>
               </div>
               <button
                 type="button"
                 onClick={() => setVariablesPanelOpen(false)}
-                className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
+                className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low rounded-lg transition-colors"
                 aria-label="Close variables panel"
               >
-                <Icon name="close" size={18} />
+                <Icon name="close" size={16} />
               </button>
             </div>
             {/* Content */}

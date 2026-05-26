@@ -162,7 +162,7 @@ export function SchemaBrowserPanel() {
       <div className="px-3 py-2 border-b border-outline-variant/30">
         <div className="flex items-center gap-2 mb-2">
           <Icon name="dns" size={14} className="text-primary" />
-          <span className="text-xs font-label uppercase tracking-widest text-on-surface-variant">
+          <span className="font-medium text-sm text-on-surface-variant">
             {runtimeLabel}
             {resolvedRuntimeType && resolvedRuntimeType !== runtimeLabel.toLowerCase() && (
               <span className="ml-1 opacity-60">({resolvedRuntimeType})</span>
@@ -178,7 +178,7 @@ export function SchemaBrowserPanel() {
             <Icon name="refresh" size={16} className={loading ? "animate-spin" : ""} />
           </button>
         </div>
-        <div className="flex items-center gap-2 bg-surface-container-low border border-outline-variant px-2 py-1.5">
+        <div className="flex items-center gap-2 bg-surface-container-low border border-outline-variant/50 px-2 py-1.5">
           <Icon name="search" size={16} className="text-on-surface-variant shrink-0" />
           <input
             type="text"
@@ -198,7 +198,7 @@ export function SchemaBrowserPanel() {
 
       {/* Error state */}
       {error && (
-        <div className="px-3 py-2 bg-error-container text-on-error-container text-xs">
+        <div className="px-3 py-2 bg-error/10 text-error text-xs">
           <div className="flex items-center gap-2">
             <Icon name="error" size={14} />
             <span>{error}</span>
@@ -210,7 +210,7 @@ export function SchemaBrowserPanel() {
       {loading && schemaTree.length === 0 && (
         <div className="flex flex-col items-center justify-center gap-2 py-12 text-on-surface-variant">
           <Icon name="hourglass_empty" size={32} className="opacity-40 animate-pulse" />
-          <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest">Loading schemas...</p>
+          <p className="font-medium text-sm">Loading schemas...</p>
         </div>
       )}
 
@@ -219,7 +219,7 @@ export function SchemaBrowserPanel() {
         {!loading && filteredTree.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2 py-12 text-on-surface-variant">
             <Icon name="search_off" size={32} className="opacity-40" />
-            <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest">No matching items</p>
+            <p className="font-medium text-sm">No matching items</p>
           </div>
         ) : (
           filteredTree.map((db) => {

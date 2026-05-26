@@ -134,7 +134,7 @@ export function CreateProjectModal({ open, onClose }: CreateProjectModalProps) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="create-project-title"
-        className="relative z-10 w-full max-w-lg bg-surface-container-lowest shadow-brutalist p-6 flex flex-col gap-4"
+        className="relative z-10 w-full max-w-lg bg-surface-container-lowest rounded-lg shadow-card p-6 flex flex-col gap-4"
       >
         <h2
           id="create-project-title"
@@ -147,7 +147,7 @@ export function CreateProjectModal({ open, onClose }: CreateProjectModalProps) {
         <div className="flex flex-col gap-1">
           <label
             htmlFor="project-name"
-            className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant"
+            className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant"
           >
             Project Name
           </label>
@@ -166,7 +166,7 @@ export function CreateProjectModal({ open, onClose }: CreateProjectModalProps) {
         <div className="flex flex-col gap-1">
           <label
             htmlFor="project-description"
-            className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant"
+            className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant"
           >
             Description
           </label>
@@ -185,7 +185,7 @@ export function CreateProjectModal({ open, onClose }: CreateProjectModalProps) {
           <div className="flex flex-col gap-1">
             <label
               htmlFor="project-owner"
-              className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant"
+              className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant"
             >
               Owner
             </label>
@@ -203,7 +203,7 @@ export function CreateProjectModal({ open, onClose }: CreateProjectModalProps) {
           <div className="flex flex-col gap-1">
             <label
               htmlFor="project-environment"
-              className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant"
+              className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant"
             >
               Environment
             </label>
@@ -224,7 +224,7 @@ export function CreateProjectModal({ open, onClose }: CreateProjectModalProps) {
         <div className="flex flex-col gap-1">
           <label
             htmlFor="project-tags"
-            className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant"
+            className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant"
           >
             Tags
           </label>
@@ -252,7 +252,7 @@ export function CreateProjectModal({ open, onClose }: CreateProjectModalProps) {
               {tags.map((tag) => (
                 <span
                   key={tag}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-surface-container-high font-label text-[length:var(--text-label-sm)] text-on-surface-variant"
                 >
                   {tag}
                   <button
@@ -274,7 +274,7 @@ export function CreateProjectModal({ open, onClose }: CreateProjectModalProps) {
           <button
             type="button"
             onClick={() => { resetForm(); onClose(); }}
-            className="border border-outline-variant px-4 py-2 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface transition-colors hover:bg-surface-container-low"
+            className="px-4 py-2 font-headline text-[length:var(--text-label-md)] text-primary font-medium transition-colors hover:bg-surface-container-low rounded-lg"
           >
             Cancel
           </button>
@@ -282,7 +282,7 @@ export function CreateProjectModal({ open, onClose }: CreateProjectModalProps) {
             type="button"
             onClick={handleCreate}
             disabled={!name.trim()}
-            className="px-4 py-2 bg-primary text-on-primary font-headline text-[length:var(--text-label-md)] uppercase tracking-widest transition-colors hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="px-4 py-2 bg-primary text-on-primary font-headline text-[length:var(--text-label-md)] font-medium rounded-full transition-colors hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Create Project
           </button>

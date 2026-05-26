@@ -50,7 +50,7 @@ export function SemanticModelsPicker() {
         {mockSemanticModels.map((model) => (
           <div
             key={model.id}
-            className="border border-outline-variant p-3 flex flex-col gap-2 hover:bg-surface-container-high transition-colors"
+            className="border border-outline-variant/50 p-3 flex flex-col gap-2 hover:bg-surface-container-high transition-colors"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">

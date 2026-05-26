@@ -77,7 +77,7 @@ export default function RunHistoryDetailPage({ params }: { params: Promise<{ id:
           <Icon name="history" size={48} className="text-on-surface-variant/30 mb-4 mx-auto" />
           <p className="font-body text-on-surface-variant">Model not found.</p>
           <button type="button" onClick={() => router.back()}
-            className="mt-4 px-4 py-2 border border-outline-variant text-on-surface font-label text-xs uppercase tracking-wider hover:bg-surface-container-low transition-colors">
+            className="mt-4 px-4 py-2 border border-outline-variant text-on-surface font-label text-xs hover:bg-surface-container-low transition-colors">
             ← Back
           </button>
         </div>
@@ -101,25 +101,25 @@ export default function RunHistoryDetailPage({ params }: { params: Promise<{ id:
       {/* Back + header */}
       <div>
         <button type="button" onClick={() => router.back()}
-          className="flex items-center gap-1.5 font-label text-xs uppercase tracking-widest text-on-surface-variant hover:text-primary transition-colors mb-4">
+          className="flex items-center gap-1.5 font-label text-xs text-on-surface-variant hover:text-primary transition-colors mb-4">
           <Icon name="arrow_back" size={14} /> Run History
         </button>
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div className="flex items-center gap-3">
-            <h1 className="font-headline text-[length:var(--text-headline-lg)] text-on-surface tracking-tight leading-none">
+            <h1 className="font-headline text-[length:var(--text-headline-lg)] text-on-surface leading-none">
               {model.name}
             </h1>
-            <span className="bg-tertiary text-on-primary px-2 py-0.5 font-label text-[10px] font-bold uppercase tracking-wider">
+            <span className="text-xs font-medium rounded-full px-3 py-1 bg-[#34c759]/10 text-[#34c759]">
               {model.status}
             </span>
           </div>
           <div className="flex items-end gap-8 shrink-0">
             <div>
-              <p className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant mb-0.5">Version</p>
+              <p className="font-label text-sm text-on-surface-variant mb-0.5">Version</p>
               <p className="font-mono text-sm font-bold text-on-surface">{model.version}</p>
             </div>
             <div>
-              <p className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant mb-0.5">Deployed</p>
+              <p className="font-label text-sm text-on-surface-variant mb-0.5">Deployed</p>
               <p className="font-mono text-sm font-bold text-on-surface">
                 {stats.deployedStr} <span className="font-normal text-on-surface-variant text-xs">{stats.deployedTime}</span>
               </p>
@@ -134,10 +134,10 @@ export default function RunHistoryDetailPage({ params }: { params: Promise<{ id:
           <div key={k.label} className="bg-surface-container-lowest border border-outline-variant/15 p-4 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.3)] flex flex-col gap-1">
             <div className="flex items-center gap-2 mb-1">
               <Icon name={k.icon} size={16} className="text-primary" />
-              <span className="font-label text-[9px] uppercase tracking-widest text-on-surface-variant">{k.label}</span>
+              <span className="text-xs font-medium text-on-surface-variant">{k.label}</span>
             </div>
             <span className="font-display font-bold text-2xl text-on-surface leading-none capitalize">{k.value}</span>
-            <span className="font-label text-[9px] uppercase tracking-widest text-on-surface-variant">{k.sub}</span>
+            <span className="text-xs font-medium text-on-surface-variant">{k.sub}</span>
           </div>
         ))}
       </div>
@@ -148,12 +148,12 @@ export default function RunHistoryDetailPage({ params }: { params: Promise<{ id:
         <div className="px-5 py-3 border-b border-outline-variant/15 bg-surface-container-low flex items-center justify-between gap-4 flex-wrap">
           <div className="flex items-center gap-2">
             <Icon name="table_view" size={16} className="text-primary" />
-            <h2 className="font-label text-sm font-bold uppercase tracking-widest text-on-surface">Data Preview</h2>
-            <span className="font-label text-[9px] uppercase tracking-widest text-on-surface-variant bg-surface-container-high px-2 py-0.5">
+            <h2 className="font-label text-sm font-bold text-on-surface">Data Preview</h2>
+            <span className="text-xs font-medium rounded-full px-3 py-1 text-on-surface-variant bg-surface-container-high">
               {filtered.length.toLocaleString()} rows
             </span>
             {firstTable && (
-              <span className="font-mono text-[9px] text-on-surface-variant">· {firstTable.name}</span>
+              <span className="font-mono text-xs text-on-surface-variant">· {firstTable.name}</span>
             )}
           </div>
           <div className="relative flex items-center">
@@ -180,7 +180,7 @@ export default function RunHistoryDetailPage({ params }: { params: Promise<{ id:
               <thead>
                 <tr className="bg-surface border-b-2 border-on-surface">
                   {columns.map((col, i) => (
-                    <th key={col} className={`px-4 py-2.5 font-label text-[10px] font-bold uppercase tracking-wider ${
+                    <th key={col} className={`px-4 py-2.5 font-label text-sm font-bold ${
                       i === 0 ? "sticky left-0 bg-surface z-10 border-r border-outline-variant/15 text-on-surface" : "text-outline-variant"
                     }`}>
                       {col.replace(/_/g, " ")}

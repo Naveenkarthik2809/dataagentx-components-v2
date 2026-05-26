@@ -683,7 +683,7 @@ export interface PanelSizes {
 }
 
 export const PANEL_CONSTRAINTS = {
-  aiChat: { min: 240, max: 480 },
+  aiChat: { min: 320, max: 720 },
   configSidebar: { min: 280, max: 520 },
   nodeRunDrawer: { min: 150, max: 600 },
   topBarHeight: 48,

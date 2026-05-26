@@ -108,7 +108,7 @@ function VirtualFileTreeNode({
               onBlur={onRenameConfirm}
               onClick={(e) => e.stopPropagation()}
               autoFocus
-              className="text-sm text-on-surface bg-surface-container-high border border-outline-variant px-1 py-0 flex-1 min-w-0 outline-none focus:border-primary"
+              className="text-sm text-on-surface bg-surface-container-high border border-outline-variant/50 px-1 py-0 flex-1 min-w-0 outline-none focus:border-primary"
             />
           ) : (
             <span className="text-sm text-on-surface truncate flex-1 text-left">{node.name}</span>
@@ -149,7 +149,7 @@ function VirtualFileTreeNode({
   return (
     <div
       className={`group flex items-center gap-1.5 w-full px-2 py-1 transition-colors cursor-pointer ${
-        isSelected ? "bg-primary-container/30 text-primary" : "text-on-surface hover:bg-surface-container-high"
+        isSelected ? "bg-primary/10 text-primary" : "text-on-surface hover:bg-surface-container-high"
       }`}
       style={{ paddingLeft: `${depth * 12 + 8}px` }}
       onClick={() => onSelectVirtualFile(node, fullPath)}
@@ -171,7 +171,7 @@ function VirtualFileTreeNode({
           onBlur={onRenameConfirm}
           onClick={(e) => e.stopPropagation()}
           autoFocus
-          className="text-sm text-on-surface bg-surface-container-high border border-outline-variant px-1 py-0 flex-1 min-w-0 outline-none focus:border-primary"
+          className="text-sm text-on-surface bg-surface-container-high border border-outline-variant/50 px-1 py-0 flex-1 min-w-0 outline-none focus:border-primary"
         />
       ) : (
         <span className="text-sm truncate flex-1 text-left">{node.name}</span>
@@ -446,12 +446,12 @@ export function FileTreeView() {
   };
 
   return (
-    <div className="flex-1 flex overflow-hidden">
+    <div className="flex-1 flex overflow-hidden h-full pt-[52px]">
       {/* File tree sidebar */}
-      <div className="w-60 border-r border-outline-variant bg-surface-container-low overflow-y-auto shrink-0 flex flex-col">
+      <div className="w-60 border-r border-outline/40 bg-surface-container overflow-y-auto shrink-0 flex flex-col">
         {/* Header */}
-        <div className="px-3 py-2 border-b border-outline-variant flex items-center justify-between">
-          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+        <div className="px-3 py-2.5 border-b border-outline/40 flex items-center justify-between">
+          <span className="font-bold text-md text-on-surface">
             Project Files
           </span>
         </div>
@@ -507,13 +507,13 @@ export function FileTreeView() {
         {selectedVirtualFile ? (
           <>
             {/* Virtual file header */}
-            <div className="flex items-center gap-2 px-4 py-2 border-b border-outline-variant bg-surface-container-lowest">
+            <div className="flex items-center gap-2 px-4 py-2.5 border-b border-outline/40 bg-surface-container-low">
               <Icon
                 name={selectedVirtualFile.node.extension === ".py" ? "terminal" : selectedVirtualFile.node.extension === ".sql" ? "code" : selectedVirtualFile.node.extension === ".json" ? "data_object" : "description"}
                 size={14}
                 className="text-on-surface-variant"
               />
-              <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface">
+              <span className="font-semibold text-xs text-on-surface">
                 {selectedVirtualFile.node.name}
               </span>
               {selectedVirtualFile.node.languages ? (
@@ -521,7 +521,7 @@ export function FileTreeView() {
                   <LanguageSelector />
                 </div>
               ) : (
-                <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant ml-auto">
+                <span className="font-medium text-xs text-on-surface-variant ml-auto">
                   {selectedVirtualFile.node.extension === ".py" ? "Python" : selectedVirtualFile.node.extension === ".sql" ? "SQL" : selectedVirtualFile.node.extension === ".json" ? "JSON" : "Markdown"}
                 </span>
               )}

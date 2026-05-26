@@ -35,7 +35,7 @@ export function EventsTab({ model }: EventsTabProps) {
         <button
           type="button"
           onClick={handleNewEvent}
-          className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist shrink-0"
+          className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2.5 font-label text-[length:var(--text-label-sm)] font-medium rounded-full shadow-card shrink-0"
         >
           <Icon name="add" size={18} />
           NEW EVENT
@@ -44,9 +44,9 @@ export function EventsTab({ model }: EventsTabProps) {
 
       <div className="flex gap-0 min-h-[500px]">
         {/* Left: Registered Events */}
-        <div className="w-80 shrink-0 border-r border-outline-variant overflow-y-auto pr-4">
-          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-3 block">
-            REGISTERED EVENTS
+        <div className="w-80 shrink-0 bg-surface-container-low overflow-y-auto pr-4 p-3 rounded-lg">
+          <span className="text-sm font-medium text-on-surface-variant mb-3 block">
+            Registered Events
           </span>
           <div className="flex flex-col gap-1">
             {model.events.map((event) => {
@@ -55,17 +55,17 @@ export function EventsTab({ model }: EventsTabProps) {
                 <div
                   key={event.id}
                   onClick={() => setEditingEvent(event)}
-                  className={`p-4 cursor-pointer transition-colors ${
+                  className={`p-4 cursor-pointer transition-colors rounded-lg ${
                     isSelected
-                      ? "border-l-4 border-l-primary bg-surface-container-low"
-                      : "border-l-4 border-l-transparent hover:bg-surface-container-low/50"
+                      ? "bg-primary/10"
+                      : "hover:bg-surface-container-low/50"
                   }`}
                 >
                   <div className="flex items-center justify-between">
                     <span className={`font-headline text-[length:var(--text-body-md)] ${isSelected ? "text-primary" : "text-on-surface"}`}>
                       {event.name}
                     </span>
-                    <span className="bg-surface-container-high px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase text-on-surface-variant">
+                    <span className="bg-surface-container-high px-2 py-0.5 text-xs text-on-surface-variant rounded-full">
                       V{event.version}
                     </span>
                   </div>

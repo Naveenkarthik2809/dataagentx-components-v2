@@ -15,7 +15,7 @@ import { useWorkspacesStore } from "@/stores/workspaces-store";
 import type { Workspace } from "@/lib/mock/generators";
 
 const statusMap: Record<string, StatusType> = { active: "healthy", suspended: "failed" };
-const planColors: Record<string, string> = { free: "bg-surface-container-high text-on-surface-variant", pro: "bg-primary text-on-primary", enterprise: "bg-tertiary text-on-primary" };
+const planColors: Record<string, string> = { free: "bg-surface-container-low text-on-surface-variant", pro: "bg-primary/10 text-primary", enterprise: "bg-[#34c759]/10 text-[#34c759]" };
 
 const urlSchema = z.object({ page: z.coerce.number().int().positive().default(1), pageSize: z.coerce.number().int().positive().default(12), search: z.string().default(""), plan: z.string().default(""), sort: z.string().default("name") });
 const planOptions = [{ label: "Free", value: "free" }, { label: "Pro", value: "pro" }, { label: "Enterprise", value: "enterprise" }];
@@ -51,7 +51,7 @@ export default function WorkspacesPage() {
   const tableColumns: ColumnDef<Workspace, unknown>[] = useMemo(() => [
     { accessorKey: "name", header: "Workspace" },
     { accessorKey: "memberCount", header: "Members" },
-    { accessorKey: "plan", header: "Plan", cell: ({ getValue }) => { const p = getValue() as string; return <span className={`px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest ${planColors[p] ?? ""}`}>{p}</span>; } },
+    { accessorKey: "plan", header: "Plan", cell: ({ getValue }) => { const p = getValue() as string; return <span className={`px-2 py-0.5 font-label text-sm ${planColors[p] ?? ""}`}>{p}</span>; } },
     { accessorKey: "owner", header: "Owner", cell: ({ getValue }) => (getValue() as string).split("@")[0] },
     { accessorKey: "createdAt", header: "Created", cell: ({ getValue }) => new Date(getValue() as string).toLocaleDateString() },
     { accessorKey: "status", header: "Status", cell: ({ getValue }) => { const s = getValue() as string; return <StatusBadge status={statusMap[s] ?? "pending"} label={s} />; } },

@@ -62,7 +62,7 @@ export function IntegrationsSection() {
   // If editing, show the form inline
   if (editing) {
     return (
-      <div className="bg-surface-container-lowest border border-outline-variant/30 shadow-brutalist flex flex-col">
+      <div className="bg-surface-container-lowest border border-outline-variant/30 rounded-lg shadow-card flex flex-col">
         {/* Section header */}
         <div className="flex items-center gap-3 px-5 py-4 border-b border-outline-variant/15">
           <div className="w-8 h-8 bg-primary/10 flex items-center justify-center shrink-0">
@@ -81,7 +81,7 @@ export function IntegrationsSection() {
             className="flex items-center gap-1 mb-4 font-label text-[length:var(--text-label-md)] text-on-surface-variant hover:text-primary transition-colors"
           >
             <Icon name="arrow_back" size={18} />
-            <span className="uppercase tracking-widest">Back</span>
+            <span>Back</span>
           </button>
 
           {editing.type === "github" ? (
@@ -103,7 +103,7 @@ export function IntegrationsSection() {
   }
 
   return (
-    <div className="bg-surface-container-lowest border border-outline-variant/30 shadow-brutalist flex flex-col">
+    <div className="bg-surface-container-lowest border border-outline-variant/30 rounded-lg shadow-card flex flex-col">
       {/* Section header */}
       <button
         type="button"

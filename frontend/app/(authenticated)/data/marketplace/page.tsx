@@ -71,7 +71,7 @@ export default function MarketplacePage() {
     <div className="p-[var(--content-padding)]">
       <MarketplaceSearchFilterBar />
 
-      <h2 className="border-l-4 border-primary pl-3 py-2 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface mb-4">
+      <h2 className="font-headline text-[length:var(--text-headline-md)] font-semibold text-on-surface mb-4">
         Available Connectors
       </h2>
 
@@ -98,7 +98,7 @@ export default function MarketplacePage() {
                       <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">
                         {connector.name}
                       </span>
-                      <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+                      <span className="font-label text-sm text-on-surface-variant">
                         {connector.category} · v{connector.version}
                       </span>
                     </div>
@@ -110,15 +110,15 @@ export default function MarketplacePage() {
 
                   <div className="flex items-center justify-between pt-2 border-t border-outline-variant/50">
                     {connector.status === "installed" ? (
-                      <span className="px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest bg-primary text-on-primary">
+                      <span className="px-2 py-0.5 font-label text-sm bg-primary text-on-primary">
                         Installed
                       </span>
                     ) : connector.status === "deprecated" ? (
-                      <span className="px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest bg-error-container text-on-error-container">
+                      <span className="px-2 py-0.5 font-label text-sm bg-error/10 text-error">
                         Deprecated
                       </span>
                     ) : isInstalling ? (
-                      <span className="flex items-center gap-1.5 px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest bg-tertiary/10 text-tertiary">
+                      <span className="flex items-center gap-1.5 px-2 py-0.5 font-label text-sm bg-tertiary/10 text-tertiary">
                         <Icon name="progress_activity" size={14} className="animate-spin" />
                         Installing...
                       </span>
@@ -126,7 +126,7 @@ export default function MarketplacePage() {
                       <button
                         type="button"
                         onClick={() => installConnector(connector.id)}
-                        className="flex items-center gap-1.5 px-3 py-1 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest bg-primary text-on-primary hover:bg-primary/90 transition-colors shadow-brutalist hover:shadow-none hover:translate-x-0.5 hover:translate-y-0.5"
+                        className="flex items-center gap-1.5 px-3 py-1 font-label text-sm bg-primary text-on-primary hover:bg-primary/90 rounded-full shadow-card hover:shadow-lg transition-all"
                       >
                         <Icon name="download" size={14} />
                         Install

@@ -54,7 +54,7 @@ export default function ProjectsPage() {
   if (!hydrated) {
     return (
       <div className="flex h-64 items-center justify-center">
-        <p className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface-variant">
+        <p className="font-label text-sm text-on-surface-variant">
           Loading…
         </p>
       </div>
@@ -89,7 +89,7 @@ export default function ProjectsPage() {
         <button
           type="button"
           onClick={openSetupForm}
-          className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2.5 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform shrink-0"
+          className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2.5 font-headline text-sm font-medium rounded-full shadow-card hover:shadow-lg transition-all shrink-0"
         >
           <Icon name="add" size={20} />
           New Workspace
@@ -109,13 +109,13 @@ export default function ProjectsPage() {
       ) : (
         <div className="flex flex-col items-center justify-center py-20 text-center">
           <Icon name="folder_special" size={48} className="text-on-surface-variant/40 mb-4" />
-          <p className="font-body text-[length:var(--text-body-lg)] text-on-surface-variant mb-6">
+          <p className="text-on-surface-variant font-normal text-lg mb-6">
             No workspaces yet. Create your first one to get started.
           </p>
           <button
             type="button"
             onClick={openSetupForm}
-            className="flex items-center gap-2 bg-primary text-on-primary px-5 py-3 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
+            className="flex items-center gap-2 bg-primary text-on-primary px-5 py-3 font-headline text-sm font-medium rounded-full shadow-card hover:shadow-lg transition-all"
           >
             <Icon name="add" size={20} />
             Create Workspace

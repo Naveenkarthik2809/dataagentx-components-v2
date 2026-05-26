@@ -93,34 +93,34 @@ export function CreationStepper({ currentStep }: CreationStepperProps) {
   };
 
   return (
-    <div className="flex items-center justify-between bg-surface-container-lowest border-b border-outline-variant/15 px-3 py-1.5 gap-2">
+    <div className="flex items-center gap-3 bg-surface-container-lowest border-b border-outline/10 px-4 py-2 sm:px-6 overflow-x-auto scrollbar-none">
       {/* Step indicators */}
-      <div className="flex items-center gap-0 min-w-0 overflow-hidden">
+      <div className="flex items-center gap-1 flex-1 min-w-0">
         {STEPS.map((step, i) => {
           const isDone = step.num < currentStep;
           const isActive = step.num === currentStep;
           return (
             <div key={step.num} className="flex items-center">
-              {i > 0 && <div className="w-2 h-px bg-outline-variant/40 shrink-0" />}
-              <div className="flex items-center gap-0.5 shrink-0">
-                <span
-                  className={`w-5 h-5 flex items-center justify-center font-headline font-bold text-[10px] shrink-0 transition-colors ${
-                    isActive
-                      ? "bg-primary text-on-primary"
-                      : isDone
-                        ? "bg-tertiary text-on-primary"
-                        : "bg-surface-container-high text-on-surface-variant"
-                  }`}
-                >
+              {i > 0 && (
+                <div className={`w-4 sm:w-6 h-px mx-0.5 transition-colors duration-300 ${isDone ? "bg-primary/60" : "bg-outline/20"}`} />
+              )}
+              <div className={`relative flex items-center gap-1.5 px-2 py-1 sm:px-3 sm:py-1.5 rounded-md text-xs font-label font-medium whitespace-nowrap transition-all duration-200 ${
+                isActive
+                  ? "bg-primary text-on-primary shadow-sm"
+                  : isDone
+                    ? "bg-primary/8 text-primary hover:bg-primary/15"
+                    : "text-on-surface-variant/60 hover:text-on-surface-variant hover:bg-surface-container-low"
+              }`}>
+                <span className={`w-4 h-4 flex items-center justify-center text-[10px] font-bold rounded-full shrink-0 ${
+                  isActive
+                    ? "bg-on-primary/20 text-on-primary"
+                    : isDone
+                      ? "bg-primary/15 text-primary"
+                      : "bg-surface-container text-on-surface-variant/60"
+                }`}>
                   {isDone ? "✓" : step.num}
                 </span>
-                <span
-                  className={`font-label text-[9px] uppercase tracking-wider whitespace-nowrap ${
-                    isActive ? "text-primary font-bold" : "text-on-surface-variant"
-                  }`}
-                >
-                  {step.label}
-                </span>
+                <span>{step.label}</span>
               </div>
             </div>
           );
@@ -128,19 +128,19 @@ export function CreationStepper({ currentStep }: CreationStepperProps) {
 
         {/* Auto-saved timestamp */}
         {draftSavedAt && (
-          <span className="ml-3 font-label text-[9px] text-on-surface-variant whitespace-nowrap">
+          <span className="ml-3 font-label text-xs text-on-surface-variant whitespace-nowrap">
             Saved {new Date(draftSavedAt).toLocaleTimeString()}
           </span>
         )}
       </div>
 
       {/* Navigation actions */}
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-center gap-1.5 shrink-0 ml-auto pl-3 border-l border-outline/10">
         {!isFirst && (
           <button
             type="button"
             onClick={() => goToStep(1)}
-            className="p-1.5 border border-outline-variant/30 text-on-surface-variant hover:bg-surface-container-low transition-colors"
+            className="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-low transition-colors"
             title="Previous step"
           >
             <Icon name="arrow_back" size={14} />
@@ -152,7 +152,7 @@ export function CreationStepper({ currentStep }: CreationStepperProps) {
             type="button"
             onClick={handleNext}
             disabled={saving}
-            className="px-3 py-1.5 bg-primary text-on-primary font-label font-bold text-[10px] uppercase tracking-widest shadow-brutalist flex items-center gap-1 disabled:opacity-60 disabled:cursor-not-allowed"
+            className="flex items-center gap-1 px-3 py-1.5 bg-primary text-on-primary font-label font-medium text-xs rounded-md shadow-sm hover:opacity-90 transition-all disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {saving ? <Icon name="progress_activity" size={12} className="animate-spin" /> : <Icon name="arrow_forward" size={12} />}
             {saving ? "Saving…" : "Next"}
@@ -163,7 +163,7 @@ export function CreationStepper({ currentStep }: CreationStepperProps) {
             <button
               type="button"
               onClick={() => setShowVersionPanel((v) => !v)}
-              className="px-3 py-1.5 bg-primary text-on-primary font-label font-bold text-[10px] uppercase tracking-widest shadow-brutalist flex items-center gap-1"
+              className="flex items-center gap-1 px-3 py-1.5 bg-primary text-on-primary font-label font-medium text-xs rounded-md shadow-sm hover:opacity-90 transition-all"
             >
               <Icon name={isEdit ? "save" : "rocket_launch"} size={12} />
               {isEdit ? "Save" : "Deploy"}
@@ -171,12 +171,12 @@ export function CreationStepper({ currentStep }: CreationStepperProps) {
 
             {/* Version input panel — drops below the button */}
             {showVersionPanel && (
-              <div className="absolute top-full right-0 mt-1 z-50 bg-surface-container-lowest border border-outline-variant/30 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.4)] w-72">
+              <div className="absolute top-full right-0 mt-2 z-50 bg-surface-container-lowest border border-outline/15 rounded-xl shadow-card-hover w-72 overflow-hidden">
                 {/* Panel header */}
-                <div className="flex items-center justify-between px-4 py-2.5 border-b border-outline-variant/15 bg-surface-container-low">
+                <div className="flex items-center justify-between px-4 py-2.5 border-b border-outline/10 bg-surface-container-low/50">
                   <div className="flex items-center gap-2">
                     <Icon name={isEdit ? "save" : "rocket_launch"} size={14} className="text-primary" />
-                    <span className="font-label text-[10px] uppercase tracking-widest font-bold text-on-surface">
+                    <span className="text-xs font-medium text-on-surface">
                       {isEdit ? "Save Version" : "Deploy Model"}
                     </span>
                   </div>
@@ -192,7 +192,7 @@ export function CreationStepper({ currentStep }: CreationStepperProps) {
                 {/* Version input */}
                 <div className="px-4 py-4 flex flex-col gap-3">
                   <div>
-                    <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant block mb-1.5">
+                    <label className="text-xs font-medium text-on-surface-variant block mb-1.5">
                       Version
                     </label>
                     <input
@@ -202,7 +202,7 @@ export function CreationStepper({ currentStep }: CreationStepperProps) {
                       onChange={(e) => setVersion(e.target.value)}
                       onKeyDown={(e) => { if (e.key === "Enter") handleConfirmDeploy(); if (e.key === "Escape") setShowVersionPanel(false); }}
                       placeholder="e.g. 1.0.0"
-                      className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary text-on-surface font-mono text-sm px-2 py-1.5 outline-none transition-colors"
+                      className="w-full bg-surface-container-low border border-outline/20 focus:border-primary focus:ring-1 focus:ring-primary/20 text-on-surface font-mono text-sm px-3 py-2 rounded-lg outline-none transition-all"
                     />
                   </div>
 
@@ -211,7 +211,7 @@ export function CreationStepper({ currentStep }: CreationStepperProps) {
                       type="button"
                       onClick={handleConfirmDeploy}
                       disabled={!version.trim() || saving}
-                      className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-primary text-on-primary font-label text-[10px] uppercase tracking-widest font-bold shadow-[2px_2px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-0.5 hover:translate-y-0.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed disabled:translate-x-0 disabled:translate-y-0"
+                      className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-primary text-on-primary font-label text-sm font-medium rounded-lg hover:opacity-90 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       <Icon name={isEdit ? "save" : "rocket_launch"} size={12} />
                       {isEdit ? "Save" : "Deploy"}
@@ -219,7 +219,7 @@ export function CreationStepper({ currentStep }: CreationStepperProps) {
                     <button
                       type="button"
                       onClick={() => setShowVersionPanel(false)}
-                      className="px-3 py-2 border border-outline-variant/30 text-on-surface-variant font-label text-[10px] uppercase tracking-widest hover:bg-surface-container-low transition-colors"
+                      className="px-3 py-2 text-on-surface-variant font-medium font-label text-sm hover:bg-surface-container-low rounded-lg transition-colors"
                     >
                       Cancel
                     </button>
@@ -233,10 +233,10 @@ export function CreationStepper({ currentStep }: CreationStepperProps) {
         <button
           type="button"
           onClick={handleExit}
-          className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/5 transition-colors border border-outline-variant/30"
+          className="p-1.5 rounded-md text-on-surface-variant hover:text-error hover:bg-error/5 transition-colors"
           title="Exit wizard"
         >
-          <Icon name="close" size={14} />
+          <Icon name="close" size={16} />
         </button>
       </div>
     </div>

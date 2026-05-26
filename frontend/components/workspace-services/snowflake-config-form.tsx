@@ -112,7 +112,7 @@ export function SnowflakeConfigForm({
     try {
       const { apiClient } = await import("@/lib/api/client");
       const res = await apiClient.post<{ redirect_url: string | null; message: string }>(
-        "/workspace-services/oauth/snowflake/initiate",
+        "/workspace-services/snowflake/oauth/initiate",
         {}
       );
 
@@ -162,7 +162,7 @@ export function SnowflakeConfigForm({
 
       {/* Auth Method Toggle */}
       <div className="mb-6">
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-2 block">
+        <span className="text-sm font-medium text-on-surface mb-2 block">
           Authentication Method
         </span>
         <div className="flex gap-2">
@@ -201,7 +201,7 @@ export function SnowflakeConfigForm({
               id="sf-name"
               {...register("name")}
               placeholder="Production Snowflake"
-              className="w-full bg-transparent border-b-2 border-outline py-2 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none transition-colors"
+              className="w-full rounded-lg border border-outline-variant bg-surface px-4 py-3 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none transition-colors"
             />
           </FieldGroup>
 
@@ -210,7 +210,7 @@ export function SnowflakeConfigForm({
               id="sf-account-url"
               {...register("account_url")}
               placeholder="https://your-account.snowflakecomputing.com"
-              className="w-full bg-transparent border-b-2 border-outline py-2 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none transition-colors"
+              className="w-full rounded-lg border border-outline-variant bg-surface px-4 py-3 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none transition-colors"
             />
           </FieldGroup>
 
@@ -220,7 +220,7 @@ export function SnowflakeConfigForm({
                 id="sf-username"
                 {...register("username")}
                 placeholder="SNOWFLAKE_USER"
-                className="w-full bg-transparent border-b-2 border-outline py-2 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none transition-colors"
+                className="w-full rounded-lg border border-outline-variant bg-surface px-4 py-3 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none transition-colors"
               />
             </FieldGroup>
 
@@ -230,7 +230,7 @@ export function SnowflakeConfigForm({
                 type="password"
                 {...register("password")}
                 placeholder={existingConfig ? "••••••••" : "Enter password"}
-                className="w-full bg-transparent border-b-2 border-outline py-2 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none transition-colors"
+                className="w-full rounded-lg border border-outline-variant bg-surface px-4 py-3 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none transition-colors"
               />
             </FieldGroup>
           </div>
@@ -240,7 +240,7 @@ export function SnowflakeConfigForm({
               id="sf-warehouse"
               {...register("warehouse")}
               placeholder="COMPUTE_WH"
-              className="w-full bg-transparent border-b-2 border-outline py-2 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none transition-colors"
+              className="w-full rounded-lg border border-outline-variant bg-surface px-4 py-3 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none transition-colors"
             />
           </FieldGroup>
 
@@ -250,7 +250,7 @@ export function SnowflakeConfigForm({
                 id="sf-database"
                 {...register("database")}
                 placeholder="MY_DATABASE (optional)"
-                className="w-full bg-transparent border-b-2 border-outline py-2 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none transition-colors"
+                className="w-full rounded-lg border border-outline-variant bg-surface px-4 py-3 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none transition-colors"
               />
             </FieldGroup>
 
@@ -259,7 +259,7 @@ export function SnowflakeConfigForm({
                 id="sf-role"
                 {...register("role")}
                 placeholder="ACCOUNTADMIN (optional)"
-                className="w-full bg-transparent border-b-2 border-outline py-2 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none transition-colors"
+                className="w-full rounded-lg border border-outline-variant bg-surface px-4 py-3 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none transition-colors"
               />
             </FieldGroup>
           </div>
@@ -269,7 +269,7 @@ export function SnowflakeConfigForm({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="px-6 py-3 bg-primary text-on-primary font-label text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform disabled:opacity-50"
+              className="px-6 py-3 bg-primary text-on-primary font-label text-[length:var(--text-label-md)] font-medium rounded-full shadow-card hover:shadow-lg transition-all disabled:opacity-50"
             >
               {isSubmitting ? "Saving…" : existingConfig ? "Update" : "Save & Connect"}
             </button>
@@ -279,7 +279,7 @@ export function SnowflakeConfigForm({
                 type="button"
                 onClick={handleValidate}
                 disabled={validating}
-                className="px-4 py-2 border-2 border-outline-variant font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface-variant hover:border-primary hover:text-primary transition-colors disabled:opacity-50"
+                className="px-4 py-2 font-label text-[length:var(--text-label-md)] text-primary font-medium hover:bg-surface-container-low rounded-lg transition-colors disabled:opacity-50"
               >
                 {validating ? "Validating…" : "Test Connection"}
               </button>
@@ -288,7 +288,7 @@ export function SnowflakeConfigForm({
             <button
               type="button"
               onClick={onCancel}
-              className="px-4 py-2 font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface-variant hover:text-on-surface transition-colors"
+              className="px-4 py-2 font-label text-[length:var(--text-label-md)] text-primary font-medium hover:bg-surface-container-low rounded-lg transition-colors"
             >
               Cancel
             </button>
@@ -307,7 +307,7 @@ export function SnowflakeConfigForm({
             type="button"
             onClick={handleOAuth}
             disabled={oauthLoading}
-            className="self-start flex items-center gap-2 px-6 py-3 bg-[#29B5E8] text-white font-label text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform disabled:opacity-50"
+            className="self-start flex items-center gap-2 px-6 py-3 bg-[#29B5E8] text-white font-label text-[length:var(--text-label-md)] font-medium rounded-lg shadow-card hover:shadow-lg transition-all disabled:opacity-50"
           >
             <Icon name="ac_unit" size={20} className="text-white" />
             {oauthLoading ? "Connecting…" : "Connect with Snowflake"}
@@ -316,7 +316,7 @@ export function SnowflakeConfigForm({
           <button
             type="button"
             onClick={onCancel}
-            className="self-start px-4 py-2 font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface-variant hover:text-on-surface transition-colors"
+            className="self-start px-4 py-2 font-label text-[length:var(--text-label-md)] text-on-surface-variant hover:text-on-surface transition-colors"
           >
             Cancel
           </button>
@@ -345,7 +345,7 @@ function FieldGroup({
     <div className="flex flex-col gap-1">
       <label
         htmlFor={id}
-        className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant"
+        className="text-sm font-medium text-on-surface mb-1.5"
       >
         {label}
       </label>

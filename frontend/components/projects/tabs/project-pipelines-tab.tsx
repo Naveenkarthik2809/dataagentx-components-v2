@@ -26,7 +26,7 @@ export function ProjectPipelinesTab() {
       {navigatorPipelines.map((pipeline) => (
         <div
           key={pipeline.id}
-          className="bg-surface-container-lowest shadow-brutalist p-5 flex items-center gap-4"
+          className="bg-surface-container-lowest rounded-lg shadow-card p-5 flex items-center gap-4"
         >
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-3 mb-1">
@@ -53,7 +53,7 @@ export function ProjectPipelinesTab() {
           <button
             type="button"
             onClick={() => handleOpenInBuilder(pipeline.id)}
-            className="flex items-center gap-2 px-3 py-1.5 bg-primary text-on-primary font-headline text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-primary/90 transition-colors"
+            className="flex items-center gap-2 px-3 py-1.5 bg-primary text-on-primary font-headline text-[length:var(--text-label-sm)] font-medium rounded-full hover:bg-primary/90 transition-colors"
           >
             <Icon name="open_in_new" size={16} />
             Open in Builder

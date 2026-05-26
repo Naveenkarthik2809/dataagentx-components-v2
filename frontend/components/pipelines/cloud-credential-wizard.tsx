@@ -212,26 +212,26 @@ export function CloudCredentialWizard({
   return (
     <div
       ref={panelRef}
-      className="flex flex-col h-full border-l border-gray-200 bg-white"
+      className="flex flex-col h-full bg-transparent"
       role="dialog"
       aria-labelledby="cloud-credential-wizard-title"
     >
-      {/* Header — matches SidebarHeader */}
-      <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3 shrink-0">
+      {/* Header */}
+      <div className="flex items-center justify-between border-b border-outline/20 px-4 py-3 shrink-0">
         <div>
-          <h3 id="cloud-credential-wizard-title" className="text-sm font-semibold text-gray-900">
+          <h3 id="cloud-credential-wizard-title" className="text-sm font-medium text-on-surface">
             Add Cloud Credential
           </h3>
-          <p className="text-xs text-gray-500 uppercase tracking-wider">Cloud Credentials</p>
+          <p className="text-[11px] text-on-surface-variant mt-0.5">Cloud Credentials</p>
         </div>
         <button
           ref={closeBtnRef}
           type="button"
           onClick={onClose}
-          className="p-1 text-gray-400 hover:text-gray-600 transition-colors"
+          className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low rounded-lg transition-colors"
           aria-label="Close"
         >
-          <Icon name="close" size={18} />
+          <Icon name="close" size={16} />
         </button>
       </div>
 
@@ -289,12 +289,12 @@ export function CloudCredentialWizard({
                 value={credentialName}
                 onChange={(e) => setCredentialName(e.target.value)}
                 placeholder="e.g. Production S3 Access"
-                className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="w-full rounded-lg border border-outline/30 bg-surface-container-lowest px-3 py-2 text-sm text-on-surface placeholder-on-surface-variant/50 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
               />
             </SidebarField>
 
             <SidebarField label="Provider">
-              <div className="flex items-center gap-2 px-3 py-2 rounded border border-gray-200 bg-gray-50 text-sm text-gray-600">
+              <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-outline/20 bg-surface-container-low text-sm text-on-surface-variant">
                 <Icon name="cloud" size={16} />
                 Amazon Web Services
               </div>
@@ -306,7 +306,7 @@ export function CloudCredentialWizard({
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Optional description"
-                className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="w-full rounded-lg border border-outline/30 bg-surface-container-lowest px-3 py-2 text-sm text-on-surface placeholder-on-surface-variant/50 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
               />
             </SidebarField>
 
@@ -316,7 +316,7 @@ export function CloudCredentialWizard({
                 value={awsAccessKeyId}
                 onChange={(e) => setAwsAccessKeyId(e.target.value)}
                 placeholder="AKIAIOSFODNN7EXAMPLE"
-                className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm font-mono text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="w-full rounded-lg border border-outline/30 bg-surface-container-lowest px-3 py-2 text-sm font-mono text-on-surface placeholder-on-surface-variant/50 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
               />
             </SidebarField>
 
@@ -326,7 +326,7 @@ export function CloudCredentialWizard({
                 value={awsSecretAccessKey}
                 onChange={(e) => setAwsSecretAccessKey(e.target.value)}
                 placeholder="••••••••••••••••"
-                className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm font-mono text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="w-full rounded-lg border border-outline/30 bg-surface-container-lowest px-3 py-2 text-sm font-mono text-on-surface placeholder-on-surface-variant/50 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
               />
             </SidebarField>
 
@@ -334,7 +334,7 @@ export function CloudCredentialWizard({
               <select
                 value={region}
                 onChange={(e) => setRegion(e.target.value)}
-                className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="w-full rounded-lg border border-outline/30 bg-surface-container-lowest px-3 py-2 text-sm text-on-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
               >
                 <option value="">Select a region...</option>
                 {AWS_REGIONS.map((r) => (
@@ -346,7 +346,7 @@ export function CloudCredentialWizard({
           <button
             type="button"
             onClick={validateAndCompleteStep2}
-            className="mt-3 w-full rounded border border-blue-600 px-3 py-2 text-sm font-medium text-blue-600 hover:bg-blue-50 transition-colors"
+            className="mt-3 w-full rounded-lg border border-primary px-3 py-2 text-sm font-medium text-primary hover:bg-primary/8 transition-colors"
           >
             Continue
           </button>
@@ -370,7 +370,7 @@ export function CloudCredentialWizard({
           </div>
 
           {apiError && (
-            <div className="mt-3 flex items-center gap-2 p-2 bg-red-50 border border-red-200 rounded text-sm text-red-600">
+            <div className="mt-3 flex items-center gap-2 p-2 bg-error/8 border border-error/20 rounded-lg text-sm text-error">
               <Icon name="error" size={16} className="shrink-0" />
               {apiError}
             </div>
@@ -378,13 +378,13 @@ export function CloudCredentialWizard({
         </CollapsibleStep>
       </div>
 
-      {/* Footer — Save button matching node sidebar */}
-      <div className="border-t border-gray-200 px-4 py-3 shrink-0">
+      {/* Footer — Save button */}
+      <div className="border-t border-outline/20 px-4 py-3 shrink-0">
         <button
           type="button"
           onClick={handleSubmit}
           disabled={submitting || !step2Complete}
-          className="w-full rounded bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-on-primary hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {submitting ? "Saving…" : "Save"}
         </button>
@@ -411,25 +411,25 @@ function CollapsibleStep({
   children: React.ReactNode;
 }) {
   return (
-    <div className="border-b border-gray-200">
+    <div className="border-b border-outline/15">
       <button
         type="button"
         onClick={onToggle}
-        className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-gray-50 transition-colors"
+        className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-surface-container-low/50 transition-colors"
         aria-expanded={open}
       >
         {/* Step indicator */}
         <span
-          className={`w-6 h-6 flex items-center justify-center rounded-full text-xs font-semibold shrink-0 ${
+          className={`w-6 h-6 flex items-center justify-center rounded-full text-xs font-medium shrink-0 ${
             complete
-              ? "bg-green-500 text-white"
-              : "bg-gray-200 text-gray-600"
+              ? "bg-primary text-on-primary"
+              : "bg-surface-container-high text-on-surface-variant"
           }`}
         >
           {complete ? <Icon name="check" size={14} /> : stepNumber}
         </span>
-        <span className="flex-1 text-sm font-medium text-gray-900">{title}</span>
-        <Icon name={open ? "expand_less" : "expand_more"} size={20} className="text-gray-400" />
+        <span className="flex-1 text-sm font-medium text-on-surface">{title}</span>
+        <Icon name={open ? "expand_less" : "expand_more"} size={18} className="text-on-surface-variant" />
       </button>
       {open && (
         <div className="px-4 pb-4">
@@ -458,23 +458,23 @@ function ProviderOption({
       type="button"
       onClick={onSelect}
       disabled={disabled}
-      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded border text-left text-sm transition-colors ${
+      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border text-left text-sm transition-colors ${
         disabled
-          ? "border-gray-200 text-gray-400 cursor-not-allowed"
+          ? "border-outline/20 text-on-surface-variant/50 cursor-not-allowed"
           : selected
-            ? "border-blue-500 bg-blue-50 text-gray-900"
-            : "border-gray-300 text-gray-700 hover:border-blue-300"
+            ? "border-primary bg-primary/8 text-on-surface"
+            : "border-outline/30 text-on-surface-variant hover:border-primary/50"
       }`}
     >
       <span
         className={`w-4 h-4 rounded-full border-2 shrink-0 flex items-center justify-center ${
-          selected ? "border-blue-600" : "border-gray-400"
+          selected ? "border-primary" : "border-outline/50"
         }`}
       >
-        {selected && <span className="w-2 h-2 rounded-full bg-blue-600" />}
+        {selected && <span className="w-2 h-2 rounded-full bg-primary" />}
       </span>
       <span>{name}</span>
-      {disabled && <span className="ml-auto text-xs text-gray-400">Coming soon</span>}
+      {disabled && <span className="ml-auto text-[11px] text-on-surface-variant/50">Coming soon</span>}
     </button>
   );
 }
@@ -496,14 +496,14 @@ function SidebarField({
 }) {
   return (
     <div className="space-y-1.5">
-      <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider">
+      <label className="block text-xs font-medium text-on-surface-variant">
         {label}
-        {required && <span className="ml-0.5 text-red-500">*</span>}
-        {optional && <span className="ml-1 text-gray-400 normal-case font-normal">(optional)</span>}
+        {required && <span className="ml-0.5 text-error">*</span>}
+        {optional && <span className="ml-1 text-on-surface-variant/60 font-normal">(optional)</span>}
       </label>
       {children}
       {error && (
-        <p className="text-xs text-red-500">{error}</p>
+        <p className="text-xs text-error">{error}</p>
       )}
     </div>
   );
@@ -514,8 +514,8 @@ function SidebarField({
 function ReviewRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
     <div className="flex items-start justify-between gap-2 py-1.5">
-      <span className="text-xs text-gray-500 shrink-0">{label}</span>
-      <span className={`text-sm text-gray-900 text-right break-all ${mono ? "font-mono" : ""}`}>
+      <span className="text-xs text-on-surface-variant shrink-0">{label}</span>
+      <span className={`text-sm text-on-surface text-right break-all ${mono ? "font-mono" : ""}`}>
         {value}
       </span>
     </div>

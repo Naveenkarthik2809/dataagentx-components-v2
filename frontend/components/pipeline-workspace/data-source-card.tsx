@@ -29,7 +29,7 @@ export function DataSourceCard({ dataSource, connectorInfo, onClick }: DataSourc
     <button
       type="button"
       onClick={onClick}
-      className="flex items-center gap-3 w-full p-3 border border-outline-variant bg-surface-container-lowest text-left transition-colors hover:border-primary hover:bg-primary/5 active:scale-[0.98]"
+      className="flex items-center gap-3 w-full p-3 border border-transparent bg-surface-container-lowest text-left transition-colors hover:border-primary hover:bg-primary/5 active:scale-[0.98]"
       aria-label={`Add ${dataSource.name} node`}
     >
       {/* Connector icon */}
@@ -43,10 +43,10 @@ export function DataSourceCard({ dataSource, connectorInfo, onClick }: DataSourc
 
       {/* Name + connector type */}
       <div className="flex flex-col min-w-0 flex-1">
-        <span className="font-headline text-[length:var(--text-title-sm)] text-on-surface leading-snug truncate">
+        <span className="font-medium text-sm text-on-surface leading-snug truncate">
           {dataSource.name}
         </span>
-        <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant uppercase tracking-widest truncate">
+        <span className="font-medium text-sm text-on-surface-variant truncate">
           {connectorInfo ? connectorInfo.name : "Unknown"}
         </span>
       </div>

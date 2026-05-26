@@ -108,7 +108,7 @@ export default function SemanticModelMetricsPage() {
   return (
     <div className="p-[var(--content-padding)]">
       {/* Model name label */}
-      <span className="font-label text-xs uppercase tracking-widest text-primary block mb-1">
+      <span className="font-label text-xs text-primary block mb-1">
         {model.name}
       </span>
       <h1 className="font-headline text-3xl text-on-surface mb-6">Metrics Engine</h1>
@@ -119,7 +119,7 @@ export default function SemanticModelMetricsPage() {
           <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
             <div className="p-4 border-b border-outline-variant/15">
               <div className="flex items-center justify-between mb-3">
-                <h3 className="font-headline font-bold text-sm uppercase text-on-surface">
+                <h3 className="font-headline font-medium text-sm text-on-surface-variant">
                   Defined Metrics
                 </h3>
                 <button
@@ -154,7 +154,7 @@ export default function SemanticModelMetricsPage() {
                   }`}
                 >
                   <span className="font-label font-bold text-sm text-on-surface block">{m.name}</span>
-                  <span className="font-label text-xs uppercase tracking-widest text-on-surface-variant">
+                  <span className="font-label text-xs text-on-surface-variant">
                     {m.entity} · {m.aggregation}
                   </span>
                 </button>
@@ -187,21 +187,21 @@ export default function SemanticModelMetricsPage() {
                 className="bg-transparent border-0 border-b-2 border-outline focus:border-primary text-on-surface font-headline text-2xl font-bold p-1 outline-none transition-colors flex-1"
               />
               {form.entity && (
-                <span className="bg-surface-container-high px-2 py-1 font-label text-[10px] uppercase tracking-widest text-on-surface-variant shrink-0">
+                <span className="bg-surface-container-high px-2 py-1 font-label text-sm text-on-surface-variant shrink-0">
                   {form.entity}
                 </span>
               )}
               <span className="text-on-surface-variant text-xs shrink-0">Last modified: just now</span>
               <button
                 type="button"
-                className="border border-outline-variant/15 text-on-surface font-label text-sm uppercase tracking-widest px-4 py-2 hover:bg-surface-container-low transition-colors flex items-center gap-2"
+                className="border border-outline-variant/15 text-on-surface font-label text-sm px-4 py-2 hover:bg-surface-container-low transition-colors flex items-center gap-2"
               >
                 <Icon name="check_circle" size={16} /> Validate
               </button>
               <button
                 type="button"
                 onClick={handleSave}
-                className="bg-primary text-on-primary font-label text-sm uppercase tracking-widest px-5 py-2 shadow-[2px_2px_0px_0px_rgba(196,197,216,0.3)] font-bold"
+                className="bg-primary text-on-primary font-label text-sm font-medium rounded-full px-5 py-2"
               >
                 Save Metric
               </button>
@@ -210,7 +210,7 @@ export default function SemanticModelMetricsPage() {
             {/* Properties Bar */}
             <div className="flex items-center gap-4 bg-surface p-3">
               <div className="flex-1">
-                <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Entity</label>
+                <label className="font-label text-xs text-on-surface-variant block mb-1">Entity</label>
                 <select
                   value={form.entity}
                   onChange={(e) => setForm((p) => ({ ...p, entity: e.target.value }))}
@@ -223,7 +223,7 @@ export default function SemanticModelMetricsPage() {
                 </select>
               </div>
               <div className="flex-1">
-                <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Aggregation</label>
+                <label className="font-label text-xs text-on-surface-variant block mb-1">Aggregation</label>
                 <select
                   value={form.aggregation}
                   onChange={(e) => setForm((p) => ({ ...p, aggregation: e.target.value as AggregationType }))}
@@ -235,7 +235,7 @@ export default function SemanticModelMetricsPage() {
                 </select>
               </div>
               <div className="flex-1">
-                <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Data Type</label>
+                <label className="font-label text-xs text-on-surface-variant block mb-1">Data Type</label>
                 <select
                   value={form.dataType}
                   onChange={(e) => setForm((p) => ({ ...p, dataType: e.target.value as MetricDataType }))}
@@ -301,7 +301,7 @@ export default function SemanticModelMetricsPage() {
             >
               <Icon name={previewOpen ? "expand_less" : "expand_more"} size={16} className="text-on-surface-variant" />
               <Icon name="preview" size={16} className="text-on-surface-variant" />
-              <span className="font-label text-xs uppercase tracking-widest text-on-surface-variant">
+              <span className="font-label text-xs text-on-surface-variant">
                 Data Preview
               </span>
             </button>
@@ -310,9 +310,9 @@ export default function SemanticModelMetricsPage() {
                 <table className="w-full">
                   <thead>
                     <tr className="border-b border-outline-variant/15">
-                      <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Entity ID</th>
-                      <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Base Amount</th>
-                      <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Calculated Result</th>
+                      <th className="text-left p-3 font-label text-xs text-on-surface-variant">Entity ID</th>
+                      <th className="text-left p-3 font-label text-xs text-on-surface-variant">Base Amount</th>
+                      <th className="text-left p-3 font-label text-xs text-on-surface-variant">Calculated Result</th>
                     </tr>
                   </thead>
                   <tbody>

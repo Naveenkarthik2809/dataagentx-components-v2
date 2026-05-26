@@ -22,3 +22,4 @@ coverage.xml
 .vscode
 tests
 __tests__
+alembic/versions/*.pyc

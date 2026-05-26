@@ -14,7 +14,6 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Icon } from "@/components/ui/icon";
 import { useUrlState } from "@/hooks/use-url-state";
 import { usePipelineListingStore } from "@/stores/pipeline-listing-store";
-import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import type { PipelineProject } from "@/stores/pipeline-projects-store";
 
 const statusMap: Record<string, StatusType> = {
@@ -40,6 +39,7 @@ const statusOptions = [
 const sortOptions = [
   { label: "Name", value: "name" },
   { label: "Environment", value: "environment" },
+  { label: "Recently updated", value: "updated_at" },
   { label: "Created", value: "created_at" },
 ];
 
@@ -53,7 +53,6 @@ export default function PipelinesDashboardPage() {
   const removeProject = usePipelineListingStore((s) => s.removeProject);
   const loading = usePipelineListingStore((s) => s.loading);
 
-  // Fetch pipeline projects from backend with server-side search/sort/filter params
   useEffect(() => {
     fetchProjects({
       search: urlState.search || undefined,
@@ -65,10 +64,7 @@ export default function PipelinesDashboardPage() {
     });
   }, [urlState.search, urlState.status, urlState.sort, urlState.page, urlState.pageSize]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const paginated = useMemo(() => {
-    // Server handles pagination — projects from the store are already the current page
-    return projects;
-  }, [projects]);
+  const paginated = useMemo(() => projects, [projects]);
 
   const handleSearchChange = useCallback(
     (search: string) => setUrlState({ search, page: 1 }),
@@ -92,21 +88,23 @@ export default function PipelinesDashboardPage() {
   );
 
   const handleOpen = async (project: PipelineProject) => {
-    // Open the project — loads all its pipelines as tabs with the first one active
-    await usePipelineBuilderStore.getState().openProject(project.id);
-    const { currentPipelineId } = usePipelineBuilderStore.getState();
-
-    if (currentPipelineId) {
-      router.push(`/pipelines/builder?id=${currentPipelineId}`);
-    } else {
-      // No pipelines in this project — go to onboarding to create one
-      router.push(`/pipelines/builder?mode=onboarding&projectId=${project.id}`);
-    }
+    router.push(`/pipelines/builder?mode=canvas&id=${project.id}`);
   };
 
   const tableColumns: ColumnDef<PipelineProject, unknown>[] = useMemo(
     () => [
-      { accessorKey: "name", header: "Project" },
+      {
+        accessorKey: "name",
+        header: "Project",
+        cell: ({ row }) => (
+          <div>
+            <span className="font-medium text-on-surface">{row.original.name}</span>
+            {row.original.description && (
+              <p className="text-xs text-on-surface-variant mt-0.5 truncate max-w-[300px]">{row.original.description}</p>
+            )}
+          </div>
+        ),
+      },
       {
         accessorKey: "status",
         header: "Status",
@@ -115,65 +113,100 @@ export default function PipelinesDashboardPage() {
           return <StatusBadge status={statusMap[s] ?? "pending"} label={s} />;
         },
       },
-      { accessorKey: "environment", header: "Environment" },
+      {
+        accessorKey: "environment",
+        header: "Env",
+        cell: ({ getValue }) => (
+          <span className="text-xs font-medium uppercase tracking-wide text-on-surface-variant">
+            {getValue() as string}
+          </span>
+        ),
+      },
       {
         accessorKey: "tags",
         header: "Tags",
         cell: ({ getValue }) => {
           const tags = getValue() as string[];
-          return tags.length > 0 ? tags.slice(0, 3).join(", ") : "—";
+          return tags.length > 0
+            ? <span className="text-xs text-on-surface-variant">{tags.slice(0, 3).join(", ")}</span>
+            : <span className="text-xs text-on-surface-variant/40">—</span>;
         },
-      },
-      {
-        accessorKey: "created_at",
-        header: "Created",
-        cell: ({ getValue }) =>
-          new Date(getValue() as string).toLocaleDateString(),
       },
       {
         accessorKey: "updated_at",
         header: "Updated",
         cell: ({ getValue }) =>
-          new Date(getValue() as string).toLocaleDateString(),
+          <span className="text-xs text-on-surface-variant">
+            {new Date(getValue() as string).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+          </span>,
       },
     ],
     [],
   );
 
   return (
-    <div className="p-[var(--content-padding)]">
-      {/* Search, Filters & View Switcher */}
-      <div className="flex items-end gap-4 mb-8 flex-wrap">
-        <div className="flex-1 min-w-0">
-          <SearchFilterBar
-            searchValue={urlState.search}
-            onSearchChange={handleSearchChange}
-            searchPlaceholder="Search pipeline projects…"
-          >
-            <SelectFilter label="Status" value={urlState.status} options={statusOptions} onChange={handleStatusChange} />
-            <SelectFilter label="Sort" value={urlState.sort} options={sortOptions} onChange={handleSortChange} />
-          </SearchFilterBar>
-        </div>
+    <div className="p-[var(--content-padding)] max-w-[1600px] min-h-[calc(100vh-var(--topbar-height))] flex flex-col">
+      {/* Page header */}
+      <div className="mb-8">
+        <h1 className="font-headline text-xl font-semibold text-on-surface tracking-tight">
+          Projects
+        </h1>
+        <p className="text-sm text-on-surface-variant mt-1">
+          {projects.length > 0
+            ? `${projects.length} pipeline project${projects.length !== 1 ? "s" : ""}`
+            : "Manage your data pipeline projects"}
+        </p>
+      </div>
+
+      {/* Toolbar: Search + Filters + View toggle */}
+      <div className="flex items-center justify-between gap-4 mb-6 flex-wrap">
+        <SearchFilterBar
+          searchValue={urlState.search}
+          onSearchChange={handleSearchChange}
+          searchPlaceholder="Search projects…"
+        >
+          <SelectFilter label="Status" value={urlState.status} options={statusOptions} onChange={handleStatusChange} />
+          <SelectFilter label="Sort" value={urlState.sort} options={sortOptions} onChange={handleSortChange} />
+        </SearchFilterBar>
         <ViewSwitcher view={view} onChange={setView} />
       </div>
 
+      {/* Loading skeleton */}
+      {loading && projects.length === 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className="bg-surface-container-lowest border border-outline-variant/15 rounded-xl p-5 animate-pulse">
+              <div className="h-4 bg-surface-container-high rounded w-3/4 mb-3" />
+              <div className="h-3 bg-surface-container-low rounded w-full mb-2" />
+              <div className="h-3 bg-surface-container-low rounded w-1/2" />
+              <div className="flex gap-2 mt-4 pt-3 border-t border-outline-variant/15">
+                <div className="h-4 bg-surface-container-low rounded w-10" />
+                <div className="h-4 bg-surface-container-low rounded w-8" />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Empty State */}
       {projects.length === 0 && !loading && (
-        <div className="flex flex-col items-center justify-center py-24 text-center">
-          <Icon name="hub" size={48} className="text-on-surface-variant/40 mb-4" />
-          <h3 className="text-lg font-medium text-on-surface mb-2">No pipeline projects found</h3>
-          <p className="text-sm text-on-surface-variant max-w-md">
+        <div className="flex flex-col items-center justify-center py-20 text-center">
+          <div className="w-12 h-12 rounded-full bg-surface-container-low flex items-center justify-center mb-4">
+            <Icon name="folder_open" size={24} className="text-on-surface-variant/50" />
+          </div>
+          <h3 className="text-sm font-medium text-on-surface mb-1">No projects found</h3>
+          <p className="text-xs text-on-surface-variant max-w-xs">
             {urlState.search || urlState.status
-              ? "No pipeline projects match your current filters. Try adjusting your search or filter criteria."
-              : "Get started by creating your first pipeline project."}
+              ? "Try adjusting your search or filters."
+              : "Create your first pipeline project to get started."}
           </p>
         </div>
       )}
 
       {/* Grid View */}
       {projects.length > 0 && view === "grid" && (
-        <>
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 4xl:grid-cols-6 gap-8 mb-6">
+        <div className="flex flex-col flex-1">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 mb-4">
             {paginated.map((project) => (
               <PipelineProjectCard
                 key={project.id}
@@ -183,14 +216,16 @@ export default function PipelinesDashboardPage() {
               />
             ))}
           </div>
-          <Pagination
-            page={urlState.page}
-            pageSize={urlState.pageSize}
-            totalCount={projects.length}
-            onPageChange={handlePageChange}
-            onPageSizeChange={handlePageSizeChange}
-          />
-        </>
+          <div className="mt-auto pt-4">
+            <Pagination
+              page={urlState.page}
+              pageSize={urlState.pageSize}
+              totalCount={projects.length}
+              onPageChange={handlePageChange}
+              onPageSizeChange={handlePageSizeChange}
+            />
+          </div>
+        </div>
       )}
 
       {/* Table View */}
@@ -204,16 +239,16 @@ export default function PipelinesDashboardPage() {
           onPageChange={handlePageChange}
           onPageSizeChange={handlePageSizeChange}
           emptyMessage="No pipeline projects found"
-          emptyIcon="hub"
+          emptyIcon="folder_open"
           onRowClick={handleOpen}
           renderRowActions={(row) => (
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); setDeleteTarget(row); }}
-              className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/10 transition-colors"
+              className="p-1.5 rounded text-on-surface-variant/50 hover:text-error hover:bg-error/8 transition-colors opacity-0 group-hover:opacity-100"
               aria-label={`Delete ${row.name}`}
             >
-              <Icon name="delete" size={16} />
+              <Icon name="delete" size={14} />
             </button>
           )}
         />
@@ -221,8 +256,8 @@ export default function PipelinesDashboardPage() {
 
       <ConfirmDialog
         open={deleteTarget !== null}
-        title="Delete Pipeline Project"
-        description={`Are you sure you want to delete "${deleteTarget?.name ?? ""}"? This will delete all pipelines within this project. This action cannot be undone.`}
+        title="Delete project"
+        description={`This will permanently delete "${deleteTarget?.name ?? ""}" and all its pipelines. This cannot be undone.`}
         confirmLabel="Delete"
         cancelLabel="Cancel"
         variant="danger"

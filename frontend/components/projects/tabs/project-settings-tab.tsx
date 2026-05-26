@@ -47,12 +47,12 @@ export function ProjectSettingsTab({ project }: ProjectSettingsTabProps) {
   const inputClass =
     "w-full bg-surface-container-low border border-outline-variant px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:outline-none focus:border-primary transition-colors";
   const labelClass =
-    "font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1";
+    "font-label text-[length:var(--text-label-sm)] text-on-surface-variant mb-1";
 
   return (
     <div className="flex flex-col gap-8 max-w-2xl">
       {/* Form */}
-      <div className="bg-surface-container-lowest shadow-brutalist p-6 flex flex-col gap-5">
+      <div className="bg-surface-container-lowest rounded-lg shadow-card p-6 flex flex-col gap-5">
         <h2 className="font-headline text-[length:var(--text-title-md)] text-on-surface">
           Project Settings
         </h2>
@@ -117,14 +117,14 @@ export function ProjectSettingsTab({ project }: ProjectSettingsTabProps) {
         <button
           type="button"
           onClick={handleSave}
-          className="self-start px-4 py-2.5 bg-primary text-on-primary font-headline text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
+          className="self-start px-4 py-2.5 bg-primary text-on-primary font-headline text-[length:var(--text-label-md)] font-medium rounded-full shadow-card hover:shadow-lg transition-all"
         >
           Save Changes
         </button>
       </div>
 
       {/* Danger Zone */}
-      <div className="bg-surface-container-lowest shadow-brutalist p-6 flex flex-col gap-4 border border-error/30">
+      <div className="bg-surface-container-lowest rounded-lg shadow-card p-6 flex flex-col gap-4 border border-error/30">
         <h2 className="font-headline text-[length:var(--text-title-md)] text-error">
           Danger Zone
         </h2>
@@ -132,14 +132,14 @@ export function ProjectSettingsTab({ project }: ProjectSettingsTabProps) {
           <button
             type="button"
             onClick={() => setArchiveOpen(true)}
-            className="px-4 py-2 border border-error text-error font-headline text-[length:var(--text-label-md)] uppercase tracking-widest hover:bg-error/10 transition-colors"
+            className="px-4 py-2 border border-error text-error font-headline text-[length:var(--text-label-md)] font-medium rounded-full hover:bg-error/10 transition-colors"
           >
             Archive Project
           </button>
           <button
             type="button"
             onClick={() => setDeleteOpen(true)}
-            className="px-4 py-2 bg-error text-on-error font-headline text-[length:var(--text-label-md)] uppercase tracking-widest hover:bg-error/90 transition-colors"
+            className="px-4 py-2 bg-error text-on-error font-headline text-[length:var(--text-label-md)] font-medium rounded-full hover:bg-error/90 transition-colors"
           >
             Delete Project
           </button>
