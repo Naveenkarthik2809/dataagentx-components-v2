@@ -1135,6 +1135,9 @@ class TemporalPipelineService:
                 bo_db     = _quote(bo_cfg.get("database", ""))
                 bo_schema = _quote(bo_cfg.get("schema", ""))
                 bo_table  = _quote(bo_cfg.get("table", ""))
+                # Fall back to runtime database if node config doesn't specify one
+                if not bo_db and runtime_config:
+                    bo_db = _quote(runtime_config.get("database", ""))
                 output_write_mode = bo_cfg.get("write_mode") or bo_cfg.get("writeMode") or "append"
                 output_order_by   = bo_cfg.get("order_by") or bo_cfg.get("orderBy") or ""
                 raw_pairs = bo_cfg.get("column_mapping_pairs") or bo_cfg.get("columnMappingPairs") or []
@@ -1607,6 +1610,9 @@ class TemporalPipelineService:
                             t_db     = _quote_transform_id(t_cfg.get("database", ""))
                             t_schema = _quote_transform_id(t_cfg.get("schema", ""))
                             t_table  = _quote_transform_id(t_cfg.get("table", ""))
+                            # Fall back to runtime database if node config doesn't specify one
+                            if not t_db and runtime_config:
+                                t_db = _quote_transform_id(runtime_config.get("database", ""))
                             output_write_mode = t_cfg.get("write_mode") or t_cfg.get("writeMode") or "append"
                             output_order_by   = t_cfg.get("order_by")   or t_cfg.get("orderBy")   or ""
                             raw_pairs = t_cfg.get("column_mapping_pairs") or t_cfg.get("columnMappingPairs") or []
