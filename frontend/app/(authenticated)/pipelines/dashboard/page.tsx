@@ -88,7 +88,7 @@ export default function PipelinesDashboardPage() {
   );
 
   const handleOpen = async (project: PipelineProject) => {
-    router.push(`/pipelines/builder?mode=canvas&id=${project.id}`);
+    router.push(`/pipelines/builder?mode=canvas&projectId=${project.id}`);
   };
 
   const tableColumns: ColumnDef<PipelineProject, unknown>[] = useMemo(

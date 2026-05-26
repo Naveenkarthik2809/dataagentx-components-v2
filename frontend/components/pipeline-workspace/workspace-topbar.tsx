@@ -153,10 +153,11 @@ export function WorkspaceTopBar() {
             router.push("/pipelines/dashboard");
             usePipelineBuilderStore.getState().closePipeline();
           }}
-          className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low rounded-md transition-colors shrink-0"
+          className="flex items-center gap-1.5 px-2 py-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low rounded-md transition-colors shrink-0"
           aria-label="Back to Pipelines"
         >
-          <Icon name="menu" size={16} />
+          <Icon name="segment" size={16} className="scale-x-[-1]" />
+          <span className="text-xs font-medium">Back</span>
         </button>
 
         {/* Project name */}

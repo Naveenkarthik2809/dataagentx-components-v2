@@ -14,6 +14,7 @@ import {
   type PipelineRun,
   type RunStatus,
 } from "@/stores/pipeline-runs-store";
+import { apiClient } from "@/lib/api/client";
 
 // ── URL state schema ─────────────────────────────────────────────────────────
 
@@ -77,8 +78,73 @@ function formatDateTime(iso: string | null): string {
 
 // ── Logs Modal ───────────────────────────────────────────────────────────────
 
-function RunLogsModal({ run, pipelineName, onClose }: { run: PipelineRun; pipelineName: string; onClose: () => void }) {
+type ModalTab = "logs" | "preview";
+
+interface LogEntry {
+  timestamp: string;
+  tag: string;
+  message: string;
+  node_name?: string;
+}
+
+function RunLogsModal({ run, pipelineName, projectName, onClose }: { run: PipelineRun; pipelineName: string; projectName: string; onClose: () => void }) {
   const badgeStatus = statusToBadge[run.status] ?? "pending";
+  const [activeTab, setActiveTab] = useState<ModalTab>("logs");
+  const [logs, setLogs] = useState<LogEntry[]>([]);
+  const [logsLoading, setLogsLoading] = useState(false);
+  const [preview, setPreview] = useState<{ columns: string[]; rows: Record<string, unknown>[] } | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+
+  // Fetch logs when modal opens
+  useEffect(() => {
+    const fetchLogs = async () => {
+      setLogsLoading(true);
+      try {
+        const res = await apiClient.get<LogEntry[]>(
+          `/pipelines/${run.runner_id}/runs/${run.id}/logs`,
+        );
+        if (res.success && Array.isArray(res.data)) {
+          setLogs(res.data);
+        }
+      } catch {
+        // Non-critical
+      } finally {
+        setLogsLoading(false);
+      }
+    };
+    fetchLogs();
+  }, [run.id, run.runner_id]);
+
+  // Fetch data preview when tab switches
+  useEffect(() => {
+    if (activeTab !== "preview" || preview !== null) return;
+    const fetchPreview = async () => {
+      setPreviewLoading(true);
+      try {
+        const res = await apiClient.get<{
+          columns: string[];
+          rows: unknown[][];
+          total_count: number;
+        }>(`/pipelines/${run.runner_id}/runs/${run.id}/preview`);
+        if (res.success && res.data) {
+          const { columns, rows } = res.data;
+          const objectRows = rows.map((row) => {
+            const obj: Record<string, unknown> = {};
+            columns.forEach((col, idx) => {
+              obj[col] = (row as unknown[])[idx] ?? null;
+            });
+            return obj;
+          });
+          setPreview({ columns, rows: objectRows });
+        }
+      } catch {
+        setPreview({ columns: [], rows: [] });
+      } finally {
+        setPreviewLoading(false);
+      }
+    };
+    fetchPreview();
+  }, [activeTab, preview, run.id, run.runner_id]);
 
   return (
     <WorkspaceModal
@@ -87,7 +153,7 @@ function RunLogsModal({ run, pipelineName, onClose }: { run: PipelineRun; pipeli
       title={`Execution Logs — ${pipelineName}`}
       icon="receipt_long"
       iconColor="text-primary"
-      maxWidth="max-w-3xl"
+      maxWidth="max-w-4xl"
       footer={<ModalCancelButton onClick={onClose} />}
     >
       {/* Run meta bar */}
@@ -97,6 +163,12 @@ function RunLogsModal({ run, pipelineName, onClose }: { run: PipelineRun; pipeli
           <Icon name={run.mode === "dry_run" ? "science" : "play_arrow"} size={13} />
           {run.mode === "dry_run" ? "Dry Run" : "Run"}
         </span>
+        {projectName && (
+          <span className="flex items-center gap-1.5 text-sm text-on-surface-variant">
+            <Icon name="folder" size={13} />
+            {projectName}
+          </span>
+        )}
         <span className="flex items-center gap-1.5 text-sm text-on-surface-variant">
           <Icon name="schedule" size={13} />
           {formatDateTime(run.started_at)}
@@ -115,7 +187,7 @@ function RunLogsModal({ run, pipelineName, onClose }: { run: PipelineRun; pipeli
 
       {/* Metrics */}
       {run.metrics && Object.keys(run.metrics).length > 0 && (
-        <div className="px-4 py-3 border-t border-outline-variant bg-surface-container-low flex flex-wrap gap-6">
+        <div className="px-4 py-3 border-b border-outline-variant bg-surface-container-low flex flex-wrap gap-6">
           {Object.entries(run.metrics).map(([key, val]) => (
             <div key={key} className="flex flex-col">
               <span className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
@@ -128,6 +200,125 @@ function RunLogsModal({ run, pipelineName, onClose }: { run: PipelineRun; pipeli
           ))}
         </div>
       )}
+
+      {/* Tabs: Logs | Data Preview */}
+      <div className="flex items-center gap-0 border-b border-outline-variant bg-surface-container-low px-4">
+        <button
+          type="button"
+          onClick={() => setActiveTab("logs")}
+          className={`px-4 py-2.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors border-b-2 ${
+            activeTab === "logs"
+              ? "border-primary text-primary"
+              : "border-transparent text-on-surface-variant hover:text-on-surface"
+          }`}
+        >
+          <span className="flex items-center gap-1.5">
+            <Icon name="terminal" size={13} />
+            Logs
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("preview")}
+          className={`px-4 py-2.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors border-b-2 ${
+            activeTab === "preview"
+              ? "border-primary text-primary"
+              : "border-transparent text-on-surface-variant hover:text-on-surface"
+          }`}
+        >
+          <span className="flex items-center gap-1.5">
+            <Icon name="table_chart" size={13} />
+            Data Preview
+          </span>
+        </button>
+      </div>
+
+      {/* Tab content */}
+      <div className="max-h-[400px] overflow-auto">
+        {activeTab === "logs" && (
+          <div className="font-mono text-xs">
+            {logsLoading && (
+              <div className="px-4 py-6 text-center text-on-surface-variant">
+                <Icon name="hourglass_empty" size={16} className="animate-spin inline-block mr-2" />
+                Loading logs...
+              </div>
+            )}
+            {!logsLoading && logs.length === 0 && (
+              <div className="px-4 py-6 text-center text-on-surface-variant">
+                <Icon name="info" size={16} className="inline-block mr-2" />
+                No logs available for this run.
+              </div>
+            )}
+            {!logsLoading && logs.length > 0 && (
+              <div className="divide-y divide-outline-variant/30">
+                {logs.map((log, idx) => (
+                  <div key={idx} className="flex items-start gap-3 px-4 py-1.5 hover:bg-surface-container-low/50">
+                    <span className="text-on-surface-variant/60 shrink-0 w-[140px]">
+                      {new Date(log.timestamp).toLocaleTimeString(undefined, { hour12: false, fractionalSecondDigits: 3 })}
+                    </span>
+                    <span className={`shrink-0 w-[60px] uppercase font-semibold ${
+                      log.tag === "ERROR" ? "text-error" :
+                      log.tag === "WARN" || log.tag === "WARNING" ? "text-warning" :
+                      "text-on-surface-variant"
+                    }`}>
+                      {log.tag}
+                    </span>
+                    {log.node_name && (
+                      <span className="shrink-0 px-1.5 py-0.5 bg-primary/10 text-primary rounded text-[10px]">
+                        {log.node_name}
+                      </span>
+                    )}
+                    <span className="text-on-surface break-all">{log.message}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeTab === "preview" && (
+          <div>
+            {previewLoading && (
+              <div className="px-4 py-6 text-center text-on-surface-variant">
+                <Icon name="hourglass_empty" size={16} className="animate-spin inline-block mr-2" />
+                Loading data preview...
+              </div>
+            )}
+            {!previewLoading && preview && preview.columns.length === 0 && (
+              <div className="px-4 py-6 text-center text-on-surface-variant">
+                <Icon name="info" size={16} className="inline-block mr-2" />
+                No data preview available for this run.
+              </div>
+            )}
+            {!previewLoading && preview && preview.columns.length > 0 && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="bg-surface-container-high border-b border-outline-variant sticky top-0">
+                      {preview.columns.map((col) => (
+                        <th key={col} className="px-3 py-2 text-left font-label text-[10px] uppercase tracking-widest text-on-surface-variant whitespace-nowrap">
+                          {col}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-outline-variant/30">
+                    {preview.rows.map((row, idx) => (
+                      <tr key={idx} className="hover:bg-surface-container-low/50">
+                        {preview.columns.map((col) => (
+                          <td key={col} className="px-3 py-1.5 text-on-surface whitespace-nowrap max-w-[200px] truncate">
+                            {row[col] === null ? <span className="text-on-surface-variant/50 italic">null</span> : String(row[col])}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </WorkspaceModal>
   );
 }
@@ -148,6 +339,59 @@ export default function RunHistoryPage() {
     for (const p of pipelines) map.set(p.id, p.name);
     return map;
   }, [pipelines]);
+
+  // Build pipeline project name lookup (pipeline_id → project_name)
+  const [projectNameMap, setProjectNameMap] = useState<Map<string, string>>(new Map());
+
+  useEffect(() => {
+    // Fetch pipeline details to get project associations
+    const fetchProjectNames = async () => {
+      const uniqueRunnerIds = [...new Set(runs.map((r) => r.runner_id).filter(Boolean))];
+      if (uniqueRunnerIds.length === 0) return;
+
+      const results = await Promise.allSettled(
+        uniqueRunnerIds.map((id) =>
+          apiClient.get<{ id: string; pipeline_project_id?: string }>(`/pipelines/${id}`),
+        ),
+      );
+
+      // Collect unique project IDs
+      const pipelineToProject = new Map<string, string>();
+      const projectIds = new Set<string>();
+      results.forEach((r, idx) => {
+        if (r.status === "fulfilled" && r.value.data?.pipeline_project_id) {
+          pipelineToProject.set(uniqueRunnerIds[idx], r.value.data.pipeline_project_id);
+          projectIds.add(r.value.data.pipeline_project_id);
+        }
+      });
+
+      if (projectIds.size === 0) return;
+
+      // Fetch project names
+      const projectResults = await Promise.allSettled(
+        [...projectIds].map((id) =>
+          apiClient.get<{ id: string; name: string }>(`/pipeline-projects/${id}`),
+        ),
+      );
+
+      const projectIdToName = new Map<string, string>();
+      projectResults.forEach((r) => {
+        if (r.status === "fulfilled" && r.value.data?.id && r.value.data?.name) {
+          projectIdToName.set(r.value.data.id, r.value.data.name);
+        }
+      });
+
+      // Map pipeline_id → project_name
+      const newMap = new Map<string, string>();
+      for (const [pipelineId, projectId] of pipelineToProject) {
+        const name = projectIdToName.get(projectId);
+        if (name) newMap.set(pipelineId, name);
+      }
+      setProjectNameMap(newMap);
+    };
+
+    if (runs.length > 0) fetchProjectNames();
+  }, [runs]);
 
   useEffect(() => {
     fetchRuns({
@@ -288,6 +532,7 @@ export default function RunHistoryPage() {
                 pipelineNameMap.get(run.runner_id) ??
                 run.runner_id?.slice(0, 8) ?? "—";
               const badgeStatus = statusToBadge[run.status] ?? "pending";
+              const runProjectName = projectNameMap.get(run.runner_id) ?? "";
 
               return (
                 <div
@@ -300,6 +545,12 @@ export default function RunHistoryPage() {
                       <p className="font-headline text-[length:var(--text-label-md)] text-on-surface truncate font-semibold">
                         {pipelineName}
                       </p>
+                      {runProjectName && (
+                        <p className="flex items-center gap-1 text-xs text-on-surface-variant mt-0.5">
+                          <Icon name="folder" size={11} />
+                          {runProjectName}
+                        </p>
+                      )}
                     </div>
                     <StatusBadge status={badgeStatus} label={run.status} />
                   </div>
@@ -343,8 +594,8 @@ export default function RunHistoryPage() {
         {!loading && filtered.length > 0 && view === "table" && (
           <div>
             {/* Table header */}
-            <div className="grid grid-cols-[2fr_1fr_1fr_1fr_1fr_1fr_40px] gap-4 px-6 py-2.5 bg-surface-container-high border-b border-outline-variant sticky top-0 z-10">
-              {["Pipeline", "Status", "Mode", "Triggered By", "Started At", "Duration"].map((h) => (
+            <div className="grid grid-cols-[2fr_1.5fr_1fr_1fr_1fr_1fr_1fr_40px] gap-4 px-6 py-2.5 bg-surface-container-high border-b border-outline-variant sticky top-0 z-10">
+              {["Pipeline", "Project", "Status", "Mode", "Triggered By", "Started At", "Duration"].map((h) => (
                 <span key={h} className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
                   {h}
                 </span>
@@ -358,12 +609,17 @@ export default function RunHistoryPage() {
                 pipelineNameMap.get(run.runner_id) ??
                 run.runner_id?.slice(0, 8) ?? "—";
               const badgeStatus = statusToBadge[run.status] ?? "pending";
+              const runProjectName = projectNameMap.get(run.runner_id) ?? "—";
 
               return (
                 <div key={run.id} className="border-b border-outline-variant/50 hover:bg-surface-container-low/60 transition-colors">
-                  <div className="grid grid-cols-[2fr_1fr_1fr_1fr_1fr_1fr_40px] gap-4 px-6 py-3.5 items-center">
+                  <div className="grid grid-cols-[2fr_1.5fr_1fr_1fr_1fr_1fr_1fr_40px] gap-4 px-6 py-3.5 items-center">
                     <div className="flex flex-col min-w-0">
                       <span className="text-sm font-medium text-on-surface truncate">{pipelineName}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Icon name="folder" size={13} className="text-on-surface-variant shrink-0" />
+                      <span className="text-sm text-on-surface-variant truncate">{runProjectName}</span>
                     </div>
                     <div><StatusBadge status={badgeStatus} label={run.status} /></div>
                     <div>
@@ -411,7 +667,7 @@ export default function RunHistoryPage() {
       )}
 
       {/* Logs Modal */}
-      {logsRun && <RunLogsModal run={logsRun} pipelineName={logsRun.pipeline_name ?? pipelineNameMap.get(logsRun.runner_id) ?? logsRun.runner_id?.slice(0, 8) ?? "—"} onClose={closeLogs} />}
+      {logsRun && <RunLogsModal run={logsRun} pipelineName={logsRun.pipeline_name ?? pipelineNameMap.get(logsRun.runner_id) ?? logsRun.runner_id?.slice(0, 8) ?? "—"} projectName={projectNameMap.get(logsRun.runner_id) ?? ""} onClose={closeLogs} />}
     </div>
   );
 }

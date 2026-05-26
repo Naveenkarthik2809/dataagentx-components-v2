@@ -307,6 +307,7 @@ export function ReactFlowCanvas() {
         onNodeContextMenu={onNodeContextMenu}
         onPaneContextMenu={onPaneContextMenu}
         onPaneClick={onPaneClick}
+        connectionLineStyle={{ stroke: "#9e9e9e", strokeWidth: 1.5 }}
         selectionOnDrag
         selectNodesOnDrag
         multiSelectionKeyCode="Shift"

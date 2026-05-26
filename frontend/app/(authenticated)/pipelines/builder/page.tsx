@@ -52,7 +52,9 @@ export default function PipelineBuilderPage() {
   const setCollapsed = useSidebarCollapseStore((s) => s.setCollapsed);
 
   const idParam = searchParams.get("id");
+  const projectIdParam = searchParams.get("projectId");
   const mode = searchParams.get("mode");
+  const openProject = usePipelineBuilderStore((s) => s.openProject);
 
   // If ?id= is present, load that pipeline ONLY on initial mount or when URL changes
   // Do NOT re-trigger when currentPipelineId changes (e.g., from tab switching)
@@ -64,8 +66,17 @@ export default function PipelineBuilderPage() {
     }
   }, [idParam, openPipeline]);
 
-  // Determine effective mode: ?id= means canvas, explicit ?mode= is next, else infer from state
-  const effectiveMode = idParam
+  // If ?projectId= is present, open the whole project (all its pipelines as tabs)
+  const projectIdParamRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (projectIdParam && projectIdParam !== projectIdParamRef.current) {
+      projectIdParamRef.current = projectIdParam;
+      openProject(projectIdParam);
+    }
+  }, [projectIdParam, openProject]);
+
+  // Determine effective mode: ?id= or ?projectId= means canvas, explicit ?mode= is next, else infer from state
+  const effectiveMode = idParam || projectIdParam
     ? "canvas"
     : mode === "canvas" || mode === "onboarding"
       ? mode
