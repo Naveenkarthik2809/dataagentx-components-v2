@@ -77,6 +77,10 @@ jobs:
 
       - name: Run database migrations
         run: |
+          # Clean up any previous job with the same name (from a re-run)
+          kubectl delete job alembic-migrate-${{ github.sha }} \
+            -n ${{ env.NAMESPACE }} --ignore-not-found=true
+
           # Run alembic migrations using a temporary Job with the new image
           # This ensures migrations complete before any pods start with the new code
           cat <<EOF | kubectl apply -f -
@@ -102,10 +106,19 @@ jobs:
                           name: dataagentx-secret
           EOF
 
-          kubectl wait --for=condition=complete \
+          # Wait for migration to complete; on failure, dump logs for debugging
+          if ! kubectl wait --for=condition=complete \
             job/alembic-migrate-${{ github.sha }} \
             -n ${{ env.NAMESPACE }} \
-            --timeout=120s
+            --timeout=120s; then
+            echo "::error::Migration job failed or timed out"
+            echo "=== Job Status ==="
+            kubectl describe job alembic-migrate-${{ github.sha }} -n ${{ env.NAMESPACE }}
+            echo "=== Pod Logs ==="
+            kubectl logs -n ${{ env.NAMESPACE }} \
+              -l job-name=alembic-migrate-${{ github.sha }} --tail=100 || true
+            exit 1
+          fi
 
       - name: Deploy to Kubernetes
         run: |

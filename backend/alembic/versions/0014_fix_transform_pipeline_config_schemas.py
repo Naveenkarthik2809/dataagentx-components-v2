@@ -127,6 +127,29 @@ DEDUPLICATION_FIELDS = [
 def upgrade() -> None:
     conn = op.get_bind()
 
+    # Ensure the referenced node types exist in node_type_definitions (FK target).
+    # These are normally populated by the seed script, but the migration must be
+    # self-contained so it can run on a fresh database.
+    node_type_defs = [
+        ("transform-pipeline:filter", "transform", "Filter", "transform", "Filter rows based on column conditions"),
+        ("transform-pipeline:null-handling", "transform", "Null Handling", "transform", "Handle null values in columns"),
+        ("transform-pipeline:deduplication", "transform", "Deduplication", "transform", "Remove duplicate rows"),
+    ]
+
+    for nt, base_type, label, category, description in node_type_defs:
+        exists = conn.execute(
+            sa.text("SELECT 1 FROM node_type_definitions WHERE node_type = :nt"),
+            {"nt": nt},
+        ).fetchone()
+        if not exists:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO node_type_definitions (node_type, base_type, label, category, description) "
+                    "VALUES (:nt, :base_type, :label, :category, :description)"
+                ),
+                {"nt": nt, "base_type": base_type, "label": label, "category": category, "description": description},
+            )
+
     schemas = [
         ("transform-pipeline:filter", FILTER_FIELDS),
         ("transform-pipeline:null-handling", NULL_HANDLING_FIELDS),
