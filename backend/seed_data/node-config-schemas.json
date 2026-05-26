@@ -1,0 +1,586 @@
+[
+  {
+    "node_type": "mapping",
+    "fields": [
+      {
+        "name": "sourceSchema",
+        "type": "select",
+        "label": "Source Schema",
+        "description": "Select the source table to map columns from",
+        "options": [],
+        "validation": {"required": true},
+        "order": 1
+      },
+      {
+        "name": "targetSchema",
+        "type": "select",
+        "label": "Target Schema",
+        "description": "Select the target table to map columns to",
+        "options": [],
+        "validation": {"required": true},
+        "order": 2
+      },
+      {
+        "name": "mappings",
+        "type": "key-value-list",
+        "label": "Column Mappings",
+        "description": "1-to-1 column mappings from source to target",
+        "validation": {},
+        "order": 3
+      }
+    ]
+  },
+  {
+    "node_type": "table-input",
+    "fields": [
+      {
+        "name": "preview_sql",
+        "type": "toggle",
+        "label": "Preview SQL",
+        "description": "Show generated SQL without executing",
+        "defaultValue": false,
+        "order": 1
+      },
+      {
+        "name": "database",
+        "type": "select",
+        "label": "Database",
+        "description": "Runtime database name",
+        "placeholder": "Environment Default",
+        "defaultValue": "",
+        "options": [],
+        "disabled": true,
+        "order": 2
+      },
+      {
+        "name": "schema",
+        "type": "select",
+        "label": "Schema",
+        "description": "Runtime schema name",
+        "placeholder": "Environment Default",
+        "defaultValue": "",
+        "options": [],
+        "order": 3
+      },
+      {
+        "name": "table",
+        "type": "select",
+        "label": "Target Table",
+        "description": "Table to select data from",
+        "options": [],
+        "validation": {"required": true},
+        "order": 4
+      },
+      {
+        "name": "columns",
+        "type": "text",
+        "label": "Column Names",
+        "description": "Comma-separated column names (leave empty for SELECT *)",
+        "defaultValue": "",
+        "order": 5
+      },
+      {
+        "name": "time_offset",
+        "type": "text",
+        "label": "Time Offset",
+        "description": "Optional time offset for incremental loads",
+        "defaultValue": "",
+        "validation": {"required": false},
+        "order": 6
+      }
+    ]
+  },
+  {
+    "node_type": "multi-table-input",
+    "fields": [
+      {
+        "name": "preview_sql",
+        "type": "toggle",
+        "label": "Preview SQL",
+        "description": "Show generated SQL without executing",
+        "defaultValue": false,
+        "order": 1
+      },
+      {
+        "name": "database",
+        "type": "select",
+        "label": "Database",
+        "description": "Runtime database name",
+        "placeholder": "Environment Default",
+        "defaultValue": "",
+        "options": [],
+        "disabled": true,
+        "order": 2
+      },
+      {
+        "name": "schema",
+        "type": "select",
+        "label": "Schema",
+        "description": "Runtime schema name",
+        "placeholder": "Environment Default",
+        "defaultValue": "",
+        "options": [],
+        "order": 3
+      },
+      {
+        "name": "pattern_type",
+        "type": "select",
+        "label": "Pattern Type",
+        "description": "Method for matching table names",
+        "defaultValue": "like",
+        "options": [
+          {"label": "Like", "value": "like"},
+          {"label": "Regex", "value": "regex"},
+          {"label": "Prefix", "value": "prefix"}
+        ],
+        "order": 4
+      },
+      {
+        "name": "pattern",
+        "type": "text",
+        "label": "Pattern",
+        "description": "Table name matching expression (e.g. SALES_%)",
+        "validation": {"required": true},
+        "order": 5
+      },
+      {
+        "name": "cast_types",
+        "type": "select",
+        "label": "Cast Types",
+        "description": "Cast all columns to VARCHAR for union compatibility",
+        "defaultValue": "no",
+        "options": [
+          {"label": "No", "value": "no"},
+          {"label": "Yes", "value": "yes"}
+        ],
+        "order": 6
+      },
+      {
+        "name": "add_source_table",
+        "type": "select",
+        "label": "Add Source Table",
+        "description": "Include a column identifying the bridge table name",
+        "defaultValue": "no",
+        "options": [
+          {"label": "No", "value": "no"},
+          {"label": "Yes", "value": "yes"}
+        ],
+        "order": 7
+      },
+      {
+        "name": "columns",
+        "type": "text",
+        "label": "Columns",
+        "description": "Comma-separated column names (leave empty for SELECT *)",
+        "defaultValue": "",
+        "order": 8
+      }
+    ]
+  },
+  {
+    "node_type": "table-output",
+    "fields": [
+      {
+        "name": "preview_sql",
+        "type": "toggle",
+        "label": "Preview SQL",
+        "description": "Show generated SQL without executing",
+        "defaultValue": false,
+        "order": 1
+      },
+      {
+        "name": "warehouse",
+        "type": "select",
+        "label": "Warehouse",
+        "description": "Compute warehouse to use",
+        "placeholder": "Environment Default",
+        "defaultValue": "",
+        "options": [],
+        "order": 2
+      },
+      {
+        "name": "database",
+        "type": "select",
+        "label": "Database",
+        "description": "Target database",
+        "placeholder": "Environment Default",
+        "defaultValue": "",
+        "options": [],
+        "disabled": true,
+        "order": 3
+      },
+      {
+        "name": "schema",
+        "type": "select",
+        "label": "Schema",
+        "description": "Target schema",
+        "placeholder": "Environment Default",
+        "defaultValue": "",
+        "options": [],
+        "order": 4
+      },
+      {
+        "name": "table",
+        "type": "select",
+        "label": "Target Table",
+        "description": "Table to write data into",
+        "options": [],
+        "validation": {"required": true},
+        "order": 5
+      },
+      {
+        "name": "fix_data_types",
+        "type": "select",
+        "label": "Fix data type mismatches",
+        "description": "Automatically cast source columns to match target schema",
+        "defaultValue": "no",
+        "options": [
+          {"label": "No", "value": "no"},
+          {"label": "Yes", "value": "yes"}
+        ],
+        "order": 6
+      },
+      {
+        "name": "column_mapping",
+        "type": "text",
+        "label": "Column mapping",
+        "description": "Map source columns to target columns (leave empty for auto-map)",
+        "defaultValue": "",
+        "order": 7
+      },
+      {
+        "name": "order_by",
+        "type": "text",
+        "label": "Order by",
+        "description": "Optional ORDER BY clause for the INSERT SELECT",
+        "defaultValue": "",
+        "validation": {"required": false},
+        "order": 8
+      },
+      {
+        "name": "write_mode",
+        "type": "select",
+        "label": "Write mode",
+        "description": "Append rows or truncate table first",
+        "defaultValue": "append",
+        "options": [
+          {"label": "Append", "value": "append"},
+          {"label": "Truncate", "value": "truncate"}
+        ],
+        "order": 9
+      }
+    ]
+  },
+  {
+    "node_type": "rewrite-table",
+    "fields": [
+      {
+        "name": "preview_sql",
+        "type": "toggle",
+        "label": "Preview SQL",
+        "description": "Show generated SQL without executing",
+        "defaultValue": false,
+        "order": 1
+      },
+      {
+        "name": "warehouse",
+        "type": "select",
+        "label": "Warehouse",
+        "description": "Compute warehouse to use",
+        "placeholder": "Environment Default",
+        "defaultValue": "",
+        "options": [],
+        "order": 2
+      },
+      {
+        "name": "database",
+        "type": "select",
+        "label": "Database",
+        "description": "Target database",
+        "placeholder": "Environment Default",
+        "defaultValue": "",
+        "options": [],
+        "disabled": true,
+        "order": 3
+      },
+      {
+        "name": "schema",
+        "type": "select",
+        "label": "Schema",
+        "description": "Target schema",
+        "placeholder": "Environment Default",
+        "defaultValue": "",
+        "options": [],
+        "order": 4
+      },
+      {
+        "name": "table",
+        "type": "text",
+        "label": "Target table",
+        "description": "Table name to create or replace",
+        "validation": {"required": true},
+        "order": 5
+      },
+      {
+        "name": "order_by",
+        "type": "text",
+        "label": "Order by",
+        "description": "Optional ORDER BY clause",
+        "defaultValue": "",
+        "validation": {"required": false},
+        "order": 6
+      }
+    ]
+  },
+  {
+    "node_type": "table-update",
+    "fields": [
+      {
+        "name": "preview_sql",
+        "type": "toggle",
+        "label": "Preview SQL",
+        "description": "Show generated SQL without executing",
+        "defaultValue": false,
+        "order": 1
+      },
+      {
+        "name": "warehouse",
+        "type": "select",
+        "label": "Warehouse",
+        "description": "Compute warehouse to use",
+        "placeholder": "Environment Default",
+        "defaultValue": "",
+        "options": [],
+        "order": 2
+      },
+      {
+        "name": "database",
+        "type": "select",
+        "label": "Database",
+        "description": "Target database",
+        "placeholder": "Environment Default",
+        "defaultValue": "",
+        "options": [],
+        "disabled": true,
+        "order": 3
+      },
+      {
+        "name": "schema",
+        "type": "select",
+        "label": "Schema",
+        "description": "Target schema",
+        "placeholder": "Environment Default",
+        "defaultValue": "",
+        "options": [],
+        "order": 4
+      },
+      {
+        "name": "table",
+        "type": "select",
+        "label": "Target table",
+        "description": "Table to merge/update into",
+        "options": [],
+        "validation": {"required": true},
+        "order": 5
+      },
+      {
+        "name": "target_alias",
+        "type": "text",
+        "label": "Target alias",
+        "description": "Alias for the target table in the MERGE statement",
+        "defaultValue": "target",
+        "order": 6
+      },
+      {
+        "name": "source_alias",
+        "type": "text",
+        "label": "Source alias",
+        "description": "Alias for the source data in the MERGE statement",
+        "defaultValue": "input",
+        "order": 7
+      },
+      {
+        "name": "join_expression",
+        "type": "text",
+        "label": "Join expression",
+        "description": "ON condition for MERGE (e.g. target.id = input.id)",
+        "validation": {"required": true},
+        "order": 8
+      },
+      {
+        "name": "when_matched",
+        "type": "text",
+        "label": "When matched",
+        "description": "Optional additional WHEN MATCHED condition",
+        "defaultValue": "",
+        "validation": {"required": false},
+        "order": 9
+      },
+      {
+        "name": "update_mapping",
+        "type": "text",
+        "label": "Update mapping",
+        "description": "SET clause for matched rows (e.g. target.name = input.name)",
+        "validation": {"required": true},
+        "order": 10
+      },
+      {
+        "name": "include_not_matched",
+        "type": "select",
+        "label": "Include not matched",
+        "description": "Insert rows from source that have no match in target",
+        "defaultValue": "no",
+        "options": [
+          {"label": "No", "value": "no"},
+          {"label": "Yes", "value": "yes"}
+        ],
+        "order": 11
+      }
+    ]
+  },
+  {
+    "node_type": "s3-load",
+    "fields": [
+      {
+        "name": "stageName",
+        "type": "text",
+        "label": "Stage Name",
+        "description": "Snowflake external stage name",
+        "validation": {"required": true},
+        "order": 1
+      },
+      {
+        "name": "s3Prefix",
+        "type": "text",
+        "label": "S3 Object Prefix",
+        "description": "Path prefix within the stage",
+        "defaultValue": "",
+        "order": 2
+      },
+      {
+        "name": "pattern",
+        "type": "text",
+        "label": "Pattern",
+        "description": "Regex pattern to filter files",
+        "defaultValue": "",
+        "order": 3
+      },
+      {
+        "name": "credentialId",
+        "type": "select",
+        "label": "Cloud Credential",
+        "description": "AWS credential for S3 access",
+        "options": [],
+        "validation": {"required": true},
+        "order": 4
+      },
+      {
+        "name": "warehouse",
+        "type": "select",
+        "label": "Warehouse",
+        "description": "Compute warehouse to use",
+        "placeholder": "Environment Default",
+        "defaultValue": "",
+        "options": [],
+        "order": 5
+      },
+      {
+        "name": "database",
+        "type": "select",
+        "label": "Database",
+        "description": "Target database",
+        "placeholder": "Environment Default",
+        "defaultValue": "",
+        "options": [],
+        "order": 6
+      },
+      {
+        "name": "schema",
+        "type": "select",
+        "label": "Schema",
+        "description": "Target schema",
+        "placeholder": "Environment Default",
+        "defaultValue": "",
+        "options": [],
+        "order": 7
+      },
+      {
+        "name": "targetTable",
+        "type": "text",
+        "label": "Target Table",
+        "description": "Table to load data into",
+        "validation": {"required": true},
+        "order": 8
+      },
+      {
+        "name": "loadColumns",
+        "type": "text",
+        "label": "Load Columns",
+        "description": "Comma-separated list of columns to load into",
+        "defaultValue": "",
+        "order": 9
+      },
+      {
+        "name": "fileType",
+        "type": "select",
+        "label": "File Type",
+        "description": "Source file format",
+        "defaultValue": "CSV",
+        "options": [
+          {"label": "CSV", "value": "CSV"},
+          {"label": "JSON", "value": "JSON"},
+          {"label": "AVRO", "value": "AVRO"},
+          {"label": "ORC", "value": "ORC"},
+          {"label": "PARQUET", "value": "PARQUET"},
+          {"label": "XML", "value": "XML"}
+        ],
+        "order": 10
+      },
+      {
+        "name": "compression",
+        "type": "text",
+        "label": "Compression",
+        "description": "File compression type (e.g. GZIP, BZIP2, AUTO)",
+        "defaultValue": "",
+        "order": 11
+      },
+      {
+        "name": "onError",
+        "type": "select",
+        "label": "On Error",
+        "description": "Error handling behavior",
+        "defaultValue": "",
+        "options": [
+          {"label": "Continue", "value": "CONTINUE"},
+          {"label": "Skip File", "value": "SKIP_FILE"},
+          {"label": "Abort Statement", "value": "ABORT_STATEMENT"}
+        ],
+        "order": 12
+      },
+      {
+        "name": "purge",
+        "type": "toggle",
+        "label": "Purge Files",
+        "description": "Delete files from stage after successful load",
+        "defaultValue": false,
+        "order": 13
+      },
+      {
+        "name": "truncateColumns",
+        "type": "toggle",
+        "label": "Truncate Columns",
+        "description": "Truncate values that exceed column length",
+        "defaultValue": false,
+        "order": 14
+      },
+      {
+        "name": "force",
+        "type": "toggle",
+        "label": "Force Load",
+        "description": "Force load even if files were previously loaded",
+        "defaultValue": false,
+        "order": 15
+      }
+    ]
+  }
+]

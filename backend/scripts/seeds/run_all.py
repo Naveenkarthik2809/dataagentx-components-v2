@@ -9,7 +9,9 @@ Usage:
 Seeds (in order):
     1. system_runtimes     — Execution runtime providers (Snowflake, Databricks, etc.)
     2. connector_catalog   — Available data connectors (PostgreSQL, MySQL, S3, etc.)
-    3. node_type_definitions — Pipeline canvas node types (131 variants)
+    3. node_type_definitions — Pipeline canvas node types (131+ variants)
+    4. node_config_schemas — Field definitions for node configuration UIs
+    5. code_templates      — Code generation templates for pipeline nodes
 """
 
 import os
@@ -46,16 +48,30 @@ def main():
         print(f"  ✓ {count} connector(s) upserted\n")
 
         # 3. Node Type Definitions
-        print("[3/3] Seeding node_type_definitions ...")
+        print("[3/5] Seeding node_type_definitions ...")
         from scripts.seeds.seed_node_types import seed as seed_nodes
         count = seed_nodes(db)
         db.commit()
         print(f"  ✓ {count} node type(s) upserted\n")
 
+        # 4. Node Config Schemas
+        print("[4/5] Seeding node_config_schemas ...")
+        from scripts.seeds.seed_node_config_schemas import seed as seed_schemas
+        count = seed_schemas(db)
+        db.commit()
+        print(f"  ✓ {count} config schema(s) upserted\n")
+
+        # 5. Code Templates
+        print("[5/5] Seeding code_templates ...")
+        from scripts.seeds.seed_code_templates import seed as seed_templates
+        count = seed_templates(db)
+        db.commit()
+        print(f"  ✓ {count} code template(s) upserted\n")
+
         elapsed = time.time() - start
         print("─" * 56)
         print(f"\n✅ All seeds complete in {elapsed:.1f}s")
-        print("   Tables seeded: system_runtimes, connector_catalog, node_type_definitions\n")
+        print("   Tables seeded: system_runtimes, connector_catalog, node_type_definitions, node_config_schemas, code_templates\n")
 
     except Exception as e:
         db.rollback()
