@@ -86,8 +86,6 @@ async def main():
         # by blocking I/O, leaving capacity for workflow task processing.
         max_concurrent_activities=10,
         max_concurrent_workflow_tasks=20,
-        max_concurrent_activity_task_pollers=5,
-        max_concurrent_workflow_task_pollers=5,
         activity_executor=activity_thread_pool,
     )
 

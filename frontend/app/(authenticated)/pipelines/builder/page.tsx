@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ReactFlowProvider } from "@xyflow/react";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
@@ -106,6 +106,21 @@ function PipelineWorkspacePage() {
   const projectId = useWorkspaceStore((s) => s.projectId);
   const [saveIndicator, setSaveIndicator] = useState(false);
   const [cloudWizardOpen, setCloudWizardOpen] = useState(false);
+
+  // Right offset for floating action buttons — shifts left to avoid overlap with open right panels.
+  // Config sidebar, variables panel, cloud wizard, and publish sidebar are all absolutely positioned
+  // at right-3 (12px), so the buttons must clear their width.
+  // NodeSidebar / InspectorPanel are flex siblings so the canvas area shrinks naturally.
+  const floatingButtonsRight = useMemo(() => {
+    const EDGE = 12;
+    const GAP = 8;
+    if (configSidebarOpen && !sidebarOpen && !inspectorOpen) {
+      return EDGE + panelSizes.configSidebarWidth + GAP;
+    }
+    if (variablesPanelOpen || cloudWizardOpen) return EDGE + 380 + GAP;
+    if (publishSidebarOpen) return EDGE + 320 + GAP;
+    return EDGE;
+  }, [configSidebarOpen, sidebarOpen, inspectorOpen, panelSizes.configSidebarWidth, variablesPanelOpen, cloudWizardOpen, publishSidebarOpen]);
 
   // Eager schema fetch: pre-warm schema discovery cache when a pipeline is opened
   const fetchSchemaTree = useSchemaDiscoveryStore((s) => s.fetchSchemaTree);
@@ -273,9 +288,12 @@ function PipelineWorkspacePage() {
               <WorkspaceTopBar />
             </div>
 
-            {/* Floating canvas action buttons — only in canvas mode */}
+            {/* Floating canvas action buttons — only in canvas mode, anchored to right edge */}
             {viewMode === "canvas" && (
-            <div className="absolute top-[60px] left-3 z-30 flex items-center gap-3">
+            <div
+              className="absolute top-[60px] z-30 flex flex-col items-center gap-2"
+              style={{ right: `${floatingButtonsRight}px`, transition: "right 200ms ease-in-out" }}
+            >
               {/* Floating Agent button — only when chat is closed */}
               {!agentChatOpen && (
                 <button
@@ -289,7 +307,7 @@ function PipelineWorkspacePage() {
                 </button>
               )}
 
-              {/* Add Node button — same size as agent button */}
+              {/* Add Node button */}
               <button
                 type="button"
                 onClick={() => useWorkspaceStore.getState().toggleAddNodeSidebar()}

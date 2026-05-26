@@ -21,10 +21,45 @@ import time
 from typing import Any
 
 from temporalio import activity
+from temporalio.exceptions import ApplicationError
 
 from app.temporal.schemas import BatchResult, ExtractionParams, LoadResult
 
 logger = logging.getLogger(__name__)
+
+# Snowflake error codes that indicate permanent connection failures (auth / network policy).
+# These will never resolve on retry — fail fast so the workflow surfaces the real error.
+_SNOWFLAKE_PERMANENT_CONNECT_CODES = {
+    250001,  # Failed to connect / Network policy is required
+    390100,  # Incorrect username or password
+    390144,  # IP is not allowed by network policy
+    390189,  # MFA token required
+}
+_PERMANENT_CONNECT_PHRASES = (
+    "network policy is required",
+    "failed to connect to db",
+    "incorrect username or password",
+    "ip is not allowed",
+)
+
+
+def _create_session(provider, config: dict) -> None:
+    """Call provider.create_session, converting permanent connection errors to non-retryable."""
+    try:
+        provider.create_session(config)
+    except Exception as exc:
+        msg = str(exc).lower()
+        errno = getattr(exc, "errno", None)
+        is_permanent = (
+            (errno is not None and errno in _SNOWFLAKE_PERMANENT_CONNECT_CODES)
+            or any(phrase in msg for phrase in _PERMANENT_CONNECT_PHRASES)
+        )
+        if is_permanent:
+            raise ApplicationError(
+                str(exc),
+                non_retryable=True,
+            ) from exc
+        raise
 
 
 # ─── Activity: Resolve Source Connection ──────────────────────────────────────
@@ -102,7 +137,7 @@ async def ensure_stage(params: dict[str, Any]) -> dict[str, Any]:
     activity.logger.info("Ensuring stage exists: @%s", stage_name)
 
     provider = get_runtime_provider(runtime_type, runtime_config)
-    provider.create_session(runtime_config)
+    _create_session(provider, runtime_config)
 
     try:
         clean_name = stage_name.lstrip("@")
@@ -243,7 +278,7 @@ async def extract_and_stage_batch(params: dict[str, Any]) -> BatchResult:
 
         # Stage to Snowflake
         provider = get_runtime_provider(params["runtime_type"], params["runtime_config"])
-        provider.create_session(params["runtime_config"])
+        _create_session(provider, params["runtime_config"])
 
         try:
             provider.stage_file(
@@ -315,7 +350,7 @@ async def load_to_target(params: dict[str, Any]) -> LoadResult:
     activity.heartbeat(f"COPY INTO {target_table}")
 
     provider = get_runtime_provider(params["runtime_type"], params["runtime_config"])
-    provider.create_session(params["runtime_config"])
+    _create_session(provider, params["runtime_config"])
 
     try:
         # Filter to only mapped columns
@@ -508,7 +543,7 @@ async def cleanup_stage(params: dict[str, Any]) -> dict[str, Any]:
     activity.logger.info("Cleaning up stage: @%s", stage_name)
 
     provider = get_runtime_provider(params["runtime_type"], params["runtime_config"])
-    provider.create_session(params["runtime_config"])
+    _create_session(provider, params["runtime_config"])
 
     try:
         result = provider.cleanup_stage(stage_name)
@@ -543,7 +578,7 @@ async def execute_sql_node(params: dict[str, Any]) -> dict[str, Any]:
     activity.heartbeat(f"SQL node {node_id}: executing")
 
     provider = get_runtime_provider(params["runtime_type"], params["runtime_config"])
-    provider.create_session(params["runtime_config"])
+    _create_session(provider, params["runtime_config"])
 
     try:
         result = provider.execute_query(code)
@@ -796,7 +831,7 @@ async def execute_python_snowpark(params: dict[str, Any]) -> dict[str, Any]:
     activity.heartbeat(f"Python/Snowpark node '{node_name}': executing")
 
     provider = get_runtime_provider(params["runtime_type"], params["runtime_config"])
-    provider.create_session(params["runtime_config"])
+    _create_session(provider, params["runtime_config"])
 
     try:
         import snowflake.snowpark.functions as _spF  # noqa: PLC0415

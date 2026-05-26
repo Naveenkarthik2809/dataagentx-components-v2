@@ -8,6 +8,7 @@ import { usePipelineComponentsStore } from "@/stores/pipeline-components-store";
 import { Icon } from "@/components/ui/icon";
 import { s3LoadConfigSchema } from "@/lib/pipeline-workspace/schemas/s3-load-schema";
 import { apiClient } from "@/lib/api/client";
+import { S3FileBrowser } from "@/components/pipeline-workspace/s3-file-browser";
 
 // ── Reusable sidebar primitives (match dynamic-config-sidebar.tsx exactly) ───
 
@@ -200,12 +201,43 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
             }
           }}
           error={errors.stageName}
+          credentialId={str("credentialId")}
         />
 
         <SidebarField label="S3 Object Prefix" optional>
-          <SidebarTextInput value={str("s3Prefix")} onChange={(v) => handleFieldChange("s3Prefix", v)}
-            placeholder="e.g. data/2024/" />
+          <div className="flex gap-1.5">
+            <div className="flex-1">
+              <SidebarTextInput value={str("s3Prefix")} onChange={(v) => handleFieldChange("s3Prefix", v)}
+                placeholder="e.g. data/2024/" />
+            </div>
+            {str("credentialId") && (
+              <button
+                type="button"
+                onClick={() => handleFieldChange("_showPrefixBrowser", !config._showPrefixBrowser)}
+                className={`p-2 border rounded transition-colors shrink-0 ${
+                  config._showPrefixBrowser
+                    ? "border-blue-500 bg-blue-50 text-blue-600"
+                    : "border-gray-300 text-gray-500 hover:text-blue-600 hover:border-blue-300"
+                }`}
+                title="Browse S3 to select path"
+              >
+                <Icon name="folder_open" size={14} />
+              </button>
+            )}
+          </div>
         </SidebarField>
+
+        {config._showPrefixBrowser && str("credentialId") && (
+          <S3FileBrowser
+            credentialId={str("credentialId")}
+            fileFilter={["parquet", "csv", "json", "avro", "orc"]}
+            onSelect={(s3Url, _bucket, prefix) => {
+              handleFieldChange("s3Prefix", prefix);
+              handleFieldChange("_showPrefixBrowser", false);
+            }}
+            onClose={() => handleFieldChange("_showPrefixBrowser", false)}
+          />
+        )}
 
         <SidebarField label="Pattern (regex)" optional>
           <SidebarTextInput value={str("pattern")} onChange={(v) => handleFieldChange("pattern", v)}
@@ -323,6 +355,7 @@ interface StageSelectorProps {
   value: string;
   onChange: (v: string) => void;
   error?: string;
+  credentialId?: string;
 }
 
 interface StageOption {
@@ -333,7 +366,7 @@ interface StageOption {
   stage_type: string;
 }
 
-function StageSelector({ value, onChange, error }: StageSelectorProps) {
+function StageSelector({ value, onChange, error, credentialId }: StageSelectorProps) {
   const [stages, setStages] = useState<StageOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
@@ -346,6 +379,10 @@ function StageSelector({ value, onChange, error }: StageSelectorProps) {
   const [newStageSchema, setNewStageSchema] = useState("");
   const [newStageFormat, setNewStageFormat] = useState("PARQUET");
   const [createError, setCreateError] = useState("");
+  const [showS3Browser, setShowS3Browser] = useState(false);
+
+  // Credential ID for S3 browser — passed from parent S3LoadSidebar
+  const s3BrowserCredentialId = credentialId || "";
 
   // Database/Schema dropdown state
   const [databases, setDatabases] = useState<string[]>([]);
@@ -547,14 +584,41 @@ function StageSelector({ value, onChange, error }: StageSelectorProps) {
 
           <div className="space-y-1.5">
             <label className="block text-xs text-gray-600">S3 URL *</label>
-            <input
-              type="text"
-              value={newStageUrl}
-              onChange={(e) => setNewStageUrl(e.target.value)}
-              placeholder="s3://bucket-name/path/"
-              className="w-full rounded border border-gray-300 bg-white px-2.5 py-1.5 text-sm font-mono focus:border-blue-500 focus:outline-none"
-            />
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={newStageUrl}
+                onChange={(e) => setNewStageUrl(e.target.value)}
+                placeholder="s3://bucket-name/path/"
+                className="flex-1 rounded border border-gray-300 bg-white px-2.5 py-1.5 text-sm font-mono focus:border-blue-500 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowS3Browser(!showS3Browser)}
+                className={`p-1.5 border rounded transition-colors shrink-0 ${
+                  showS3Browser
+                    ? "border-blue-500 bg-blue-50 text-blue-600"
+                    : "border-gray-300 text-gray-500 hover:text-blue-600 hover:border-blue-300"
+                }`}
+                title="Browse S3"
+              >
+                <Icon name="folder_open" size={16} />
+              </button>
+            </div>
           </div>
+
+          {/* S3 File Browser */}
+          {showS3Browser && s3BrowserCredentialId && (
+            <S3FileBrowser
+              credentialId={s3BrowserCredentialId}
+              fileFilter={["parquet", "csv", "json", "avro", "orc"]}
+              onSelect={(s3Url) => {
+                setNewStageUrl(s3Url);
+                setShowS3Browser(false);
+              }}
+              onClose={() => setShowS3Browser(false)}
+            />
+          )}
 
           <div className="grid grid-cols-2 gap-2">
             <div className="space-y-1.5">

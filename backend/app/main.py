@@ -53,6 +53,7 @@ from app.routers import (
     projects,
     prompts,
     reports,
+    s3_browser,
     schema_discovery,
     schema_lineage,
     semantic_models,
@@ -85,6 +86,7 @@ ROUTER_REGISTRY = [
     # ── Pipeline & Agent Domain ──
     {"router": pipeline_projects.router, "prefix": "/api/v1/pipeline-projects", "tags": ["Pipeline Projects"]},
     {"router": cloud_credentials.router, "prefix": "/api/v1/pipeline-projects", "tags": ["Cloud Credentials"]},
+    {"router": s3_browser.router, "prefix": "/api/v1/pipeline-projects", "tags": ["S3 Browser"]},
     {"router": pipelines.router, "prefix": "/api/v1/pipelines", "tags": ["Pipelines"]},
     {"router": system_runtimes.router, "prefix": "/api/v1/system-runtimes", "tags": ["System Runtimes"]},
     {"router": node_types.router, "prefix": "/api/v1/node-types", "tags": ["Node Types"]},
