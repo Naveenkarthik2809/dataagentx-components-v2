@@ -90,13 +90,13 @@ export function ServiceConfigCard({
       {config && (
         <div className="border-t border-outline-variant/30 pt-4 flex flex-col gap-2">
           <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-            {config.config?.connected_username && (
+            {Boolean(config.config?.connected_username) && (
               <div>
                 <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
                   Account
                 </span>
                 <p className="font-body text-on-surface">
-                  @{config.config.connected_username as string}
+                  @{String(config.config.connected_username)}
                 </p>
               </div>
             )}

@@ -187,7 +187,7 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
       });
 
       if (pipelineId) {
-        router.replace(`/pipelines/builder?mode=canvas&id=${projectId}`, { scroll: false });
+        router.replace(`/pipelines/builder?mode=canvas&projectId=${projectId}`, { scroll: false });
       } else {
         setError("Failed to create the initial pipeline. The project was created successfully.");
         setCreating(false);

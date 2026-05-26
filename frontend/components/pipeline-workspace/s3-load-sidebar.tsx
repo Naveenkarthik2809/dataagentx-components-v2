@@ -161,6 +161,8 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
         const inferredCols = res.data.columns.map((c) => ({
           name: c.name,
           type: c.data_type,
+          nullable: true,
+          isPii: false,
         }));
         updateNodeConfig(nodeId, { columns: inferredCols, schema: "STAGE", table: stageName });
       }
@@ -192,6 +194,15 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
 
       {/* ── Body — flat scrollable fields ── */}
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+
+        <SectionGroup title="Authentication" icon="key" />
+
+        <SidebarField label="Cloud Credential">
+          <SidebarSelect value={str("credentialId")} onChange={(v) => handleFieldChange("credentialId", v)}>
+            <option value="">Select credential...</option>
+            {credentialOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </SidebarSelect>
+        </SidebarField>
 
         <SectionGroup title="Stage" icon="storage" />
 
@@ -242,7 +253,7 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
           </div>
         </SidebarField>
 
-        {config._showPrefixBrowser && str("credentialId") && (
+        {Boolean(config._showPrefixBrowser) && str("credentialId") && (
           <S3FileBrowser
             credentialId={str("credentialId")}
             fileFilter={["parquet", "csv", "json", "avro", "orc"]}
@@ -258,31 +269,6 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
           <SidebarTextInput value={str("pattern")} onChange={(v) => handleFieldChange("pattern", v)}
             placeholder="e.g. .*\\.csv" />
         </SidebarField>
-
-        <SectionGroup title="Authentication" icon="key" />
-
-        <SidebarField label="Cloud Credential">
-          <SidebarSelect value={str("credentialId")} onChange={(v) => handleFieldChange("credentialId", v)}>
-            <option value="">Select credential...</option>
-            {credentialOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </SidebarSelect>
-        </SidebarField>
-
-        <SectionGroup title="Target Table" icon="table_rows" />
-
-        <TargetTableSelector
-          database={str("targetDatabase")}
-          schema={str("targetSchema")}
-          table={str("targetTable")}
-          onDatabaseChange={(v) => handleFieldChange("targetDatabase", v)}
-          onSchemaChange={(v) => handleFieldChange("targetSchema", v)}
-          onTableChange={(v) => handleFieldChange("targetTable", v)}
-        />
-
-        <SectionGroup title="Match Options" icon="table_chart" />
-
-        <SidebarCheckbox id="matchByColumnName" label="Match by Column Name (case insensitive)"
-          checked={bool("matchByColumnName")} onChange={(v) => handleFieldChange("matchByColumnName", v)} />
 
         {/* Inferred Columns — shows discovered schema from Parquet/CSV files */}
         <InferredColumnsSection
@@ -377,42 +363,43 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
 
       </div>
 
-      {/* ── Save button — identical to RewriteTableConfig ── */}
+      {/* ── Save button — generates COPY INTO SQL ── */}
       <SidebarSaveBtn onClick={() => {
         // Generate COPY INTO SQL from config and save as component code
         if (currentPipelineId && selectedNode) {
           const cfg = selectedNode.config as Record<string, unknown>;
-          const db = (cfg.targetDatabase as string) || (cfg.stageDatabase as string) || "";
-          const sch = (cfg.targetSchema as string) || (cfg.stageSchema as string) || "PUBLIC";
-          const tbl = (cfg.targetTable as string) || "";
           const stage = (cfg.stageName as string) || "";
           const prefix = (cfg.s3Prefix as string) || "";
           const fileType = (cfg.fileType as string) || "PARQUET";
           const credId = (cfg.credentialId as string) || "";
-          const matchByCol = cfg.matchByColumnName as boolean;
+          const stageDb = (cfg.stageDatabase as string) || "DATAAGENTX";
+          const stageSch = (cfg.stageSchema as string) || "PUBLIC";
 
-          if (stage && db && sch && tbl) {
-            const prefixClause = prefix ? `/${prefix}` : "";
-            const parts: string[] = [
+          if (stage) {
+            // When used with a downstream Mapping node, the S3 Load node
+            // acts as a pass-through — the Mapping node handles the COPY INTO.
+            // The backend pipeline_service.py will regenerate proper COPY INTO
+            // SQL at execution time using the s3-load template + credential resolution.
+            const sql = [
               `-- S3 Load: ${selectedNode.label || "S3 Load"}`,
-              `COPY INTO "${db}"."${sch}"."${tbl}"`,
-              `FROM '@"${db}"."${sch}"."${stage}"${prefixClause}'`,
-              `CREDENTIALS = (AWS_KEY_ID = '{{AWS_KEY_ID}}' AWS_SECRET_KEY = '{{AWS_SECRET_KEY}}')`,
-              `FILE_FORMAT = (TYPE = '${fileType}')`,
-            ];
-            if (matchByCol) parts.push(`MATCH_BY_COLUMN_NAME = 'CASE_INSENSITIVE'`);
-            const onError = (cfg.onError as string);
-            if (onError) parts.push(`ON_ERROR = '${onError}'`);
-            const force = cfg.force as boolean;
-            if (force) parts.push(`FORCE = TRUE`);
-            const purge = cfg.purge as boolean;
-            if (purge) parts.push(`PURGE = TRUE`);
+              `-- Stage: @"${stageDb}"."${stageSch}"."${stage}"${prefix ? `/${prefix}` : ""}`,
+              `-- File Format: ${fileType}`,
+              `-- Code is generated at execution time by the pipeline service.`,
+              `SELECT 1;`,
+            ].join("\n");
 
-            const sql = parts.join("\n") + ";";
             setComponent(nodeId, {
               code: sql,
               language: "sql",
-              config: { ...cfg, credentialId: credId },
+              config: {
+                ...cfg,
+                credentialId: credId,
+                database: stageDb,
+                schema: stageSch,
+                stageName: stage,
+                s3Prefix: prefix,
+                fileType: fileType,
+              },
             }, currentPipelineId);
           }
         }

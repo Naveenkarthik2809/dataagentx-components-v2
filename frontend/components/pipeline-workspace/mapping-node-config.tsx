@@ -253,6 +253,8 @@ export function MappingNodeConfig({ nodeId, config }: MappingNodeConfigProps) {
         const inferredCols = res.data.columns.map((c) => ({
           name: c.name,
           type: c.data_type,
+          nullable: true,
+          isPii: false,
         }));
         // Update the S3 Load node's config with inferred columns
         updateNodeConfig(upstreamNode.id, {
@@ -334,7 +336,7 @@ export function MappingNodeConfig({ nodeId, config }: MappingNodeConfigProps) {
   const handleSelectSourceTable = useCallback((schemaName: string, tableName: string) => {
     setSourceSchema(schemaName);
     setSourceTable(tableName);
-    updateNodeConfig(nodeId, { sourceSchemaName: schemaName, sourceTableName: tableName, mappingConfig: { mappings: [] } });
+    updateNodeConfig(nodeId, { sourceSchemaName: schemaName, sourceTableName: tableName, mappingConfig: { sourceSchema: schemaName, targetSchema: null, mappings: [] } });
     setActiveStep(2);
   }, [nodeId, updateNodeConfig]);
 

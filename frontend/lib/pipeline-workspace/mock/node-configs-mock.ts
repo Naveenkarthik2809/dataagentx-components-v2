@@ -68,7 +68,7 @@ export function mapAuthFieldsToConfigFields(
       label: field.label,
       ...(description ? { description } : {}),
       ...(field.defaultValue !== undefined ? { defaultValue: field.defaultValue } : {}),
-      ...(field.options ? { options: field.options } : {}),
+      ...(field.options ? { options: field.options.map((o) => typeof o === "string" ? { label: o, value: o } : o) } : {}),
       ...(validation && Object.keys(validation).length > 0 ? { validation } : {}),
       order: startingOrder + index,
     };

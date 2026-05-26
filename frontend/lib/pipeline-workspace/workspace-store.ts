@@ -895,7 +895,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     } catch (err) {
       // Transformation pipeline validation failed (e.g. contains source/destination nodes)
       const message = err instanceof Error ? err.message : "Transformation pipeline validation failed";
-      set({ validationErrors: [{ nodeId: "", message }] });
+      set({ validationErrors: [{ nodeId: "", nodeName: "", message }] });
       return;
     }
 
@@ -992,7 +992,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
         (n) => n.type !== "transform" && n.type !== "transform-pipeline" && n.type !== "start"
       );
       if (invalidNodes.length > 0) {
-        set({ validationErrors: [{ nodeId: node.id, message: `Transformation pipeline contains invalid node types: ${invalidNodes.map((n) => n.type).join(", ")}. Only transform and start nodes are allowed.` }] });
+        set({ validationErrors: [{ nodeId: node.id, nodeName: node.label ?? "", message: `Transformation pipeline contains invalid node types: ${invalidNodes.map((n) => n.type).join(", ")}. Only transform and start nodes are allowed.` }] });
         return;
       }
 

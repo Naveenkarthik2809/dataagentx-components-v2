@@ -103,10 +103,10 @@ export const usePipelineRunsStore = create<PipelineRunsStore>((set) => ({
         runs,
         meta: res.meta
           ? {
-              page: (res.meta as Record<string, number>).page ?? 1,
-              pageSize: (res.meta as Record<string, number>).pageSize ?? 20,
-              total: (res.meta as Record<string, number>).total ?? 0,
-              totalPages: (res.meta as Record<string, number>).totalPages ?? 1,
+              page: (res.meta as unknown as Record<string, number>).page ?? 1,
+              pageSize: (res.meta as unknown as Record<string, number>).pageSize ?? 20,
+              total: (res.meta as unknown as Record<string, number>).total ?? 0,
+              totalPages: (res.meta as unknown as Record<string, number>).totalPages ?? 1,
             }
           : null,
         loading: false,
@@ -121,8 +121,8 @@ export const usePipelineRunsStore = create<PipelineRunsStore>((set) => ({
           ),
         );
         const pipelines: PipelineMeta[] = results
-          .filter((r): r is PromiseFulfilledResult<{ data: { id: string; name: string } }> => r.status === "fulfilled")
-          .map((r) => ({ id: r.value.data.id, name: r.value.data.name }))
+          .filter((r) => r.status === "fulfilled")
+          .map((r) => { const v = (r as PromiseFulfilledResult<{ data: { id: string; name: string } }>).value; return { id: v.data?.id, name: v.data?.name }; })
           .filter((p) => p.id && p.name);
         set({ pipelines });
       }

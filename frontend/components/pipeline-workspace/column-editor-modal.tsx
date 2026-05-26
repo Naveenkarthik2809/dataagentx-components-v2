@@ -73,7 +73,7 @@ export function ColumnEditorModal({ open, columns, onSave, onClose }: ColumnEdit
       ...prev,
       {
         name: "", type: "VARCHAR", nullable: true, isPii: false, selected: false,
-        size: "", precision: "", defaultValue: "", notNull: false, unique: false, comment: "",
+        size: "", precision: "", defaultValue: "", notNull: false, unique: false, comment: "", maskingPolicy: "",
       },
     ]);
     // Focus the new row's name field after render

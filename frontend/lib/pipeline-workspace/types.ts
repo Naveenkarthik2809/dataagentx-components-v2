@@ -33,7 +33,8 @@ export type NodeType =
   | "table-output"
   | "rewrite-table"
   | "table-update"
-  | "s3-load";
+  | "s3-load"
+  | "mapping";
 
 export type DdlSubtype = "create-table" | "alter-table" | "drop-table";
 
@@ -97,8 +98,8 @@ export interface MappingEntry {
 }
 
 export interface MappingConfig {
-  sourceSchema: string | null;
-  targetSchema: string | null;
+  sourceSchema?: string | null;
+  targetSchema?: string | null;
   mappings: MappingEntry[];
 }
 
@@ -128,7 +129,7 @@ export interface NodeConfig {
   variableBindings?: NodeVariableBinding[];
   // Model / Target
   materialization?: "table" | "view" | "incremental" | "ephemeral";
-  targetSchema?: "raw" | "staging" | "intermediate" | "marts";
+  targetSchema?: string;
   nodeMode?: NodeMode;
   mappedColumns?: number;
   // Virtual Object
@@ -226,6 +227,19 @@ export interface NodeConfig {
   truncateColumns?: boolean;
   force?: boolean;
   pattern?: string;
+  // Status flags
+  nodeConfigured?: boolean;
+  _showPrefixBrowser?: boolean;
+  // Filter Builder
+  dataSourceFilter?: string;
+  dataSourceFilterRows?: unknown[];
+  // Mapping Node Config
+  sourceSchemaName?: string;
+  sourceTableName?: string;
+  targetDatabase?: string;
+  // Run Transformation Config
+  stateVariables?: Array<{ key: string; value: string }>;
+  stateTables?: Array<{ columns: string[]; rows: string[][] }>;
   // Generated code (persisted by forward-sync after template engine runs)
   generatedCode?: {
     sql: string;

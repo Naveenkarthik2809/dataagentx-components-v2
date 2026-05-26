@@ -295,7 +295,7 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
       const BRIDGE_TYPES = new Set([
         "table-input", "multi-table-input",
         "table-output", "rewrite-table", "table-update",
-        "start", "mapping",
+        "start", "mapping", "s3-load",
       ]);
       for (const node of ws.nodes) {
         if (node.type === "start") continue;

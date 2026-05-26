@@ -12,6 +12,7 @@ import type { TransformSubtype, TemplateMode, NodeMode, VirtualObjectField, Virt
 import { RUNTIME_CONFIGS } from "@/lib/pipeline-workspace/types";
 import { generateCode } from "@/lib/pipeline-workspace/config-code-engine";
 import { generateCodeFromApi } from "@/lib/api/code-generation";
+import type { LanguageMap } from "@/lib/pipeline-workspace/file-sync-types";
 
 type InspectorTab = "properties" | "columns" | "transform" | "code" | "ai";
 
@@ -505,7 +506,7 @@ function CodeTab({ node, templateMode, setTemplateMode }: {
   const { setViewMode, navigateToFile, runtimeEnvironment } = useWorkspaceStore();
 
   // Fetch generated code from backend API; fall back to local engine while loading
-  const [apiLanguages, setApiLanguages] = useState<Record<string, string> | null>(null);
+  const [apiLanguages, setApiLanguages] = useState<LanguageMap | null>(null);
   const [codeLoading, setCodeLoading] = useState(false);
 
   useEffect(() => {
@@ -527,7 +528,8 @@ function CodeTab({ node, templateMode, setTemplateMode }: {
   }, [node.id, node.type, JSON.stringify(node.config)]);
 
   const localResult = generateCode(node, templateMode);
-  const generatedCode = apiLanguages?.[templateMode] ?? localResult.code;
+  const langKey = (templateMode === "hybrid" ? "sql" : templateMode) as keyof LanguageMap;
+  const generatedCode = apiLanguages?.[langKey] ?? localResult.code;
   const code = node.config.code ?? generatedCode;
   const lang = templateMode === "python" ? "Python" : "SQL";
   const isTransformOrSource = node.type === "transform" || node.type === "source-table" || node.type === "source" || node.type === "model";

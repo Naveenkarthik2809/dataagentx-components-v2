@@ -459,9 +459,9 @@ export default function RunHistoryPage() {
       {/* Filters */}
       <div className="px-6 py-3 border-b border-outline-variant shrink-0 flex flex-wrap items-center gap-3">
         <SearchFilterBar
-          search={urlState.search}
+          searchValue={urlState.search}
           onSearchChange={handleSearchChange}
-          placeholder="Search by pipeline name or run ID..."
+          searchPlaceholder="Search by pipeline name or run ID..."
         />
         <SelectFilter
           label="Status"
@@ -659,7 +659,7 @@ export default function RunHistoryPage() {
           <Pagination
             page={meta.page}
             pageSize={meta.pageSize}
-            total={meta.total}
+            totalCount={meta.total}
             onPageChange={handlePageChange}
             onPageSizeChange={handlePageSizeChange}
           />

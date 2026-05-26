@@ -16,6 +16,7 @@ const transformIcons: Record<TransformSubtype, string> = {
   "join": "merge_type",
   "aggregate": "functions",
   "custom-expression": "code",
+  "mapping": "swap_calls",
 };
 
 /** Category-based accent colors for different node types */

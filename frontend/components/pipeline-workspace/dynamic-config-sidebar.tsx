@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useMemo, useEffect, useState, useRef } from "react";
+import React, { useMemo, useEffect, useState, useRef, useCallback } from "react";
 import { useConnectionIntrospectionStore } from "@/stores/connection-introspection-store";
-import { useSchemaDiscoveryStore } from "@/stores/schema-discovery-store";
+import { useSchemaDiscoveryStore, type SchemaColumn } from "@/stores/schema-discovery-store";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import { usePipelineComponentsStore } from "@/stores/pipeline-components-store";
@@ -313,7 +313,7 @@ function TableOutputConfig({ nodeId, label, currentConfig, onFieldChange, onClos
 
   // Target columns from selected table
   const colKey = dbValue && schemaValue && table ? `${dbValue}.${schemaValue}.${table}` : "";
-  const targetColumns: Array<{ name: string; type: string }> = colKey ? (cachedColumns[colKey] ?? []) : [];
+  const targetColumns: SchemaColumn[] = colKey ? (cachedColumns[colKey] ?? []) : [];
 
   // Source columns from upstream node
   const sourceColumns = useMemo(() => resolveUpstreamColumns(nodeId), [nodeId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -650,6 +650,25 @@ function TableUpdateConfig({ nodeId, label, currentConfig, onFieldChange, onClos
   const schemaNode = dbNode?.schemas.find((s) => s.name === schema) ?? dbNode?.schemas[0];
   const schemaValue = schema || schemaNode?.name || "";
   const tables = schemaNode?.tables ?? [];
+
+  const [executing, setExecuting] = useState(false);
+  const [execSuccess, setExecSuccess] = useState(false);
+  const [execError, setExecError] = useState<string | null>(null);
+
+  const handleExecute = useCallback(async () => {
+    setExecuting(true);
+    setExecSuccess(false);
+    setExecError(null);
+    try {
+      // Placeholder: actual execution is handled by the pipeline runner
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      setExecSuccess(true);
+    } catch (e) {
+      setExecError(String(e));
+    } finally {
+      setExecuting(false);
+    }
+  }, []);
 
   const sourceQuery = useMemo(() => buildSourceQuery(nodeId), [nodeId]); // eslint-disable-line react-hooks/exhaustive-deps
   const notMatchedClause = includeNotMatched ? `\nWHEN NOT MATCHED THEN INSERT VALUES (...)` : "";
@@ -1506,8 +1525,7 @@ export function DynamicConfigSidebar() {
 
   // Mapping nodes ─────────────────────────────────────────────────────────────
   if (
-    (selectedNode.type === "transform" && selectedNode.config.transformType === "mapping") ||
-    selectedNode.type === "mapping"
+    selectedNode.type === "transform" && selectedNode.config.transformType === "mapping"
   ) {
     if (currentConfig.nodeConfigured) {
       return (
