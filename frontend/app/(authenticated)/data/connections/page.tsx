@@ -148,7 +148,7 @@ export default function ConnectionsPage() {
                 className={`bg-surface-container-lowest p-4 flex flex-col gap-2 rounded-xl transition-all ${
                   source.status === "failed"
                     ? "border border-error-container shadow-[var(--shadow-error)]"
-                    : "border border-outline-variant/15 shadow-card hover:shadow-card-hover"
+                    : "border border-outline-variant shadow-card hover:shadow-card-hover"
                 }`}
               >
                 {/* Name + status + edit on the same row */}
@@ -175,7 +175,7 @@ export default function ConnectionsPage() {
                 </span>
 
                 {/* Schema count */}
-                <div className="flex items-center justify-between text-on-surface-variant border-t border-outline-variant/15 pt-2 mt-auto">
+                <div className="flex items-center justify-between text-on-surface-variant border-t border-outline-variant pt-2 mt-auto">
                   <span className="font-label text-sm">
                     <Icon name="schema" size={12} className="inline mr-1" />
                     {(() => {

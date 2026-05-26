@@ -26,7 +26,7 @@ const statusColorMap: Record<string, string> = {
 
 export function ScheduleCard({ schedule, onOpen, onDelete }: ScheduleCardProps) {
   return (
-    <article className="bg-surface-container-lowest border border-transparent rounded-lg shadow-card hover:shadow-lg transition-all p-4 flex flex-col">
+    <article className="bg-surface-container-lowest border border-outline-variant rounded-xl shadow-card hover:shadow-card-hover transition-all p-4 flex flex-col">
       <div className="flex items-center gap-2 mb-3">
         <div className="w-9 h-9 bg-surface-container-low flex items-center justify-center shrink-0 rounded-lg border border-transparent">
           <Icon name="schedule" size={20} className="text-primary" filled />
@@ -57,7 +57,7 @@ export function ScheduleCard({ schedule, onOpen, onDelete }: ScheduleCardProps) 
         </span>
       </div>
 
-      <div className="flex items-center justify-between border-t border-outline-variant/15 pt-3 mt-auto">
+      <div className="flex items-center justify-between border-t border-outline-variant pt-3 mt-auto">
         <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
           {schedule.runCount} runs
         </span>

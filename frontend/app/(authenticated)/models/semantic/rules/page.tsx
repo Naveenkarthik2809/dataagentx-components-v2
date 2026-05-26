@@ -166,7 +166,7 @@ export default function SemanticWizardRulesPage() {
       <div className="flex-1 flex overflow-hidden">
         {/* Left: Rule List */}
         <WizardSidebar>
-          <div className="px-4 pt-2 pb-3 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
+          <div className="px-4 pt-2 pb-3 border-b border-outline-variant sticky top-0 bg-surface-container-lowest z-10">
             <h2 className="font-headline text-base font-bold mb-3 text-on-surface">Active Rules</h2>
             <button
               type="button"
@@ -193,7 +193,7 @@ export default function SemanticWizardRulesPage() {
                 className={`w-full text-left p-3 border transition-colors ${
                   selectedId === r.id
                     ? "border-l-4 border-primary bg-surface-container-high rounded-lg"
-                    : "border-outline-variant/15 bg-surface-container-lowest hover:border-outline-variant/40"
+                    : "border-outline-variant bg-surface-container-lowest hover:border-outline-variant/40"
                 }`}
               >
                 <div className="flex items-center justify-between mb-1">
@@ -224,7 +224,7 @@ export default function SemanticWizardRulesPage() {
           {!editorOpen ? (
             <div className="flex items-center justify-center h-full">
               <div className="text-center max-w-sm px-6">
-                <div className="w-16 h-16 bg-surface-container-low border border-outline-variant/15 flex items-center justify-center mx-auto mb-5">
+                <div className="w-16 h-16 bg-surface-container-low border border-outline-variant flex items-center justify-center mx-auto mb-5">
                   <Icon name="rule" size={30} className="text-on-surface-variant/30" />
                 </div>
                 {rules.length === 0 ? (
@@ -253,9 +253,9 @@ export default function SemanticWizardRulesPage() {
             </div>
           ) : (
           <div className="p-[5px] w-full flex flex-col gap-3">
-            <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)]">
+            <div className="bg-surface-container-lowest border border-outline-variant shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)]">
               {/* Tab bar — top right */}
-              <div className="flex items-center justify-end border-b border-outline-variant/15 px-4">
+              <div className="flex items-center justify-end border-b border-outline-variant px-4">
                 {([
                   { key: "visual" as const, label: "Visual Picker", icon: "tune" },
                   { key: "sql" as const, label: "SQL Editor", icon: "code" },
@@ -330,7 +330,7 @@ export default function SemanticWizardRulesPage() {
                           IF
                         </span>
                       </div>
-                      <div className="bg-surface-container-low border border-outline-variant/15 p-4">
+                      <div className="bg-surface-container-low border border-outline-variant p-4">
                         <div className="grid grid-cols-3 gap-3 mb-3">
                           <select
                             value={conditionField}
@@ -363,13 +363,13 @@ export default function SemanticWizardRulesPage() {
                         <div className="flex gap-2">
                           <button
                             type="button"
-                            className="border border-outline-variant/15 text-on-surface-variant font-label text-sm font-medium px-3 py-1 hover:bg-surface-container-high transition-colors"
+                            className="border border-outline-variant text-on-surface-variant font-label text-sm font-medium px-3 py-1 hover:bg-surface-container-high transition-colors"
                           >
                             + AND
                           </button>
                           <button
                             type="button"
-                            className="border border-outline-variant/15 text-on-surface-variant font-label text-sm font-medium px-3 py-1 hover:bg-surface-container-high transition-colors"
+                            className="border border-outline-variant text-on-surface-variant font-label text-sm font-medium px-3 py-1 hover:bg-surface-container-high transition-colors"
                           >
                             + OR
                           </button>
@@ -387,7 +387,7 @@ export default function SemanticWizardRulesPage() {
                           THEN
                         </span>
                       </div>
-                      <div className="bg-surface-container-low border border-outline-variant/15 p-4">
+                      <div className="bg-surface-container-low border border-outline-variant p-4">
                         <div className="grid grid-cols-2 gap-3">
                           <select
                             value={actionType}
@@ -424,7 +424,7 @@ export default function SemanticWizardRulesPage() {
                       value={form.sqlExpression}
                       onChange={(e) => { setForm((p) => ({ ...p, sqlExpression: e.target.value })); setFormErrors((prev) => { const { sqlExpression, condition, ...rest } = prev; return rest; }); }}
                       placeholder="-- Write your validation SQL here..."
-                      className={`w-full bg-[#1e1e2e] text-[#cdd6f4] font-mono text-sm p-4 outline-none min-h-[200px] border ${formErrors.sqlExpression || formErrors.condition ? "border-error" : "border-outline-variant/15"}`}
+                      className={`w-full bg-[#1e1e2e] text-[#cdd6f4] font-mono text-sm p-4 outline-none min-h-[200px] border ${formErrors.sqlExpression || formErrors.condition ? "border-error" : "border-outline-variant"}`}
                     />
                     {(formErrors.sqlExpression || formErrors.condition) && (
                       <p className="text-error font-body text-xs mt-1">{formErrors.sqlExpression || formErrors.condition}</p>
@@ -433,7 +433,7 @@ export default function SemanticWizardRulesPage() {
                 )}
 
                 {activeTab === "ai" && (
-                  <div className="bg-surface-container-low border border-outline-variant/15 p-8 text-center">
+                  <div className="bg-surface-container-low border border-outline-variant p-8 text-center">
                     <Icon name="auto_awesome" size={40} className="text-primary mb-3 mx-auto" />
                     <p className="font-body text-sm text-on-surface-variant">
                       AI-assisted rule generation coming soon. Describe your rule in natural language and let AI build the condition.
@@ -442,7 +442,7 @@ export default function SemanticWizardRulesPage() {
                 )}
               
               {/* Bottom Actions */}
-              <div className="flex justify-end gap-4 pt-6 border-t border-outline-variant/15 mt-6">
+              <div className="flex justify-end gap-4 pt-6 border-t border-outline-variant mt-6">
                 <button
                   type="button"
                   onClick={resetForm}

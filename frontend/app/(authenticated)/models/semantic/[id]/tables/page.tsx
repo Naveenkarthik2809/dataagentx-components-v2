@@ -40,7 +40,7 @@ export default function SemanticModelTablesPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <header className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-6 border-b border-outline-variant/15 pb-6 mb-8">
+      <header className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-6 border-b border-outline-variant pb-6 mb-8">
         <div>
           <span className="font-label text-sm text-primary block mb-1">
             {model.name}
@@ -62,11 +62,11 @@ export default function SemanticModelTablesPage() {
         <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface">
           Selected Tables ({tables.length})
         </h3>
-        <div className="bg-surface-container-lowest shadow-card p-4 flex flex-col gap-3 border border-outline-variant/15">
+        <div className="bg-surface-container-lowest shadow-card p-4 flex flex-col gap-3 border border-outline-variant">
           {tables.map((table) => (
-            <div key={table.id} className="flex items-center justify-between p-4 border border-outline-variant/15 bg-surface-container-lowest hover:border-outline-variant/40 transition-colors">
+            <div key={table.id} className="flex items-center justify-between p-4 border border-outline-variant bg-surface-container-lowest hover:border-outline-variant/40 transition-colors">
               <div className="flex items-center gap-4">
-                <div className="w-10 h-10 bg-surface-container-low flex items-center justify-center border border-outline-variant/15">
+                <div className="w-10 h-10 bg-surface-container-low flex items-center justify-center border border-outline-variant">
                   <Icon name="table_chart" size={20} className="text-primary" />
                 </div>
                 <div>

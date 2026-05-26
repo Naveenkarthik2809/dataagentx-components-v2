@@ -177,7 +177,7 @@ export default function SemanticWizardMetricsPage() {
         )}
         {/* ── Left Sidebar (w-72) ── */}
         <WizardSidebar>
-          <div className="px-4 pt-2 pb-3 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
+          <div className="px-4 pt-2 pb-3 border-b border-outline-variant sticky top-0 bg-surface-container-lowest z-10">
             <h2 className="font-headline text-base font-bold mb-3 text-on-surface">Defined Metrics</h2>
             <button
               type="button"
@@ -207,7 +207,7 @@ export default function SemanticWizardMetricsPage() {
                   className={`w-full text-left p-3 transition-colors ${
                     selectedId === m.id
                       ? "border-l-4 border-primary bg-surface-container-high rounded-lg"
-                      : "border border-outline-variant/15 rounded-lg border-l-4 border-l-transparent hover:bg-surface-container-low"
+                      : "border border-outline-variant rounded-lg border-l-4 border-l-transparent hover:bg-surface-container-low"
                   }`}
                 >
                   <span className="font-label font-bold text-sm text-on-surface block">{m.name}</span>
@@ -233,7 +233,7 @@ export default function SemanticWizardMetricsPage() {
           {!editorOpen ? (
             <div className="flex items-center justify-center h-full">
               <div className="text-center max-w-sm px-6">
-                <div className="w-16 h-16 bg-surface-container-low border border-outline-variant/15 flex items-center justify-center mx-auto mb-5">
+                <div className="w-16 h-16 bg-surface-container-low border border-outline-variant flex items-center justify-center mx-auto mb-5">
                   <Icon name="functions" size={30} className="text-on-surface-variant/30" />
                 </div>
                 {metrics.length === 0 ? (
@@ -263,10 +263,10 @@ export default function SemanticWizardMetricsPage() {
           ) : (
           <div className="p-[5px] w-full flex flex-col gap-3">
             {/* Editor Card */}
-            <div className="bg-surface-container-lowest border border-outline-variant/15 rounded-xl shadow-card overflow-hidden">
+            <div className="bg-surface-container-lowest border border-outline-variant rounded-xl shadow-card overflow-hidden">
 
               {/* Tab bar — top right */}
-              <div className="flex items-center justify-end border-b border-outline-variant/15 px-4">
+              <div className="flex items-center justify-end border-b border-outline-variant px-4">
                 {([
                   { key: "visual" as const, label: "Visual Picker", icon: "tune" },
                   { key: "sql" as const, label: "SQL Editor", icon: "code" },
@@ -282,7 +282,7 @@ export default function SemanticWizardMetricsPage() {
               </div>
 
               {/* Metric Name row — always visible */}
-              <div className="flex items-center gap-4 px-6 pt-5 pb-4 border-b border-outline-variant/15">
+              <div className="flex items-center gap-4 px-6 pt-5 pb-4 border-b border-outline-variant">
                 <div className="w-10 h-10 flex items-center justify-center bg-primary/10 rounded-lg text-primary shrink-0">
                   <Icon name="functions" size={22} />
                 </div>
@@ -335,7 +335,7 @@ export default function SemanticWizardMetricsPage() {
 
               {/* SQL tab: Code editor */}
               {activeTab === "sql" && (
-                <div className="relative rounded-lg overflow-hidden border border-outline-variant/15" onMouseEnter={() => setEditorHover(true)} onMouseLeave={() => setEditorHover(false)}>
+                <div className="relative rounded-lg overflow-hidden border border-outline-variant" onMouseEnter={() => setEditorHover(true)} onMouseLeave={() => setEditorHover(false)}>
                   <div className="flex">
                     <div className="bg-[#252526] text-[#858585] text-right select-none py-4 px-3 font-mono text-sm leading-6 shrink-0">
                       {LINE_NUMBERS.map((n) => <div key={n}>{n}</div>)}
@@ -363,7 +363,7 @@ export default function SemanticWizardMetricsPage() {
               {/* AI tab */}
               {activeTab === "ai" && (
                 <div className="p-6">
-                  <div className="bg-surface-container-low border border-outline-variant/15 rounded-xl p-6 flex flex-col gap-4">
+                  <div className="bg-surface-container-low border border-outline-variant rounded-xl p-6 flex flex-col gap-4">
                     <div className="flex items-center gap-2">
                       <Icon name="auto_awesome" size={18} className="text-primary" />
                       <h4 className="font-label text-sm font-medium text-on-surface">AI Assistant</h4>
@@ -379,7 +379,7 @@ export default function SemanticWizardMetricsPage() {
               )}
 
               {/* Bottom Actions */}
-              <div className="flex justify-end gap-4 px-6 py-4 border-t border-outline-variant/15">
+              <div className="flex justify-end gap-4 px-6 py-4 border-t border-outline-variant">
               <button
                 type="button"
                 onClick={resetForm}

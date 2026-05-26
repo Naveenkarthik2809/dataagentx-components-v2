@@ -75,8 +75,8 @@ export function VersionHistoryPanel({
 
   if (loading && versions.length === 0) {
     return (
-      <div className="xl:col-span-4 bg-surface-container-lowest border border-outline-variant/15 rounded-lg shadow-card">
-        <div className="p-6 border-b border-outline-variant/15 bg-surface-container-low">
+      <div className="xl:col-span-4 bg-surface-container-lowest border border-outline-variant rounded-lg shadow-card">
+        <div className="p-6 border-b border-outline-variant bg-surface-container-low">
           <h2 className="font-headline font-bold text-lg text-on-surface tracking-tight">Version History</h2>
         </div>
         <div className="p-6 flex items-center justify-center">
@@ -93,8 +93,8 @@ export function VersionHistoryPanel({
 
   if (error && versions.length === 0) {
     return (
-      <div className="xl:col-span-4 bg-surface-container-lowest border border-outline-variant/15 rounded-lg shadow-card">
-        <div className="p-6 border-b border-outline-variant/15 bg-surface-container-low">
+      <div className="xl:col-span-4 bg-surface-container-lowest border border-outline-variant rounded-lg shadow-card">
+        <div className="p-6 border-b border-outline-variant bg-surface-container-low">
           <h2 className="font-headline font-bold text-lg text-on-surface tracking-tight">Version History</h2>
         </div>
         <div className="p-6 flex items-center justify-center">
@@ -110,8 +110,8 @@ export function VersionHistoryPanel({
 
   return (
     <>
-      <div className="xl:col-span-4 bg-surface-container-lowest border border-outline-variant/15 rounded-lg shadow-card">
-        <div className="p-6 border-b border-outline-variant/15 bg-surface-container-low flex justify-between items-center">
+      <div className="xl:col-span-4 bg-surface-container-lowest border border-outline-variant rounded-lg shadow-card">
+        <div className="p-6 border-b border-outline-variant bg-surface-container-low flex justify-between items-center">
           <h2 className="font-headline font-bold text-lg text-on-surface tracking-tight">Version History</h2>
           {versions.length > 3 && (
             <span className="text-primary font-label text-[length:var(--text-label-sm)] font-bold">

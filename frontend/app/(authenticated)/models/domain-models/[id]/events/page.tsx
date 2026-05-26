@@ -75,7 +75,7 @@ export default function ModelEventsPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <header className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-6 border-b border-outline-variant/15 pb-6 mb-8">
+      <header className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-6 border-b border-outline-variant pb-6 mb-8">
         <div>
           <span className="font-label text-sm text-primary block mb-1">{model.name}</span>
           <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface">Domain Events</h1>
@@ -95,7 +95,7 @@ export default function ModelEventsPage() {
               <button key={event.id} type="button" onClick={() => setSelectedEventId(event.id)}
                 className={`w-full text-left p-4 transition-all cursor-pointer relative ${
                   isActive ? "bg-surface-container-lowest border border-outline-variant/40 shadow-card"
-                    : "bg-surface-container-lowest border border-outline-variant/15 hover:border-outline-variant/40"
+                    : "bg-surface-container-lowest border border-outline-variant hover:border-outline-variant/40"
                 }`}>
                 {isActive && <div className="absolute left-0 top-0 bottom-0 w-1 bg-primary" />}
                 <div className="flex justify-between items-start gap-2 mb-2">
@@ -110,8 +110,8 @@ export default function ModelEventsPage() {
         </section>
 
         {selectedEvent ? (
-          <section className="w-full lg:flex-1 bg-surface-container-lowest p-6 lg:p-8 shadow-card border border-outline-variant/15 flex flex-col gap-6">
-            <header className="flex justify-between items-center border-b border-outline-variant/15 pb-4">
+          <section className="w-full lg:flex-1 bg-surface-container-lowest p-6 lg:p-8 shadow-card border border-outline-variant flex flex-col gap-6">
+            <header className="flex justify-between items-center border-b border-outline-variant pb-4">
               <h3 className="font-headline font-bold text-[length:var(--text-headline-md)] text-on-surface">Edit Event</h3>
               <button type="button" onClick={handleSave}
                 className="bg-primary text-on-primary px-6 py-2 font-label text-sm font-medium rounded-full">Save</button>

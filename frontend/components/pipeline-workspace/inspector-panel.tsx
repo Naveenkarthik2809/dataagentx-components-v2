@@ -84,7 +84,7 @@ export function InspectorPanel() {
   // Start node: no tabs, just show name and type
   if (isStartNode) {
     return (
-      <div className="w-80 border-l border-outline-variant bg-surface-container-lowest flex flex-col shrink-0 overflow-hidden">
+      <div className="flex-1 flex flex-col overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-3 py-2 border-b border-outline-variant">
           <div className="flex items-center gap-2 min-w-0">
@@ -149,7 +149,7 @@ export function InspectorPanel() {
   };
 
   return (
-    <div className="w-80 border-l border-outline-variant bg-surface-container-lowest flex flex-col shrink-0 overflow-hidden">
+    <div className="flex-1 flex flex-col overflow-hidden">
       {/* Header */}
       <div className="flex items-center justify-between px-3 py-2 border-b border-outline-variant">
         <div className="flex items-center gap-2 min-w-0">

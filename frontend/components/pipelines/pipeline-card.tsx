@@ -32,7 +32,7 @@ const statusLabelMap: Record<string, string> = {
 
 export function PipelineCard({ pipeline, onOpen, onDelete }: PipelineCardProps) {
   return (
-    <article className="bg-surface-container-lowest border border-outline/60 rounded-lg p-4 flex flex-col cursor-pointer transition-all duration-150 hover:border-on-surface-variant/30 hover:shadow-[var(--shadow-card-hover)]">
+    <article className="bg-surface-container-lowest border border-outline-variant rounded-lg p-4 flex flex-col cursor-pointer transition-all duration-150 hover:border-outline-variant hover:shadow-[var(--shadow-card-hover)]">
       <div className="flex items-center gap-2 mb-3">
         <div className="w-8 h-8 bg-surface-container-low flex items-center justify-center shrink-0 rounded">
           <Icon name={statusIconMap[pipeline.status] ?? "hub"} size={16} className="text-on-surface-variant" filled />

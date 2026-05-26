@@ -38,7 +38,7 @@ export function AgentCard({ agent, onOpen, onDelete }: AgentCardProps) {
         {agent.modelName}
       </span>
 
-      <div className="flex items-center justify-between border-t border-outline-variant/15 pt-3 mt-auto">
+      <div className="flex items-center justify-between border-t border-outline-variant pt-3 mt-auto">
         <span className="text-xs font-medium text-on-surface-variant">
           {agent.totalRuns} runs · {agent.successRate}%
         </span>

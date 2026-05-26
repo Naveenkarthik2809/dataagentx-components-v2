@@ -135,7 +135,7 @@ export default function SemanticTablesPage() {
       )}
 
       {/* Model name header */}
-      <div className="px-8 py-3 border-b border-outline-variant/15 bg-surface-container-lowest shrink-0">
+      <div className="px-8 py-3 border-b border-outline-variant bg-surface-container-lowest shrink-0">
         <label className="font-label text-sm text-on-surface-variant block mb-1">
           Model Name
         </label>
@@ -151,7 +151,7 @@ export default function SemanticTablesPage() {
       <div className="flex flex-1 overflow-hidden">
         {/* Connections sidebar */}
         <WizardSidebar>
-          <div className="px-4 pt-2 pb-3 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
+          <div className="px-4 pt-2 pb-3 border-b border-outline-variant sticky top-0 bg-surface-container-lowest z-10">
             <h2 className="font-headline text-base font-bold mb-3 text-on-surface">Connections</h2>
             <Link
               href="/data/connections"
@@ -186,7 +186,7 @@ export default function SemanticTablesPage() {
                   className={`w-full text-left bg-surface-container-lowest p-3 cursor-pointer transition-all relative ${
                     isActive
                       ? "border border-outline-variant/40 rounded-lg shadow-card"
-                      : "border border-outline-variant/15 rounded-lg hover:border-outline-variant/40"
+                      : "border border-outline-variant rounded-lg hover:border-outline-variant/40"
                   }`}>
                   {isActive && <div className="absolute left-0 top-0 bottom-0 w-1 bg-primary rounded-l-lg" />}
                   <div className="flex items-center justify-between mb-1">
@@ -312,7 +312,7 @@ export default function SemanticTablesPage() {
                           className={`bg-surface-container-lowest p-4 relative cursor-pointer rounded-xl transition-all ${
                             isSelected
                               ? "border border-primary shadow-[4px_4px_0px_0px_rgba(47,84,235,0.2)]"
-                              : "border border-outline-variant/15 hover:border-outline-variant/40 hover:shadow-lg"
+                              : "border border-outline-variant hover:border-outline-variant/40 hover:shadow-lg"
                           }`}>
                           <div className="absolute top-3 right-3">
                             <Icon name={isSelected ? "check_box" : "check_box_outline_blank"} size={20}
@@ -327,7 +327,7 @@ export default function SemanticTablesPage() {
                               {table.table_name}
                             </h3>
                           </div>
-                          <div className="grid grid-cols-2 gap-3 pt-3 border-t border-outline-variant/15">
+                          <div className="grid grid-cols-2 gap-3 pt-3 border-t border-outline-variant">
                             <div>
                               <p className="font-label text-sm text-on-surface-variant mb-0.5">Columns</p>
                               <p className="font-bold text-on-surface text-sm">{table.columns.length}</p>

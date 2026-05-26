@@ -37,7 +37,7 @@ export function RagCard({ context, onOpen, onDelete }: RagCardProps) {
         </span>
       </div>
 
-      <div className="flex items-center justify-between border-t border-outline-variant/15 pt-3 mt-auto">
+      <div className="flex items-center justify-between border-t border-outline-variant pt-3 mt-auto">
         <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
           {context.documentCount} docs
         </span>

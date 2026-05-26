@@ -400,8 +400,66 @@ function PipelineWorkspacePage() {
               <DynamicConfigSidebar />
             </div>
           )}
-          {sidebarOpen && !configSidebarOpen && <NodeSidebar />}
-          {inspectorOpen && !sidebarOpen && !configSidebarOpen && <InspectorPanel />}
+          {sidebarOpen && !configSidebarOpen && (
+            <div
+              className="absolute top-[64px] right-3 bottom-3 z-40 bg-surface-container-lowest/95 backdrop-blur-sm border border-outline/40 rounded-2xl shadow-lg overflow-hidden flex flex-col transition-all duration-200"
+              style={{ width: "480px", maxWidth: "50vw" }}
+            >
+              {/* Resize handle — left edge, visible on hover */}
+              <div
+                className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize opacity-0 hover:opacity-100 hover:bg-primary/30 active:opacity-100 active:bg-primary/50 z-10 transition-opacity rounded-l-2xl"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  const panel = e.currentTarget.parentElement;
+                  if (!panel) return;
+                  const startX = e.clientX;
+                  const startWidth = panel.offsetWidth;
+                  const handleMouseMove = (ev: MouseEvent) => {
+                    const delta = startX - ev.clientX;
+                    const newWidth = Math.min(Math.max(startWidth + delta, 360), window.innerWidth * 0.5);
+                    panel.style.width = `${newWidth}px`;
+                  };
+                  const handleMouseUp = () => {
+                    document.removeEventListener('mousemove', handleMouseMove);
+                    document.removeEventListener('mouseup', handleMouseUp);
+                  };
+                  document.addEventListener('mousemove', handleMouseMove);
+                  document.addEventListener('mouseup', handleMouseUp);
+                }}
+              />
+              <NodeSidebar />
+            </div>
+          )}
+          {inspectorOpen && !sidebarOpen && !configSidebarOpen && (
+            <div
+              className="absolute top-[64px] right-3 bottom-3 z-40 bg-surface-container-lowest/95 backdrop-blur-sm border border-outline/40 rounded-2xl shadow-lg overflow-hidden flex flex-col transition-all duration-200"
+              style={{ width: "320px", maxWidth: "50vw" }}
+            >
+              {/* Resize handle — left edge, visible on hover */}
+              <div
+                className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize opacity-0 hover:opacity-100 hover:bg-primary/30 active:opacity-100 active:bg-primary/50 z-10 transition-opacity rounded-l-2xl"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  const panel = e.currentTarget.parentElement;
+                  if (!panel) return;
+                  const startX = e.clientX;
+                  const startWidth = panel.offsetWidth;
+                  const handleMouseMove = (ev: MouseEvent) => {
+                    const delta = startX - ev.clientX;
+                    const newWidth = Math.min(Math.max(startWidth + delta, 280), window.innerWidth * 0.5);
+                    panel.style.width = `${newWidth}px`;
+                  };
+                  const handleMouseUp = () => {
+                    document.removeEventListener('mousemove', handleMouseMove);
+                    document.removeEventListener('mouseup', handleMouseUp);
+                  };
+                  document.addEventListener('mousemove', handleMouseMove);
+                  document.addEventListener('mouseup', handleMouseUp);
+                }}
+              />
+              <InspectorPanel />
+            </div>
+          )}
         </div>
         <PipelineRunner />
         <NodeRunDrawer />
@@ -525,7 +583,7 @@ function FloatingCanvasChatInput() {
   }, [handleSubmit]);
 
   return (
-    <div className="bg-surface-container-low/95 backdrop-blur-md rounded-2xl shadow-lg overflow-hidden">
+    <div className="bg-surface-container-lowest border border-outline-variant backdrop-blur-md rounded-2xl shadow-card-hover overflow-hidden">
       {/* Input area */}
       <div className="px-4 pt-4 pb-2">
         <textarea
@@ -535,12 +593,12 @@ function FloatingCanvasChatInput() {
           onKeyDown={handleKeyDown}
           placeholder={planMode ? "Describe what you want to plan..." : "What would you like to change or create?"}
           rows={1}
-          className="w-full bg-transparent text-sm text-on-surface placeholder:text-on-surface-variant/70 border-none resize-none min-h-[28px] max-h-[120px]"
+          className="w-full bg-transparent text-sm text-on-surface placeholder:text-on-surface-variant/60 border-none resize-none min-h-[28px] max-h-[120px]"
           style={{ height: "auto", outline: "none" }}
         />
       </div>
       {/* Bottom toolbar */}
-      <div className="flex items-center justify-between px-4 pb-3 pt-1">
+      <div className="flex items-center justify-between px-4 pb-3 pt-1 border-t border-outline-variant">
         {/* Left actions */}
         <div className="flex items-center gap-1">
           <button

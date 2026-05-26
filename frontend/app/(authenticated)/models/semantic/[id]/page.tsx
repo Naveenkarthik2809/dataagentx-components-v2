@@ -126,7 +126,7 @@ export default function SemanticModelDetailPage() {
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-8 items-start">
         {/* Metric Cards */}
         <div className="xl:col-span-8 grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="bg-surface-container-lowest p-8 border border-outline-variant/15 rounded-lg hover:shadow-lg transition-shadow group">
+          <div className="bg-surface-container-lowest p-8 border border-outline-variant rounded-lg hover:shadow-lg transition-shadow group">
             <div className="flex justify-between items-start mb-10">
               <h3 className="font-label text-sm text-on-surface-variant group-hover:text-primary transition-colors">
                 Entities
@@ -138,7 +138,7 @@ export default function SemanticModelDetailPage() {
             </span>
           </div>
 
-          <div className="bg-surface-container-lowest p-8 border border-outline-variant/15 rounded-lg hover:shadow-lg transition-shadow group">
+          <div className="bg-surface-container-lowest p-8 border border-outline-variant rounded-lg hover:shadow-lg transition-shadow group">
             <div className="flex justify-between items-start mb-10">
               <h3 className="font-label text-sm text-on-surface-variant group-hover:text-primary transition-colors">
                 Team
@@ -150,7 +150,7 @@ export default function SemanticModelDetailPage() {
             </span>
           </div>
 
-          <div className="bg-surface-container-lowest p-8 border border-outline-variant/15 rounded-lg hover:shadow-lg transition-shadow group">
+          <div className="bg-surface-container-lowest p-8 border border-outline-variant rounded-lg hover:shadow-lg transition-shadow group">
             <div className="flex justify-between items-start mb-10">
               <h3 className="font-label text-sm text-on-surface-variant group-hover:text-primary transition-colors">
                 Status
@@ -162,7 +162,7 @@ export default function SemanticModelDetailPage() {
             </span>
           </div>
 
-          <div className="bg-surface-container-lowest p-8 border border-outline-variant/15 rounded-lg hover:shadow-lg transition-shadow group">
+          <div className="bg-surface-container-lowest p-8 border border-outline-variant rounded-lg hover:shadow-lg transition-shadow group">
             <div className="flex justify-between items-start mb-10">
               <h3 className="font-label text-sm text-on-surface-variant group-hover:text-primary transition-colors">
                 Last Activity

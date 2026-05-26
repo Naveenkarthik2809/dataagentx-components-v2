@@ -253,7 +253,7 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
                 <div className="w-2 h-2 rounded-full bg-on-primary" />
               )}
             </div>
-            <div className="w-12 h-12 bg-surface-container-low flex items-center justify-center mb-4 rounded-lg border border-outline-variant/15">
+            <div className="w-12 h-12 bg-surface-container-low flex items-center justify-center mb-4 rounded-lg border border-outline-variant">
               <Icon name={t.icon} size={24} className="text-primary" filled />
             </div>
             <div className="flex items-center gap-2 mb-2">

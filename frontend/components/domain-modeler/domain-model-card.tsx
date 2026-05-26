@@ -37,7 +37,7 @@ export function DomainModelCard({ model, onOpen, showRunTime }: DomainModelCardP
     : "draft";
 
   return (
-    <article className="bg-surface-container-lowest border border-outline-variant/15 rounded-xl shadow-card hover:shadow-card-hover p-4 flex flex-col transition-all">
+    <article className="bg-surface-container-lowest border border-outline-variant rounded-xl shadow-card hover:shadow-card-hover p-4 flex flex-col transition-all">
       <div className="flex items-center gap-2.5 mb-3">
         <div className="w-8 h-8 bg-primary/8 flex items-center justify-center shrink-0 rounded-lg">
           <Icon name={iconName} size={18} className="text-primary" filled />
@@ -57,7 +57,7 @@ export function DomainModelCard({ model, onOpen, showRunTime }: DomainModelCardP
         </span>
       </div>
 
-      <div className="flex items-center justify-between border-t border-outline-variant/15 pt-3 mt-auto">
+      <div className="flex items-center justify-between border-t border-outline-variant pt-3 mt-auto">
         <span className="text-xs font-medium text-on-surface-variant truncate">
           {model.entities.length} Entities
         </span>
@@ -67,7 +67,7 @@ export function DomainModelCard({ model, onOpen, showRunTime }: DomainModelCardP
       </div>
 
       {showRunTime && model.updatedAt && (
-        <div className="flex items-center gap-1.5 mt-2.5 pt-2 border-t border-outline-variant/10 text-on-surface-variant">
+        <div className="flex items-center gap-1.5 mt-2.5 pt-2 border-t border-outline-variant text-on-surface-variant">
           <Icon name="schedule" size={12} />
           <span className="text-xs font-medium">
             {new Date(model.updatedAt).toLocaleDateString()}

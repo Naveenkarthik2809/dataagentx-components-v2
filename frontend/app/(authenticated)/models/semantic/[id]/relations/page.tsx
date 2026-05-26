@@ -246,8 +246,8 @@ export default function SemanticModelRelationsPage() {
   return (
     <div className="flex h-[calc(100vh-var(--topbar-height))] overflow-hidden">
       {/* Sidebar */}
-      <aside className="w-72 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
-        <div className="p-6 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
+      <aside className="w-72 border-r border-outline-variant bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
+        <div className="p-6 border-b border-outline-variant sticky top-0 bg-surface-container-lowest z-10">
           <span className="font-label text-sm text-primary block mb-1">{model.name}</span>
           <h2 className="font-headline text-lg font-bold mb-4 text-on-surface">Relationships</h2>
           <button type="button" onClick={handleAdd} className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-sm">
@@ -278,20 +278,20 @@ export default function SemanticModelRelationsPage() {
         {showEditor ? (
           <div className="p-8 md:p-12 max-w-5xl w-full flex flex-col gap-12">
             {/* Entity Visualizer */}
-            <section className="bg-surface-container-lowest p-8 border border-outline-variant/15 shadow-[8px_8px_0px_0px_rgba(196,197,216,0.15)] flex flex-col md:flex-row items-stretch justify-between gap-8">
+            <section className="bg-surface-container-lowest p-8 border border-outline-variant shadow-[8px_8px_0px_0px_rgba(196,197,216,0.15)] flex flex-col md:flex-row items-stretch justify-between gap-8">
               <div className="flex-1 w-full border border-outline-variant/30 bg-surface-container-low p-6 relative">
                 <div className="absolute -top-3 left-4 bg-primary text-on-primary px-2 py-0.5 font-label text-sm font-medium rounded-full">Source</div>
-                {sourceEntity ? (<><div className="flex items-center gap-3 mb-4"><div className="w-8 h-8 bg-primary/10 text-primary flex items-center justify-center"><Icon name={sourceEntity.icon} size={18} /></div><h3 className="font-headline text-xl font-bold">{sourceEntity.name}</h3></div><div className="flex flex-col">{sourceEntity.columns.map((c) => (<div key={c.name} className={`flex justify-between items-center py-2 border-b border-outline-variant/15 ${c.name === form.foreignKey ? "bg-primary/5 -mx-2 px-2" : ""}`}><span className={`font-body text-sm flex items-center gap-2 ${c.name === form.foreignKey ? "text-primary font-medium" : "text-on-surface-variant"}`}>{c.type === "PK" && <Icon name="key" size={16} />}{c.name === form.foreignKey && <Icon name="link" size={16} />}{c.name}</span><span className={`font-label text-sm uppercase px-1.5 py-0.5 ${c.type === "PK" ? "bg-surface-variant" : c.name === form.foreignKey ? "bg-primary text-on-primary" : "text-outline"}`}>{c.type === "PK" ? "PK" : c.name === form.foreignKey ? "FK" : c.type}</span></div>))}</div></>) : <div className="text-center py-8"><p className="font-body text-xs text-on-surface-variant">Select source entity</p></div>}
+                {sourceEntity ? (<><div className="flex items-center gap-3 mb-4"><div className="w-8 h-8 bg-primary/10 text-primary flex items-center justify-center"><Icon name={sourceEntity.icon} size={18} /></div><h3 className="font-headline text-xl font-bold">{sourceEntity.name}</h3></div><div className="flex flex-col">{sourceEntity.columns.map((c) => (<div key={c.name} className={`flex justify-between items-center py-2 border-b border-outline-variant ${c.name === form.foreignKey ? "bg-primary/5 -mx-2 px-2" : ""}`}><span className={`font-body text-sm flex items-center gap-2 ${c.name === form.foreignKey ? "text-primary font-medium" : "text-on-surface-variant"}`}>{c.type === "PK" && <Icon name="key" size={16} />}{c.name === form.foreignKey && <Icon name="link" size={16} />}{c.name}</span><span className={`font-label text-sm uppercase px-1.5 py-0.5 ${c.type === "PK" ? "bg-surface-variant" : c.name === form.foreignKey ? "bg-primary text-on-primary" : "text-outline"}`}>{c.type === "PK" ? "PK" : c.name === form.foreignKey ? "FK" : c.type}</span></div>))}</div></>) : <div className="text-center py-8"><p className="font-body text-xs text-on-surface-variant">Select source entity</p></div>}
               </div>
               <div className="flex flex-col items-center justify-center shrink-0 w-32 relative"><div className="w-full h-0.5 bg-primary absolute top-1/2 -translate-y-1/2 z-0" /><div className="bg-surface-container-lowest px-4 py-2 border-2 border-primary z-10 font-headline font-bold text-primary flex flex-col items-center"><span>{form.cardinality}</span><Icon name="arrow_forward" size={16} className="mt-1" /></div></div>
               <div className="flex-1 w-full border border-outline-variant/30 bg-surface-container-low p-6 relative">
                 <div className="absolute -top-3 left-4 bg-secondary text-on-secondary px-2 py-0.5 font-label text-sm">Target</div>
-                {targetEntity ? (<><div className="flex items-center gap-3 mb-4"><div className="w-8 h-8 bg-secondary/10 text-secondary flex items-center justify-center"><Icon name={targetEntity.icon} size={18} /></div><h3 className="font-headline text-xl font-bold">{targetEntity.name}</h3></div><div className="flex flex-col">{targetEntity.columns.map((c) => (<div key={c.name} className={`flex justify-between items-center py-2 border-b border-outline-variant/15 ${c.name === form.foreignKey ? "bg-primary/5 -mx-2 px-2" : ""}`}><span className={`font-body text-sm flex items-center gap-2 ${c.name === form.foreignKey ? "text-primary font-medium" : "text-on-surface-variant"}`}>{c.type === "PK" && <Icon name="key" size={16} />}{c.name === form.foreignKey && <Icon name="link" size={16} />}{c.name}</span><span className={`font-label text-sm uppercase px-1.5 py-0.5 ${c.type === "PK" ? "bg-surface-variant" : c.name === form.foreignKey ? "bg-primary text-on-primary" : "text-outline"}`}>{c.type === "PK" ? "PK" : c.name === form.foreignKey ? "FK" : c.type}</span></div>))}</div></>) : <div className="text-center py-8"><p className="font-body text-xs text-on-surface-variant">Select target entity</p></div>}
+                {targetEntity ? (<><div className="flex items-center gap-3 mb-4"><div className="w-8 h-8 bg-secondary/10 text-secondary flex items-center justify-center"><Icon name={targetEntity.icon} size={18} /></div><h3 className="font-headline text-xl font-bold">{targetEntity.name}</h3></div><div className="flex flex-col">{targetEntity.columns.map((c) => (<div key={c.name} className={`flex justify-between items-center py-2 border-b border-outline-variant ${c.name === form.foreignKey ? "bg-primary/5 -mx-2 px-2" : ""}`}><span className={`font-body text-sm flex items-center gap-2 ${c.name === form.foreignKey ? "text-primary font-medium" : "text-on-surface-variant"}`}>{c.type === "PK" && <Icon name="key" size={16} />}{c.name === form.foreignKey && <Icon name="link" size={16} />}{c.name}</span><span className={`font-label text-sm uppercase px-1.5 py-0.5 ${c.type === "PK" ? "bg-surface-variant" : c.name === form.foreignKey ? "bg-primary text-on-primary" : "text-outline"}`}>{c.type === "PK" ? "PK" : c.name === form.foreignKey ? "FK" : c.type}</span></div>))}</div></>) : <div className="text-center py-8"><p className="font-body text-xs text-on-surface-variant">Select target entity</p></div>}
               </div>
             </section>
             {/* Config Panels */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-              <section className="bg-surface-container-lowest p-8 border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)]">
+              <section className="bg-surface-container-lowest p-8 border border-outline-variant shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)]">
                 <h3 className="font-headline text-lg font-bold mb-6 flex items-center gap-2"><Icon name="key" size={20} className="text-primary" /> Key Mapping</h3>
                 <div className="flex flex-col gap-6">
                   <div><label className="block font-label text-xs text-on-surface-variant mb-2">Source Entity</label><select value={form.sourceEntity} onChange={(e) => setForm((p) => ({ ...p, sourceEntity: e.target.value, primaryKey: "" }))} className="w-full appearance-none bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body p-3 outline-none transition-colors cursor-pointer"><option value="">Select...</option>{entityNames.map((e) => <option key={e} value={e}>{e}</option>)}</select></div>
@@ -300,7 +300,7 @@ export default function SemanticModelRelationsPage() {
                   <div><label className="block font-label text-xs text-on-surface-variant mb-2">Foreign Key</label><select value={form.foreignKey} onChange={(e) => setForm((p) => ({ ...p, foreignKey: e.target.value }))} className="w-full appearance-none bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body p-3 outline-none transition-colors cursor-pointer"><option value="">Select...</option>{getEntityColumns(form.targetEntity).map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}</select></div>
                 </div>
               </section>
-              <section className="bg-surface-container-lowest p-8 border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)] flex flex-col gap-8">
+              <section className="bg-surface-container-lowest p-8 border border-outline-variant shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)] flex flex-col gap-8">
                 <div>
                   <h3 className="font-headline text-lg font-bold mb-6 flex items-center gap-2"><Icon name="mediation" size={20} className="text-primary" /> Cardinality</h3>
                   <div><select value={form.cardinality} onChange={(e) => setForm((p) => ({ ...p, cardinality: e.target.value as Cardinality }))} className="w-full appearance-none bg-surface-container-low border-b-2 border-outline focus:border-primary text-on-surface font-body p-3 outline-none transition-colors cursor-pointer">{CARDINALITIES.map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
@@ -311,7 +311,7 @@ export default function SemanticModelRelationsPage() {
                 </div>
               </section>
             </div>
-            <div className="flex justify-end gap-4 pt-8 pb-12 border-t border-outline-variant/15 mt-4">
+            <div className="flex justify-end gap-4 pt-8 pb-12 border-t border-outline-variant mt-4">
               <button type="button" onClick={resetForm} className="px-6 py-2 text-primary font-medium font-label text-sm hover:bg-surface-container-low rounded-lg transition-colors">Cancel</button>
               <button type="button" onClick={handleConfirm} className="px-8 py-2 bg-primary text-on-primary font-label text-sm font-medium rounded-full hover:bg-primary/90 transition-all">{selectedId ? "Update" : "Confirm"} Relation</button>
             </div>
@@ -322,7 +322,7 @@ export default function SemanticModelRelationsPage() {
         </div>
 
         {/* Right: ER Diagram */}
-        <aside className="shrink-0 border-l border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-hidden relative" style={{ width: sidebarWidth }}>
+        <aside className="shrink-0 border-l border-outline-variant bg-surface-container-lowest flex flex-col overflow-hidden relative" style={{ width: sidebarWidth }}>
           {/* Drag handle with visible icon */}
           <div
             onMouseDown={handleDragStart}
@@ -334,7 +334,7 @@ export default function SemanticModelRelationsPage() {
               <Icon name="drag_indicator" size={14} />
             </div>
           </div>
-          <div className="px-4 py-2.5 border-b border-outline-variant/15 bg-[#f9fafb] shrink-0">
+          <div className="px-4 py-2.5 border-b border-outline-variant bg-[#f9fafb] shrink-0">
             <h3 className="font-label text-xs font-bold text-gray-800">Entity Relationship Topology</h3>
           </div>
           <div className="flex-1 min-h-0">

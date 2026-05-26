@@ -64,7 +64,7 @@ export function IntegrationsSection() {
     return (
       <div className="bg-surface-container-lowest border border-outline-variant/30 rounded-lg shadow-card flex flex-col">
         {/* Section header */}
-        <div className="flex items-center gap-3 px-5 py-4 border-b border-outline-variant/15">
+        <div className="flex items-center gap-3 px-5 py-4 border-b border-outline-variant">
           <div className="w-8 h-8 bg-primary/10 flex items-center justify-center shrink-0">
             <Icon name="integration_instructions" size={18} className="text-primary" filled />
           </div>
@@ -108,7 +108,7 @@ export function IntegrationsSection() {
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}
-        className="flex items-center gap-3 px-5 py-4 text-left hover:bg-surface-container-low/40 transition-colors border-b border-outline-variant/15"
+        className="flex items-center gap-3 px-5 py-4 text-left hover:bg-surface-container-low/40 transition-colors border-b border-outline-variant"
         aria-expanded={expanded}
       >
         <div className="w-8 h-8 bg-primary/10 flex items-center justify-center shrink-0">

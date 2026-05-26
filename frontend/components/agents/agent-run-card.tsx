@@ -34,7 +34,7 @@ export function AgentRunCard({ run, onOpen, onDelete }: AgentRunCardProps) {
         Duration: {run.duration} · {run.tokensUsed.toLocaleString()} tokens
       </p>
 
-      <div className="flex items-center justify-between border-t border-outline-variant/15 pt-3 mt-auto">
+      <div className="flex items-center justify-between border-t border-outline-variant pt-3 mt-auto">
         <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
           {new Date(run.timestamp).toLocaleDateString()}
         </span>

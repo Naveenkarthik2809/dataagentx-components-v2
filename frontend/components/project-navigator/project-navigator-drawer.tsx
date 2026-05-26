@@ -178,7 +178,7 @@ function WorkspaceSection({
 
       {/* Category folders */}
       {isExpanded && (
-        <div className="pl-4 border-t border-outline-variant/15">
+        <div className="pl-4 border-t border-outline-variant">
           <CategoryFolder
             groupId={`${workspaceId}-pipelines`}
             label="Pipelines"

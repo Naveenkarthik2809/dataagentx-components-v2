@@ -20,7 +20,7 @@ export function AuditCard({ log, onOpen, onDelete }: AuditCardProps) {
       </div>
       <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface tracking-tight truncate mb-1">{log.details}</h3>
       <p className="font-body text-xs text-on-surface-variant mb-3 flex-1">{log.userName} · {log.ipAddress}</p>
-      <div className="flex items-center justify-between border-t border-outline-variant/15 pt-3 mt-auto">
+      <div className="flex items-center justify-between border-t border-outline-variant pt-3 mt-auto">
         <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">{new Date(log.timestamp).toLocaleString()}</span>
       </div>
     </article>

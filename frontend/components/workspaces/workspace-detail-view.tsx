@@ -473,7 +473,7 @@ export function WorkspaceDetailView({ workspace, onBack }: WorkspaceDetailViewPr
               <button
                 type="button"
                 onClick={() => toggle(section.key)}
-                className="flex items-center gap-3 px-5 py-4 text-left hover:bg-surface-container-low/40 transition-colors border-b border-outline-variant/15"
+                className="flex items-center gap-3 px-5 py-4 text-left hover:bg-surface-container-low/40 transition-colors border-b border-outline-variant"
                 aria-expanded={isExpanded}
               >
                 <div className="w-8 h-8 bg-primary/10 flex items-center justify-center shrink-0">
@@ -519,7 +519,7 @@ export function WorkspaceDetailView({ workspace, onBack }: WorkspaceDetailViewPr
               {items.length > 0 && (
                 <Link
                   href={section.href}
-                  className="flex items-center justify-center gap-2 px-5 py-3 border-t border-outline-variant/15 font-label text-[length:var(--text-label-sm)] text-primary hover:bg-primary/5 transition-colors"
+                  className="flex items-center justify-center gap-2 px-5 py-3 border-t border-outline-variant font-label text-[length:var(--text-label-sm)] text-primary hover:bg-primary/5 transition-colors"
                 >
                   View all {section.label.toLowerCase()}
                   <Icon name="arrow_forward" size={14} />
