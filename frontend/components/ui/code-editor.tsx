@@ -8,7 +8,7 @@ const MonacoEditor = dynamic(() => import("@monaco-editor/react").then((m) => m.
   ssr: false,
   loading: () => (
     <div className="flex h-full items-center justify-center bg-surface-container-lowest">
-      <span className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface-variant animate-pulse">
+      <span className="font-label text-[length:var(--text-label-md)] text-on-surface-variant animate-pulse">
         Loading editor…
       </span>
     </div>

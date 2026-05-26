@@ -25,7 +25,6 @@ export function SearchInput({
   const [local, setLocal] = useState(value);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Sync external value changes
   useEffect(() => {
     setLocal(value);
   }, [value]);
@@ -49,15 +48,15 @@ export function SearchInput({
     <div className={`relative flex items-center ${className}`}>
       <Icon
         name="search"
-        size={18}
-        className="absolute left-2 text-on-surface-variant"
+        size={16}
+        className="absolute left-3 text-on-surface-variant/60"
       />
       <input
         type="text"
         value={local}
         onChange={(e) => handleChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full bg-surface-container-low border-b-2 border-outline py-2 pl-8 pr-3 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none transition-colors"
+        className="w-full bg-surface-container-lowest border border-outline rounded-lg py-2 pl-9 pr-3 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary/50 focus:ring-1 focus:ring-primary/10 focus:outline-none transition-all"
       />
     </div>
   );
@@ -83,14 +82,14 @@ export function SelectFilter({
   className = "",
 }: SelectFilterProps) {
   return (
-    <div className={`flex flex-col gap-1 ${className}`}>
-      <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+    <div className={`flex items-center gap-2 ${className}`}>
+      <label className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant whitespace-nowrap">
         {label}
       </label>
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="bg-surface-container-low border-b-2 border-outline px-2 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none transition-colors"
+        className="bg-surface-container-lowest border border-outline rounded-lg px-2.5 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary/50 focus:ring-1 focus:ring-primary/10 focus:outline-none transition-all appearance-none cursor-pointer"
       >
         <option value="">All</option>
         {options.map((opt) => (
@@ -131,11 +130,11 @@ export function MultiSelectFilter({
   };
 
   return (
-    <div className={`flex flex-col gap-1 ${className}`}>
-      <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+    <div className={`flex items-center gap-2 ${className}`}>
+      <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant whitespace-nowrap">
         {label}
       </span>
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap gap-1">
         {options.map((opt) => {
           const selected = values.includes(opt.value);
           return (
@@ -143,10 +142,10 @@ export function MultiSelectFilter({
               key={opt.value}
               type="button"
               onClick={() => toggle(opt.value)}
-              className={`px-2.5 py-1 font-label text-[length:var(--text-label-md)] uppercase tracking-widest transition-colors ${
+              className={`px-2.5 py-1 rounded-lg font-label text-[length:var(--text-label-sm)] transition-colors ${
                 selected
-                  ? "bg-primary text-on-primary"
-                  : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest"
+                  ? "bg-on-surface text-surface"
+                  : "bg-surface-container-low text-on-surface-variant hover:bg-surface-container-high"
               }`}
             >
               {opt.label}
@@ -178,23 +177,23 @@ export function DateRangeFilter({
   className = "",
 }: DateRangeFilterProps) {
   return (
-    <div className={`flex flex-col gap-1 ${className}`}>
-      <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+    <div className={`flex items-center gap-2 ${className}`}>
+      <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant whitespace-nowrap">
         {label}
       </span>
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5">
         <input
           type="date"
           value={startDate}
           onChange={(e) => onChange(e.target.value, endDate)}
-          className="bg-surface-container-low border-b-2 border-outline px-2 py-1.5 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none transition-colors"
+          className="bg-surface-container-lowest border border-outline rounded-lg px-2 py-1.5 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-on-surface-variant/50 focus:outline-none transition-all"
         />
-        <span className="text-on-surface-variant">—</span>
+        <span className="text-on-surface-variant text-xs">to</span>
         <input
           type="date"
           value={endDate}
           onChange={(e) => onChange(startDate, e.target.value)}
-          className="bg-surface-container-low border-b-2 border-outline px-2 py-1.5 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none transition-colors"
+          className="bg-surface-container-lowest border border-outline rounded-lg px-2 py-1.5 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-on-surface-variant/50 focus:outline-none transition-all"
         />
       </div>
     </div>
@@ -221,12 +220,12 @@ export function SearchFilterBar({
   className = "",
 }: SearchFilterBarProps) {
   return (
-    <div className={`flex flex-wrap items-end gap-4 ${className}`}>
+    <div className={`flex flex-wrap items-center gap-3 ${className}`}>
       <SearchInput
         value={searchValue}
         onChange={onSearchChange}
         placeholder={searchPlaceholder}
-        className="min-w-[200px] flex-1"
+        className="min-w-[200px] max-w-sm flex-1"
       />
       {children}
     </div>

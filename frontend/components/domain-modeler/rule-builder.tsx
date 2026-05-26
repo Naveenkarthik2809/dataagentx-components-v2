@@ -51,10 +51,10 @@ export function RuleBuilder({ rule, modelName }: RuleBuilderProps) {
     <div className="p-6">
       {/* Breadcrumb */}
       <div className="flex items-center gap-2 mb-2">
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+        <span className="text-sm text-on-surface-variant">
           {modelName}
         </span>
-        <span className="bg-surface-container-high px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase">
+        <span className="bg-surface-container-high px-2 py-0.5 font-label text-[length:var(--text-label-sm)]">
           V{rule.version}
         </span>
         <span className="flex items-center gap-1 text-tertiary font-label text-[length:var(--text-label-sm)]">
@@ -75,12 +75,12 @@ export function RuleBuilder({ rule, modelName }: RuleBuilderProps) {
         </div>
         <div className="flex gap-3 shrink-0">
           <button type="button"
-            className="px-4 py-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest border-2 border-outline text-on-surface hover:border-primary transition-colors">
+            className="px-4 py-2 font-label text-[length:var(--text-label-sm)] border border-outline-variant/30 text-on-surface hover:border-primary rounded-lg transition-colors">
             TEST RULE
           </button>
           <button type="button" onClick={handleSubmit(onSubmit)}
-            className="px-4 py-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest bg-primary text-on-primary shadow-brutalist">
-            {saved ? "✓ SAVED" : "SAVE & DEPLOY"}
+            className="px-4 py-2 text-sm font-medium bg-primary text-on-primary rounded-lg shadow-card">
+            {saved ? "✓ Saved" : "Save & Deploy"}
           </button>
         </div>
       </div>
@@ -90,15 +90,15 @@ export function RuleBuilder({ rule, modelName }: RuleBuilderProps) {
         {/* Left: Query Builder + Execution Params */}
         <div className="flex-1">
           {/* Query Builder */}
-          <div className="bg-surface-container-lowest shadow-brutalist p-6 mb-6">
+          <div className="bg-surface-container-lowest rounded-lg shadow-card p-6 mb-6">
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface">
                 Query Builder
               </h3>
               <button type="button" onClick={toggleRuleJsonView}
-                className="flex items-center gap-1 text-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest hover:underline">
+                className="flex items-center gap-1 text-primary text-sm font-medium hover:underline">
                 <Icon name="code" size={16} />
-                {ruleJsonViewOpen ? "VIEW BUILDER" : "VIEW JSON"}
+                {ruleJsonViewOpen ? "View Builder" : "View JSON"}
               </button>
             </div>
             {ruleJsonViewOpen ? (
@@ -111,14 +111,14 @@ export function RuleBuilder({ rule, modelName }: RuleBuilderProps) {
           </div>
 
           {/* Execution Parameters */}
-          <div className="bg-surface-container-lowest shadow-brutalist p-6">
+          <div className="bg-surface-container-lowest rounded-lg shadow-card p-6">
             <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface mb-4">
               Execution Parameters
             </h3>
             <div className="flex flex-col gap-4">
               <div>
-                <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">
-                  FAILURE MESSAGE STRATEGY
+                <label className="text-sm font-medium text-on-surface-variant block mb-1">
+                  Failure Message Strategy
                 </label>
                 <input type="text" {...register("failureMessage")}
                   className="w-full bg-transparent border-b-2 border-outline px-1 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none" />
@@ -126,8 +126,8 @@ export function RuleBuilder({ rule, modelName }: RuleBuilderProps) {
               </div>
               <div className="flex gap-6">
                 <div className="flex-1">
-                  <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">
-                    PRIORITY LEVEL
+                  <label className="text-sm font-medium text-on-surface-variant block mb-1">
+                    Priority Level
                   </label>
                   <select {...register("priority", { valueAsNumber: true })}
                     className="w-full bg-transparent border-b-2 border-outline px-1 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none">
@@ -138,8 +138,8 @@ export function RuleBuilder({ rule, modelName }: RuleBuilderProps) {
                   {errors.priority && <p className="text-error font-label text-[length:var(--text-label-sm)] mt-1">{errors.priority.message}</p>}
                 </div>
                 <div className="flex-1">
-                  <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">
-                    TIMEOUT (MS)
+                  <label className="text-sm font-medium text-on-surface-variant block mb-1">
+                    Timeout (ms)
                   </label>
                   <input type="number" {...register("timeoutSeconds", { valueAsNumber: true })}
                     className="w-full bg-transparent border-b-2 border-outline px-1 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none" />
@@ -152,7 +152,7 @@ export function RuleBuilder({ rule, modelName }: RuleBuilderProps) {
 
         {/* Right: Dependencies */}
         <div className="w-72 shrink-0">
-          <div className="bg-surface-container-lowest shadow-brutalist p-6">
+          <div className="bg-surface-container-lowest rounded-lg shadow-card p-6">
             <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface mb-4">
               Rule Dependencies
             </h3>
@@ -164,7 +164,7 @@ export function RuleBuilder({ rule, modelName }: RuleBuilderProps) {
                     <span className="font-headline text-[length:var(--text-body-md)] text-on-surface block">
                       {dep.name}
                     </span>
-                    <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant uppercase">
+                    <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
                       {dep.type === "rule" ? "RULE ID: " + dep.id.slice(0, 7) : dep.type === "trigger" ? "Triggers Next: " + dep.name : dep.type}
                     </span>
                   </div>
@@ -175,7 +175,7 @@ export function RuleBuilder({ rule, modelName }: RuleBuilderProps) {
               )}
             </div>
             <button type="button"
-              className="w-full mt-4 py-2 border-2 border-outline text-on-surface font-label text-[length:var(--text-label-sm)] uppercase tracking-widest hover:border-primary transition-colors">
+              className="w-full mt-4 py-2 border border-outline-variant/30 text-on-surface font-label text-[length:var(--text-label-sm)] rounded-lg hover:border-primary transition-colors">
               MANAGE GRAPH
             </button>
           </div>

@@ -7,11 +7,12 @@ import { usePipelineNodeTypesStore, type NodeTypeDefinition } from "@/stores/pip
 import type { NodeCategory, NodeCardMeta } from "@/lib/pipeline-workspace/types";
 
 const MIN_WIDTH = 320;
-const MAX_WIDTH = 560;
+const MAX_WIDTH = 720;
 
 /** Category accent colors for icons and headers */
 const categoryColors: Record<string, string> = {
   "source-target": "text-blue-600",
+  "bridge": "text-blue-600",
   "transform": "text-teal-600",
   "prepare": "text-purple-600",
   "join-parse": "text-purple-600",
@@ -23,10 +24,12 @@ const categoryColors: Record<string, string> = {
   "semantic-models": "text-indigo-600",
   "domain-models": "text-rose-600",
   "custom": "text-pink-600",
+  "load": "text-cyan-600",
 };
 
 const categoryIcons: Record<string, string> = {
   "source-target": "swap_horiz",
+  "bridge": "swap_horiz",
   "transform": "transform",
   "prepare": "cleaning_services",
   "join-parse": "merge_type",
@@ -38,11 +41,13 @@ const categoryIcons: Record<string, string> = {
   "semantic-models": "schema",
   "domain-models": "hub",
   "custom": "code",
+  "load": "cloud_download",
 };
 
 /** Category display labels */
 const categoryLabels: Record<string, string> = {
-  "source-target": "Source & Target",
+  "source-target": "Bridge",
+  "bridge": "Bridge",
   "transform": "Transform",
   "prepare": "Prepare",
   "join-parse": "Join & Parse",
@@ -54,6 +59,7 @@ const categoryLabels: Record<string, string> = {
   "semantic-models": "Semantic Models",
   "domain-models": "Domain Models",
   "custom": "Custom",
+  "load": "Load",
 };
 
 /**
@@ -66,8 +72,11 @@ function groupNodeTypesByCategory(nodeTypes: NodeTypeDefinition[]): NodeCategory
   for (const nt of nodeTypes) {
     if (!nt.isActive) continue;
 
+    // For nodes like "table-input" / "multi-table-input" the node_type IS the
+    // unique canvas type (no subtype scheme). For all others keep base_type.
+    const SELF_TYPED_NODES = new Set(["table-input", "multi-table-input", "table-output", "rewrite-table", "table-update", "s3-load"]);
     const card: NodeCardMeta = {
-      nodeType: nt.baseType,
+      nodeType: SELF_TYPED_NODES.has(nt.nodeType) ? nt.nodeType : nt.baseType,
       label: nt.label,
       description: nt.description ?? "",
       icon: nt.icon ?? "code",
@@ -237,15 +246,15 @@ export function AddNodeSidebar() {
   return (
     <div
       ref={sidebarRef}
-      className={`absolute left-0 top-0 z-50 h-full bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-700 shadow-lg flex flex-col transition-transform duration-300 ease-in-out ${
-        addNodeSidebarOpen ? "translate-x-0" : "-translate-x-full"
+      className={`absolute left-3 top-[64px] bottom-3 z-50 bg-surface-container-lowest/95 backdrop-blur-sm border border-outline/40 rounded-2xl shadow-lg flex flex-col transition-transform duration-300 ease-in-out overflow-hidden ${
+        addNodeSidebarOpen ? "translate-x-0" : "-translate-x-[calc(100%+24px)]"
       }`}
-      style={{ width: `${sidebarWidth}px` }}
+      style={{ width: `${sidebarWidth}px`, maxWidth: "50vw" }}
       aria-label="Add Node Sidebar"
     >
-      {/* Resize handle — right edge */}
+      {/* Resize handle — right edge, visible on hover */}
       <div
-        className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-blue-400/40 active:bg-blue-500/50 z-10"
+        className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize opacity-0 hover:opacity-100 hover:bg-primary/30 active:opacity-100 active:bg-primary/50 z-10 transition-opacity rounded-r-2xl"
         onMouseDown={handleResizeStart}
       />
       {/* Header */}

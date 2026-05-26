@@ -57,7 +57,7 @@ export function RelationConfigurator({ relationship }: RelationConfiguratorProps
             key={tab.key}
             type="button"
             onClick={() => setActiveTab(tab.key)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 font-label text-[length:var(--text-label-sm)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 font-label text-[length:var(--text-label-sm)] rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
               activeTab === tab.key
                 ? "bg-primary text-on-primary"
                 : "bg-surface-container-low text-on-surface-variant hover:text-on-surface"
@@ -75,7 +75,7 @@ export function RelationConfigurator({ relationship }: RelationConfiguratorProps
           <div className="flex flex-col gap-6">
             {/* Entity cards with cardinality badge */}
             <div className="flex items-center gap-4">
-              <div className="flex-1 border border-outline-variant bg-surface-container-lowest p-4 shadow-brutalist">
+              <div className="flex-1 border border-outline-variant/30 bg-surface-container-lowest p-4 rounded-lg shadow-card">
                 <div className="flex items-center gap-2">
                   <Icon name="table_chart" size={20} className="text-primary" />
                   <select
@@ -100,7 +100,7 @@ export function RelationConfigurator({ relationship }: RelationConfiguratorProps
                 ))}
               </select>
 
-              <div className="flex-1 border border-outline-variant bg-surface-container-lowest p-4 shadow-brutalist">
+              <div className="flex-1 border border-outline-variant/30 bg-surface-container-lowest p-4 rounded-lg shadow-card">
                 <div className="flex items-center gap-2">
                   <Icon name="table_chart" size={20} className="text-primary" />
                   <select
@@ -129,7 +129,7 @@ export function RelationConfigurator({ relationship }: RelationConfiguratorProps
                   <select
                     value={relationship.primaryKey}
                     onChange={(e) => updateRelationshipKeys(relationship.id, e.target.value, relationship.foreignKey)}
-                    className="border border-outline-variant bg-surface-container-lowest px-3 py-2 text-on-surface focus:border-primary focus:outline-none"
+                    className="border border-outline-variant bg-surface-container-lowest px-3 py-2 rounded-lg text-on-surface focus:border-primary focus:outline-none"
                   >
                     <option value="">Select column...</option>
                     {sourceTable?.columns.map((col) => (
@@ -144,7 +144,7 @@ export function RelationConfigurator({ relationship }: RelationConfiguratorProps
                   <select
                     value={relationship.foreignKey}
                     onChange={(e) => updateRelationshipKeys(relationship.id, relationship.primaryKey, e.target.value)}
-                    className="border border-outline-variant bg-surface-container-lowest px-3 py-2 text-on-surface focus:border-primary focus:outline-none"
+                    className="border border-outline-variant bg-surface-container-lowest px-3 py-2 rounded-lg text-on-surface focus:border-primary focus:outline-none"
                   >
                     <option value="">Select column...</option>
                     {targetTable?.columns.map((col) => (
@@ -175,7 +175,7 @@ export function RelationConfigurator({ relationship }: RelationConfiguratorProps
                 type="text"
                 value={relationship.alias}
                 onChange={(e) => updateRelationshipAlias(relationship.id, e.target.value)}
-                className="border border-outline-variant bg-surface-container-lowest px-3 py-2 text-on-surface focus:border-primary focus:outline-none"
+                className="border border-outline-variant bg-surface-container-lowest px-3 py-2 rounded-lg text-on-surface focus:border-primary focus:outline-none"
               />
             </label>
 
@@ -184,7 +184,7 @@ export function RelationConfigurator({ relationship }: RelationConfiguratorProps
               <button
                 type="button"
                 onClick={() => removeRelationship(relationship.id)}
-                className="inline-flex items-center gap-1 px-4 py-2 font-label text-error transition-colors"
+                className="inline-flex items-center gap-1 px-4 py-2 rounded-lg font-label text-error transition-colors"
               >
                 <Icon name="delete" size={16} />
                 Remove Relation
@@ -204,7 +204,7 @@ export function RelationConfigurator({ relationship }: RelationConfiguratorProps
               readOnly
               spellCheck={false}
               rows={6}
-              className="w-full resize-y border border-outline-variant bg-surface-container-low p-3 font-mono text-[length:var(--text-body-sm)] text-on-surface focus:border-primary focus:outline-none"
+              className="w-full resize-y border border-outline-variant bg-surface-container-low p-3 rounded-lg font-mono text-[length:var(--text-body-sm)] text-on-surface focus:border-primary focus:outline-none"
             />
           </div>
         )}
@@ -221,13 +221,13 @@ export function RelationConfigurator({ relationship }: RelationConfiguratorProps
               onChange={(e) => setAiPrompt(e.target.value)}
               placeholder="e.g. Join patients to their appointments using patient_id"
               rows={4}
-              className="w-full resize-none border border-outline-variant bg-surface-container-lowest p-3 text-[length:var(--text-body-sm)] text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+              className="w-full resize-none border border-outline-variant bg-surface-container-lowest p-3 rounded-lg text-[length:var(--text-body-sm)] text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
             />
             <button
               type="button"
               onClick={handleAiGenerate}
               disabled={!aiPrompt.trim() || aiLoading}
-              className="inline-flex items-center gap-2 bg-primary px-4 py-2 font-label text-[length:var(--text-label-sm)] text-on-primary disabled:opacity-50"
+              className="inline-flex items-center gap-2 bg-primary px-4 py-2 rounded-lg font-label text-[length:var(--text-label-sm)] text-on-primary disabled:opacity-50"
             >
               {aiLoading ? <Icon name="hourglass_empty" size={14} /> : <Icon name="auto_awesome" size={14} />}
               {aiLoading ? "Generating…" : "Generate Join"}
@@ -246,7 +246,7 @@ export function RelationConfigurator({ relationship }: RelationConfiguratorProps
                     Apply
                   </button>
                 </div>
-                <pre className="overflow-auto border border-outline-variant bg-surface-container-low p-3 font-mono text-[length:var(--text-body-sm)] text-on-surface">
+                <pre className="overflow-auto border border-outline-variant bg-surface-container-low p-3 rounded-lg font-mono text-[length:var(--text-body-sm)] text-on-surface">
                   {aiResponse}
                 </pre>
               </div>

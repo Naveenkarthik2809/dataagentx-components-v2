@@ -53,7 +53,7 @@ export function Pagination({
   return (
     <div className="flex items-center justify-between gap-4 py-3 px-2 font-label text-[length:var(--text-label-md)] text-on-surface-variant">
       {/* Left: record count */}
-      <span className="uppercase tracking-widest">
+      <span className="text-sm font-medium">
         {totalCount} {totalCount === 1 ? "record" : "records"}
       </span>
 
@@ -72,7 +72,7 @@ export function Pagination({
           onClick={() => onPageChange(page - 1)}
         />
 
-        <span className="px-3 uppercase tracking-widest">
+        <span className="px-3">
           Page {page} of {totalPages}
         </span>
 
@@ -92,11 +92,11 @@ export function Pagination({
 
       {/* Right: page size selector */}
       <div className="flex items-center gap-2">
-        <span className="uppercase tracking-widest">Rows</span>
+        <span className="text-sm font-medium">Rows</span>
         <select
           value={pageSize}
           onChange={(e) => handlePageSizeChange(Number(e.target.value))}
-          className="bg-surface-container-low border-b-2 border-outline px-2 py-1 font-label text-[length:var(--text-label-md)] text-on-surface focus:border-primary focus:outline-none"
+          className="bg-surface-container-low border border-outline rounded-lg px-2 py-1 font-label text-[length:var(--text-label-md)] text-on-surface focus:border-primary focus:outline-none"
           aria-label="Rows per page"
         >
           {PAGE_SIZES.map((size) => (

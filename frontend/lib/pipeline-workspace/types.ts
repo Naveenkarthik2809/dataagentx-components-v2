@@ -27,7 +27,14 @@ export type NodeType =
   | "rules"
   | "import"
   | "destination"
-  | "custom";
+  | "custom"
+  | "table-input"
+  | "multi-table-input"
+  | "table-output"
+  | "rewrite-table"
+  | "table-update"
+  | "s3-load"
+  | "mapping";
 
 export type DdlSubtype = "create-table" | "alter-table" | "drop-table";
 
@@ -43,7 +50,8 @@ export type TransformSubtype =
   | "filter"
   | "join"
   | "aggregate"
-  | "custom-expression";
+  | "custom-expression"
+  | "mapping";
 
 export type ConnectionSide = "left" | "right";
 
@@ -80,6 +88,30 @@ export interface VirtualObjectJoin {
   rawSql?: string;
 }
 
+// ── Mapping Node ────────────────────────────────────────────────────────────
+
+export interface MappingEntry {
+  sourceColumn: string;
+  sourceType: string;
+  targetColumn: string;
+  targetType: string;
+}
+
+export interface MappingConfig {
+  sourceSchema?: string | null;
+  targetSchema?: string | null;
+  mappings: MappingEntry[];
+}
+
+// ── Node Variable Binding ───────────────────────────────────────────────────
+
+export interface NodeVariableBinding {
+  columnName: string;
+  variableName: string;
+}
+
+// ── Node Configuration ──────────────────────────────────────────────────────
+
 export interface NodeConfig {
   // Source
   connector?: string;
@@ -91,9 +123,13 @@ export interface NodeConfig {
   // Transform
   transformType?: TransformSubtype;
   transformConfig?: Record<string, unknown>;
+  // Mapping Node
+  mappingConfig?: MappingConfig;
+  // Node-level variable bindings
+  variableBindings?: NodeVariableBinding[];
   // Model / Target
   materialization?: "table" | "view" | "incremental" | "ephemeral";
-  targetSchema?: "raw" | "staging" | "intermediate" | "marts";
+  targetSchema?: string;
   nodeMode?: NodeMode;
   mappedColumns?: number;
   // Virtual Object
@@ -158,6 +194,60 @@ export interface NodeConfig {
   tags?: string[];
   code?: string;
   codeLanguage?: "sql" | "python";
+  // S3 Load
+  stageName?: string;
+  s3Prefix?: string;
+  credentialId?: string;
+  encryptionType?: string;
+  encryptionKey?: string;
+  warehouse?: string;
+  targetTable?: string;
+  loadColumns?: string;
+  fileType?: string;
+  compression?: string;
+  recordDelimiter?: string;
+  fieldDelimiter?: string;
+  skipHeader?: number;
+  skipBlankLines?: boolean;
+  dateFormat?: string;
+  timeFormat?: string;
+  timestampFormat?: string;
+  escape?: string;
+  escapeUnenclosedField?: string;
+  trimSpace?: boolean;
+  fieldOptionallyEnclosed?: string;
+  nullIf?: string;
+  errorOnColumnCountMismatch?: boolean;
+  emptyFieldAsNull?: boolean;
+  replaceInvalidCharacters?: boolean;
+  encodingType?: string;
+  onError?: string;
+  sizeLimit?: number;
+  purge?: boolean;
+  truncateColumns?: boolean;
+  force?: boolean;
+  pattern?: string;
+  // Status flags
+  nodeConfigured?: boolean;
+  _showPrefixBrowser?: boolean;
+  // Filter Builder
+  dataSourceFilter?: string;
+  dataSourceFilterRows?: unknown[];
+  // Mapping Node Config
+  sourceSchemaName?: string;
+  sourceTableName?: string;
+  targetDatabase?: string;
+  // Run Transformation Config
+  stateVariables?: Array<{ key: string; value: string }>;
+  stateTables?: Array<{ columns: string[]; rows: string[][] }>;
+  // Generated code (persisted by forward-sync after template engine runs)
+  generatedCode?: {
+    sql: string;
+    python: string;
+    yaml: string;
+    json: string;
+    snowsql: string;
+  };
 }
 
 export interface ColumnDef {
@@ -239,7 +329,7 @@ export type ExecutionPhase =
   | "completed"
   | "failed";
 
-export type TaskStatus = "pending" | "running" | "success" | "failed" | "skipped";
+export type TaskStatus = "pending" | "running" | "success" | "failed" | "skipped" | "dry_run_completed";
 
 export interface ExecutionTask {
   id: string;
@@ -378,6 +468,7 @@ export interface LogLine {
   tag: LogTag;
   message: string;
   taskId: string;
+  node_name?: string;  // Friendly node label from backend
 }
 
 export interface ExecutionMetrics {
@@ -385,6 +476,7 @@ export interface ExecutionMetrics {
   rowsTransformed: number;
   rowsLoaded: number;
   stepDurations: Array<{ step: string; durationMs: number }>;
+  variableResults?: Record<string, unknown>;
 }
 
 // ── Pipeline (Full Interface) ────────────────────────────────────────────────
@@ -495,7 +587,8 @@ export type SidebarTab =
   | "custom"
   | "ai-transform"
   | "browse"
-  | "schemas";
+  | "schemas"
+  | "variables";
 
 // ── Schema Browser ──────────────────────────────────────────────────────────
 
@@ -604,7 +697,7 @@ export interface PanelSizes {
 }
 
 export const PANEL_CONSTRAINTS = {
-  aiChat: { min: 240, max: 480 },
+  aiChat: { min: 320, max: 720 },
   configSidebar: { min: 280, max: 520 },
   nodeRunDrawer: { min: 150, max: 600 },
   topBarHeight: 48,

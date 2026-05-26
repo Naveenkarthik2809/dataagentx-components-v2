@@ -33,5 +33,8 @@ sse-starlette>=1.6
 # Snowflake runtime
 snowflake-snowpark-python>=1.14
 
+# Python sandbox
+RestrictedPython>=7.0
+
 # Dev / testing
 hypothesis>=6.100

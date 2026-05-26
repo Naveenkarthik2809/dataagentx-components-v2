@@ -76,7 +76,7 @@ export function NodeRunDrawer() {
 
   return (
     <div
-      className="border-t border-outline-variant bg-surface-container-lowest flex flex-col shrink-0 overflow-hidden shadow-brutalist"
+      className="border-t border-outline-variant/50 bg-surface-container-lowest flex flex-col shrink-0 overflow-hidden shadow-card"
       style={{ height: nodeRunDrawerHeight }}
     >
       {/* ── Drag handle (top edge) ─────────────────────────────────────── */}
@@ -103,7 +103,7 @@ export function NodeRunDrawer() {
       </div>
 
       {/* ── Header ─────────────────────────────────────────────────────── */}
-      <div className="flex items-center justify-between px-4 py-2 border-b border-outline-variant bg-surface-container-low shrink-0">
+      <div className="flex items-center justify-between px-4 py-2 border-b border-outline-variant/50 bg-surface-container-low shrink-0">
         <div className="flex items-center gap-3">
           {/* Status icon */}
           {nodeRunStatus === "running" && (
@@ -126,7 +126,7 @@ export function NodeRunDrawer() {
             <div className="flex items-center gap-2 mt-0.5">
               {/* Status label */}
               <span
-                className={`font-label text-[length:var(--text-label-sm)] ${
+                className={`font-medium text-sm ${
                   nodeRunStatus === "running"
                     ? "text-primary"
                     : nodeRunStatus === "success"
@@ -159,7 +159,7 @@ export function NodeRunDrawer() {
               {nodeRunStatus === "success" && nodeRunResult && (
                 <>
                   <span className="text-on-surface-variant">\u00b7</span>
-                  <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
+                  <span className="font-medium text-sm text-on-surface-variant">
                     {nodeRunResult.rowCount.toLocaleString()} row
                     {nodeRunResult.rowCount !== 1 ? "s" : ""}
                   </span>
@@ -191,7 +191,7 @@ export function NodeRunDrawer() {
                 size={32}
                 className="mx-auto mb-2 text-primary animate-spin"
               />
-              <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
+              <span className="font-medium text-sm text-on-surface-variant">
                 Executing node...
               </span>
             </div>
@@ -208,7 +208,7 @@ export function NodeRunDrawer() {
                   <span className="font-headline text-sm text-error block mb-1">
                     Execution Failed
                   </span>
-                  <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant block">
+                  <span className="font-medium text-sm text-on-surface-variant block">
                     {nodeRunResult?.error ?? "An unknown error occurred during node execution."}
                   </span>
                 </div>
@@ -220,16 +220,16 @@ export function NodeRunDrawer() {
         {/* Success state — tabular preview */}
         {nodeRunStatus === "success" && nodeRunResult && (
           <div className="p-4">
-            <div className="border border-outline-variant overflow-hidden">
+            <div className="border border-outline-variant/50 overflow-hidden">
               {/* Table header */}
               <div className="overflow-x-auto">
                 <table className="w-full text-left">
                   <thead>
-                    <tr className="bg-surface-container-high border-b border-outline-variant">
+                    <tr className="bg-surface-container-high border-b border-outline-variant/50">
                       {nodeRunResult.columns.map((col) => (
                         <th
                           key={col}
-                          className="px-3 py-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant whitespace-nowrap"
+                          className="px-3 py-2 font-medium text-sm text-on-surface-variant whitespace-nowrap"
                         >
                           {col}
                         </th>
@@ -270,7 +270,7 @@ export function NodeRunDrawer() {
                 size={32}
                 className="mx-auto mb-2 text-on-surface-variant/50"
               />
-              <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
+              <span className="font-medium text-sm text-on-surface-variant">
                 No execution results
               </span>
             </div>

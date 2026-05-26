@@ -73,6 +73,7 @@ function getNodeCategory(node: CanvasNode): NodeCategory {
     case "source":
     case "source-table":
     case "import":
+    case "s3-load":
       return "source";
     case "transform":
     case "transform-pipeline":

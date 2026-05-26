@@ -115,8 +115,8 @@ export function StepTables() {
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Left panel — data sources */}
-        <nav className="flex w-60 shrink-0 flex-col gap-1 overflow-auto border-r border-outline-variant bg-surface p-3">
-          <span className="px-2 py-1 font-label text-[length:var(--text-label-xs)] uppercase tracking-widest text-on-surface-variant mb-1">
+        <nav className="flex w-60 shrink-0 flex-col gap-1 overflow-auto bg-surface-container-low p-3">
+          <span className="px-2 py-1 text-xs font-medium text-on-surface-variant mb-1">
             Connections
           </span>
           {dataSources.length === 0 && (
@@ -129,7 +129,7 @@ export function StepTables() {
               key={ds.id}
               type="button"
               onClick={() => setActiveDataSourceId(ds.id)}
-              className={`px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+              className={`px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
                 ds.id === activeDataSourceId
                   ? "bg-primary text-on-primary"
                   : "bg-surface-container-low text-on-surface-variant"
@@ -142,8 +142,8 @@ export function StepTables() {
 
         {/* Middle panel — schemas */}
         {activeDataSourceId && (
-          <nav className="flex w-48 shrink-0 flex-col gap-1 overflow-auto border-r border-outline-variant bg-surface-container-lowest p-3">
-            <span className="px-2 py-1 font-label text-[length:var(--text-label-xs)] uppercase tracking-widest text-on-surface-variant mb-1">
+          <nav className="flex w-48 shrink-0 flex-col gap-1 overflow-auto bg-surface-container-lowest p-3">
+            <span className="px-2 py-1 text-xs font-medium text-on-surface-variant mb-1">
               Schemas
             </span>
             {schemasLoading && (
@@ -157,7 +157,7 @@ export function StepTables() {
                 key={schema.schema_name}
                 type="button"
                 onClick={() => setActiveSchema(schema.schema_name)}
-                className={`px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] transition-colors ${
+                className={`px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] rounded-lg transition-colors ${
                   schema.schema_name === activeSchema
                     ? "bg-primary text-on-primary"
                     : "bg-surface-container-low text-on-surface-variant"

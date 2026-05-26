@@ -26,10 +26,10 @@ export function StepMetrics() {
   return (
     <div className="flex h-full min-h-0 flex-1 overflow-hidden">
       {/* Left panel — metric list */}
-      <nav className="flex w-60 shrink-0 flex-col border-r border-outline-variant bg-surface">
+      <nav className="flex w-60 shrink-0 flex-col bg-surface-container-low">
         {/* Filter input */}
         <div className="border-b border-outline-variant p-3">
-          <div className="flex items-center gap-2 border border-outline-variant bg-surface-container-lowest px-3 py-2">
+          <div className="flex items-center gap-2 border border-outline-variant bg-surface-container-lowest px-3 py-2 rounded-lg">
             <Icon name="filter_list" size={18} className="text-on-surface-variant" />
             <input
               type="text"

@@ -85,7 +85,7 @@ function LoginHandler() {
 
   return (
     <div className="flex h-screen items-center justify-center bg-surface">
-      <p className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface-variant">
+      <p className="font-label text-[length:var(--text-label-md)] text-on-surface-variant">
         {isLoading ? "Loading..." : "Redirecting to login..."}
       </p>
     </div>
@@ -97,7 +97,7 @@ export default function LoginPage() {
     <Suspense
       fallback={
         <div className="flex h-screen items-center justify-center bg-surface">
-          <p className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface-variant">
+          <p className="font-label text-[length:var(--text-label-md)] text-on-surface-variant">
             Loading...
           </p>
         </div>

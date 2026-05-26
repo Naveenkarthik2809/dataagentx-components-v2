@@ -60,14 +60,14 @@ export function StepSecurity() {
   return (
     <div className="flex h-full min-h-0 flex-1 overflow-hidden">
       {/* Left panel — RLS rule list */}
-      <nav className="flex w-60 shrink-0 flex-col border-r border-outline-variant bg-surface">
+      <nav className="flex w-60 shrink-0 flex-col bg-surface-container-low">
         {/* Add button */}
         <div className="border-b border-outline-variant p-3">
           <button
             type="button"
             onClick={handleAdd}
             disabled={selectedTables.length === 0}
-            className="flex w-full items-center gap-1.5 border border-outline-variant px-3 py-1.5 font-label text-[length:var(--text-label-sm)] text-on-surface transition-colors hover:bg-surface-container-low disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex w-full items-center gap-1.5 border border-outline-variant px-3 py-1.5 rounded-lg font-label text-[length:var(--text-label-sm)] text-on-surface transition-colors hover:bg-surface-container-low disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Icon name="add" size={16} />
             Add Rule
@@ -131,16 +131,16 @@ export function StepSecurity() {
         {selectedRule ? (
           <>
             {/* Editor tabs */}
-            <div className="flex shrink-0 gap-1 border-b border-outline-variant px-4 py-2">
+            <div className="flex shrink-0 gap-1 px-4 py-2">
               {EDITOR_TABS.map((tab) => (
                 <button
                   key={tab.key}
                   type="button"
                   onClick={() => setActiveTab(tab.key)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 font-label text-[length:var(--text-label-sm)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 text-sm rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
                     activeTab === tab.key
-                      ? "bg-primary text-on-primary"
-                      : "bg-surface-container-low text-on-surface-variant hover:text-on-surface"
+                      ? "bg-primary/10 text-primary font-medium"
+                      : "text-on-surface-variant hover:text-on-surface"
                   }`}
                 >
                   <Icon name={tab.icon} size={14} />
@@ -159,7 +159,7 @@ export function StepSecurity() {
                       type="text"
                       value={selectedRule.name}
                       onChange={(e) => updateRlsRule(selectedRule.id, { name: e.target.value })}
-                      className="border border-outline-variant bg-surface-container-lowest px-3 py-2 text-on-surface focus:border-primary focus:outline-none"
+                      className="border border-outline-variant bg-surface-container-lowest px-3 py-2 rounded-lg text-on-surface focus:border-primary focus:outline-none"
                     />
                   </label>
                   <label className="flex flex-col gap-1">
@@ -167,7 +167,7 @@ export function StepSecurity() {
                     <select
                       value={selectedRule.entity}
                       onChange={(e) => updateRlsRule(selectedRule.id, { entity: e.target.value })}
-                      className="border border-outline-variant bg-surface-container-lowest px-3 py-2 text-on-surface focus:border-primary focus:outline-none"
+                      className="border border-outline-variant bg-surface-container-lowest px-3 py-2 rounded-lg text-on-surface focus:border-primary focus:outline-none"
                     >
                       {selectedTables.map((t) => (
                         <option key={t.id} value={t.name}>{t.name}</option>
@@ -180,12 +180,12 @@ export function StepSecurity() {
                       type="text"
                       value={selectedRule.role}
                       onChange={(e) => updateRlsRule(selectedRule.id, { role: e.target.value })}
-                      className="border border-outline-variant bg-surface-container-lowest px-3 py-2 text-on-surface focus:border-primary focus:outline-none"
+                      className="border border-outline-variant bg-surface-container-lowest px-3 py-2 rounded-lg text-on-surface focus:border-primary focus:outline-none"
                     />
                   </label>
                   <label className="flex flex-col gap-1">
                     <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">Condition Preview</span>
-                    <div className="border border-outline-variant bg-surface-container-low p-3 font-mono text-[length:var(--text-body-sm)] text-on-surface">
+                    <div className="border border-outline-variant bg-surface-container-low p-3 rounded-lg font-mono text-[length:var(--text-body-sm)] text-on-surface">
                       {selectedRule.condition || <span className="text-on-surface-variant">No condition set — use SQL Editor tab</span>}
                     </div>
                   </label>
@@ -201,7 +201,7 @@ export function StepSecurity() {
                     onChange={(e) => updateRlsRule(selectedRule.id, { condition: e.target.value })}
                     spellCheck={false}
                     rows={8}
-                    className="w-full resize-y border border-outline-variant bg-surface-container-low p-3 font-mono text-[length:var(--text-body-sm)] text-on-surface focus:border-primary focus:outline-none"
+                    className="w-full resize-y border border-outline-variant bg-surface-container-low p-3 rounded-lg font-mono text-[length:var(--text-body-sm)] text-on-surface focus:border-primary focus:outline-none"
                   />
                 </div>
               )}
@@ -218,13 +218,13 @@ export function StepSecurity() {
                     onChange={(e) => setAiPrompt(e.target.value)}
                     placeholder="e.g. Only allow analysts to see records from their own region"
                     rows={4}
-                    className="w-full resize-none border border-outline-variant bg-surface-container-lowest p-3 text-[length:var(--text-body-sm)] text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+                    className="w-full resize-none border border-outline-variant bg-surface-container-lowest p-3 rounded-lg text-[length:var(--text-body-sm)] text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
                   />
                   <button
                     type="button"
                     onClick={handleAiGenerate}
                     disabled={!aiPrompt.trim() || aiLoading}
-                    className="inline-flex items-center gap-2 bg-primary px-4 py-2 font-label text-[length:var(--text-label-sm)] text-on-primary disabled:opacity-50"
+                    className="inline-flex items-center gap-2 bg-primary px-4 py-2 rounded-lg font-label text-[length:var(--text-label-sm)] text-on-primary disabled:opacity-50"
                   >
                     {aiLoading ? <Icon name="hourglass_empty" size={14} /> : <Icon name="auto_awesome" size={14} />}
                     {aiLoading ? "Generating…" : "Generate Condition"}
@@ -241,7 +241,7 @@ export function StepSecurity() {
                           Apply
                         </button>
                       </div>
-                      <pre className="overflow-auto border border-outline-variant bg-surface-container-low p-3 font-mono text-[length:var(--text-body-sm)] text-on-surface">
+                      <pre className="overflow-auto border border-outline-variant bg-surface-container-low p-3 rounded-lg font-mono text-[length:var(--text-body-sm)] text-on-surface">
                         {aiResponse}
                       </pre>
                     </div>

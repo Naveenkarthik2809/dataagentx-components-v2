@@ -36,30 +36,30 @@ export function DataSelectionBuilder({ rows, onChange, entities = [] }: DataSele
   return (
     <div className="mt-8">
       <div className="flex items-center justify-between mb-4">
-        <h3 className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-          DATA SELECTION
+        <h3 className="text-sm font-medium text-on-surface-variant">
+          Data Selection
         </h3>
-        <div className="flex gap-0">
+        <div className="flex gap-1">
           {modeTabs.map((tab) => (
             <button key={tab.key} type="button" onClick={() => setDataSelectionMode(tab.key)}
-              className={`px-4 py-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest border-2 ${
+              className={`px-3 py-1 text-sm rounded-full transition-colors ${
                 dataSelectionMode === tab.key
-                  ? "border-primary text-primary bg-surface-container-lowest"
-                  : "border-outline text-on-surface-variant"
-              } ${tab.key !== "query-builder" ? "border-l-0" : ""}`}>
+                  ? "bg-primary/10 text-primary font-medium"
+                  : "text-on-surface-variant"
+              }`}>
               {tab.label}
             </button>
           ))}
         </div>
       </div>
 
-      <div className="bg-surface-container-lowest shadow-brutalist p-4">
+      <div className="bg-surface-container-lowest rounded-lg shadow-card p-4">
         {/* Column headers */}
         {rows.length > 0 && (
           <div className="flex items-center gap-2 mb-2 pl-10">
-            <span className="flex-1 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">SOURCE ENTITY</span>
-            <span className="flex-1 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">ATTRIBUTE</span>
-            <span className="flex-1 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">ALIAS / TRANSFORMATION</span>
+            <span className="flex-1 text-xs font-medium text-on-surface-variant">Source Entity</span>
+            <span className="flex-1 text-xs font-medium text-on-surface-variant">Attribute</span>
+            <span className="flex-1 text-xs font-medium text-on-surface-variant">Alias / Transformation</span>
             <div className="w-8" />
           </div>
         )}
@@ -91,12 +91,12 @@ export function DataSelectionBuilder({ rows, onChange, entities = [] }: DataSele
         {/* Action links */}
         <div className="flex gap-4 mt-3 pt-3 border-t border-outline-variant/30">
           <button type="button" onClick={handleAddAttribute}
-            className="flex items-center gap-1 text-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest">
-            <Icon name="add" size={16} /> ADD ATTRIBUTE
+            className="flex items-center gap-1 text-primary text-sm font-medium">
+            <Icon name="add" size={16} /> Add Attribute
           </button>
           <button type="button"
-            className="flex items-center gap-1 text-on-surface-variant font-label text-[length:var(--text-label-sm)] uppercase tracking-widest">
-            <Icon name="filter_list" size={16} /> ADD FILTER
+            className="flex items-center gap-1 text-on-surface-variant text-sm font-medium">
+            <Icon name="filter_list" size={16} /> Add Filter
           </button>
         </div>
       </div>

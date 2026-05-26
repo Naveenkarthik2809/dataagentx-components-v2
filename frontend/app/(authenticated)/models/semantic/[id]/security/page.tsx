@@ -134,9 +134,9 @@ export default function SemanticModelSecurityPage() {
   return (
     <div className="p-[var(--content-padding)]">
       {/* Header */}
-      <header className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-6 border-b border-outline-variant/15 pb-6 mb-8">
+      <header className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-6 border-b border-outline-variant pb-6 mb-8">
         <div>
-          <span className="font-label text-xs uppercase tracking-widest text-primary block mb-1">
+          <span className="font-label text-xs text-primary block mb-1">
             {model.name}
           </span>
           <h1 className="font-headline text-3xl text-on-surface">Security Definitions</h1>
@@ -144,13 +144,13 @@ export default function SemanticModelSecurityPage() {
         <div className="flex gap-3">
           <button
             type="button"
-            className="border border-outline-variant/15 text-on-surface font-label text-sm uppercase tracking-widest px-4 py-2 hover:bg-surface-container-low transition-colors"
+            className="border border-outline-variant text-on-surface font-label text-sm px-4 py-2 hover:bg-surface-container-low transition-colors"
           >
             Discard Changes
           </button>
           <button
             type="button"
-            className="bg-primary text-on-primary font-label text-sm uppercase tracking-widest font-bold px-5 py-2 shadow-[2px_2px_0px_0px_rgba(196,197,216,0.3)]"
+            className="bg-primary text-on-primary font-label text-sm font-medium rounded-full px-5 py-2"
           >
             Save &amp; Apply
           </button>
@@ -160,18 +160,18 @@ export default function SemanticModelSecurityPage() {
       {/* Bento Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         {/* ── Row-Level Security (col-span-2) ── */}
-        <div className="lg:col-span-2 bg-surface-container-lowest border border-outline-variant/15 shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
-          <div className="p-4 border-b border-outline-variant/15 flex items-center justify-between">
+        <div className="lg:col-span-2 bg-surface-container-lowest border border-outline-variant shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
+          <div className="p-4 border-b border-outline-variant flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Icon name="filter_alt" size={18} className="text-primary" />
-              <h3 className="font-label text-sm uppercase tracking-widest font-bold text-on-surface">
+              <h3 className="font-label text-sm font-bold text-on-surface">
                 Row-Level Security
               </h3>
             </div>
             <button
               type="button"
               onClick={() => { resetRlsForm(); setShowRlsForm(true); }}
-              className="bg-primary text-on-primary font-label text-sm uppercase tracking-widest font-bold px-3 py-1.5 shadow-[2px_2px_0px_0px_rgba(196,197,216,0.3)] flex items-center gap-1"
+              className="bg-primary text-on-primary font-label text-sm font-medium rounded-full px-3 py-1.5 flex items-center gap-1"
             >
               <Icon name="add" size={16} /> Add Rule
             </button>
@@ -179,18 +179,18 @@ export default function SemanticModelSecurityPage() {
 
           <div className="p-4 flex flex-col gap-3">
             {showRlsForm && (
-              <div className="bg-surface-container-low border border-outline-variant/15 p-4 mb-2">
-                <h4 className="font-label text-xs uppercase tracking-widest text-on-surface-variant mb-3">
+              <div className="bg-surface-container-low border border-outline-variant p-4 mb-2">
+                <h4 className="font-label text-xs text-on-surface-variant mb-3">
                   {editingRlsId ? "Edit RLS Rule" : "New RLS Rule"}
                 </h4>
                 <div className="grid grid-cols-2 gap-3 mb-3">
                   <div>
-                    <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Rule Name</label>
+                    <label className="font-label text-xs text-on-surface-variant block mb-1">Rule Name</label>
                     <input type="text" value={rlsForm.name} onChange={(e) => setRlsForm((p) => ({ ...p, name: e.target.value }))}
                       className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors" placeholder="e.g. Region Filter" />
                   </div>
                   <div>
-                    <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Entity</label>
+                    <label className="font-label text-xs text-on-surface-variant block mb-1">Entity</label>
                     <select value={rlsForm.entity} onChange={(e) => setRlsForm((p) => ({ ...p, entity: e.target.value }))}
                       className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors">
                       <option value="">Select entity...</option>
@@ -199,20 +199,20 @@ export default function SemanticModelSecurityPage() {
                   </div>
                 </div>
                 <div className="mb-3">
-                  <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">SQL Condition</label>
+                  <label className="font-label text-xs text-on-surface-variant block mb-1">SQL Condition</label>
                   <textarea value={rlsForm.condition} onChange={(e) => setRlsForm((p) => ({ ...p, condition: e.target.value }))}
                     className="w-full bg-surface-container-lowest font-mono text-sm p-2 border-b-2 border-outline focus:border-primary text-on-surface outline-none transition-colors min-h-[60px]" placeholder="e.g. region = CURRENT_USER_REGION()" />
                 </div>
                 <div className="mb-4">
-                  <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Roles (comma-separated)</label>
+                  <label className="font-label text-xs text-on-surface-variant block mb-1">Roles (comma-separated)</label>
                   <input type="text" value={rlsForm.roles} onChange={(e) => setRlsForm((p) => ({ ...p, roles: e.target.value }))}
                     className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors" placeholder="e.g. Analyst, Viewer" />
                 </div>
                 <div className="flex gap-2">
-                  <button type="button" onClick={handleSaveRls} className="bg-primary text-on-primary font-label text-sm uppercase tracking-widest font-bold px-5 py-2 shadow-[2px_2px_0px_0px_rgba(196,197,216,0.3)]">
+                  <button type="button" onClick={handleSaveRls} className="bg-primary text-on-primary font-label text-sm font-medium rounded-full px-5 py-2">
                     {editingRlsId ? "Update" : "Save"} Rule
                   </button>
-                  <button type="button" onClick={resetRlsForm} className="border border-outline-variant/15 text-on-surface font-label text-sm uppercase tracking-widest px-4 py-2 hover:bg-surface-container-low transition-colors">
+                  <button type="button" onClick={resetRlsForm} className="text-primary font-medium font-label text-sm px-4 py-2 hover:bg-surface-container-low rounded-lg transition-colors">
                     Cancel
                   </button>
                 </div>
@@ -220,13 +220,13 @@ export default function SemanticModelSecurityPage() {
             )}
 
             {rlsRules.map((rule) => (
-              <div key={rule.id} className="p-4 border border-outline-variant/15 bg-surface-container-lowest hover:border-outline-variant/40 transition-colors">
+              <div key={rule.id} className="p-4 border border-outline-variant bg-surface-container-lowest hover:border-outline-variant/40 transition-colors">
                 <div className="flex items-center justify-between mb-2">
                   <div className="flex items-center gap-3">
-                    <span className="bg-surface-container-high px-2 py-0.5 font-label text-[10px] uppercase tracking-widest font-bold text-on-surface">
+                    <span className="bg-surface-container-high px-2 py-0.5 font-label text-sm font-bold text-on-surface">
                       {rule.name}
                     </span>
-                    <span className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
+                    <span className="font-label text-sm text-on-surface-variant">
                       Applied to: {rule.entity}
                     </span>
                   </div>
@@ -239,7 +239,7 @@ export default function SemanticModelSecurityPage() {
                 </div>
                 <div className="flex items-center gap-1.5">
                   <Icon name="group" size={14} className="text-on-surface-variant" />
-                  <span className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
+                  <span className="font-label text-sm text-on-surface-variant">
                     {rule.roles}
                   </span>
                 </div>
@@ -255,15 +255,15 @@ export default function SemanticModelSecurityPage() {
         </div>
 
         {/* ── Role Assignments (col-span-1) ── */}
-        <div className="lg:col-span-1 bg-surface-container-lowest border border-outline-variant/15 shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
-          <div className="p-4 border-b border-outline-variant/15 flex items-center gap-2">
+        <div className="lg:col-span-1 bg-surface-container-lowest border border-outline-variant shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
+          <div className="p-4 border-b border-outline-variant flex items-center gap-2">
             <Icon name="badge" size={18} className="text-primary" />
-            <h3 className="font-label text-sm uppercase tracking-widest font-bold text-on-surface">
+            <h3 className="font-label text-sm font-bold text-on-surface">
               Role Assignments
             </h3>
           </div>
           <div className="p-4">
-            <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-2">Select Role</label>
+            <label className="font-label text-xs text-on-surface-variant block mb-2">Select Role</label>
             <select
               value={selectedRole}
               onChange={(e) => setSelectedRole(e.target.value)}
@@ -275,7 +275,7 @@ export default function SemanticModelSecurityPage() {
 
             {selectedRole && (
               <div>
-                <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-3">Entity Access</label>
+                <label className="font-label text-xs text-on-surface-variant block mb-3">Entity Access</label>
                 <div className="flex flex-col gap-2">
                   {MOCK_ENTITIES.map((entity) => (
                     <label key={entity} className="flex items-center gap-3 p-2 hover:bg-surface-container-low transition-colors cursor-pointer">
@@ -296,7 +296,7 @@ export default function SemanticModelSecurityPage() {
 
             <button
               type="button"
-              className="w-full mt-4 border border-outline-variant/15 text-on-surface font-label text-sm uppercase tracking-widest px-4 py-2 hover:bg-surface-container-low transition-colors text-center"
+              className="w-full mt-4 border border-outline-variant text-on-surface font-label text-sm px-4 py-2 hover:bg-surface-container-low transition-colors text-center"
             >
               Manage Roles
             </button>
@@ -304,11 +304,11 @@ export default function SemanticModelSecurityPage() {
         </div>
 
         {/* ── Column-Level Masking (col-span-3) ── */}
-        <div className="lg:col-span-3 bg-surface-container-lowest border border-outline-variant/15 shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
-          <div className="p-4 border-b border-outline-variant/15 flex items-center justify-between">
+        <div className="lg:col-span-3 bg-surface-container-lowest border border-outline-variant shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
+          <div className="p-4 border-b border-outline-variant flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Icon name="visibility_off" size={18} className="text-primary" />
-              <h3 className="font-label text-sm uppercase tracking-widest font-bold text-on-surface">
+              <h3 className="font-label text-sm font-bold text-on-surface">
                 Column-Level Masking
               </h3>
             </div>
@@ -326,7 +326,7 @@ export default function SemanticModelSecurityPage() {
               <button
                 type="button"
                 onClick={() => { resetMaskingForm(); setShowMaskingForm(true); }}
-                className="bg-primary text-on-primary font-label text-sm uppercase tracking-widest font-bold px-3 py-1.5 shadow-[2px_2px_0px_0px_rgba(196,197,216,0.3)] flex items-center gap-1"
+                className="bg-primary text-on-primary font-label text-sm font-medium rounded-full px-3 py-1.5 flex items-center gap-1"
               >
                 <Icon name="add" size={16} /> Add Masking
               </button>
@@ -334,18 +334,18 @@ export default function SemanticModelSecurityPage() {
           </div>
 
           {showMaskingForm && (
-            <div className="p-4 bg-surface-container-low border-b border-outline-variant/15">
-              <h4 className="font-label text-xs uppercase tracking-widest text-on-surface-variant mb-3">
+            <div className="p-4 bg-surface-container-low border-b border-outline-variant">
+              <h4 className="font-label text-xs text-on-surface-variant mb-3">
                 {editingMaskingId ? "Edit Masking Rule" : "New Masking Rule"}
               </h4>
               <div className="grid grid-cols-5 gap-3 mb-4">
                 <div>
-                  <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Column</label>
+                  <label className="font-label text-xs text-on-surface-variant block mb-1">Column</label>
                   <input type="text" value={maskingForm.column} onChange={(e) => setMaskingForm((p) => ({ ...p, column: e.target.value }))}
                     className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors" placeholder="Column name" />
                 </div>
                 <div>
-                  <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Entity</label>
+                  <label className="font-label text-xs text-on-surface-variant block mb-1">Entity</label>
                   <select value={maskingForm.entity} onChange={(e) => setMaskingForm((p) => ({ ...p, entity: e.target.value }))}
                     className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors">
                     <option value="">Entity...</option>
@@ -353,7 +353,7 @@ export default function SemanticModelSecurityPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Data Type</label>
+                  <label className="font-label text-xs text-on-surface-variant block mb-1">Data Type</label>
                   <select value={maskingForm.dataType} onChange={(e) => setMaskingForm((p) => ({ ...p, dataType: e.target.value }))}
                     className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors">
                     <option value="">Type...</option>
@@ -361,7 +361,7 @@ export default function SemanticModelSecurityPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Pattern</label>
+                  <label className="font-label text-xs text-on-surface-variant block mb-1">Pattern</label>
                   <select value={maskingForm.pattern} onChange={(e) => setMaskingForm((p) => ({ ...p, pattern: e.target.value }))}
                     className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors">
                     <option value="">Pattern...</option>
@@ -369,16 +369,16 @@ export default function SemanticModelSecurityPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="font-label text-xs uppercase tracking-widest text-on-surface-variant block mb-1">Exempt Roles</label>
+                  <label className="font-label text-xs text-on-surface-variant block mb-1">Exempt Roles</label>
                   <input type="text" value={maskingForm.exemptRoles} onChange={(e) => setMaskingForm((p) => ({ ...p, exemptRoles: e.target.value }))}
                     className="w-full appearance-none bg-surface-container-lowest border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors" placeholder="e.g. Admin" />
                 </div>
               </div>
               <div className="flex gap-2">
-                <button type="button" onClick={handleSaveMasking} className="bg-primary text-on-primary font-label text-sm uppercase tracking-widest font-bold px-5 py-2 shadow-[2px_2px_0px_0px_rgba(196,197,216,0.3)]">
+                <button type="button" onClick={handleSaveMasking} className="bg-primary text-on-primary font-label text-sm font-medium rounded-full px-5 py-2">
                   {editingMaskingId ? "Update" : "Save"} Masking
                 </button>
-                <button type="button" onClick={resetMaskingForm} className="border border-outline-variant/15 text-on-surface font-label text-sm uppercase tracking-widest px-4 py-2 hover:bg-surface-container-low transition-colors">
+                <button type="button" onClick={resetMaskingForm} className="text-primary font-medium font-label text-sm px-4 py-2 hover:bg-surface-container-low rounded-lg transition-colors">
                   Cancel
                 </button>
               </div>
@@ -388,17 +388,17 @@ export default function SemanticModelSecurityPage() {
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead>
-                <tr className="border-b border-outline-variant/15">
-                  <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Entity.Column</th>
-                  <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Data Type</th>
-                  <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Masking Pattern</th>
-                  <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Exempt Roles</th>
-                  <th className="text-left p-3 font-label text-xs uppercase tracking-widest text-on-surface-variant">Actions</th>
+                <tr className="border-b border-outline-variant">
+                  <th className="text-left p-3 font-label text-xs text-on-surface-variant">Entity.Column</th>
+                  <th className="text-left p-3 font-label text-xs text-on-surface-variant">Data Type</th>
+                  <th className="text-left p-3 font-label text-xs text-on-surface-variant">Masking Pattern</th>
+                  <th className="text-left p-3 font-label text-xs text-on-surface-variant">Exempt Roles</th>
+                  <th className="text-left p-3 font-label text-xs text-on-surface-variant">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredMasking.map((m, idx) => (
-                  <tr key={m.id} className={`border-b border-outline-variant/10 hover:bg-surface-container-low transition-colors ${idx % 2 === 1 ? "bg-surface-container-low/50" : ""}`}>
+                  <tr key={m.id} className={`border-b border-outline-variant hover:bg-surface-container-low transition-colors ${idx % 2 === 1 ? "bg-surface-container-low/50" : ""}`}>
                     <td className="p-3 font-semibold text-sm text-on-surface">{m.entity}.{m.column}</td>
                     <td className="p-3 font-body text-sm text-on-surface-variant">{m.dataType}</td>
                     <td className="p-3">

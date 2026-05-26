@@ -143,13 +143,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <CopilotContext.Provider
         value={{ collapsed: copilotCollapsed, toggle: toggleCopilot }}
       >
-        <div className="h-screen overflow-hidden bg-surface">
+        <div className="h-screen overflow-hidden bg-surface relative">
+          {/* Animated gradient orbs — global app background */}
+          <div className="pointer-events-none absolute inset-0 overflow-hidden z-0">
+            <div
+              className="absolute -top-48 -right-48 w-[36rem] h-[36rem] rounded-full blur-[100px] opacity-50"
+              style={{ animation: "floatOrb1 24s ease-in-out infinite", background: "var(--orb-color-1, rgba(99,102,241,0.12))" }}
+            />
+            <div
+              className="absolute -bottom-32 -left-32 w-[30rem] h-[30rem] rounded-full blur-[100px] opacity-50"
+              style={{ animation: "floatOrb2 30s ease-in-out infinite", background: "var(--orb-color-2, rgba(129,140,248,0.08))" }}
+            />
+            <div
+              className="absolute top-[35%] right-[10%] w-[24rem] h-[24rem] rounded-full blur-[100px] opacity-50"
+              style={{ animation: "floatOrb3 20s ease-in-out infinite", background: "var(--orb-color-3, rgba(165,180,252,0.06))" }}
+            />
+          </div>
           <SkipNav />
           {!sideNavHidden && !isCanvasMode && <SideNav />}
           {!isCanvasMode && <TopBar />}
           <main
             id="main-content"
-            className={`fixed bottom-0 bg-surface transition-[left,right] duration-200 ${
+            className={`fixed bottom-0 bg-transparent transition-[left,right] duration-200 z-[1] ${
               isCanvasMode
                 ? "top-0 overflow-hidden"
                 : "top-[var(--topbar-height)] overflow-y-auto px-[var(--content-padding)] pb-[var(--content-padding)]"

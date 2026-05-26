@@ -26,9 +26,9 @@ const RESOURCE_SECTIONS = [
 type SectionKey = (typeof RESOURCE_SECTIONS)[number]["key"];
 
 const STATUS_CLASS: Record<string, string> = {
-  ACTIVE: "bg-tertiary/10 text-tertiary",
-  DRAFT: "bg-amber-500/10 text-amber-600",
-  INACTIVE: "bg-surface-container-high text-on-surface-variant",
+  ACTIVE: "bg-[#34c759]/10 text-[#34c759]",
+  DRAFT: "bg-primary/10 text-primary",
+  INACTIVE: "bg-surface-container-low text-on-surface-variant",
   ERROR: "bg-error/10 text-error",
 };
 
@@ -154,7 +154,7 @@ function InlineEditForm({
     <form onSubmit={handleSubmit(onSave)} className="flex flex-col gap-5">
       {/* Name */}
       <div className="flex flex-col gap-1">
-        <label htmlFor="edit-name" className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+        <label htmlFor="edit-name" className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
           Workspace Name *
         </label>
         <input
@@ -172,7 +172,7 @@ function InlineEditForm({
 
       {/* Slug */}
       <div className="flex flex-col gap-1">
-        <label htmlFor="edit-slug" className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+        <label htmlFor="edit-slug" className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
           Slug
         </label>
         <input
@@ -190,7 +190,7 @@ function InlineEditForm({
 
       {/* Description */}
       <div className="flex flex-col gap-1">
-        <label htmlFor="edit-description" className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+        <label htmlFor="edit-description" className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
           Description
         </label>
         <textarea
@@ -209,7 +209,7 @@ function InlineEditForm({
 
       {/* Region */}
       <div className="flex flex-col gap-1">
-        <label htmlFor="edit-region" className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+        <label htmlFor="edit-region" className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
           Region *
         </label>
         <select
@@ -231,7 +231,7 @@ function InlineEditForm({
 
       {/* Timezone */}
       <div className="flex flex-col gap-1">
-        <label htmlFor="edit-timezone" className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+        <label htmlFor="edit-timezone" className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
           Default Timezone *
         </label>
         <select
@@ -255,7 +255,7 @@ function InlineEditForm({
         <button
           type="submit"
           disabled={isSubmitting}
-          className="px-5 py-2 bg-primary text-on-primary font-label text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform disabled:opacity-50"
+          className="px-5 py-2 bg-primary text-on-primary font-label text-[length:var(--text-label-md)] font-medium rounded-full shadow-card hover:shadow-lg transition-all disabled:opacity-50"
         >
           {isSubmitting ? "Saving…" : "Save"}
         </button>
@@ -263,7 +263,7 @@ function InlineEditForm({
           type="button"
           onClick={onCancel}
           disabled={isSubmitting}
-          className="px-5 py-2 border border-outline text-on-surface font-label text-[length:var(--text-label-md)] uppercase tracking-widest hover:bg-surface-container-low transition-colors disabled:opacity-50"
+          className="px-5 py-2 text-primary font-medium font-label text-[length:var(--text-label-md)] hover:bg-surface-container-low rounded-lg transition-colors disabled:opacity-50"
         >
           Cancel
         </button>
@@ -276,7 +276,7 @@ function ResourceRow({ resource, href, sectionIcon }: { resource: WorkspaceResou
   const statusClass = STATUS_CLASS[resource.status ?? ""] ?? "bg-surface-container-high text-on-surface-variant";
 
   return (
-    <div className="group bg-surface-container-lowest border border-outline-variant/20 mb-2 mx-4 hover:shadow-brutalist transition-shadow">
+    <div className="group bg-surface-container-lowest border border-outline-variant/20 rounded-lg mb-2 mx-4 hover:shadow-lg transition-shadow">
       {/* Desktop */}
       <div className="hidden sm:grid sm:grid-cols-[1fr_auto_auto_auto_auto] gap-4 items-center px-4 py-3">
         {/* Name */}
@@ -305,7 +305,7 @@ function ResourceRow({ resource, href, sectionIcon }: { resource: WorkspaceResou
 
         {/* Status */}
         {resource.status && (
-          <span className={`px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shrink-0 ${statusClass}`}>
+          <span className={`px-2 py-0.5 font-label text-[length:var(--text-label-sm)] shrink-0 ${statusClass}`}>
             {resource.status}
           </span>
         )}
@@ -313,7 +313,7 @@ function ResourceRow({ resource, href, sectionIcon }: { resource: WorkspaceResou
         {/* View */}
         <Link
           href={href}
-          className="bg-primary text-on-primary font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest px-3 py-1 hover:bg-primary/90 transition-colors shrink-0"
+          className="bg-primary text-on-primary font-label font-medium text-[length:var(--text-label-sm)] rounded-full px-3 py-1 hover:bg-primary/90 transition-colors shrink-0"
         >
           View
         </Link>
@@ -327,7 +327,7 @@ function ResourceRow({ resource, href, sectionIcon }: { resource: WorkspaceResou
             {resource.name}
           </span>
           {resource.status && (
-            <span className={`px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shrink-0 ${statusClass}`}>
+            <span className={`px-2 py-0.5 font-label text-[length:var(--text-label-sm)] shrink-0 ${statusClass}`}>
               {resource.status}
             </span>
           )}
@@ -347,7 +347,7 @@ function ResourceRow({ resource, href, sectionIcon }: { resource: WorkspaceResou
           </div>
           <Link
             href={href}
-            className="bg-primary text-on-primary font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest px-3 py-1 hover:bg-primary/90 transition-colors"
+            className="bg-primary text-on-primary font-label font-medium text-[length:var(--text-label-sm)] rounded-full px-3 py-1 hover:bg-primary/90 transition-colors"
           >
             View
           </Link>
@@ -409,11 +409,11 @@ export function WorkspaceDetailView({ workspace, onBack }: WorkspaceDetailViewPr
         className="flex items-center gap-1 mb-6 font-label text-[length:var(--text-label-md)] text-on-surface-variant hover:text-primary transition-colors"
       >
         <Icon name="arrow_back" size={20} />
-        <span className="uppercase tracking-widest">Back to Workspaces</span>
+        <span className="text-sm font-medium">Back to Workspaces</span>
       </button>
 
       {/* Header card */}
-      <div className="bg-surface-container-lowest border border-outline-variant/30 shadow-brutalist p-6 sm:p-8 mb-8 relative">
+      <div className="bg-surface-container-lowest border border-outline-variant/30 rounded-lg shadow-card p-6 sm:p-8 mb-8 relative">
         {isEditing ? (
           <InlineEditForm
             workspace={workspace}
@@ -440,7 +440,7 @@ export function WorkspaceDetailView({ workspace, onBack }: WorkspaceDetailViewPr
                 {workspace.description}
               </p>
             )}
-            <div className="flex items-center gap-3 flex-wrap font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+            <div className="flex items-center gap-3 flex-wrap font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
               <span className="px-2 py-0.5 bg-surface-container-high">{workspace.region}</span>
               <span className="px-2 py-0.5 bg-surface-container-high">{workspace.timezone}</span>
               {workspace.sourceStorage && (
@@ -467,13 +467,13 @@ export function WorkspaceDetailView({ workspace, onBack }: WorkspaceDetailViewPr
           return (
             <div
               key={section.key}
-              className="bg-surface-container-lowest border border-outline-variant/30 shadow-brutalist flex flex-col"
+              className="bg-surface-container-lowest border border-outline-variant/30 rounded-lg shadow-card flex flex-col"
             >
               {/* Section header */}
               <button
                 type="button"
                 onClick={() => toggle(section.key)}
-                className="flex items-center gap-3 px-5 py-4 text-left hover:bg-surface-container-low/40 transition-colors border-b border-outline-variant/15"
+                className="flex items-center gap-3 px-5 py-4 text-left hover:bg-surface-container-low/40 transition-colors border-b border-outline-variant"
                 aria-expanded={isExpanded}
               >
                 <div className="w-8 h-8 bg-primary/10 flex items-center justify-center shrink-0">
@@ -519,7 +519,7 @@ export function WorkspaceDetailView({ workspace, onBack }: WorkspaceDetailViewPr
               {items.length > 0 && (
                 <Link
                   href={section.href}
-                  className="flex items-center justify-center gap-2 px-5 py-3 border-t border-outline-variant/15 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-primary hover:bg-primary/5 transition-colors"
+                  className="flex items-center justify-center gap-2 px-5 py-3 border-t border-outline-variant font-label text-[length:var(--text-label-sm)] text-primary hover:bg-primary/5 transition-colors"
                 >
                   View all {section.label.toLowerCase()}
                   <Icon name="arrow_forward" size={14} />

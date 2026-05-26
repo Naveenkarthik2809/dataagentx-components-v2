@@ -1,4 +1,4 @@
-<#macro registrationLayout bodyClass="" displayInfo=false displayMessage=true displayRequiredFields=false>
+<#macro registrationLayout bodyClass="" displayInfo=false displayMessage=true displayRequiredFields=false showSidebar=true sidebarVariant="login">
 <!DOCTYPE html>
 <html lang="${(locale.currentLanguageTag)!'en'}">
 <head>
@@ -17,43 +17,45 @@
         </#list>
     </#if>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=swap" />
-    <style>
-        .input-icon-wrapper {
-            position: relative;
-        }
-        .input-icon-wrapper .field-icon {
-            position: absolute;
-            left: 0.875rem;
-            top: 50%;
-            transform: translateY(-50%);
-            font-size: 20px;
-            color: var(--color-outline);
-            pointer-events: none;
-            user-select: none;
-        }
-        .input-icon-wrapper input {
-            padding-left: 2.75rem !important;
-        }
-    </style>
 </head>
 <body>
-    <div style="display:flex; min-height:100vh; align-items:center; justify-content:center; padding:2rem;">
-        <div style="width:100%; max-width:440px;">
-            <!-- Brand header -->
-            <div style="text-align:center; margin-bottom:2rem;">
-                <h1 style="font-family:var(--font-headline); font-size:2rem; font-weight:700; color:var(--color-on-surface); letter-spacing:-0.03em; margin:0;">
-                    DataAgentX
-                </h1>
-                <p style="font-family:var(--font-body); font-size:0.8125rem; color:var(--color-on-surface-variant); margin-top:0.625rem; line-height:1.5; letter-spacing:0.01em;">
-                    Intelligent data orchestration, AI agents &amp; pipelines
-                </p>
+    <div class="dax-page">
+        <!-- Left Sidebar with gradient animation -->
+        <aside class="dax-sidebar">
+            <!-- Animated gradient orbs -->
+            <div class="dax-sidebar-orb dax-sidebar-orb-1"></div>
+            <div class="dax-sidebar-orb dax-sidebar-orb-2"></div>
+            <div class="dax-sidebar-orb dax-sidebar-orb-3"></div>
+
+            <div class="dax-sidebar-content">
+                <div class="dax-sidebar-brand">
+                    <div class="dax-sidebar-brand-icon">
+                        <span class="material-symbols-outlined">analytics</span>
+                    </div>
+                    <span class="dax-sidebar-brand-name">DataAgentX</span>
+                </div>
+
+                <#nested "sidebar">
             </div>
 
-            <!-- Card -->
-            <div style="background-color:var(--color-surface-container-lowest); border:2px solid var(--color-outline-variant); box-shadow:var(--shadow-brutalist); padding:2.5rem;">
+            <div class="dax-sidebar-footer">
+                <span class="material-symbols-outlined">verified_user</span>
+                Enterprise-grade security &amp; SOC2 Type II compliant
+            </div>
+        </aside>
 
+        <!-- Right Main Pane (clean background) -->
+        <main class="dax-main">
+            <div class="dax-mobile-brand">
+                <div class="dax-mobile-brand-icon">
+                    <span class="material-symbols-outlined">analytics</span>
+                </div>
+                <span class="dax-mobile-brand-name">DataAgentX</span>
+            </div>
+
+            <div class="dax-card">
                 <#if displayMessage && message?has_content && (message.type != 'warning' || !isAppInitiatedAction??)>
-                    <div class="alert alert-${message.type}" style="margin-bottom:1.25rem;">
+                    <div class="alert alert-${message.type}">
                         ${kcSanitize(message.summary)?no_esc}
                     </div>
                 </#if>
@@ -61,17 +63,12 @@
                 <#nested "form">
 
                 <#if displayInfo>
-                    <div id="kc-info" style="margin-top:1.5rem;">
+                    <div id="kc-info">
                         <#nested "info">
                     </div>
                 </#if>
             </div>
-
-            <!-- Footer -->
-            <div style="text-align:center; margin-top:1.5rem; font-family:var(--font-body); font-size:0.6875rem; color:var(--color-outline); text-transform:uppercase; letter-spacing:0.1em;">
-                Powered by DataAgentX
-            </div>
-        </div>
+        </main>
     </div>
 </body>
 </html>

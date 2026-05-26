@@ -90,18 +90,18 @@ export function AgentBuilderForm({ onSuccess, initialData }: AgentBuilderFormPro
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="max-w-4xl space-y-6">
-      <div className="bg-surface-container-lowest shadow-brutalist p-6 space-y-4">
-        <h2 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface">
+      <div className="bg-surface-container-lowest rounded-lg shadow-card p-6 space-y-4">
+        <h2 className="font-headline text-[length:var(--text-headline-md)] font-semibold text-on-surface">
           Configuration
         </h2>
         <div>
-          <label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">Agent Name</label>
-          <input {...register("name")} className="w-full bg-surface-container-low border-b-2 border-outline px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none" placeholder="e.g. Data Quality Checker" />
+          <label className="block text-sm font-medium text-on-surface mb-1.5">Agent Name</label>
+          <input {...register("name")} className="w-full rounded-lg border border-outline-variant bg-surface px-4 py-3 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none" placeholder="e.g. Data Quality Checker" />
           {errors.name && <p className="text-error font-label text-[length:var(--text-label-sm)] mt-1">{errors.name.message}</p>}
         </div>
         <div>
-          <label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">Model</label>
-          <select {...register("modelId")} className="w-full bg-surface-container-low border-b-2 border-outline px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none">
+          <label className="block text-sm font-medium text-on-surface mb-1.5">Model</label>
+          <select {...register("modelId")} className="w-full rounded-lg border border-outline-variant bg-surface px-4 py-3 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none">
             <option value="">Select a model...</option>
             {llmModels.map((m) => (<option key={m.id} value={m.name}>{m.name} ({m.provider})</option>))}
           </select>
@@ -109,33 +109,33 @@ export function AgentBuilderForm({ onSuccess, initialData }: AgentBuilderFormPro
         </div>
       </div>
 
-      <div className="bg-surface-container-lowest shadow-brutalist p-6 space-y-5">
-        <h2 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface">Parameters</h2>
+      <div className="bg-surface-container-lowest rounded-lg shadow-card p-6 space-y-5">
+        <h2 className="font-headline text-[length:var(--text-headline-md)] font-semibold text-on-surface">Parameters</h2>
         <div>
-          <div className="flex justify-between mb-1">
-            <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Temperature</label>
+          <div className="flex justify-between mb-1.5">
+            <label className="text-sm font-medium text-on-surface">Temperature</label>
             <span className="font-mono text-[length:var(--text-label-md)] text-on-surface">{temperature}</span>
           </div>
           <input type="range" min={0} max={2} step={0.1} value={temperature} onChange={(e) => setValue("temperature", parseFloat(e.target.value))} className="w-full accent-[var(--color-primary)]" />
         </div>
         <div>
-          <div className="flex justify-between mb-1">
-            <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Max Tokens</label>
+          <div className="flex justify-between mb-1.5">
+            <label className="text-sm font-medium text-on-surface">Max Tokens</label>
             <span className="font-mono text-[length:var(--text-label-md)] text-on-surface">{(maxTokens ?? 0).toLocaleString()}</span>
           </div>
           <input type="range" min={1} max={128000} step={1024} value={maxTokens} onChange={(e) => setValue("maxTokens", parseInt(e.target.value))} className="w-full accent-[var(--color-primary)]" />
         </div>
         <div>
-          <div className="flex justify-between mb-1">
-            <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Top P</label>
+          <div className="flex justify-between mb-1.5">
+            <label className="text-sm font-medium text-on-surface">Top P</label>
             <span className="font-mono text-[length:var(--text-label-md)] text-on-surface">{topP}</span>
           </div>
           <input type="range" min={0} max={1} step={0.05} value={topP} onChange={(e) => setValue("topP", parseFloat(e.target.value))} className="w-full accent-[var(--color-primary)]" />
         </div>
       </div>
 
-      <div className="bg-surface-container-lowest shadow-brutalist p-6 space-y-3">
-        <h2 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface">Prompts</h2>
+      <div className="bg-surface-container-lowest rounded-lg shadow-card p-6 space-y-3">
+        <h2 className="font-headline text-[length:var(--text-headline-md)] font-semibold text-on-surface">Prompts</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[200px] overflow-y-auto">
           {promptsData.slice(0, 10).map((p) => (
             <label key={p.id} className="flex items-center gap-2 p-2 bg-surface-container-low hover:bg-surface-container-high transition-colors cursor-pointer">
@@ -146,8 +146,8 @@ export function AgentBuilderForm({ onSuccess, initialData }: AgentBuilderFormPro
         </div>
       </div>
 
-      <div className="bg-surface-container-lowest shadow-brutalist p-6 space-y-3">
-        <h2 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface">Tools</h2>
+      <div className="bg-surface-container-lowest rounded-lg shadow-card p-6 space-y-3">
+        <h2 className="font-headline text-[length:var(--text-headline-md)] font-semibold text-on-surface">Tools</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[200px] overflow-y-auto">
           {toolsData.slice(0, 10).map((t) => (
             <label key={t.id} className="flex items-center gap-2 p-2 bg-surface-container-low hover:bg-surface-container-high transition-colors cursor-pointer">
@@ -162,7 +162,7 @@ export function AgentBuilderForm({ onSuccess, initialData }: AgentBuilderFormPro
       </div>
 
       <div className="flex justify-end">
-        <button type="submit" className="bg-primary text-on-primary px-6 py-2.5 font-label text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform">
+        <button type="submit" className="bg-primary text-on-primary px-6 py-2.5 font-label text-[length:var(--text-label-md)] font-medium rounded-full shadow-card hover:shadow-lg transition-all">
           {isEdit ? "Save Agent" : "Create Agent"}
         </button>
       </div>

@@ -244,8 +244,8 @@ export function SearchBar({ className = "" }: SearchBarProps) {
           onFocus={() => setFocused(true)}
           onKeyDown={handleKeyDown}
           placeholder="Search…"
-          className={`pl-8 pr-3 py-1.5 w-full bg-transparent border-b-2 text-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none transition-colors ${
-            focused ? "border-primary" : "border-outline"
+          className={`pl-8 pr-3 py-1.5 w-full bg-surface-container-low dark:bg-[rgba(0,0,0,0.72)] rounded-lg text-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none transition-colors border ${
+            focused ? "border-primary" : "border-outline-variant/50"
           }`}
         />
       </div>
@@ -263,7 +263,7 @@ export function SearchBar({ className = "" }: SearchBarProps) {
           />
           <div
             ref={resultsRef}
-            className="absolute left-0 right-0 top-full mt-1 z-50 bg-surface-container border border-outline-variant shadow-brutalist max-h-80 overflow-y-auto"
+            className="absolute left-0 right-0 top-full mt-1 z-50 bg-surface-container dark:bg-[rgba(0,0,0,0.72)] rounded-lg shadow-card max-h-80 overflow-y-auto backdrop-blur-[20px]"
           >
             {filtered.length === 0 ? (
               <div className="px-4 py-6 text-center text-sm text-on-surface-variant">

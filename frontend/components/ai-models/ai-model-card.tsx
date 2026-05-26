@@ -10,9 +10,9 @@ interface AiModelCardProps {
 }
 
 const statusColorMap: Record<string, string> = {
-  available: "bg-surface-container-high text-on-surface",
-  deployed: "bg-tertiary text-on-primary",
-  deprecated: "bg-error text-on-primary",
+  available: "bg-surface-container-low text-on-surface-variant",
+  deployed: "bg-[#34c759]/10 text-[#34c759]",
+  deprecated: "bg-error/10 text-error",
 };
 
 const typeIconMap: Record<string, string> = {
@@ -25,15 +25,15 @@ const typeIconMap: Record<string, string> = {
 
 export function AiModelCard({ model, onOpen, onDelete }: AiModelCardProps) {
   return (
-    <article className="bg-surface-container-lowest border border-outline-variant shadow-sm p-4 flex flex-col">
+    <article className="bg-surface-container-lowest border border-transparent rounded-lg shadow-card hover:shadow-lg transition-all p-4 flex flex-col">
       <div className="flex items-center gap-2 mb-3">
-        <div className="w-9 h-9 bg-surface-container-low flex items-center justify-center shrink-0 border border-outline-variant/15">
+        <div className="w-9 h-9 bg-surface-container-low flex items-center justify-center shrink-0 rounded-lg border border-transparent">
           <Icon name={typeIconMap[model.type] ?? "model_training"} size={20} className="text-primary" filled />
         </div>
         <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface tracking-tight truncate flex-1 min-w-0">
           {model.name}
         </h3>
-        <span className={`px-2 py-0.5 font-label text-[10px] font-bold uppercase tracking-wider shrink-0 ${statusColorMap[model.status] ?? ""}`}>
+        <span className={`text-xs font-medium rounded-full px-3 py-1 shrink-0 ${statusColorMap[model.status] ?? ""}`}>
           {model.status}
         </span>
         <button type="button" onClick={onOpen} className="text-on-surface-variant hover:text-primary p-0.5 shrink-0 transition-colors" aria-label="View">
@@ -42,10 +42,10 @@ export function AiModelCard({ model, onOpen, onDelete }: AiModelCardProps) {
       </div>
 
       <div className="flex items-center gap-2 mb-4">
-        <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant truncate">
+        <span className="text-xs font-medium rounded-full px-3 py-1 bg-surface-container-low text-on-surface-variant truncate">
           {model.provider}
         </span>
-        <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant truncate">
+        <span className="text-xs font-medium rounded-full px-3 py-1 bg-surface-container-low text-on-surface-variant truncate">
           {model.type}
         </span>
       </div>
@@ -56,11 +56,11 @@ export function AiModelCard({ model, onOpen, onDelete }: AiModelCardProps) {
         </span>
       </div>
 
-      <div className="flex items-center justify-between border-t border-outline-variant/15 pt-3 mt-auto">
+      <div className="flex items-center justify-between border-t border-outline-variant pt-3 mt-auto">
         <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
           Latency: {model.latencyMs}ms · Cost: ${model.costPer1kTokens}/1k
         </span>
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+        <span className="text-xs font-medium text-on-surface-variant">
           v{model.version}
         </span>
       </div>

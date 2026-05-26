@@ -54,7 +54,7 @@ export default function BillingPage() {
     { accessorKey: "period", header: "Period" },
     { accessorKey: "amount", header: "Amount", cell: ({ getValue, row }) => `${row.original.currency} ${(getValue() as number).toLocaleString()}` },
     { accessorKey: "status", header: "Status", cell: ({ getValue }) => { const s = getValue() as string; return <StatusBadge status={statusMap[s] ?? "pending"} label={s} />; } },
-    { accessorKey: "invoiceUrl", header: "Invoice", cell: ({ getValue }) => <a href={getValue() as string} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline font-label text-[length:var(--text-label-sm)] uppercase tracking-widest">View</a> },
+    { accessorKey: "invoiceUrl", header: "Invoice", cell: ({ getValue }) => <a href={getValue() as string} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline font-label text-sm">View</a> },
   ], []);
 
   return (

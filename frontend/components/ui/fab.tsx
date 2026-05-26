@@ -29,7 +29,7 @@ export function Fab({ icon = "add", label, onClick, className = "" }: FabProps) 
       onClick={onClick}
       aria-label={label}
       title={label}
-      className={`fixed bottom-6 right-[calc(var(--copilot-width)+1.5rem)] z-40 flex items-center gap-2 bg-primary text-on-primary px-4 py-3 shadow-brutalist font-headline text-[length:var(--text-label-md)] uppercase tracking-widest transition-transform hover:-translate-y-0.5 hover:translate-x-0.5 active:translate-y-0 active:translate-x-0 ${className}`}
+      className={`fixed bottom-6 right-[calc(var(--copilot-width)+1.5rem)] z-40 flex items-center gap-2 bg-primary text-on-primary px-4 py-3 rounded-full shadow-card font-headline text-[length:var(--text-label-md)] font-medium transition-all hover:shadow-lg ${className}`}
     >
       <Icon name={icon} size={20} />
       <span className="hidden sm:inline">{label}</span>

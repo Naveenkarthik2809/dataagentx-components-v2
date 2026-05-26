@@ -29,8 +29,8 @@ export function EventDefinitionForm({ defaultValues, onSubmit, formRef }: EventD
       {/* Name + Classification side by side */}
       <div className="flex gap-4">
         <div className="flex-1">
-          <label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">
-            EVENT NAME
+          <label className="block text-sm font-medium text-on-surface-variant mb-1">
+            Event Name
           </label>
           <input {...register("name")}
             className="w-full bg-surface-container-lowest border border-outline-variant px-3 py-2.5 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none"
@@ -38,8 +38,8 @@ export function EventDefinitionForm({ defaultValues, onSubmit, formRef }: EventD
           {errors.name && <p className="text-error font-label text-[length:var(--text-label-sm)] mt-1">{errors.name.message}</p>}
         </div>
         <div className="flex-1">
-          <label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">
-            CLASSIFICATION
+          <label className="block text-sm font-medium text-on-surface-variant mb-1">
+            Classification
           </label>
           <select {...register("classification")}
             className="w-full bg-surface-container-lowest border border-outline-variant px-3 py-2.5 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none">
@@ -52,8 +52,8 @@ export function EventDefinitionForm({ defaultValues, onSubmit, formRef }: EventD
 
       {/* Description */}
       <div>
-        <label className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1">
-          DESCRIPTION
+        <label className="block text-sm font-medium text-on-surface-variant mb-1">
+          Description
         </label>
         <textarea {...register("description")} rows={3}
           className="w-full bg-surface-container-lowest border border-outline-variant px-3 py-2.5 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none resize-none"

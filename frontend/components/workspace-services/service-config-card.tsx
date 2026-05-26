@@ -54,7 +54,7 @@ export function ServiceConfigCard({
   };
 
   return (
-    <div className="border-2 border-outline-variant/50 bg-surface-container-lowest p-6 flex flex-col gap-4 transition-all hover:border-outline-variant">
+    <div className="border-2 border-transparent bg-surface-container-lowest p-6 flex flex-col gap-4 transition-all hover:border-outline-variant/30">
       {/* Header */}
       <div className="flex items-start justify-between">
         <div className="flex items-center gap-3">
@@ -90,25 +90,39 @@ export function ServiceConfigCard({
       {config && (
         <div className="border-t border-outline-variant/30 pt-4 flex flex-col gap-2">
           <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+            {Boolean(config.config?.connected_username) && (
+              <div>
+                <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
+                  Account
+                </span>
+                <p className="font-body text-on-surface">
+                  @{String(config.config.connected_username)}
+                </p>
+              </div>
+            )}
+            {!config.config?.connected_username && (
+              <div>
+                <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
+                  Name
+                </span>
+                <p className="font-body text-on-surface">{config.name}</p>
+              </div>
+            )}
             <div>
-              <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-                Name
-              </span>
-              <p className="font-body text-on-surface">{config.name}</p>
-            </div>
-            <div>
-              <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+              <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
                 Auth Method
               </span>
               <p className="font-body text-on-surface capitalize">{config.auth_method}</p>
             </div>
-            {config.last_validated_at && (
+            {(config.config?.connected_at || config.last_validated_at) && (
               <div className="col-span-2">
-                <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-                  Last Validated
+                <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
+                  Connected
                 </span>
                 <p className="font-body text-on-surface">
-                  {new Date(config.last_validated_at).toLocaleString()}
+                  {new Date(
+                    (config.config?.connected_at as string) || config.last_validated_at || config.created_at
+                  ).toLocaleString()}
                 </p>
               </div>
             )}
@@ -121,7 +135,7 @@ export function ServiceConfigCard({
         <button
           type="button"
           onClick={onConfigure}
-          className="px-4 py-2 bg-primary text-on-primary font-label text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
+          className="px-4 py-2 bg-primary text-on-primary font-label text-[length:var(--text-label-md)] font-medium rounded-full shadow-card hover:shadow-lg transition-all"
         >
           {config ? "Update" : "Configure"}
         </button>
@@ -131,10 +145,10 @@ export function ServiceConfigCard({
             type="button"
             onClick={handleDelete}
             onBlur={() => setConfirmDelete(false)}
-            className={`px-4 py-2 border-2 font-label text-[length:var(--text-label-md)] uppercase tracking-widest transition-colors ${
+            className={`px-4 py-2 border-2 font-label text-[length:var(--text-label-md)] transition-colors ${
               confirmDelete
                 ? "border-error bg-error/10 text-error"
-                : "border-outline-variant text-on-surface-variant hover:border-error hover:text-error"
+                : "border-transparent text-on-surface-variant hover:border-error hover:text-error"
             }`}
           >
             {confirmDelete ? "Confirm Delete" : "Delete"}

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useMemo } from "react";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
+import { usePipelineProjectsStore } from "@/stores/pipeline-projects-store";
 import { DataTable } from "@/components/ui/data-table";
 import { StatusBadge, type StatusType } from "@/components/ui/status-badge";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -18,15 +19,6 @@ const STATUS_MAP: Record<PipelineListItem["status"], StatusType> = {
 };
 
 // ── Constants ───────────────────────────────────────────────────────────────
-
-const PROJECT_OPTIONS = [
-  "Healthcare Analytics",
-  "Finance Ops",
-  "Supply Chain",
-  "Customer Data Platform",
-] as const;
-
-const TYPE_OPTIONS = ["ETL", "ELT", "Ingestion", "Transformation", "Streaming"] as const;
 
 const ENVIRONMENT_OPTIONS = ["DEV", "STAGING", "PROD"] as const;
 
@@ -54,20 +46,36 @@ const columns: ColumnDef<PipelineListItem, unknown>[] = [
 // ── CreatePipelineForm ──────────────────────────────────────────────────────
 
 const INITIAL_FORM: CreatePipelineFormData = {
-  project: PROJECT_OPTIONS[0],
   name: "",
-  type: "ETL",
-  version: "1.0",
+  pipelineType: "orchestration",
   environment: "DEV",
+  pipelineProjectId: undefined,
 };
 
 function CreatePipelineForm() {
   const [form, setForm] = useState<CreatePipelineFormData>(INITIAL_FORM);
+  const [creating, setCreating] = useState(false);
+  const projects = usePipelineProjectsStore((s) => s.data);
+  const fetchProjects = usePipelineProjectsStore((s) => s.fetchProjects);
 
-  const handleCreate = () => {
+  // Fetch projects on mount
+  useEffect(() => {
+    fetchProjects();
+  }, [fetchProjects]);
+
+  // Set default project when projects load
+  useEffect(() => {
+    if (projects.length > 0 && !form.pipelineProjectId) {
+      setForm((f) => ({ ...f, pipelineProjectId: projects[0].id }));
+    }
+  }, [projects, form.pipelineProjectId]);
+
+  const handleCreate = async () => {
     if (!form.name.trim()) return;
-    usePipelineBuilderStore.getState().createPipeline(form);
-    setForm(INITIAL_FORM);
+    setCreating(true);
+    await usePipelineBuilderStore.getState().createPipeline(form);
+    setCreating(false);
+    setForm({ ...INITIAL_FORM, pipelineProjectId: projects[0]?.id });
   };
 
   const inputClass =
@@ -86,13 +94,14 @@ function CreatePipelineForm() {
         <div className="flex-1 min-w-[180px]">
           <label className={labelClass}>Project</label>
           <select
-            value={form.project}
-            onChange={(e) => setForm((f) => ({ ...f, project: e.target.value }))}
+            value={form.pipelineProjectId ?? ""}
+            onChange={(e) => setForm((f) => ({ ...f, pipelineProjectId: e.target.value || undefined }))}
             className={inputClass}
           >
-            {PROJECT_OPTIONS.map((p) => (
-              <option key={p} value={p}>
-                {p}
+            <option value="">No project</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
               </option>
             ))}
           </select>
@@ -110,40 +119,26 @@ function CreatePipelineForm() {
           />
         </div>
 
-        {/* Type */}
+        {/* Pipeline Type */}
         <div className="flex-1 min-w-[140px]">
           <label className={labelClass}>Type</label>
           <select
-            value={form.type}
+            value={form.pipelineType ?? "orchestration"}
             onChange={(e) =>
-              setForm((f) => ({ ...f, type: e.target.value as CreatePipelineFormData["type"] }))
+              setForm((f) => ({ ...f, pipelineType: e.target.value as "orchestration" | "transformation" }))
             }
             className={inputClass}
           >
-            {TYPE_OPTIONS.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
+            <option value="orchestration">Orchestration</option>
+            <option value="transformation">Transformation</option>
           </select>
-        </div>
-
-        {/* Version */}
-        <div className="w-[100px]">
-          <label className={labelClass}>Version</label>
-          <input
-            type="text"
-            value={form.version}
-            onChange={(e) => setForm((f) => ({ ...f, version: e.target.value }))}
-            className={inputClass}
-          />
         </div>
 
         {/* Environment */}
         <div className="flex-1 min-w-[120px]">
           <label className={labelClass}>Environment</label>
           <select
-            value={form.environment}
+            value={form.environment ?? "DEV"}
             onChange={(e) =>
               setForm((f) => ({
                 ...f,
@@ -164,10 +159,10 @@ function CreatePipelineForm() {
         <button
           type="button"
           onClick={handleCreate}
-          disabled={!form.name.trim()}
+          disabled={!form.name.trim() || creating}
           className="bg-primary text-on-primary px-6 py-2.5 font-label text-[length:var(--text-label-md)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform disabled:opacity-50 disabled:pointer-events-none"
         >
-          Create Pipeline
+          {creating ? "Creating…" : "Create Pipeline"}
         </button>
       </div>
     </div>

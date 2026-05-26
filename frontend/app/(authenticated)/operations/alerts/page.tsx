@@ -15,7 +15,7 @@ import { useOperationsStore } from "@/stores/operations-store";
 import type { Alert } from "@/lib/mock/generators";
 
 const statusMap: Record<string, StatusType> = { open: "failed", acknowledged: "syncing", resolved: "healthy" };
-const severityColors: Record<string, string> = { critical: "bg-error text-on-primary", warning: "bg-primary text-on-primary", info: "bg-surface-container-high text-on-surface-variant" };
+const severityColors: Record<string, string> = { critical: "bg-error/10 text-error", warning: "bg-primary/10 text-primary", info: "bg-surface-container-low text-on-surface-variant" };
 
 const urlSchema = z.object({ page: z.coerce.number().int().positive().default(1), pageSize: z.coerce.number().int().positive().default(12), search: z.string().default(""), status: z.string().default(""), sort: z.string().default("newest") });
 const statusOptions = [{ label: "Open", value: "open" }, { label: "Acknowledged", value: "acknowledged" }, { label: "Resolved", value: "resolved" }];
@@ -51,7 +51,7 @@ export default function AlertsPage() {
 
   const tableColumns: ColumnDef<Alert, unknown>[] = useMemo(() => [
     { accessorKey: "title", header: "Alert" },
-    { accessorKey: "severity", header: "Severity", cell: ({ getValue }) => { const s = getValue() as string; return <span className={`px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest ${severityColors[s] ?? ""}`}>{s}</span>; } },
+    { accessorKey: "severity", header: "Severity", cell: ({ getValue }) => { const s = getValue() as string; return <span className={`px-2 py-0.5 font-label text-sm ${severityColors[s] ?? ""}`}>{s}</span>; } },
     { accessorKey: "source", header: "Source" },
     { accessorKey: "createdAt", header: "Created", cell: ({ getValue }) => new Date(getValue() as string).toLocaleDateString() },
     { accessorKey: "status", header: "Status", cell: ({ getValue }) => { const s = getValue() as string; return <StatusBadge status={statusMap[s] ?? "pending"} label={s} />; } },

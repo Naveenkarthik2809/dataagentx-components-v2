@@ -19,30 +19,53 @@ export function AdminSidebar() {
   const isActive = (href: string) => pathname.startsWith(href);
 
   return (
-    <aside className="fixed top-0 left-0 bottom-0 z-40 w-[var(--sidenav-width)] flex flex-col bg-surface-container-lowest border-r border-outline-variant shadow-brutalist">
-      {/* App brand — matches main sidebar */}
-      <div className="flex items-center gap-2 px-4 h-[var(--topbar-height)] shrink-0 border-b border-outline-variant/30">
-        <Icon name="hub" className="text-primary" size={24} />
-        <span className="font-headline text-[length:var(--text-headline-md)] font-bold text-on-surface truncate">DataAgentX</span>
-      </div>
-      {/* Back */}
-      <div className="px-4 py-2 border-b border-outline-variant/30 shrink-0">
-        <button type="button" onClick={() => router.push("/overview/dashboard")} className="flex items-center gap-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-primary transition-colors">
-          <Icon name="arrow_back" size={16} />Back
+    <aside className="fixed top-0 left-0 bottom-0 z-40 w-[var(--sidenav-width)] flex flex-col bg-sidenav-bg border-r border-sidenav-border">
+      {/* Top bar — back button */}
+      <div className="flex items-center gap-2 px-4 h-[var(--topbar-height)] shrink-0 border-b border-sidenav-border">
+        <button
+          type="button"
+          onClick={() => router.push("/overview/dashboard")}
+          className="flex items-center gap-2 text-[13px] font-medium text-sidenav-text-muted hover:text-sidenav-text transition-colors"
+          aria-label="Go back"
+        >
+          <Icon name="menu_open" size={18} />
+          <span>Back</span>
         </button>
       </div>
 
-      <div className="px-6 py-6 border-b border-outline-variant/30">
-        <h2 className="text-xl font-bold font-headline text-on-surface tracking-tight">Admin</h2>
-        <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mt-1">System Administration</p>
+      {/* Branding block */}
+      <div className="px-4 pt-5 pb-4 border-b border-sidenav-border">
+        <div className="flex items-center gap-3">
+          <span className="flex items-center justify-center w-9 h-9 bg-sidenav-bg-active/12 text-sidenav-bg-active rounded-lg">
+            <Icon name="admin_panel_settings" size={20} />
+          </span>
+          <div className="min-w-0">
+            <h2 className="text-[15px] font-bold font-headline text-sidenav-text tracking-tight leading-snug truncate">
+              Admin
+            </h2>
+            <p className="text-xs text-sidenav-text-muted leading-tight mt-0.5">
+              System Administration
+            </p>
+          </div>
+        </div>
       </div>
 
-      <nav className="flex-1 flex flex-col gap-1 px-2 pt-4" aria-label="Admin navigation">
+      {/* Nav items */}
+      <nav className="flex-1 flex flex-col gap-0.5 px-2 pt-2" aria-label="Admin navigation">
         {navItems.map((item) => {
           const active = isActive(item.href);
           return (
-            <Link key={item.href} href={item.href} className={`px-4 py-3 flex items-center gap-3 font-label font-semibold text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${active ? "bg-surface-container-low text-primary border-l-4 border-primary" : "text-on-surface hover:bg-surface-container-low border-l-4 border-transparent"}`}>
-              <Icon name={item.icon} size={20} filled={active} />{item.label}
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`px-3 py-1.5 flex items-center gap-2.5 text-[13px] font-medium transition-colors rounded-md ${
+                active
+                  ? "bg-sidenav-bg-active text-white"
+                  : "text-sidenav-text-muted hover:bg-sidenav-bg-hover hover:text-sidenav-text"
+              }`}
+            >
+              <Icon name={item.icon} size={16} filled={active} />
+              {item.label}
             </Link>
           );
         })}

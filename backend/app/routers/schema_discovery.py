@@ -28,7 +28,9 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.workspace import WorkspaceContext, get_workspace_context
 from app.models.system_runtimes import SystemRuntime
+from app.models.cloud_credentials import CloudCredential
 from app.models.workspace_service_configs import WorkspaceServiceConfig
+from app.services.encryption_service import EncryptionService
 from app.services.runtimes.credential_encryptor import CredentialEncryptor
 from app.services.runtimes.factory import get_runtime_provider
 
@@ -56,19 +58,20 @@ def _resolve_execution_mode() -> str:
     return os.environ.get("PIPELINE_EXECUTION_MODE") or os.environ.get("RUNTIME_RESOLVE_MODE", "system")
 
 
-def _get_runtime_type_from_id(db: Session, runtime_id: str) -> str:
+def _get_runtime_type_from_id(db: Session, runtime_id: str | None) -> str:
     """Look up the runtime_type from a system runtime ID.
 
-    Args:
-        db: Database session
-        runtime_id: UUID of the system runtime
-
-    Returns:
-        The runtime_type string (e.g., "snowflake", "databricks")
-
-    Raises:
-        HTTPException 404 if runtime not found.
+    If runtime_id is None, returns the first active system runtime's type,
+    or falls back to PIPELINE_EXECUTION_MODE / "snowflake".
     """
+    import os
+    if not runtime_id:
+        # Fall back to first active system runtime or env default
+        runtime = db.query(SystemRuntime).filter(SystemRuntime.is_active == True).first()  # noqa: E712
+        if runtime:
+            return runtime.runtime_type
+        return os.environ.get("PIPELINE_EXECUTION_MODE", "snowflake")
+
     runtime = (
         db.query(SystemRuntime)
         .filter(SystemRuntime.id == UUID(runtime_id))
@@ -563,17 +566,26 @@ class DDLColumnDef(BaseModel):
     data_type: str = Field(..., description="SQL data type (e.g., VARCHAR, INTEGER)")
     nullable: bool = Field(default=True, description="Whether the column allows NULL")
     default: Optional[str] = Field(None, description="Default value expression")
+    precision: Optional[str] = Field(None, description="Numeric precision")
+    scale: Optional[str] = Field(None, description="Numeric scale")
+    unique: bool = Field(default=False, description="Whether the column has a UNIQUE constraint")
+    masking_policy: Optional[str] = Field(None, description="Snowflake masking policy name")
 
 
 class CreateTableRequest(BaseModel):
     """Request to create a table on the runtime."""
-    runtime_id: str = Field(..., description="System runtime ID")
+    runtime_id: Optional[str] = Field(None, description="System runtime ID — omit to use workspace default")
     database: str = Field(..., description="Database name")
     schema_name: str = Field(..., alias="schema", description="Schema name")
     table_name: str = Field(..., description="Table name to create")
     columns: list[DDLColumnDef] = Field(..., min_length=1, description="Column definitions")
     table_type: str = Field(default="permanent", description="Table type: permanent, temporary, transient")
     if_not_exists: bool = Field(default=True, description="Add IF NOT EXISTS clause")
+    primary_keys: Optional[str] = Field(None, description="Comma-separated primary key columns")
+    clustering_keys: Optional[str] = Field(None, description="Comma-separated clustering key columns")
+    data_retention: Optional[int] = Field(None, description="Data retention time in days")
+    comment: Optional[str] = Field(None, description="Table comment")
+    masking_policy: Optional[str] = Field(None, description="Table-level masking policy")
 
     model_config = {"populate_by_name": True}
 
@@ -620,14 +632,59 @@ async def execute_ddl(
                     "data_type": col.data_type,
                     "nullable": col.nullable,
                     **({"default": col.default} if col.default else {}),
+                    **({"precision": col.precision} if col.precision else {}),
+                    **({"scale": col.scale} if col.scale else {}),
+                    **({"unique": True} if col.unique else {}),
+                    **({"masking_policy": col.masking_policy} if col.masking_policy else {}),
                 }
                 for col in body.columns
             ],
+            "table_type": body.table_type,
         }
 
-        # Add IF NOT EXISTS via the table_type handling
+        # Add IF NOT EXISTS
         if body.if_not_exists:
             definition["if_not_exists"] = True
+
+        # Add optional table-level properties
+        if body.primary_keys:
+            definition["primary_keys"] = body.primary_keys
+        if body.clustering_keys:
+            definition["clustering_keys"] = body.clustering_keys
+        if body.data_retention is not None:
+            definition["data_retention"] = body.data_retention
+        if body.comment:
+            definition["comment"] = body.comment
+        if body.masking_policy:
+            definition["masking_policy"] = body.masking_policy
+
+        # Auto-create masking policies referenced by columns (if they don't exist)
+        masking_policies_to_create = set()
+        for col in body.columns:
+            if col.masking_policy:
+                masking_policies_to_create.add(col.masking_policy)
+
+        for policy_name in masking_policies_to_create:
+            # Determine the masking SQL based on the policy type
+            if policy_name == "partial_mask":
+                policy_sql = (
+                    f"CREATE MASKING POLICY IF NOT EXISTS {body.database}.{body.schema_name}.{policy_name} "
+                    f"AS (val STRING) RETURNS STRING -> "
+                    f"CASE WHEN CURRENT_ROLE() IN ('ACCOUNTADMIN','SYSADMIN') THEN val "
+                    f"ELSE CONCAT(LEFT(val, 1), REPEAT('*', LENGTH(val) - 2), RIGHT(val, 1)) END"
+                )
+            else:
+                # Default: full_mask
+                policy_sql = (
+                    f"CREATE MASKING POLICY IF NOT EXISTS {body.database}.{body.schema_name}.{policy_name} "
+                    f"AS (val STRING) RETURNS STRING -> "
+                    f"CASE WHEN CURRENT_ROLE() IN ('ACCOUNTADMIN','SYSADMIN') THEN val "
+                    f"ELSE '***MASKED***' END"
+                )
+            try:
+                provider.execute_query(policy_sql)
+            except Exception as e:
+                logger.warning("Failed to create masking policy %s: %s", policy_name, e)
 
         result = provider.execute_ddl(
             operation="create",
@@ -646,6 +703,531 @@ async def execute_ddl(
     except Exception as e:
         logger.error("DDL execution failed: %s", e)
         raise HTTPException(status_code=500, detail=f"DDL execution failed: {str(e)}")
+    finally:
+        try:
+            if hasattr(provider, "close_session"):
+                provider.close_session()
+        except Exception:
+            pass
+
+
+# ─── Table Write / Rewrite / Update Execution ─────────────────────────────────
+
+
+class WriteTableRequest(BaseModel):
+    """Request to write data into an existing table (INSERT / TRUNCATE+INSERT)."""
+    runtime_id: Optional[str] = Field(None, description="System runtime ID")
+    database: str = Field(..., description="Target database")
+    schema_name: str = Field(..., alias="schema", description="Target schema")
+    table_name: str = Field(..., description="Target table name")
+    source_query: str = Field(..., description="SELECT query that produces source data")
+    write_mode: str = Field(default="append", description="append | truncate")
+    column_mapping: Optional[str] = Field(None, description="Comma-separated target=source pairs")
+    fix_data_types: bool = Field(default=False, description="Cast source columns to match target")
+    order_by: Optional[str] = Field(None, description="Optional ORDER BY columns")
+    model_config = {"populate_by_name": True}
+
+
+class RewriteTableRequest(BaseModel):
+    """Request to replace a table with fresh data (CREATE OR REPLACE TABLE AS SELECT)."""
+    runtime_id: Optional[str] = Field(None)
+    database: str = Field(...)
+    schema_name: str = Field(..., alias="schema")
+    table_name: str = Field(...)
+    source_query: str = Field(...)
+    order_by: Optional[str] = Field(None)
+    model_config = {"populate_by_name": True}
+
+
+class UpdateTableRequest(BaseModel):
+    """Request to merge/update existing rows (MERGE INTO ... USING ...)."""
+    runtime_id: Optional[str] = Field(None)
+    database: str = Field(...)
+    schema_name: str = Field(..., alias="schema")
+    table_name: str = Field(...)
+    target_alias: str = Field(default="target")
+    source_alias: str = Field(default="input")
+    join_expression: str = Field(...)
+    when_matched: Optional[str] = Field(None)
+    update_mapping: str = Field(...)
+    include_not_matched: bool = Field(default=False)
+    source_query: str = Field(...)
+    model_config = {"populate_by_name": True}
+
+
+@router.post("/execute-write", response_model=DDLResponse)
+async def execute_write(
+    body: WriteTableRequest,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Write data into a table (Table Output node). Creates the table if it doesn't exist."""
+    try:
+        provider, runtime_type, resolution_mode = _resolve_runtime_provider(
+            db, ctx.workspace_id, body.runtime_id
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to connect to runtime: {str(e)}")
+
+    full_table = f"{body.schema_name}.{body.table_name}"
+
+    try:
+        # Auto-create the target table if it doesn't exist (using CTAS with LIMIT 0 for schema, then INSERT)
+        create_sql = (
+            f"CREATE TABLE IF NOT EXISTS {full_table} AS\n"
+            f"SELECT * FROM ({body.source_query}) LIMIT 0;"
+        )
+        try:
+            provider.execute_query(create_sql)
+        except Exception:
+            # Table might already exist or CTAS not supported — continue with INSERT
+            pass
+
+        if body.write_mode == "truncate":
+            truncate_sql = f"TRUNCATE TABLE {full_table};"
+            provider.execute_query(truncate_sql)
+
+        col_clause = ""
+        if body.column_mapping:
+            # column_mapping is "target1=source1,target2=source2"
+            pairs = [p.strip() for p in body.column_mapping.split(",") if "=" in p]
+            target_cols = ", ".join(p.split("=")[0].strip() for p in pairs)
+            select_cols = ", ".join(p.split("=")[1].strip() for p in pairs)
+            col_clause = f"({target_cols})"
+            select_part = f"SELECT {select_cols}"
+        else:
+            select_part = "SELECT *"
+
+        order_clause = f" ORDER BY {body.order_by}" if body.order_by else ""
+        sql = (
+            f"INSERT INTO {full_table} {col_clause}\n"
+            f"{select_part} FROM ({body.source_query}){order_clause}"
+        ).strip()
+
+        result = provider.execute_query(sql)
+        return DDLResponse(
+            status="success",
+            sql=sql,
+            runtime_type=runtime_type,
+            resolution_mode=resolution_mode,
+        )
+    except Exception as e:
+        logger.error("execute-write failed: %s", e)
+        raise HTTPException(status_code=500, detail=f"Write execution failed: {str(e)}")
+    finally:
+        try:
+            if hasattr(provider, "close_session"):
+                provider.close_session()
+        except Exception:
+            pass
+
+
+@router.post("/execute-rewrite", response_model=DDLResponse)
+async def execute_rewrite(
+    body: RewriteTableRequest,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Replace a table with fresh data (Rewrite Table node)."""
+    try:
+        provider, runtime_type, resolution_mode = _resolve_runtime_provider(
+            db, ctx.workspace_id, body.runtime_id
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to connect to runtime: {str(e)}")
+
+    full_table = f"{body.schema_name}.{body.table_name}"
+    order_clause = f" ORDER BY {body.order_by}" if body.order_by else ""
+    sql = (
+        f"CREATE OR REPLACE TABLE {full_table} AS\n"
+        f"SELECT * FROM ({body.source_query}){order_clause}"
+    )
+
+    try:
+        result = provider.execute_query(sql)
+        return DDLResponse(
+            status="success",
+            sql=sql,
+            runtime_type=runtime_type,
+            resolution_mode=resolution_mode,
+        )
+    except Exception as e:
+        logger.error("execute-rewrite failed: %s", e)
+        raise HTTPException(status_code=500, detail=f"Rewrite execution failed: {str(e)}")
+    finally:
+        try:
+            if hasattr(provider, "close_session"):
+                provider.close_session()
+        except Exception:
+            pass
+
+
+@router.post("/execute-update", response_model=DDLResponse)
+async def execute_update(
+    body: UpdateTableRequest,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Merge/update existing rows (Table Update node)."""
+    try:
+        provider, runtime_type, resolution_mode = _resolve_runtime_provider(
+            db, ctx.workspace_id, body.runtime_id
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to connect to runtime: {str(e)}")
+
+    full_table = f"{body.schema_name}.{body.table_name}"
+    matched_cond = f" AND {body.when_matched}" if body.when_matched else ""
+    not_matched_clause = (
+        "\nWHEN NOT MATCHED THEN INSERT VALUES (SELECT * FROM VALUES (1))"
+        if body.include_not_matched else ""
+    )
+    sql = (
+        f"MERGE INTO {full_table} AS {body.target_alias}\n"
+        f"USING ({body.source_query}) AS {body.source_alias}\n"
+        f"ON {body.join_expression}\n"
+        f"WHEN MATCHED{matched_cond} THEN UPDATE SET {body.update_mapping}"
+        f"{not_matched_clause}"
+    )
+
+    try:
+        result = provider.execute_query(sql)
+        return DDLResponse(
+            status="success",
+            sql=sql,
+            runtime_type=runtime_type,
+            resolution_mode=resolution_mode,
+        )
+    except Exception as e:
+        logger.error("execute-update failed: %s", e)
+        raise HTTPException(status_code=500, detail=f"Update execution failed: {str(e)}")
+    finally:
+        try:
+            if hasattr(provider, "close_session"):
+                provider.close_session()
+        except Exception:
+            pass
+
+# ─── Stage Discovery & Creation ───────────────────────────────────────────────
+
+
+class StagesRequest(SchemaDiscoveryRequest):
+    """Request to list stages from the runtime."""
+    database: Optional[str] = Field(None, description="Database to scope stage listing")
+    schema_name: Optional[str] = Field(None, alias="schema", description="Schema to scope stage listing")
+    model_config = {"populate_by_name": True}
+
+
+class StageInfo(BaseModel):
+    """Information about a single stage."""
+    name: str = ""
+    database_name: str = ""
+    schema_name: str = ""
+    url: str = ""
+    stage_type: str = ""  # EXTERNAL, INTERNAL, etc.
+    cloud: Optional[str] = ""  # AWS, AZURE, GCS
+    comment: Optional[str] = ""
+
+
+class StagesResponse(BaseModel):
+    """Response listing available stages."""
+    stages: list[StageInfo] = Field(default_factory=list)
+    runtime_type: str
+    resolution_mode: str
+
+
+class CreateStageRequest(BaseModel):
+    """Request to create a new external stage."""
+    runtime_id: Optional[str] = Field(None, description="System runtime ID")
+    database: str = Field(..., description="Database for the stage")
+    schema_name: str = Field(..., alias="schema", description="Schema for the stage")
+    stage_name: str = Field(..., description="Name of the stage to create")
+    url: str = Field(..., description="S3 URL (e.g., s3://bucket-name/path/)")
+    aws_key_id: Optional[str] = Field(None, description="AWS Access Key ID (optional if using storage integration)")
+    aws_secret_key: Optional[str] = Field(None, description="AWS Secret Access Key")
+    credential_id: Optional[str] = Field(None, description="Cloud credential ID to resolve AWS keys from")
+    storage_integration: Optional[str] = Field(None, description="Snowflake storage integration name")
+    file_format: Optional[str] = Field(None, description="Default file format (e.g., PARQUET, CSV)")
+    comment: Optional[str] = Field(None, description="Stage comment")
+    model_config = {"populate_by_name": True}
+
+
+@router.post("/stages", response_model=StagesResponse)
+async def list_stages(
+    body: StagesRequest,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """List available stages from the Snowflake runtime.
+
+    Runs SHOW STAGES and returns parsed results. Optionally scoped to a
+    specific database and schema.
+    """
+    try:
+        provider, runtime_type, resolution_mode = _resolve_runtime_provider(
+            db, ctx.workspace_id, body.runtime_id
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to resolve runtime provider for stages: %s", e)
+        raise HTTPException(status_code=500, detail=f"Failed to connect to runtime: {str(e)}")
+
+    try:
+        # Build SHOW STAGES command
+        if body.database and body.schema_name:
+            show_sql = f'SHOW STAGES IN SCHEMA "{body.database}"."{body.schema_name}"'
+        elif body.database:
+            show_sql = f'SHOW STAGES IN DATABASE "{body.database}"'
+        else:
+            show_sql = "SHOW STAGES IN ACCOUNT"
+
+        stages: list[StageInfo] = []
+
+        if hasattr(provider, "_session") and provider._session:
+            rows = provider._session.sql(show_sql).collect()
+            for row in rows:
+                row_dict = row.asDict() if hasattr(row, "asDict") else {}
+                stages.append(StageInfo(
+                    name=row_dict.get("name") or "",
+                    database_name=row_dict.get("database_name") or "",
+                    schema_name=row_dict.get("schema_name") or "",
+                    url=row_dict.get("url") or "",
+                    stage_type=row_dict.get("type") or "",
+                    cloud=row_dict.get("cloud") or "",
+                    comment=row_dict.get("comment") or "",
+                ))
+
+        return StagesResponse(
+            stages=stages,
+            runtime_type=runtime_type,
+            resolution_mode=resolution_mode,
+        )
+
+    except Exception as e:
+        logger.error("Stage listing failed: %s", e)
+        raise HTTPException(status_code=500, detail=f"Stage listing failed: {str(e)}")
+    finally:
+        try:
+            if hasattr(provider, "close_session"):
+                provider.close_session()
+        except Exception:
+            pass
+
+
+@router.post("/create-stage", response_model=DDLResponse)
+async def create_stage(
+    body: CreateStageRequest,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Create a new external stage on the Snowflake runtime.
+
+    Generates and executes a CREATE STAGE statement pointing to the
+    specified S3 URL with optional credentials or storage integration.
+    """
+    try:
+        provider, runtime_type, resolution_mode = _resolve_runtime_provider(
+            db, ctx.workspace_id, body.runtime_id
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to resolve runtime provider for create-stage: %s", e)
+        raise HTTPException(status_code=500, detail=f"Failed to connect to runtime: {str(e)}")
+
+    try:
+        # Build CREATE STAGE SQL
+        fqn = f'"{body.database}"."{body.schema_name}"."{body.stage_name}"'
+        parts = [f"CREATE OR REPLACE STAGE {fqn}"]
+        parts.append(f"  URL = '{body.url}'")
+
+        # Resolve AWS credentials from credential_id if provided
+        aws_key_id = body.aws_key_id
+        aws_secret_key = body.aws_secret_key
+
+        if body.credential_id and not (aws_key_id and aws_secret_key):
+            try:
+                credential = (
+                    db.query(CloudCredential)
+                    .filter(
+                        CloudCredential.id == UUID(body.credential_id),
+                        CloudCredential.workspace_id == ctx.workspace_id,
+                        CloudCredential.deleted_at.is_(None),
+                    )
+                    .first()
+                )
+                if credential:
+                    encryption_service = EncryptionService()
+                    aws_key_id = credential.aws_access_key_id
+                    aws_secret_key = encryption_service.decrypt(
+                        credential.encrypted_aws_secret_access_key
+                    )
+            except Exception as e:
+                logger.warning("Failed to resolve credential %s: %s", body.credential_id, e)
+
+        # Credentials (either storage integration or direct keys)
+        if body.storage_integration:
+            parts.append(f"  STORAGE_INTEGRATION = {body.storage_integration}")
+        elif aws_key_id and aws_secret_key:
+            parts.append(f"  CREDENTIALS = (AWS_KEY_ID = '{aws_key_id}' AWS_SECRET_KEY = '{aws_secret_key}')")
+
+        # File format
+        if body.file_format:
+            parts.append(f"  FILE_FORMAT = (TYPE = '{body.file_format}')")
+
+        # Comment
+        if body.comment:
+            parts.append(f"  COMMENT = '{body.comment}'")
+
+        sql = "\n".join(parts) + ";"
+
+        # Execute
+        provider.execute_query(sql)
+
+        return DDLResponse(
+            status="success",
+            sql=sql,
+            runtime_type=runtime_type,
+            resolution_mode=resolution_mode,
+        )
+
+    except Exception as e:
+        logger.error("Create stage failed: %s", e)
+        raise HTTPException(status_code=500, detail=f"Create stage failed: {str(e)}")
+    finally:
+        try:
+            if hasattr(provider, "close_session"):
+                provider.close_session()
+        except Exception:
+            pass
+
+
+# ─── Stage Schema Inference (Parquet/CSV column discovery) ────────────────────
+
+
+class InferStageSchemaRequest(BaseModel):
+    """Request to infer column schema from files in a stage."""
+    runtime_id: Optional[str] = Field(None, description="System runtime ID")
+    stage_name: str = Field(..., description="Stage name (e.g., my_s3_stage)")
+    file_format: str = Field(default="PARQUET", description="File format type")
+    prefix: Optional[str] = Field(None, description="Optional path prefix within the stage")
+    database: Optional[str] = Field(None, description="Database where the stage resides")
+    schema_name: Optional[str] = Field(None, alias="schema", description="Schema where the stage resides")
+
+    model_config = {"populate_by_name": True}
+
+
+class InferredColumn(BaseModel):
+    """A column inferred from staged files."""
+    name: str
+    data_type: str
+    nullable: bool = True
+    order: int = 0
+
+
+class InferStageSchemaResponse(BaseModel):
+    """Response with inferred columns from staged files."""
+    columns: list[InferredColumn] = Field(default_factory=list)
+    file_count: int = 0
+    runtime_type: str = ""
+    resolution_mode: str = ""
+
+
+@router.post("/infer-stage-schema", response_model=InferStageSchemaResponse)
+async def infer_stage_schema(
+    body: InferStageSchemaRequest,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Infer column schema from files in a Snowflake stage.
+
+    Uses Snowflake's INFER_SCHEMA function to discover column names and types
+    from Parquet/CSV/JSON files in the specified stage. This enables the
+    Mapping node to show source columns from S3 files.
+    """
+    try:
+        provider, runtime_type, resolution_mode = _resolve_runtime_provider(
+            db, ctx.workspace_id, body.runtime_id
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to resolve runtime provider for infer-stage-schema: %s", e)
+        raise HTTPException(status_code=500, detail=f"Failed to connect to runtime: {str(e)}")
+
+    try:
+        # Build the stage location reference with proper quoting
+        # Stage names with special characters (hyphens, spaces) must be double-quoted
+        stage_name_quoted = f'"{body.stage_name}"'
+
+        # Use fully qualified name if database/schema provided
+        if body.database and body.schema_name:
+            stage_location = f'@"{body.database}"."{body.schema_name}".{stage_name_quoted}'
+        elif body.database:
+            stage_location = f'@"{body.database}"."PUBLIC".{stage_name_quoted}'
+        else:
+            stage_location = f"@{stage_name_quoted}"
+
+        if body.prefix:
+            stage_location = f"{stage_location}/{body.prefix}"
+
+        # Use INFER_SCHEMA to discover columns from the staged files.
+        # Snowflake's INFER_SCHEMA FILE_FORMAT parameter needs a named file format.
+        # We create a session-scoped temp format, then reference it.
+        import uuid as _uuid
+        temp_format_name = f"INFER_TMP_{_uuid.uuid4().hex[:8].upper()}"
+
+        columns: list[InferredColumn] = []
+        file_count = 0
+
+        if hasattr(provider, "_session") and provider._session:
+            # Create temporary file format with explicit type
+            create_fmt_sql = f"CREATE TEMPORARY FILE FORMAT {temp_format_name} TYPE = '{body.file_format}'"
+            logger.info("Creating temp format: %s", create_fmt_sql)
+            provider._session.sql(create_fmt_sql).collect()
+
+            # Build the location for INFER_SCHEMA
+            infer_location = stage_location
+
+            # Run INFER_SCHEMA with the named format
+            infer_sql = f"SELECT * FROM TABLE(INFER_SCHEMA(LOCATION => '{infer_location}', FILE_FORMAT => '{temp_format_name}'))"
+
+            logger.info("Running INFER_SCHEMA: %s", infer_sql)
+            rows = provider._session.sql(infer_sql).collect()
+            for i, row in enumerate(rows):
+                row_dict = row.asDict() if hasattr(row, "asDict") else {}
+                columns.append(InferredColumn(
+                    name=row_dict.get("COLUMN_NAME") or row_dict.get("column_name") or f"col_{i}",
+                    data_type=row_dict.get("TYPE") or row_dict.get("type") or "VARCHAR",
+                    nullable=row_dict.get("NULLABLE") if row_dict.get("NULLABLE") is not None else True,
+                    order=row_dict.get("ORDER_ID") or row_dict.get("order_id") or i,
+                ))
+
+            # Get file count from LIST
+            try:
+                list_sql = f"LIST {stage_location}"
+                list_rows = provider._session.sql(list_sql).collect()
+                file_count = len(list_rows)
+            except Exception:
+                pass
+
+        return InferStageSchemaResponse(
+            columns=columns,
+            file_count=file_count,
+            runtime_type=runtime_type,
+            resolution_mode=resolution_mode,
+        )
+
+    except Exception as e:
+        logger.error("Infer stage schema failed: %s", e)
+        raise HTTPException(status_code=500, detail=f"Schema inference failed: {str(e)}")
     finally:
         try:
             if hasattr(provider, "close_session"):

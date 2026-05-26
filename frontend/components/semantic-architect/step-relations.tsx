@@ -44,7 +44,7 @@ export function StepRelations() {
   return (
     <div className="flex h-full min-h-0 flex-1 overflow-hidden">
       {/* Left panel — relationship list */}
-      <nav className="flex w-60 shrink-0 flex-col gap-1 overflow-auto border-r border-outline-variant bg-surface p-3">
+      <nav className="flex w-60 shrink-0 flex-col gap-1 overflow-auto bg-surface-container-low p-3">
         {relationships.length === 0 && (
           <p className="px-2 py-4 text-[length:var(--text-body-sm)] text-on-surface-variant">
             No relations defined yet.
@@ -105,7 +105,7 @@ export function StepRelations() {
           </div>
         </div>
         {/* Right: Summary */}
-        <aside className="w-72 shrink-0 border-l border-outline-variant overflow-auto p-3 bg-surface-container-low">
+        <aside className="w-72 shrink-0 overflow-auto p-3 bg-surface-container-low">
           <RelationshipSummaryView relationships={relationships} />
         </aside>
       </div>

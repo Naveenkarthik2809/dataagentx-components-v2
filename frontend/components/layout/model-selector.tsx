@@ -56,7 +56,7 @@ export function ModelSelector({ selectedModelId, onSelect }: ModelSelectorProps)
             className="fixed inset-0 z-40"
             onClick={() => setOpen(false)}
           />
-          <div className="absolute left-0 bottom-full mb-1 z-50 w-64 max-h-60 overflow-y-auto bg-surface-container border border-outline-variant shadow-brutalist py-1">
+          <div className="absolute left-0 bottom-full mb-1 z-50 w-64 max-h-60 overflow-y-auto bg-surface-container border border-outline-variant rounded-lg shadow-card py-1">
             {models.map((model) => (
               <button
                 key={model.id}

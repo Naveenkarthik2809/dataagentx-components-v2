@@ -14,16 +14,15 @@ from app.core.database import get_db
 from app.core.pagination import PaginationParams, get_pagination
 from app.core.response import success_response
 from app.core.workspace import WorkspaceContext, get_workspace_context
-from app.models.pipeline_projects import PipelineProject
 from app.schemas.pipeline_projects import (
     PipelineProjectCreate,
     PipelineProjectResponse,
     PipelineProjectUpdate,
 )
-from app.services.base import GenericCRUDService
+from app.services.pipeline_projects import PipelineProjectService
 
 router = APIRouter(dependencies=[Depends(get_current_user)])
-service = GenericCRUDService(PipelineProject)
+service = PipelineProjectService()
 
 
 @router.get("")

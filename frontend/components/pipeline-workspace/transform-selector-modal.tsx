@@ -85,11 +85,11 @@ export function TransformSelectorModal() {
                 onClick={() => setSelected(t.key)}
                 className={`flex items-start gap-3 p-3 border text-left transition-colors ${
                   isSelected
-                    ? "border-tertiary bg-tertiary-container/20"
-                    : "border-outline-variant hover:border-outline hover:bg-surface-container-high"
+                    ? "border-primary bg-primary/10"
+                    : "border-outline-variant/50 hover:border-outline hover:bg-surface-container-high"
                 }`}
               >
-                <Icon name={t.icon} size={20} className={isSelected ? "text-tertiary" : "text-on-surface-variant"} />
+                <Icon name={t.icon} size={20} className={isSelected ? "text-primary" : "text-on-surface-variant"} />
                 <div className="min-w-0">
                   <span className="font-headline text-sm text-on-surface block">{t.label}</span>
                   <span className="text-xs text-on-surface-variant block mt-0.5">{t.description}</span>

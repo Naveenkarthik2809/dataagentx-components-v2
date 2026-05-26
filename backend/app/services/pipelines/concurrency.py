@@ -22,7 +22,7 @@ class ConcurrencyController:
     def __init__(
         self,
         max_concurrent_per_workspace: int = 5,
-        stale_threshold_ms: int = 300_000,  # 5 minutes
+        stale_threshold_ms: int = 7_200_000,  # 2 hours — matches workflow execution_timeout
     ):
         self.max_concurrent_per_workspace = max_concurrent_per_workspace
         self.stale_threshold_ms = stale_threshold_ms

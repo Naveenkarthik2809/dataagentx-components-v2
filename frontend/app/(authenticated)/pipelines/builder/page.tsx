@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ReactFlowProvider } from "@xyflow/react";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
@@ -9,7 +9,6 @@ import { useAgentChatStore, llmModels } from "@/stores/agent-chat-store";
 import { useSidebarCollapseStore } from "@/stores/sidebar-collapse-store";
 import { useSchemaDiscoveryStore } from "@/stores/schema-discovery-store";
 import { WorkspaceTopBar } from "@/components/pipeline-workspace/workspace-topbar";
-import { PipelineTabBar } from "@/components/pipeline-workspace/pipeline-tab-bar";
 import { AddNodeSidebar } from "@/components/pipeline-workspace/add-node-sidebar";
 import { ReactFlowCanvas } from "@/components/pipeline-workspace/react-flow-canvas";
 import { ContextMenu } from "@/components/pipeline-workspace/context-menu";
@@ -24,12 +23,17 @@ import { PipelineOnboarding } from "@/components/pipelines/pipeline-onboarding";
 import { AgentChatSidebar } from "@/components/pipeline-workspace/agent-chat-sidebar";
 import { ResizablePanel } from "@/components/pipeline-workspace/resizable-panel";
 import { DynamicConfigSidebar } from "@/components/pipeline-workspace/dynamic-config-sidebar";
+import { FilterBuilderPanel } from "@/components/pipeline-workspace/filter-builder-panel";
 import { NodeRunDrawer } from "@/components/pipeline-workspace/node-run-drawer";
 import { PublishSidebar } from "@/components/pipeline-workspace/publish-sidebar";
+import { VariablePanel } from "@/components/pipelines/variable-panel";
 import { PANEL_CONSTRAINTS } from "@/lib/pipeline-workspace/types";
 import { Icon } from "@/components/ui/icon";
+import { CloudCredentialWizard } from "@/components/pipelines/cloud-credential-wizard";
 import { useFileSyncStore } from "@/stores/file-sync-store";
 import { initForwardSync } from "@/lib/pipeline-workspace/forward-sync";
+import { generateCodeFromApi } from "@/lib/api/code-generation";
+import { generateAllLanguages } from "@/lib/pipeline-workspace/config-code-engine";
 import { getAgentChatMockResponse } from "@/lib/pipeline-workspace/mock/mock-agent-chat";
 import { AGENT_CHAT_MIN_DELAY, AGENT_CHAT_MAX_DELAY } from "@/lib/pipeline-workspace/constants";
 
@@ -48,17 +52,31 @@ export default function PipelineBuilderPage() {
   const setCollapsed = useSidebarCollapseStore((s) => s.setCollapsed);
 
   const idParam = searchParams.get("id");
+  const projectIdParam = searchParams.get("projectId");
   const mode = searchParams.get("mode");
+  const openProject = usePipelineBuilderStore((s) => s.openProject);
 
-  // If ?id= is present, load that pipeline and treat as canvas mode
+  // If ?id= is present, load that pipeline ONLY on initial mount or when URL changes
+  // Do NOT re-trigger when currentPipelineId changes (e.g., from tab switching)
+  const idParamRef = useRef<string | null>(null);
   useEffect(() => {
-    if (idParam && idParam !== currentPipelineId) {
+    if (idParam && idParam !== idParamRef.current) {
+      idParamRef.current = idParam;
       openPipeline(idParam);
     }
-  }, [idParam, currentPipelineId, openPipeline]);
+  }, [idParam, openPipeline]);
 
-  // Determine effective mode: ?id= means canvas, explicit ?mode= is next, else infer from state
-  const effectiveMode = idParam
+  // If ?projectId= is present, open the whole project (all its pipelines as tabs)
+  const projectIdParamRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (projectIdParam && projectIdParam !== projectIdParamRef.current) {
+      projectIdParamRef.current = projectIdParam;
+      openProject(projectIdParam);
+    }
+  }, [projectIdParam, openProject]);
+
+  // Determine effective mode: ?id= or ?projectId= means canvas, explicit ?mode= is next, else infer from state
+  const effectiveMode = idParam || projectIdParam
     ? "canvas"
     : mode === "canvas" || mode === "onboarding"
       ? mode
@@ -83,9 +101,26 @@ export default function PipelineBuilderPage() {
  * Config Sidebar shows when a node is selected. Add Node Sidebar overlays from the left.
  */
 function PipelineWorkspacePage() {
-  const { viewMode, inspectorOpen, sidebarOpen, contextMenu, configSidebarOpen, panelSizes, setPanelSize, publishSidebarOpen, setPublishSidebarOpen } = useWorkspaceStore();
+  const { viewMode, inspectorOpen, sidebarOpen, contextMenu, configSidebarOpen, panelSizes, setPanelSize, publishSidebarOpen, setPublishSidebarOpen, variablesPanelOpen, setVariablesPanelOpen } = useWorkspaceStore();
   const agentChatOpen = useAgentChatStore((s) => s.isOpen);
+  const projectId = useWorkspaceStore((s) => s.projectId);
   const [saveIndicator, setSaveIndicator] = useState(false);
+  const [cloudWizardOpen, setCloudWizardOpen] = useState(false);
+
+  // Right offset for floating action buttons — shifts left to avoid overlap with open right panels.
+  // Config sidebar, variables panel, cloud wizard, and publish sidebar are all absolutely positioned
+  // at right-3 (12px), so the buttons must clear their width.
+  // NodeSidebar / InspectorPanel are flex siblings so the canvas area shrinks naturally.
+  const floatingButtonsRight = useMemo(() => {
+    const EDGE = 12;
+    const GAP = 8;
+    if (configSidebarOpen && !sidebarOpen && !inspectorOpen) {
+      return EDGE + panelSizes.configSidebarWidth + GAP;
+    }
+    if (variablesPanelOpen || cloudWizardOpen) return EDGE + 380 + GAP;
+    if (publishSidebarOpen) return EDGE + 320 + GAP;
+    return EDGE;
+  }, [configSidebarOpen, sidebarOpen, inspectorOpen, panelSizes.configSidebarWidth, variablesPanelOpen, cloudWizardOpen, publishSidebarOpen]);
 
   // Eager schema fetch: pre-warm schema discovery cache when a pipeline is opened
   const fetchSchemaTree = useSchemaDiscoveryStore((s) => s.fetchSchemaTree);
@@ -99,28 +134,49 @@ function PipelineWorkspacePage() {
     }
   }, [currentPipeline?.systemRuntimeId, fetchSchemaTree]);
 
-  // Initialize file sync store and forward sync at page level (not just in FileTreeView)
+  // Initialize file sync store when project/pipeline context changes.
+  // Re-initializes the virtual file tree whenever the project switches.
   useEffect(() => {
-    const { fileTree, initializeProject } = useFileSyncStore.getState();
-    const pipelineName = useWorkspaceStore.getState().pipelineName;
-    if (fileTree.name === "") {
-      initializeProject(pipelineName || "My Pipeline Project");
-      const { tabs } = usePipelineBuilderStore.getState();
-      const fsState = useFileSyncStore.getState();
-      const wsState = useWorkspaceStore.getState();
-      for (const tab of tabs) {
-        fsState.addPipelineFolder(tab.id, tab.label);
-      }
-      const activeTab = tabs.find((t) => t.isActive);
-      if (activeTab) {
-        for (const node of wsState.nodes) {
-          if (node.type === "start") continue;
-          useFileSyncStore.getState().addNodeFile(activeTab.id, node.id, node.label, wsState.templateMode || "sql");
-        }
-      }
-      useFileSyncStore.getState().updateReadme(tabs.map((t) => t.label));
+    const { initializeProject } = useFileSyncStore.getState();
+    const wsState = useWorkspaceStore.getState();
+    const { tabs } = usePipelineBuilderStore.getState();
+    const projectName = wsState.projectName || wsState.pipelineName || "My Pipeline Project";
+
+    // Always re-initialize when this effect runs (project/pipeline changed)
+    initializeProject(projectName);
+
+    const fsState = useFileSyncStore.getState();
+    for (const tab of tabs) {
+      fsState.addPipelineFolder(tab.id, tab.label);
     }
-  }, []);
+    const activeTab = tabs.find((t) => t.isActive);
+    if (activeTab) {
+      for (const node of wsState.nodes) {
+        if (node.type === "start") continue;
+        useFileSyncStore.getState().addNodeFile(activeTab.id, node.id, node.label, wsState.templateMode || "sql");
+      }
+
+      // Generate code for all existing nodes asynchronously on load
+      // This ensures restored/loaded nodes always have code in the file view
+      const nodesToCode = wsState.nodes.filter((n) => n.type !== "start");
+      for (const node of nodesToCode) {
+        generateCodeFromApi(node)
+          .then((langs) => {
+            const hasCode = langs.sql || langs.python || langs.yaml || langs.snowsql;
+            return hasCode ? langs : generateAllLanguages(node);
+          })
+          .catch(() => generateAllLanguages(node))
+          .then((langs) => {
+            const selectedLang = useWorkspaceStore.getState().selectedCodeLanguage ?? "sql";
+            useFileSyncStore.getState().updateNodeFileContent(activeTab.id, node.id, langs[selectedLang], langs);
+            if (!node.config.generatedCode) {
+              useWorkspaceStore.getState().updateNodeConfig(node.id, { generatedCode: langs });
+            }
+          });
+      }
+    }
+    useFileSyncStore.getState().updateReadme(tabs.map((t) => t.label));
+  }, [projectId, currentPipelineId]);
 
   // Initialize forward sync (canvas → file tree) at page level
   useEffect(() => {
@@ -183,31 +239,13 @@ function PipelineWorkspacePage() {
       <div
         className="relative flex flex-col overflow-hidden h-full"
       >
-        <WorkspaceTopBar />
         {saveIndicator && (
           <div className="absolute top-2 right-4 z-50 px-2 py-1 text-xs text-on-surface-variant bg-surface-container rounded shadow-sm animate-in fade-in duration-200">
             ✓ Saved
           </div>
         )}
-        <PipelineTabBar />
         <div className="flex flex-1 overflow-hidden relative">
-          {/* D.Ai Sidebar — left side */}
-          {agentChatOpen && (
-            <ResizablePanel
-              direction="horizontal"
-              minSize={PANEL_CONSTRAINTS.aiChat.min}
-              maxSize={PANEL_CONSTRAINTS.aiChat.max}
-              currentSize={panelSizes.aiChatWidth}
-              topOffset={0}
-              onResize={(size) => setPanelSize('aiChatWidth', size)}
-              handlePosition="end"
-              className="shrink-0 border-r border-outline-variant"
-            >
-              <AgentChatSidebar />
-            </ResizablePanel>
-          )}
-
-          {/* Canvas area — fills remaining center space */}
+          {/* Canvas area — fills full space */}
           <div className="flex-1 flex flex-col overflow-hidden min-w-0 relative">
             {viewMode === "canvas" ? (
               <ReactFlowCanvas />
@@ -215,15 +253,53 @@ function PipelineWorkspacePage() {
               <FileTreeView />
             )}
 
-            {/* Floating canvas action buttons — only in canvas mode */}
+            {/* D.Ai Sidebar — floating panel inside canvas */}
+            {agentChatOpen && (
+              <div
+                className="absolute top-[64px] left-3 bottom-3 z-40 bg-surface-container-lowest/95 backdrop-blur-sm border border-outline/40 rounded-2xl shadow-lg overflow-hidden flex flex-col transition-all duration-200"
+                style={{ width: `${panelSizes.aiChatWidth}px`, maxWidth: "50vw" }}
+              >
+                {/* Resize handle — right edge, visible on hover */}
+                <div
+                  className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize opacity-0 hover:opacity-100 hover:bg-primary/30 active:opacity-100 active:bg-primary/50 z-10 transition-opacity rounded-r-2xl"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    const startX = e.clientX;
+                    const startWidth = panelSizes.aiChatWidth;
+                    const handleMouseMove = (ev: MouseEvent) => {
+                      const delta = ev.clientX - startX;
+                      const newWidth = Math.min(Math.max(startWidth + delta, PANEL_CONSTRAINTS.aiChat.min), window.innerWidth * 0.5);
+                      setPanelSize('aiChatWidth', newWidth);
+                    };
+                    const handleMouseUp = () => {
+                      document.removeEventListener('mousemove', handleMouseMove);
+                      document.removeEventListener('mouseup', handleMouseUp);
+                    };
+                    document.addEventListener('mousemove', handleMouseMove);
+                    document.addEventListener('mouseup', handleMouseUp);
+                  }}
+                />
+                <AgentChatSidebar />
+              </div>
+            )}
+
+            {/* Floating workspace topbar — overlays inside the canvas */}
+            <div className="absolute top-3 left-3 right-3 z-40">
+              <WorkspaceTopBar />
+            </div>
+
+            {/* Floating canvas action buttons — only in canvas mode, anchored to right edge */}
             {viewMode === "canvas" && (
-            <div className="absolute top-3 left-3 z-30 flex items-center gap-1.5">
+            <div
+              className="absolute top-[60px] z-30 flex flex-col items-center gap-2"
+              style={{ right: `${floatingButtonsRight}px`, transition: "right 200ms ease-in-out" }}
+            >
               {/* Floating Agent button — only when chat is closed */}
               {!agentChatOpen && (
                 <button
                   type="button"
                   onClick={() => useAgentChatStore.getState().toggleChat()}
-                  className="w-10 h-10 flex items-center justify-center bg-primary text-on-primary shadow-brutalist hover:opacity-90 transition-opacity"
+                  className="w-10 h-10 flex items-center justify-center bg-primary text-on-primary rounded-xl shadow-brutalist hover:opacity-90 transition-opacity"
                   title="Agent"
                   aria-label="Open D.Ai"
                 >
@@ -231,11 +307,11 @@ function PipelineWorkspacePage() {
                 </button>
               )}
 
-              {/* Add Node button — same size as agent button */}
+              {/* Add Node button */}
               <button
                 type="button"
                 onClick={() => useWorkspaceStore.getState().toggleAddNodeSidebar()}
-                className="w-10 h-10 flex items-center justify-center border border-outline-variant bg-surface-container-lowest/90 shadow-brutalist hover:bg-surface-container-high transition-colors"
+                className="w-10 h-10 flex items-center justify-center border border-outline-variant bg-surface-container-lowest/90 rounded-xl shadow-brutalist hover:bg-surface-container-high transition-colors"
                 aria-label="Add node"
                 title="Add node"
               >
@@ -254,6 +330,33 @@ function PipelineWorkspacePage() {
                   <line x1="5" y1="12" x2="19" y2="12" />
                 </svg>
               </button>
+
+              {/* Variables button */}
+              <button
+                type="button"
+                onClick={() => setVariablesPanelOpen(!variablesPanelOpen)}
+                className={`w-10 h-10 flex items-center justify-center border rounded-xl shadow-brutalist transition-colors ${
+                  variablesPanelOpen
+                    ? "bg-primary text-on-primary border-primary"
+                    : "border-outline-variant bg-surface-container-lowest/90 hover:bg-surface-container-high"
+                }`}
+                aria-label="Variables"
+                title="Variables"
+              >
+                <Icon name="data_object" size={20} />
+              </button>
+
+              {/* Cloud Credentials button */}
+              <button
+                type="button"
+                onClick={() => setCloudWizardOpen(true)}
+                className="w-10 h-10 flex items-center justify-center border border-outline-variant bg-surface-container-lowest/90 rounded-xl shadow-brutalist hover:bg-surface-container-high transition-colors"
+                aria-label="Cloud Credentials"
+                title="Cloud Credentials"
+              >
+                <Icon name="cloud" size={20} />
+              </button>
+
             </div>
             )}
 
@@ -270,26 +373,99 @@ function PipelineWorkspacePage() {
 
           {/* Right Panel — mutually exclusive: Config Sidebar OR NodeSidebar OR Inspector */}
           {configSidebarOpen && !sidebarOpen && !inspectorOpen && (
-            <ResizablePanel
-              direction="horizontal"
-              minSize={PANEL_CONSTRAINTS.configSidebar.min}
-              maxSize={PANEL_CONSTRAINTS.configSidebar.max}
-              currentSize={panelSizes.configSidebarWidth}
-              topOffset={0}
-              onResize={(size) => setPanelSize('configSidebarWidth', size)}
-              handlePosition="start"
-              className="shrink-0 border-l border-outline-variant bg-surface-container-lowest"
+            <div
+              className="absolute top-[64px] right-3 bottom-3 z-40 bg-surface-container-lowest/95 backdrop-blur-sm border border-outline/40 rounded-2xl shadow-lg overflow-hidden flex flex-col transition-all duration-200"
+              style={{ width: `${panelSizes.configSidebarWidth}px`, maxWidth: "50vw" }}
             >
+              {/* Resize handle — left edge, visible on hover */}
+              <div
+                className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize opacity-0 hover:opacity-100 hover:bg-primary/30 active:opacity-100 active:bg-primary/50 z-10 transition-opacity rounded-l-2xl"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  const startX = e.clientX;
+                  const startWidth = panelSizes.configSidebarWidth;
+                  const handleMouseMove = (ev: MouseEvent) => {
+                    const delta = startX - ev.clientX;
+                    const newWidth = Math.min(Math.max(startWidth + delta, PANEL_CONSTRAINTS.configSidebar.min), window.innerWidth * 0.5);
+                    setPanelSize('configSidebarWidth', newWidth);
+                  };
+                  const handleMouseUp = () => {
+                    document.removeEventListener('mousemove', handleMouseMove);
+                    document.removeEventListener('mouseup', handleMouseUp);
+                  };
+                  document.addEventListener('mousemove', handleMouseMove);
+                  document.addEventListener('mouseup', handleMouseUp);
+                }}
+              />
               <DynamicConfigSidebar />
-            </ResizablePanel>
+            </div>
           )}
-          {sidebarOpen && !configSidebarOpen && <NodeSidebar />}
-          {inspectorOpen && !sidebarOpen && !configSidebarOpen && <InspectorPanel />}
+          {sidebarOpen && !configSidebarOpen && (
+            <div
+              className="absolute top-[64px] right-3 bottom-3 z-40 bg-surface-container-lowest/95 backdrop-blur-sm border border-outline/40 rounded-2xl shadow-lg overflow-hidden flex flex-col transition-all duration-200"
+              style={{ width: "480px", maxWidth: "50vw" }}
+            >
+              {/* Resize handle — left edge, visible on hover */}
+              <div
+                className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize opacity-0 hover:opacity-100 hover:bg-primary/30 active:opacity-100 active:bg-primary/50 z-10 transition-opacity rounded-l-2xl"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  const panel = e.currentTarget.parentElement;
+                  if (!panel) return;
+                  const startX = e.clientX;
+                  const startWidth = panel.offsetWidth;
+                  const handleMouseMove = (ev: MouseEvent) => {
+                    const delta = startX - ev.clientX;
+                    const newWidth = Math.min(Math.max(startWidth + delta, 360), window.innerWidth * 0.5);
+                    panel.style.width = `${newWidth}px`;
+                  };
+                  const handleMouseUp = () => {
+                    document.removeEventListener('mousemove', handleMouseMove);
+                    document.removeEventListener('mouseup', handleMouseUp);
+                  };
+                  document.addEventListener('mousemove', handleMouseMove);
+                  document.addEventListener('mouseup', handleMouseUp);
+                }}
+              />
+              <NodeSidebar />
+            </div>
+          )}
+          {inspectorOpen && !sidebarOpen && !configSidebarOpen && (
+            <div
+              className="absolute top-[64px] right-3 bottom-3 z-40 bg-surface-container-lowest/95 backdrop-blur-sm border border-outline/40 rounded-2xl shadow-lg overflow-hidden flex flex-col transition-all duration-200"
+              style={{ width: "320px", maxWidth: "50vw" }}
+            >
+              {/* Resize handle — left edge, visible on hover */}
+              <div
+                className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize opacity-0 hover:opacity-100 hover:bg-primary/30 active:opacity-100 active:bg-primary/50 z-10 transition-opacity rounded-l-2xl"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  const panel = e.currentTarget.parentElement;
+                  if (!panel) return;
+                  const startX = e.clientX;
+                  const startWidth = panel.offsetWidth;
+                  const handleMouseMove = (ev: MouseEvent) => {
+                    const delta = startX - ev.clientX;
+                    const newWidth = Math.min(Math.max(startWidth + delta, 280), window.innerWidth * 0.5);
+                    panel.style.width = `${newWidth}px`;
+                  };
+                  const handleMouseUp = () => {
+                    document.removeEventListener('mousemove', handleMouseMove);
+                    document.removeEventListener('mouseup', handleMouseUp);
+                  };
+                  document.addEventListener('mousemove', handleMouseMove);
+                  document.addEventListener('mouseup', handleMouseUp);
+                }}
+              />
+              <InspectorPanel />
+            </div>
+          )}
         </div>
         <PipelineRunner />
         <NodeRunDrawer />
         <DestinationSelector />
         <ColumnMapper />
+        <FilterBuilderPanel />
         <OnboardingOverlay />
 
         {/* Context menu — rendered when right-click triggers it */}
@@ -300,6 +476,41 @@ function PipelineWorkspacePage() {
           isOpen={publishSidebarOpen}
           onClose={() => setPublishSidebarOpen(false)}
         />
+
+        {/* Cloud Credential Wizard — floating right sidebar panel */}
+        {cloudWizardOpen && (
+          <div className="absolute top-[64px] right-3 bottom-3 z-40 w-[380px] max-w-[50vw] bg-surface-container-lowest/95 backdrop-blur-sm border border-outline/40 rounded-2xl shadow-lg overflow-hidden">
+            <CloudCredentialWizard
+              open={cloudWizardOpen}
+              onClose={() => setCloudWizardOpen(false)}
+            />
+          </div>
+        )}
+
+        {/* Variables Panel — floating right panel for pipeline variable management */}
+        {variablesPanelOpen && (
+          <div className="absolute top-[64px] right-3 bottom-3 z-40 w-[380px] max-w-[50vw] bg-surface-container-lowest/95 backdrop-blur-sm border border-outline/40 rounded-2xl shadow-lg flex flex-col overflow-hidden">
+            {/* Header */}
+            <div className="flex items-center justify-between px-4 py-3 border-b border-outline/20 shrink-0">
+              <div className="flex items-center gap-2">
+                <Icon name="data_object" size={18} className="text-primary" />
+                <span className="font-medium text-sm text-on-surface">Variables</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVariablesPanelOpen(false)}
+                className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low rounded-lg transition-colors"
+                aria-label="Close variables panel"
+              >
+                <Icon name="close" size={16} />
+              </button>
+            </div>
+            {/* Content */}
+            <div className="flex-1 overflow-y-auto p-4">
+              <VariablePanel projectId={projectId ?? ""} />
+            </div>
+          </div>
+        )}
       </div>
     </ReactFlowProvider>
   );
@@ -372,7 +583,7 @@ function FloatingCanvasChatInput() {
   }, [handleSubmit]);
 
   return (
-    <div className="bg-surface-container-low/95 backdrop-blur-md rounded-2xl shadow-lg overflow-hidden">
+    <div className="bg-surface-container-lowest border border-outline-variant backdrop-blur-md rounded-2xl shadow-card-hover overflow-hidden">
       {/* Input area */}
       <div className="px-4 pt-4 pb-2">
         <textarea
@@ -382,12 +593,12 @@ function FloatingCanvasChatInput() {
           onKeyDown={handleKeyDown}
           placeholder={planMode ? "Describe what you want to plan..." : "What would you like to change or create?"}
           rows={1}
-          className="w-full bg-transparent text-sm text-on-surface placeholder:text-on-surface-variant/70 border-none resize-none min-h-[28px] max-h-[120px]"
+          className="w-full bg-transparent text-sm text-on-surface placeholder:text-on-surface-variant/60 border-none resize-none min-h-[28px] max-h-[120px]"
           style={{ height: "auto", outline: "none" }}
         />
       </div>
       {/* Bottom toolbar */}
-      <div className="flex items-center justify-between px-4 pb-3 pt-1">
+      <div className="flex items-center justify-between px-4 pb-3 pt-1 border-t border-outline-variant">
         {/* Left actions */}
         <div className="flex items-center gap-1">
           <button

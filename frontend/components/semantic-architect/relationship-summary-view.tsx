@@ -23,7 +23,7 @@ export function RelationshipSummaryView({
 
   return (
     <div className="flex flex-col gap-2">
-      <h3 className="text-[length:var(--text-label-sm)] font-medium text-on-surface-variant uppercase tracking-wide px-1">
+      <h3 className="text-sm font-medium text-on-surface-variant px-1">
         Relationships
       </h3>
 

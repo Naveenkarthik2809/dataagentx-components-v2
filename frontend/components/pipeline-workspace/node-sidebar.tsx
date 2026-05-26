@@ -11,6 +11,8 @@ import { SemanticModelsPicker } from "./semantic-models-picker";
 import { DomainModelsPicker } from "./domain-models-picker";
 import { AITransformDrawer } from "./ai-transform-drawer";
 import { SchemaBrowserPanel } from "./schema-browser-panel";
+import { VariablePanel } from "@/components/pipelines/variable-panel";
+import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 
 // ── Category item definitions (with descriptions for grid cards) ────────────
 
@@ -121,7 +123,7 @@ function NodeCardGrid({
               key={item.label}
               type="button"
               onClick={() => handleClick(item.label)}
-              className="flex items-start gap-3 p-3 border border-outline-variant text-left transition-colors hover:border-outline hover:bg-surface-container-high"
+              className="flex items-start gap-3 p-3 rounded-lg border border-outline-variant/50 text-left transition-colors hover:border-outline hover:bg-surface-container-high"
             >
               <Icon
                 name={item.icon}
@@ -195,26 +197,22 @@ export function NodeSidebar() {
     "ai-transform": "AI Transform",
     browse: "Browse",
     schemas: "Schema Browser",
+    variables: "Pipeline Variables",
   };
 
   const title = tabTitles[sidebarTab] ?? sidebarTab;
 
   return (
-    <div className="border-l border-outline-variant bg-surface-container-lowest flex flex-col shrink-0 overflow-hidden relative" style={{ width: `${sidebarWidth}px` }}>
-      {/* Resize handle — left edge */}
-      <div
-        className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-blue-400/40 active:bg-blue-500/50 z-10"
-        onMouseDown={handleResizeStart}
-      />
+    <div className="flex flex-col h-full overflow-hidden relative">
       {/* Header */}
-      <div className="flex items-center justify-between px-3 py-2 border-b border-outline-variant">
-        <span className="font-headline text-[length:var(--text-title-sm)] text-on-surface uppercase tracking-widest">
+      <div className="flex items-center justify-between px-3 py-2.5 border-b border-outline/20">
+        <span className="font-semibold text-sm text-on-surface">
           {title}
         </span>
         <button
           type="button"
           onClick={closeSidebar}
-          className="p-1 hover:bg-surface-container-high transition-colors"
+          className="p-1.5 rounded-md bg-surface-container-low hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors"
           aria-label="Close sidebar"
         >
           <Icon name="close" size={16} />
@@ -249,17 +247,48 @@ export function NodeSidebar() {
         )}
         {sidebarTab === "ai-transform" && <AITransformDrawer />}
         {sidebarTab === "schemas" && <SchemaBrowserPanel />}
+        {sidebarTab === "variables" && <VariablesPanelWrapper />}
         {(sidebarTab === "test" ||
           sidebarTab === "snapshot" ||
           sidebarTab === "browse") && (
           <div className="flex flex-col items-center justify-center gap-3 py-16 text-on-surface-variant">
             <Icon name="construction" size={48} className="opacity-40" />
-            <span className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest">
+            <span className="font-medium text-sm text-on-surface-variant">
               Coming Soon
             </span>
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+// ── Variables Panel Wrapper ─────────────────────────────────────────────────
+
+/**
+ * Wraps the VariablePanel with the current pipeline project's ID.
+ * Resolves projectId from the pipeline builder store.
+ */
+function VariablesPanelWrapper() {
+  const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
+  const pipelines = usePipelineBuilderStore((s) => s.pipelines);
+  const currentPipeline = pipelines.find((p) => p.id === currentPipelineId);
+  const projectId = currentPipeline?.pipelineProjectId ?? null;
+
+  if (!projectId) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-3 py-16 text-on-surface-variant">
+        <Icon name="info" size={48} className="opacity-40" />
+        <span className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-center px-4">
+          No project linked. Create a pipeline project first.
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="p-4">
+      <VariablePanel projectId={projectId} />
     </div>
   );
 }

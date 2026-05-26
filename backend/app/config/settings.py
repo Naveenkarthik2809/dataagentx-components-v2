@@ -51,6 +51,18 @@ class Settings:
     # Encryption
     encryption_key: str = os.environ.get("ENCRYPTION_KEY", "")
 
+    # Frontend URL (for OAuth redirect callbacks)
+    frontend_url: str = os.environ.get("FRONTEND_URL", "http://localhost:3000")
+
+    # OAuth — GitHub
+    github_oauth_client_id: str = os.environ.get("GITHUB_OAUTH_CLIENT_ID", "")
+    github_oauth_client_secret: str = os.environ.get("GITHUB_OAUTH_CLIENT_SECRET", "")
+
+    # OAuth — Snowflake
+    snowflake_oauth_client_id: str = os.environ.get("SNOWFLAKE_OAUTH_CLIENT_ID", "")
+    snowflake_oauth_client_secret: str = os.environ.get("SNOWFLAKE_OAUTH_CLIENT_SECRET", "")
+    snowflake_account_url: str = os.environ.get("SNOWFLAKE_ACCOUNT_URL", "")
+
     # LLM provider base URLs
     llm_openai_base_url: str = os.environ.get(
         "LLM_OPENAI_BASE_URL", "https://api.openai.com/v1"

@@ -111,10 +111,10 @@ export default function SemanticModelMappingPage() {
     <div className="p-8 max-w-[1600px] mx-auto w-full flex flex-col gap-8">
       <div className="flex justify-between items-end">
         <div>
-          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-primary block mb-1">{model.name}</span>
-          <h2 className="font-headline text-4xl font-bold tracking-tighter text-on-surface mb-2">Business Mapping</h2>
+          <span className="font-label text-sm text-primary block mb-1">{model.name}</span>
+          <h2 className="font-headline text-4xl font-semibold text-on-surface mb-2">Business Mapping</h2>
         </div>
-        <button type="button" onClick={resetForm} className="bg-surface-container-lowest text-primary font-label text-sm font-bold uppercase tracking-widest px-4 py-2 border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.4)] flex items-center gap-2 hover:bg-surface-container-low transition-colors shrink-0">
+        <button type="button" onClick={resetForm} className="bg-surface-container-lowest text-primary font-label text-sm font-bold px-4 py-2 border border-outline-variant shadow-[4px_4px_0px_0px_rgba(196,197,216,0.4)] flex items-center gap-2 hover:bg-surface-container-low transition-colors shrink-0">
           <Icon name="add" size={18} /> Add Mapping
         </button>
       </div>
@@ -124,7 +124,7 @@ export default function SemanticModelMappingPage() {
         <div className="lg:col-span-3">
           <div className="bg-surface-container-lowest p-4 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)]">
             <div className="flex items-center justify-between mb-6">
-              <h3 className="font-headline font-bold text-lg tracking-tight uppercase">Raw Schema</h3>
+              <h3 className="font-headline font-medium text-sm text-on-surface-variant">Raw Schema</h3>
               <Icon name="filter_list" size={20} className="text-outline" />
             </div>
             <div className="relative mb-6">
@@ -134,7 +134,7 @@ export default function SemanticModelMappingPage() {
             </div>
             {filteredSchema.map((tbl) => (
               <div key={tbl.table} className="mb-4">
-                <div className="flex items-center gap-2 font-label text-sm font-bold uppercase tracking-widest text-on-surface mb-3 p-2 bg-surface-container-low">
+                <div className="flex items-center gap-2 font-label text-sm font-bold text-on-surface mb-3 p-2 bg-surface-container-low">
                   <Icon name="table_chart" size={18} /> {tbl.table}
                 </div>
                 <ul className="flex flex-col gap-1 pl-2">
@@ -205,7 +205,7 @@ export default function SemanticModelMappingPage() {
           {/* Enable/Disable toggle */}
           {form.sourceColumn && (
             <div className="flex items-center justify-end gap-3">
-              <span className="font-label text-xs uppercase tracking-widest text-on-surface-variant">
+              <span className="font-label text-xs text-on-surface-variant">
                 {isColumnEnabled(form.sourceColumn.split(".")[0], form.sourceColumn.split(".").slice(1).join(".")) ? "Enabled" : "Disabled"}
               </span>
               <button
@@ -233,11 +233,11 @@ export default function SemanticModelMappingPage() {
               </button>
             </div>
           )}
-          <div className="bg-surface-container-lowest shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)] flex flex-col border border-outline-variant/15 relative">
-            {(editingId || form.sourceColumn) && <div className="absolute -top-3 -right-3 bg-primary text-on-primary font-label text-xs uppercase tracking-widest px-3 py-1 shadow-[2px_2px_0px_0px_rgba(25,28,29,1)]">{editingId ? "Editing" : "New"}</div>}
+          <div className="bg-surface-container-lowest shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)] flex flex-col border border-outline-variant relative">
+            {(editingId || form.sourceColumn) && <div className="absolute -top-3 -right-3 bg-primary text-on-primary font-label text-xs font-medium rounded-full px-3 py-1">{editingId ? "Editing" : "New"}</div>}
             <div className="flex border-b border-surface-container-high">
               {([{ key: "calculation" as EditorTab, label: "Custom Calculation", icon: "code" }, { key: "governance" as EditorTab, label: "Governance", icon: "gavel" }]).map((tab) => (
-                <button key={tab.key} type="button" onClick={() => setActiveTab(tab.key)} className={`px-6 py-4 font-label text-sm uppercase tracking-widest flex items-center gap-2 transition-colors ${activeTab === tab.key ? "bg-surface-container-low border-r border-surface-container-high text-primary font-bold" : "text-outline hover:bg-surface-container"}`}>
+                <button key={tab.key} type="button" onClick={() => setActiveTab(tab.key)} className={`px-6 py-4 font-label text-sm flex items-center gap-2 transition-colors ${activeTab === tab.key ? "bg-surface-container-low border-r border-surface-container-high text-primary font-bold" : "text-outline hover:bg-surface-container"}`}>
                   <Icon name={tab.icon} size={18} /> {tab.label}
                 </button>
               ))}
@@ -245,36 +245,36 @@ export default function SemanticModelMappingPage() {
             {activeTab === "calculation" && (
               <div className="p-6 flex flex-col gap-6">
                 <div className="grid grid-cols-2 gap-6">
-                  <div><label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Attribute Definition</label><input type="text" value={form.businessName} onChange={(e) => setForm((p) => ({ ...p, businessName: e.target.value }))} className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary px-3 py-2 font-headline text-lg font-bold outline-none transition-colors" /></div>
-                  <div><label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Data Type</label><select value={form.dataType} onChange={(e) => setForm((p) => ({ ...p, dataType: e.target.value }))} className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary px-3 py-2 font-body text-sm outline-none transition-colors appearance-none">{DATA_TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
+                  <div><label className="font-label text-xs text-outline block mb-2">Attribute Definition</label><input type="text" value={form.businessName} onChange={(e) => setForm((p) => ({ ...p, businessName: e.target.value }))} className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary px-3 py-2 font-headline text-lg font-bold outline-none transition-colors" /></div>
+                  <div><label className="font-label text-xs text-outline block mb-2">Data Type</label><select value={form.dataType} onChange={(e) => setForm((p) => ({ ...p, dataType: e.target.value }))} className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary px-3 py-2 font-body text-sm outline-none transition-colors appearance-none">{DATA_TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
                 </div>
                 <div>
-                  <label className="font-label text-xs uppercase tracking-widest text-outline mb-2 flex justify-between"><span>SQL Expression</span><span className="text-primary cursor-pointer hover:underline">Format Code</span></label>
+                  <label className="font-label text-xs text-outline mb-2 flex justify-between"><span>SQL Expression</span><span className="text-primary cursor-pointer hover:underline">Format Code</span></label>
                   <div className="bg-surface border border-outline-variant/30 min-h-[160px] relative flex">
                     <div className="text-outline/50 select-none flex flex-col text-right w-8 border-r border-outline-variant/30 py-4 pr-2 font-mono text-sm shrink-0">{sqlLines.map((_, i) => <span key={i}>{i + 1}</span>)}</div>
                     <textarea value={form.sqlExpression} onChange={(e) => setForm((p) => ({ ...p, sqlExpression: e.target.value }))} placeholder={"SUM(\n  table.column\n)"} className="flex-1 bg-transparent font-mono text-sm p-4 outline-none text-on-surface-variant resize-none min-h-[160px]" />
                   </div>
                 </div>
-                <div className="flex justify-end gap-4"><button type="button" onClick={resetForm} className="font-label text-sm uppercase tracking-widest text-on-surface px-4 py-2 border border-outline-variant/15 hover:bg-surface-container transition-colors">Cancel</button><button type="button" onClick={handleSave} className="bg-primary text-on-primary font-label text-sm uppercase tracking-widest px-6 py-2 shadow-[2px_2px_0px_0px_rgba(25,28,29,1)]">{editingId ? "Update" : "Save"} Column</button></div>
+                <div className="flex justify-end gap-4"><button type="button" onClick={resetForm} className="font-label text-sm text-primary font-medium px-4 py-2 hover:bg-surface-container-low rounded-lg transition-colors">Cancel</button><button type="button" onClick={handleSave} className="bg-primary text-on-primary font-label text-sm font-medium rounded-full px-6 py-2">{editingId ? "Update" : "Save"} Column</button></div>
               </div>
             )}
             {activeTab === "governance" && (
               <div className="p-6 flex flex-col gap-6">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                  <div><label className="font-label text-xs uppercase tracking-widest text-outline block mb-4">Governance Tags</label><div className="flex flex-wrap gap-2">{GOV_TAGS.map((tag) => (<button key={tag} type="button" onClick={() => toggleTag(tag)} className={`px-3 py-1.5 font-label text-xs uppercase tracking-widest transition-colors ${form.governanceTags.includes(tag) ? "bg-surface-container-low border border-primary text-primary" : "border border-outline-variant/30 hover:bg-surface-container"}`}>{tag}</button>))}</div></div>
+                  <div><label className="font-label text-xs text-outline block mb-4">Governance Tags</label><div className="flex flex-wrap gap-2">{GOV_TAGS.map((tag) => (<button key={tag} type="button" onClick={() => toggleTag(tag)} className={`px-3 py-1.5 font-label text-xs transition-colors ${form.governanceTags.includes(tag) ? "bg-surface-container-low border border-primary text-primary" : "border border-outline-variant/30 hover:bg-surface-container"}`}>{tag}</button>))}</div></div>
                   <div className="flex flex-col gap-6">
-                    <div><label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Retention Policy</label><select value={form.retentionPolicy} onChange={(e) => setForm((p) => ({ ...p, retentionPolicy: e.target.value }))} className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary px-3 py-2 font-body text-sm outline-none transition-colors appearance-none">{RETENTION_OPTIONS.map((o) => <option key={o}>{o}</option>)}</select></div>
-                    <div><label className="font-label text-xs uppercase tracking-widest text-outline block mb-2">Access Level</label><select value={form.accessLevel} onChange={(e) => setForm((p) => ({ ...p, accessLevel: e.target.value }))} className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary px-3 py-2 font-body text-sm outline-none transition-colors appearance-none">{ACCESS_LEVELS.map((l) => <option key={l}>{l}</option>)}</select></div>
+                    <div><label className="font-label text-xs text-outline block mb-2">Retention Policy</label><select value={form.retentionPolicy} onChange={(e) => setForm((p) => ({ ...p, retentionPolicy: e.target.value }))} className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary px-3 py-2 font-body text-sm outline-none transition-colors appearance-none">{RETENTION_OPTIONS.map((o) => <option key={o}>{o}</option>)}</select></div>
+                    <div><label className="font-label text-xs text-outline block mb-2">Access Level</label><select value={form.accessLevel} onChange={(e) => setForm((p) => ({ ...p, accessLevel: e.target.value }))} className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary px-3 py-2 font-body text-sm outline-none transition-colors appearance-none">{ACCESS_LEVELS.map((l) => <option key={l}>{l}</option>)}</select></div>
                   </div>
                 </div>
-                <div className="flex justify-end gap-4"><button type="button" onClick={resetForm} className="font-label text-sm uppercase tracking-widest text-on-surface px-4 py-2 border border-outline-variant/15 hover:bg-surface-container transition-colors">Cancel</button><button type="button" onClick={handleSave} className="bg-primary text-on-primary font-label text-sm uppercase tracking-widest px-6 py-2 shadow-[2px_2px_0px_0px_rgba(25,28,29,1)]">{editingId ? "Update" : "Save"} Column</button></div>
+                <div className="flex justify-end gap-4"><button type="button" onClick={resetForm} className="font-label text-sm text-primary font-medium px-4 py-2 hover:bg-surface-container-low rounded-lg transition-colors">Cancel</button><button type="button" onClick={handleSave} className="bg-primary text-on-primary font-label text-sm font-medium rounded-full px-6 py-2">{editingId ? "Update" : "Save"} Column</button></div>
               </div>
             )}
           </div>
 
           {/* Mapped Entities */}
           <div className="bg-surface-container-lowest p-6 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)]">
-            <h3 className="font-headline font-bold text-lg tracking-tight uppercase mb-6 border-b border-surface-container-high pb-4">Mapped Business Entities</h3>
+            <h3 className="font-headline font-medium text-sm text-on-surface-variant mb-6 border-b border-surface-container-high pb-4">Mapped Business Entities</h3>
             <div className="flex flex-col gap-4">
               {mappings.map((m) => (
                 <div key={m.id} className="flex items-center justify-between p-4 group bg-surface-container-low hover:bg-surface-container">
@@ -284,7 +284,7 @@ export default function SemanticModelMappingPage() {
                     </div>
                     <div>
                       <div className="font-headline font-bold text-md">{m.businessName}</div>
-                      <div className="font-label text-xs uppercase tracking-widest text-outline">{m.sqlExpression || m.sourceColumn}</div>
+                      <div className="font-label text-xs text-outline">{m.sqlExpression || m.sourceColumn}</div>
                     </div>
                   </div>
                   <div className="flex items-center gap-6">

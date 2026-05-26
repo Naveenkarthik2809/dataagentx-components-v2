@@ -10,7 +10,7 @@ interface SourceTableCardProps {
 
 export function SourceTableCard({ table, onDelete }: SourceTableCardProps) {
   return (
-    <div className="border-l-4 border-primary bg-surface-container-lowest p-4 flex items-center justify-between">
+    <div className="border border-outline-variant/30 bg-surface-container-lowest p-4 flex items-center justify-between rounded-lg">
       <div className="flex items-center gap-3">
         <Icon name="table_chart" className="text-primary" size={20} />
         <div>
@@ -18,7 +18,7 @@ export function SourceTableCard({ table, onDelete }: SourceTableCardProps) {
             {table.name}
           </span>
           <div className="flex items-center gap-2 mt-0.5">
-            <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+            <span className="text-xs font-medium text-on-surface-variant">
               {table.databaseType}
             </span>
             <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">

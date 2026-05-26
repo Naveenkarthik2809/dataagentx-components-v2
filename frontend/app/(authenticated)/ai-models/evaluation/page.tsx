@@ -76,7 +76,7 @@ export default function AiModelsEvaluationPage() {
               key={metric}
               type="button"
               onClick={() => setSelectedMetric(metric)}
-              className={`px-4 py-2 border-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+              className={`px-4 py-2 border-2 font-label text-sm transition-colors ${
                 selectedMetric === metric
                   ? "border-primary bg-surface-container-low text-primary"
                   : "border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:border-outline"
@@ -100,20 +100,20 @@ export default function AiModelsEvaluationPage() {
       </div>
 
       {/* Evaluation table */}
-      <div className="bg-surface-container-lowest shadow-brutalist p-5">
-        <h2 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface mb-4">
+      <div className="bg-surface-container-lowest rounded-lg shadow-card p-5">
+        <h2 className="font-headline text-[length:var(--text-headline-md)] font-semibold text-on-surface mb-4">
           Evaluation Results
         </h2>
         <div className="overflow-x-auto">
           <table className="w-full border-collapse">
             <thead>
               <tr className="border-b border-outline-variant">
-                <th className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Rank</th>
-                <th className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Model</th>
-                <th className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Provider</th>
-                <th className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Type</th>
-                <th className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Status</th>
-                <th className="px-3 py-2 text-right font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+                <th className="px-3 py-2 text-left font-label text-sm text-on-surface-variant">Rank</th>
+                <th className="px-3 py-2 text-left font-label text-sm text-on-surface-variant">Model</th>
+                <th className="px-3 py-2 text-left font-label text-sm text-on-surface-variant">Provider</th>
+                <th className="px-3 py-2 text-left font-label text-sm text-on-surface-variant">Type</th>
+                <th className="px-3 py-2 text-left font-label text-sm text-on-surface-variant">Status</th>
+                <th className="px-3 py-2 text-right font-label text-sm text-on-surface-variant">
                   {metricLabels[selectedMetric]}
                 </th>
               </tr>
@@ -125,12 +125,12 @@ export default function AiModelsEvaluationPage() {
                   <td className="px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface font-medium">{model.name}</td>
                   <td className="px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface-variant">{model.provider}</td>
                   <td className="px-3 py-2">
-                    <span className="inline-block px-2 py-0.5 bg-surface-container-low border border-outline-variant font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+                    <span className="inline-block px-2 py-0.5 bg-surface-container-low border border-outline-variant font-label text-sm text-on-surface-variant">
                       {model.type}
                     </span>
                   </td>
                   <td className="px-3 py-2">
-                    <span className={`inline-flex items-center gap-1 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest ${
+                    <span className={`inline-flex items-center gap-1 font-label text-sm ${
                       model.status === "deployed" ? "text-tertiary" : model.status === "available" ? "text-primary" : "text-on-surface-variant"
                     }`}>
                       <Icon name={model.status === "deployed" ? "check_circle" : model.status === "available" ? "radio_button_unchecked" : "cancel"} size={14} />

@@ -7,6 +7,7 @@ import { useDataSourcesStore } from "@/stores/data-sources-store";
 import { useSemanticModelStore, type SemanticTable } from "@/stores/semantic-model-store";
 import { useSearchParams } from "next/navigation";
 import { SemanticWizardStepper } from "@/components/semantic-architect/semantic-wizard-stepper";
+import { WizardSidebar } from "@/components/semantic-architect/wizard-sidebar";
 
 // ── Page ─────────────────────────────────────────────────────────────────────
 
@@ -120,7 +121,7 @@ export default function SemanticTablesPage() {
 
       {/* Save error banner */}
       {wizardStepSaveError && (
-        <div className="px-8 py-2 bg-error/10 border-b border-error/20 flex items-center gap-2">
+        <div className="px-8 py-2 mx-4 mt-2 bg-error/10 border border-error/20 rounded-lg flex items-center gap-2">
           <Icon name="error_outline" size={16} className="text-error shrink-0" />
           <p className="font-body text-sm text-error flex-1">{wizardStepSaveError}</p>
           <button
@@ -134,8 +135,8 @@ export default function SemanticTablesPage() {
       )}
 
       {/* Model name header */}
-      <div className="px-8 py-3 border-b border-outline-variant/15 bg-surface-container-lowest shrink-0">
-        <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">
+      <div className="px-8 py-3 border-b border-outline-variant bg-surface-container-lowest shrink-0">
+        <label className="font-label text-sm text-on-surface-variant block mb-1">
           Model Name
         </label>
         <input
@@ -149,12 +150,12 @@ export default function SemanticTablesPage() {
       {/* Two-column layout */}
       <div className="flex flex-1 overflow-hidden">
         {/* Connections sidebar */}
-        <aside className="w-64 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
-          <div className="px-4 pt-2 pb-3 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
+        <WizardSidebar>
+          <div className="px-4 pt-2 pb-3 border-b border-outline-variant sticky top-0 bg-surface-container-lowest z-10">
             <h2 className="font-headline text-base font-bold mb-3 text-on-surface">Connections</h2>
             <Link
               href="/data/connections"
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary/10 text-primary border border-primary/20 font-label text-xs uppercase tracking-wider hover:bg-primary/20 transition-colors"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary/10 text-primary border border-primary/20 rounded-lg font-label text-xs hover:bg-primary/20 transition-colors"
             >
               <Icon name="add" size={16} />
               Add Connection
@@ -163,7 +164,7 @@ export default function SemanticTablesPage() {
 
           <div className="flex-1 overflow-y-auto p-4 space-y-2">
             {connections.length === 0 && (
-              <p className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant text-center py-6">
+              <p className="font-label text-sm text-on-surface-variant text-center py-6">
                 No connections found
               </p>
             )}
@@ -184,22 +185,22 @@ export default function SemanticTablesPage() {
                   }}
                   className={`w-full text-left bg-surface-container-lowest p-3 cursor-pointer transition-all relative ${
                     isActive
-                      ? "border border-outline-variant/40 shadow-brutalist"
-                      : "border border-outline-variant/15 hover:border-outline-variant/40"
+                      ? "border border-outline-variant/40 rounded-lg shadow-card"
+                      : "border border-outline-variant rounded-lg hover:border-outline-variant/40"
                   }`}>
-                  {isActive && <div className="absolute left-0 top-0 bottom-0 w-1 bg-primary" />}
+                  {isActive && <div className="absolute left-0 top-0 bottom-0 w-1 bg-primary rounded-l-lg" />}
                   <div className="flex items-center justify-between mb-1">
                     <div className="flex items-center gap-2">
                       <Icon name="storage" size={16} className={isActive ? "text-primary" : "text-on-surface-variant"} />
                       <h3 className="font-bold text-sm text-on-surface truncate">{conn.name}</h3>
                     </div>
-                    {isActive && <span className="w-2 h-2 bg-primary" />}
+                    {isActive && <span className="w-2 h-2 rounded-full bg-primary" />}
                   </div>
-                  <p className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant mb-1.5">
+                  <p className="font-label text-sm text-on-surface-variant mb-1.5">
                     {conn.connectorType || conn.type}
                   </p>
                   {isActive && tableCount > 0 && (
-                    <span className="px-1.5 py-0.5 bg-surface-container-high font-label text-[10px] font-bold uppercase tracking-wider text-on-surface">
+                    <span className="text-xs font-medium rounded-full px-3 py-1 bg-surface-container-high text-on-surface">
                       {tableCount} Tables
                     </span>
                   )}
@@ -207,7 +208,7 @@ export default function SemanticTablesPage() {
               );
             })}
           </div>
-        </aside>
+        </WizardSidebar>
 
         {/* Table selection canvas */}
         <section className="flex-1 overflow-y-auto bg-surface">
@@ -225,7 +226,7 @@ export default function SemanticTablesPage() {
               <div className="flex items-center justify-center py-24">
                 <div className="text-center">
                   <Icon name="sync" size={40} className="text-primary mb-3 mx-auto animate-spin" />
-                  <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+                  <p className="font-label text-sm text-on-surface-variant">
                     Loading schemas…
                   </p>
                 </div>
@@ -238,7 +239,7 @@ export default function SemanticTablesPage() {
                   <button
                     type="button"
                     onClick={() => useSemanticModelStore.getState().fetchWizardSchemas(wizardConnectionId!)}
-                    className="font-label text-[10px] uppercase tracking-widest text-primary underline"
+                    className="font-label text-sm font-medium text-primary underline"
                   >
                     Retry
                   </button>
@@ -252,18 +253,18 @@ export default function SemanticTablesPage() {
                     <h2 className="font-headline text-[length:var(--text-headline-sm)] text-on-surface mb-0.5">
                       {selectedConnection.name}
                     </h2>
-                    <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+                    <p className="font-label text-sm text-on-surface-variant">
                       Select tables to include in the semantic model
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
                     {wizardRevalidatingSchemas && (
-                      <div className="flex items-center gap-1.5 px-2 py-1 bg-surface-container-low border border-outline-variant/30 text-on-surface-variant">
+                      <div className="flex items-center gap-1.5 px-2 py-1 bg-surface-container-low border border-outline-variant/30 rounded-md text-on-surface-variant">
                         <Icon name="sync" size={12} className="animate-spin text-primary" />
-                        <span className="font-label text-[10px] uppercase tracking-widest">Refreshing</span>
+                        <span className="font-label text-sm">Refreshing</span>
                       </div>
                     )}
-                    <span className="px-3 py-1.5 bg-primary/10 font-label text-[length:var(--text-label-sm)] text-primary font-bold">
+                    <span className="px-3 py-1.5 bg-primary/10 rounded-lg font-label text-sm text-primary font-bold">
                       {wizardTableIds.size} selected
                     </span>
                   </div>
@@ -277,7 +278,7 @@ export default function SemanticTablesPage() {
                         key={schema}
                         type="button"
                         onClick={() => setWizardSelectedSchema(schema)}
-                        className={`px-3 py-1 font-label text-[10px] uppercase tracking-wider border transition-colors ${
+                        className={`px-3 py-1 font-label text-sm font-medium border rounded-lg transition-colors ${
                           wizardSelectedSchema === schema
                             ? "bg-primary text-on-primary border-primary"
                             : "bg-surface-container-lowest text-on-surface-variant border-outline-variant/30 hover:border-primary/50"
@@ -295,7 +296,7 @@ export default function SemanticTablesPage() {
                   <div className="flex items-center justify-center py-16">
                     <div className="text-center">
                       <Icon name="table_chart" size={40} className="text-on-surface-variant/40 mb-3 mx-auto" />
-                      <p className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
+                      <p className="font-label text-sm text-on-surface-variant">
                         No tables in this schema
                       </p>
                     </div>
@@ -308,17 +309,17 @@ export default function SemanticTablesPage() {
                       return (
                         <div key={table.id} onClick={() => toggleTable(table.id)} role="button" tabIndex={0}
                           onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") toggleTable(table.id); }}
-                          className={`bg-surface-container-lowest p-4 relative cursor-pointer transition-all ${
+                          className={`bg-surface-container-lowest p-4 relative cursor-pointer rounded-xl transition-all ${
                             isSelected
                               ? "border border-primary shadow-[4px_4px_0px_0px_rgba(47,84,235,0.2)]"
-                              : "border border-outline-variant/15 hover:border-outline-variant/40 hover:shadow-brutalist"
+                              : "border border-outline-variant hover:border-outline-variant/40 hover:shadow-lg"
                           }`}>
                           <div className="absolute top-3 right-3">
                             <Icon name={isSelected ? "check_box" : "check_box_outline_blank"} size={20}
                               className={isSelected ? "text-primary" : "text-outline-variant"} />
                           </div>
                           <div className="mb-3">
-                            <span className="inline-block px-2 py-0.5 bg-surface-container-low font-label text-[10px] font-bold uppercase tracking-wider text-on-surface-variant mb-2">
+                            <span className="inline-block text-xs font-medium rounded-full px-3 py-1 bg-surface-container-low text-on-surface-variant mb-2">
                               {table.table_type === "VIEW" ? "View" : "Table"} · {table.schema}
                             </span>
                             <h3 className="font-headline font-bold text-[length:var(--text-title-sm)] text-on-surface flex items-center gap-2 truncate">
@@ -326,13 +327,13 @@ export default function SemanticTablesPage() {
                               {table.table_name}
                             </h3>
                           </div>
-                          <div className="grid grid-cols-2 gap-3 pt-3 border-t border-outline-variant/15">
+                          <div className="grid grid-cols-2 gap-3 pt-3 border-t border-outline-variant">
                             <div>
-                              <p className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant mb-0.5">Columns</p>
+                              <p className="font-label text-sm text-on-surface-variant mb-0.5">Columns</p>
                               <p className="font-bold text-on-surface text-sm">{table.columns.length}</p>
                             </div>
                             <div>
-                              <p className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant mb-0.5">PKs</p>
+                              <p className="font-label text-sm text-on-surface-variant mb-0.5">PKs</p>
                               <p className="font-bold text-on-surface text-sm">{pkCols.length}</p>
                             </div>
                           </div>
@@ -340,7 +341,7 @@ export default function SemanticTablesPage() {
                             <div className="mt-3 flex flex-wrap gap-1">
                               {table.columns.slice(0, 4).map((c) => (
                                 <span key={c.column_name}
-                                  className={`px-1.5 py-0.5 font-label text-[9px] uppercase tracking-wide ${
+                                  className={`text-xs font-medium rounded-full px-3 py-1 ${
                                     c.is_primary_key
                                       ? "bg-primary/10 text-primary font-bold"
                                       : "bg-surface-container-high text-on-surface-variant"
@@ -349,7 +350,7 @@ export default function SemanticTablesPage() {
                                 </span>
                               ))}
                               {table.columns.length > 4 && (
-                                <span className="px-1.5 py-0.5 bg-surface-container-high font-label text-[9px] text-on-surface-variant">
+                                <span className="text-xs font-medium rounded-full px-3 py-1 bg-surface-container-high text-on-surface-variant">
                                   +{table.columns.length - 4}
                                 </span>
                               )}

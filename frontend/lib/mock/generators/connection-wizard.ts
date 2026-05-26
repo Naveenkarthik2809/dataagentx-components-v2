@@ -10,7 +10,7 @@ export interface AuthField {
   type: AuthFieldType;
   required: boolean;
   placeholder?: string;
-  options?: { label: string; value: string }[];
+  options?: Array<{ label: string; value: string } | string>;
   defaultValue?: string | boolean;
   validation?: {
     minLength?: number;

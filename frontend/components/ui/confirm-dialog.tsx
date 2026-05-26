@@ -91,7 +91,7 @@ export function ConfirmDialog({
         aria-modal="true"
         aria-labelledby="confirm-dialog-title"
         aria-describedby={descriptionId}
-        className="relative z-10 w-full max-w-md bg-surface-container-lowest shadow-brutalist p-6 flex flex-col gap-4"
+        className="relative z-10 w-full max-w-md bg-surface-container-lowest rounded-lg shadow-card p-6 flex flex-col gap-4"
       >
         <h2
           id="confirm-dialog-title"
@@ -111,7 +111,7 @@ export function ConfirmDialog({
           <button
             type="button"
             onClick={onCancel}
-            className="border border-outline-variant px-4 py-2 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest text-on-surface transition-colors hover:bg-surface-container-low"
+            className="px-4 py-2 font-headline text-[length:var(--text-label-md)] text-primary font-medium transition-colors hover:bg-surface-container-low rounded-lg"
           >
             {cancelLabel}
           </button>
@@ -119,10 +119,10 @@ export function ConfirmDialog({
             ref={confirmBtnRef}
             type="button"
             onClick={onConfirm}
-            className={`px-4 py-2 font-headline text-[length:var(--text-label-md)] uppercase tracking-widest transition-colors ${
+            className={`px-4 py-2 font-headline text-[length:var(--text-label-md)] font-medium transition-colors ${
               variant === "danger"
-                ? "bg-error text-on-error hover:bg-error/90"
-                : "bg-primary text-on-primary hover:bg-primary/90"
+                ? "bg-error text-on-error rounded-full hover:bg-error/90"
+                : "bg-primary text-on-primary rounded-full hover:bg-primary/90"
             }`}
           >
             {confirmLabel}

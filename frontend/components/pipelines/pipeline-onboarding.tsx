@@ -155,7 +155,7 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
         projectId = existingProject.id;
       } else {
         // Step 1: Create the pipeline project first
-        await createProject({
+        const createdProject = await createProject({
           name: projectName,
           slug: slugify(projectName) + "-" + Date.now(),
           description: template
@@ -167,14 +167,8 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
           tags: template ? [template.type.toLowerCase()] : [],
         });
 
-        // Get the newly created project from the store
-        const updatedProjects = usePipelineProjectsStore.getState().data;
-        const createdProject = updatedProjects
-          .filter((p) => p.name === projectName)
-          .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-
         if (!createdProject) {
-          setError("Pipeline project created but could not be found. Please try again.");
+          setError("Failed to create pipeline project. Please try again.");
           setCreating(false);
           return;
         }
@@ -193,7 +187,7 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
       });
 
       if (pipelineId) {
-        router.replace(`/pipelines/builder?id=${pipelineId}`, { scroll: false });
+        router.replace(`/pipelines/builder?mode=canvas&projectId=${projectId}`, { scroll: false });
       } else {
         setError("Failed to create the initial pipeline. The project was created successfully.");
         setCreating(false);
@@ -223,7 +217,7 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
 
       {/* Existing project context banner */}
       {existingProject && (
-        <div className="mb-8 p-4 border border-primary/20 bg-primary/5 flex items-center gap-3">
+        <div className="mb-8 p-4 border border-primary/20 bg-primary/5 rounded-lg flex items-center gap-3">
           <Icon name="folder" size={20} className="text-primary" filled />
           <div>
             <p className="font-label text-sm font-semibold text-on-surface">
@@ -243,20 +237,30 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
             key={t.id}
             type="button"
             onClick={() => setSelectedTemplate(t.id)}
-            className={`text-left p-8 border-2 transition-all ${
+            className={`text-left p-8 border-2 rounded-xl transition-all relative ${
               selectedTemplate === t.id
                 ? "border-primary bg-primary/5 shadow-sm"
                 : "border-outline-variant/30 bg-surface-container-lowest hover:border-outline-variant"
             }`}
           >
-            <div className="w-12 h-12 bg-surface-container-low flex items-center justify-center mb-4 border border-outline-variant/15">
+            {/* Radio indicator */}
+            <div className={`absolute top-4 right-4 w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${
+              selectedTemplate === t.id
+                ? "border-primary bg-primary"
+                : "border-outline-variant"
+            }`}>
+              {selectedTemplate === t.id && (
+                <div className="w-2 h-2 rounded-full bg-on-primary" />
+              )}
+            </div>
+            <div className="w-12 h-12 bg-surface-container-low flex items-center justify-center mb-4 rounded-lg border border-outline-variant">
               <Icon name={t.icon} size={24} className="text-primary" filled />
             </div>
             <div className="flex items-center gap-2 mb-2">
               <h3 className="font-headline text-[length:var(--text-headline-md)] text-on-surface tracking-tight">
                 {t.name}
               </h3>
-              <span className="px-2 py-0.5 font-label text-[10px] font-bold uppercase tracking-wider bg-surface-container-high text-on-surface">
+              <span className="text-xs font-medium rounded-full px-3 py-1 bg-surface-container-high text-on-surface">
                 {t.type}
               </span>
             </div>
@@ -269,7 +273,7 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
 
       {/* Runtime selector — dynamic from backend */}
       <div className="mt-8">
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-3 block">
+        <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant mb-3 block">
           Runtime
         </span>
 
@@ -291,7 +295,7 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
 
         {/* Empty state — no active runtimes configured */}
         {!runtimesLoading && !runtimesError && activeRuntimes.length === 0 && (
-          <div className="border-2 border-dashed border-outline-variant/40 p-6 text-center">
+          <div className="border-2 border-dashed border-outline-variant/40 rounded-lg p-6 text-center">
             <Icon name="warning" size={24} className="text-on-surface-variant mx-auto mb-2" />
             <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant">
               No runtimes configured. Contact your administrator to set up a system runtime.
@@ -317,6 +321,12 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
                       : "border-outline-variant/30 bg-surface-container-lowest hover:border-outline-variant"
                   }`}
                 >
+                  {/* Radio indicator */}
+                  <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
+                    isSelected ? "border-primary bg-primary" : "border-outline-variant"
+                  }`}>
+                    {isSelected && <div className="w-1.5 h-1.5 rounded-full bg-on-primary" />}
+                  </div>
                   <Icon
                     name={getRuntimeIcon(r.runtimeType)}
                     size={18}
@@ -330,10 +340,9 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
                   >
                     {r.name}
                   </span>
-                  <span className="px-2 py-0.5 font-label text-[10px] font-bold uppercase tracking-wider bg-surface-container-high text-on-surface">
+                  <span className="text-xs font-medium rounded-full px-3 py-1 bg-surface-container-high text-on-surface">
                     {getRuntimeBadge(r.runtimeType)}
                   </span>
-                  {isSelected && <Icon name="check_circle" size={16} className="text-primary" filled />}
                 </button>
               );
             })}
@@ -355,7 +364,7 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
           type="button"
           onClick={handleCreate}
           disabled={!selectedRuntimeId || creating || creatingPipeline}
-          className="bg-primary text-on-primary font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest px-8 py-3 shadow-sm hover:shadow-md transition-shadow disabled:opacity-50 disabled:pointer-events-none"
+          className="bg-primary text-on-primary font-label font-medium text-[length:var(--text-label-sm)] rounded-full px-8 py-3 shadow-sm hover:shadow-md transition-shadow disabled:opacity-50 disabled:pointer-events-none"
         >
           {creating || creatingPipeline
             ? "Creating…"

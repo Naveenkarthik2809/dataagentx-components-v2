@@ -43,7 +43,7 @@ export default function ProfilePage() {
       icon: "notifications",
       label: "Notifications",
       action: (
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+        <span className="font-label text-sm text-on-surface-variant">
           Coming soon
         </span>
       ),
@@ -52,7 +52,7 @@ export default function ProfilePage() {
       icon: "help",
       label: "Help",
       action: (
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+        <span className="font-label text-sm text-on-surface-variant">
           Coming soon
         </span>
       ),
@@ -63,7 +63,7 @@ export default function ProfilePage() {
       action: (
         <Link
           href="/admin/users"
-          className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-primary hover:text-on-surface transition-colors flex items-center gap-1"
+          className="font-label text-sm text-primary hover:text-on-surface transition-colors flex items-center gap-1"
         >
           Manage
           <Icon name="arrow_forward" size={14} />
@@ -77,7 +77,7 @@ export default function ProfilePage() {
         <button
           type="button"
           onClick={logout}
-          className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-error hover:text-on-surface transition-colors"
+          className="font-label text-sm text-error hover:text-on-surface transition-colors"
         >
           Sign out
         </button>
@@ -88,7 +88,7 @@ export default function ProfilePage() {
   return (
     <div className="p-[var(--content-padding)]">
       {/* Profile items list */}
-      <div className="bg-surface-container-lowest border border-outline-variant shadow-[var(--shadow-brutalist-soft)] max-w-2xl">
+      <div className="bg-surface-container-lowest border border-outline-variant shadow-[var(--shadow-card)] max-w-2xl rounded-lg">
         <ul role="list">
           {items.map((item, idx) => (
             <li

@@ -175,7 +175,7 @@ export function DataTable<T>({
       ) : data.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-3 py-16 text-on-surface-variant">
           <Icon name={emptyIcon} size={48} className="opacity-40" />
-          <span className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest">
+          <span className="font-label text-[length:var(--text-label-md)]">
             {emptyMessage}
           </span>
         </div>
@@ -183,13 +183,13 @@ export function DataTable<T>({
         <div className="overflow-x-auto">
           <table className="w-full border-collapse">
             <thead>
-              <tr className="border-b border-outline-variant">
+              <tr className="border-b border-outline-variant/30 bg-surface-container-low/50">
                 {table.getHeaderGroups().map((headerGroup) =>
                   headerGroup.headers.map((header) => (
                     <th
                       key={header.id}
                       scope="col"
-                      className="px-3 py-2.5 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant"
+                      className="px-4 py-3 text-left text-xs font-medium text-on-surface-variant"
                       style={header.getSize() !== 150 ? { width: header.getSize() } : undefined}
                     >
                       {header.isPlaceholder ? null : (
@@ -220,12 +220,12 @@ export function DataTable<T>({
                 <tr
                   key={row.id}
                   onClick={() => onRowClick?.(row.original)}
-                  className={`border-b border-outline-variant/50 bg-surface-container-lowest transition-colors hover:bg-surface-container-low${onRowClick ? " cursor-pointer" : ""}`}
+                  className={`border-b border-outline-variant/30 bg-surface-container-lowest transition-colors hover:bg-surface-container-low${onRowClick ? " cursor-pointer" : ""}`}
                 >
                   {row.getVisibleCells().map((cell) => (
                     <td
                       key={cell.id}
-                      className="px-3 py-2.5 font-body text-[length:var(--text-body-md)] text-on-surface"
+                      className="px-4 py-3 font-body text-[length:var(--text-body-md)] text-on-surface"
                     >
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
                     </td>

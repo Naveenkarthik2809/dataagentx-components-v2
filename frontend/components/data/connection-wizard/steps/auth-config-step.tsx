@@ -117,7 +117,7 @@ export function AuthConfigStep() {
       {/* Auth method selector — shown only when multiple methods exist */}
       {authConfig.authMethods.length > 1 && (
         <div className="mb-6">
-          <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-2">
+          <p className="text-sm font-medium text-on-surface mb-2">
             Auth Method
           </p>
           <div className="flex gap-2 flex-wrap">

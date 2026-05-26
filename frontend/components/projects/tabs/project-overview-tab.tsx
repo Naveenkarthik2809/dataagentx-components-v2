@@ -32,7 +32,7 @@ export function ProjectOverviewTab({ project }: ProjectOverviewTabProps) {
         <h2 className="font-headline text-[length:var(--text-title-md)] text-on-surface mb-4">
           Recent Activity
         </h2>
-        <div className="bg-surface-container-lowest shadow-brutalist p-5 flex flex-col gap-0">
+        <div className="bg-surface-container-lowest rounded-lg shadow-card p-5 flex flex-col gap-0">
           {recentActivity.map((item) => (
             <div
               key={item.id}

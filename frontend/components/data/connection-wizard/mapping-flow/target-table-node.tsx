@@ -27,7 +27,7 @@ function TargetTableNodeComponent({ data }: NodeProps) {
         <span className="font-label text-[length:var(--text-label-lg)] font-medium text-on-surface truncate">
           {tableName}
         </span>
-        <span className="ml-auto px-1.5 py-0.5 text-[9px] font-label font-medium bg-tertiary/20 text-tertiary border border-tertiary/30">TARGET</span>
+        <span className="ml-auto text-xs font-medium rounded-full px-3 py-1 bg-tertiary/20 text-tertiary border border-tertiary/30">TARGET</span>
       </div>
 
       {/* Column Rows */}

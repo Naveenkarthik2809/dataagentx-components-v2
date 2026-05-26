@@ -9,7 +9,7 @@ from app.models.base import Base, BaseModel, AppendOnlyBase, SoftDeleteMixin
 
 # Domain models — import to register with Base.metadata
 from app.models.workspaces import Workspace, User, WorkspaceMember  # noqa: F401
-from app.models.data import ConnectorCatalog, Project, DataSource, TransferRun  # noqa: F401
+from app.models.data import ConnectorCatalog, CodeTemplate, Project, DataSource, TransferRun  # noqa: F401
 from app.models.pipeline_projects import PipelineProject  # noqa: F401
 from app.models.pipelines import Pipeline  # noqa: F401
 from app.models.pipeline_components import PipelineComponent  # noqa: F401
@@ -27,5 +27,6 @@ from app.models.operations import Operation, Notification  # noqa: F401
 from app.models.reports import Report, Contract  # noqa: F401
 from app.models.admin import AuditLog, Billing, SchemaLineage, StatusHistory  # noqa: F401
 from app.models.workspace_service_configs import WorkspaceServiceConfig  # noqa: F401
+from app.models.cloud_credentials import CloudCredential  # noqa: F401
 
 __all__ = ["Base", "BaseModel", "AppendOnlyBase", "SoftDeleteMixin"]

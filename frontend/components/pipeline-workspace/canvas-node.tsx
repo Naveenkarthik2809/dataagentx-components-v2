@@ -31,13 +31,23 @@ const transformIcons: Partial<Record<TransformSubtype, string>> = {
 function getShapeConfig(node: CanvasNodeType): ShapeConfig {
   switch (node.type) {
     case "source":
-      return { icon: "database", gradient: "linear-gradient(135deg, #42a5f5, #1e88e5)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Source" };
+      return { icon: "database", gradient: "linear-gradient(135deg, #42a5f5, #1e88e5)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Bridge" };
     case "source-table":
-      return { icon: "table_chart", gradient: "linear-gradient(135deg, #42a5f5, #1e88e5)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Source Table" };
+      return { icon: "table_chart", gradient: "linear-gradient(135deg, #42a5f5, #1e88e5)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Bridge" };
+    case "table-input":
+      return { icon: "table_view", gradient: "linear-gradient(135deg, #42a5f5, #1e88e5)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Bridge" };
+    case "multi-table-input":
+      return { icon: "table_chart", gradient: "linear-gradient(135deg, #42a5f5, #1565c0)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Bridge" };
+    case "table-output":
+      return { icon: "output", gradient: "linear-gradient(135deg, #ef5350, #b71c1c)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Table Output" };
+    case "rewrite-table":
+      return { icon: "table_rows", gradient: "linear-gradient(135deg, #f57c00, #e65100)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Rewrite Table" };
+    case "table-update":
+      return { icon: "edit_note", gradient: "linear-gradient(135deg, #fbc02d, #f57f17)", clipPath: "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)", typeLabel: "Table Update" };
     case "transform":
       return { icon: node.config.transformType ? (transformIcons[node.config.transformType] ?? "transform") : "transform", gradient: "linear-gradient(135deg, #26c6da, #00897b)", borderRadius: "14px", typeLabel: node.config.transformType?.replace(/-/g, " ") ?? "Transform" };
     case "model":
-      return { icon: "table_chart", gradient: "linear-gradient(135deg, #7c4dff, #536dfe)", borderRadius: "50%", typeLabel: "Target" };
+      return { icon: "table_chart", gradient: "linear-gradient(135deg, #7c4dff, #536dfe)", borderRadius: "50%", typeLabel: "Bridge" };
     case "virtual-object":
       return { icon: "layers", gradient: "linear-gradient(135deg, #ffb74d, #f57c00)", clipPath: "polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)", typeLabel: "Virtual Object" };
     case "test":
@@ -50,6 +60,8 @@ function getShapeConfig(node: CanvasNodeType): ShapeConfig {
       return { icon: "hub", gradient: "linear-gradient(135deg, #b388ff, #7c4dff)", clipPath: "polygon(10% 0%, 90% 0%, 100% 50%, 90% 100%, 10% 100%, 0% 50%)", typeLabel: "Semantic Model" };
     case "domain-model":
       return { icon: "account_tree", gradient: "linear-gradient(135deg, #4db6ac, #00695c)", clipPath: "polygon(50% 0%, 100% 38%, 82% 100%, 18% 100%, 0% 38%)", typeLabel: "Domain Model" };
+    case "s3-load":
+      return { icon: "cloud_upload", gradient: "linear-gradient(135deg, #ff9800, #e65100)", borderRadius: "14px", typeLabel: "S3 Load" };
     default:
       return { icon: "transform", gradient: "linear-gradient(135deg, #26c6da, #00897b)", borderRadius: "14px", typeLabel: "Node" };
   }
@@ -154,7 +166,7 @@ export function CanvasNodeComponent({ node, zoom }: CanvasNodeProps) {
         className="w-full flex flex-col items-center cursor-move"
       >
         {/* Label */}
-        <span className="font-headline text-[length:var(--text-label-sm)] text-on-surface truncate max-w-full text-center mb-1">
+        <span className="font-medium text-sm text-on-surface truncate max-w-full text-center mb-1">
           {node.label}
         </span>
 
@@ -166,15 +178,15 @@ export function CanvasNodeComponent({ node, zoom }: CanvasNodeProps) {
           style={{
             width: 96,
             height: 96,
-            borderRadius: 12,
-            border: node.selected ? "2px solid var(--color-primary)" : "2px solid var(--color-outline-variant)",
+            borderRadius: 18,
+            border: node.selected ? "2px solid var(--color-primary)" : "2px solid color-mix(in srgb, var(--color-outline-variant) 50%, transparent)",
             background: "var(--color-surface-container-lowest)",
           }}
         >
           {/* Left connector */}
           {showLeftConnector && (
             <div
-              className="absolute -left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 bg-surface-container-highest border-2 border-outline-variant hover:border-primary hover:bg-primary-container cursor-crosshair transition-colors z-30"
+              className="absolute -left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 bg-surface-container-highest border-2 border-outline-variant/50 hover:border-primary hover:bg-primary/10 cursor-crosshair transition-colors z-30"
               style={{ borderRadius: "50%" }}
               onMouseDown={(e) => handleConnectorMouseDown(e, "left")}
               onMouseUp={handleConnectorMouseUp}
@@ -203,7 +215,7 @@ export function CanvasNodeComponent({ node, zoom }: CanvasNodeProps) {
           {/* Right connector */}
           {showRightConnector && (
             <div
-              className="absolute -right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 bg-surface-container-highest border-2 border-outline-variant hover:border-primary hover:bg-primary-container cursor-crosshair transition-colors z-30"
+              className="absolute -right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 bg-surface-container-highest border-2 border-outline-variant/50 hover:border-primary hover:bg-primary/10 cursor-crosshair transition-colors z-30"
               style={{ borderRadius: "50%" }}
               onMouseDown={(e) => handleConnectorMouseDown(e, "right")}
               onMouseUp={handleConnectorMouseUp}
@@ -215,7 +227,7 @@ export function CanvasNodeComponent({ node, zoom }: CanvasNodeProps) {
         </div>
 
         {/* Type label */}
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mt-1">
+        <span className="font-medium text-sm text-on-surface-variant mt-1">
           {shape.typeLabel}
         </span>
       </button>
@@ -227,7 +239,7 @@ export function CanvasNodeComponent({ node, zoom }: CanvasNodeProps) {
           e.stopPropagation();
           useWorkspaceStore.getState().removeNode(node.id);
         }}
-        className="absolute -top-2 -right-2 w-5 h-5 bg-error text-on-error flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-30"
+        className="absolute -top-2 -right-2 w-5 h-5 bg-error text-on-error rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-30"
         aria-label={`Delete ${node.label}`}
       >
         <Icon name="close" size={12} />

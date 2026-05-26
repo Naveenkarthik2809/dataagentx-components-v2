@@ -95,6 +95,10 @@ const initialState: PipelineExecutionState = {
 /** Active AbortController for cleanup on cancel/reset. */
 let activeStreamController: AbortController | null = null;
 
+/** Reconnection state for log stream */
+let reconnectAttempts = 0;
+const MAX_RECONNECT_ATTEMPTS = 10;
+
 /**
  * Starts a streaming connection to receive execution logs.
  * Uses fetch with the same auth headers as apiClient (Authorization + X-Workspace-Id).
@@ -110,6 +114,8 @@ function startLogStream(
     activeStreamController.abort();
     activeStreamController = null;
   }
+  // Reset reconnect counter on fresh stream start
+  reconnectAttempts = 0;
 
   const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
   const url = `${baseUrl}/api/v1/pipelines/${pipelineId}/runs/${runId}/logs/stream`;
@@ -172,11 +178,17 @@ function startLogStream(
           try {
             const parsed = JSON.parse(data);
 
-            // Check for completion event
-            if (parsed._event === "complete") {
+            // Check for completion event (includes dry_run_completed)
+            if (parsed._event === "complete" || parsed.status === "dry_run_completed") {
               set((state) => ({
                 currentExecution: state.currentExecution
-                  ? { ...state.currentExecution, phase: "completed", completedAt: new Date().toISOString() }
+                  ? {
+                      ...state.currentExecution,
+                      phase: "completed",
+                      completedAt: new Date().toISOString(),
+                      // Preserve dry-run distinction for the UI badge
+                      ...(parsed.status === "dry_run_completed" ? { isDryRun: true } : {}),
+                    }
                   : null,
               }));
               reader.cancel();
@@ -208,6 +220,7 @@ function startLogStream(
               tag: parsed.tag ?? parsed.state ?? "INFO",
               message: parsed.message ?? parsed.state ?? JSON.stringify(parsed),
               taskId: parsed.node_id ?? parsed.taskId ?? "",
+              node_name: parsed.node_name ?? undefined,
             };
             set((state) => ({ logs: [...state.logs, logLine] }));
           } catch {
@@ -229,7 +242,29 @@ function startLogStream(
     })
     .catch((err) => {
       if (err.name === "AbortError") return; // Intentional cancel
-      set({ error: `Log stream error: ${err.message}` });
+
+      // Auto-reconnect on network errors (connection timeout, etc.)
+      // Only reconnect if the execution is still running
+      const state = usePipelineExecutionStore.getState();
+      const isStillRunning = state.currentExecution?.phase === "running";
+
+      if (isStillRunning && reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
+        reconnectAttempts++;
+        const delay = Math.min(2000 * reconnectAttempts, 10000);
+        set((s) => ({
+          logs: [...s.logs, {
+            timestamp: new Date().toISOString(),
+            tag: "INFO" as const,
+            message: `Log stream reconnecting (attempt ${reconnectAttempts})...`,
+            taskId: "",
+          }],
+        }));
+        setTimeout(() => {
+          startLogStream(pipelineId, runId, set);
+        }, delay);
+      } else {
+        set({ error: `Log stream error: ${err.message}` });
+      }
       activeStreamController = null;
     });
 }
@@ -249,18 +284,28 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
 
       // Force sync components for this specific pipeline
       const { usePipelineComponentsStore } = await import("@/stores/pipeline-components-store");
+      const { useWorkspaceStore } = await import("@/lib/pipeline-workspace/workspace-store");
+      const { generateCode } = await import("@/lib/pipeline-workspace/config-code-engine");
       const compStore = usePipelineComponentsStore.getState();
+      const ws = useWorkspaceStore.getState();
 
-      // If components store is empty for this pipeline, build from current canvas nodes
-      if (!compStore.componentsMap[id] || Object.keys(compStore.componentsMap[id]).length === 0) {
-        const { useWorkspaceStore } = await import("@/lib/pipeline-workspace/workspace-store");
-        const ws = useWorkspaceStore.getState();
-        for (const node of ws.nodes) {
-          if (node.type === "start") continue;
-          const cfg = node.config as Record<string, unknown>;
-          const connectionId = cfg.connectionId || cfg.connection_id;
-          if (connectionId) {
-            // Source node — build component config
+      // Ensure every non-bridge, non-start node has a component with generated code.
+      // This covers cases where nodes were added but never explicitly saved in the
+      // code editor — the code is generated from node type + config and persisted.
+      const BRIDGE_TYPES = new Set([
+        "table-input", "multi-table-input",
+        "table-output", "rewrite-table", "table-update",
+        "start", "mapping", "s3-load",
+      ]);
+      for (const node of ws.nodes) {
+        if (node.type === "start") continue;
+        const cfg = node.config as Record<string, unknown>;
+        const existing = compStore.componentsMap[id]?.[node.id];
+        const connectionId = cfg.connectionId || cfg.connection_id;
+
+        if (connectionId) {
+          // Source node — build component config if missing
+          if (!existing) {
             const targetDb = (cfg.targetDatabase as string) ?? "";
             const targetSch = (cfg.targetSchema as string) ?? "";
             const targetTbl = (cfg.targetTable as string) ?? "";
@@ -279,16 +324,36 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
             compStore.setComponent(node.id, {
               code: null, language: "sql", nodeTimeoutMs: null,
               config: {
-                connection_id: connectionId,
-                schema_name: schemaName,
-                table_name: tableName,
-                target_table: targetFqn,
-                batch_size: 250000,
-                file_format: "parquet",
-                max_retries: 3,
-                column_mappings: cfg.columnMappings ?? [],
+                connection_id: connectionId, schema_name: schemaName, table_name: tableName,
+                target_table: targetFqn, batch_size: 250000, file_format: "parquet",
+                max_retries: 3, column_mappings: cfg.columnMappings ?? [], node_label: node.label,
+                mode: cfg.mode ?? "basic", load_type: cfg.loadType ?? "full_load",
+                data_selection: cfg.dataSelection ?? "", data_source_filter: cfg.dataSourceFilter ?? "",
+                combine_filters: cfg.combineFilters ?? "and", row_limit: String(cfg.rowLimit ?? ""),
+                sql_query: cfg.sqlQuery ?? "",
               },
             }, id);
+          }
+        } else if (!BRIDGE_TYPES.has(node.type)) {
+          // Transform / SQL node — generate code if not already saved
+          const hasCode = existing?.code && existing.code.trim().length > 0
+            && !existing.code.includes("SELECT 1")
+            && !existing.code.includes("{{");
+          if (!hasCode) {
+            try {
+              const result = generateCode(node, "sql");
+              const generatedSql = (result.code || "").trim();
+              if (generatedSql && !generatedSql.includes("{{") && !generatedSql.includes("SELECT 1")) {
+                compStore.setComponent(node.id, {
+                  code: generatedSql,
+                  language: "sql",
+                  config: cfg,
+                  nodeTimeoutMs: null,
+                }, id);
+              }
+            } catch {
+              // Code generation failed — skip, backend fallback will handle it
+            }
           }
         }
       }
@@ -321,7 +386,34 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
         // Start streaming logs via SSE
         startLogStream(id, run_id, set);
       } else {
-        set({ error: res.message || "Failed to start execution", loading: false });
+        // Handle 409 — pipeline already running: open runner with existing run's logs
+        const msg = res.message || "Failed to start execution";
+        if (msg.includes("already has an active execution")) {
+          // Extract the active run ID from the error message
+          const runIdMatch = msg.match(/Active run ID:\s*([a-f0-9-]+)/i);
+          const activeRunId = runIdMatch?.[1] || "";
+
+          if (activeRunId) {
+            // Set the current execution to the existing run and stream its logs
+            set({
+              currentExecution: {
+                id: activeRunId,
+                phase: "running",
+                mode: options.dry_run ? "dry-run" : "run",
+                tasks: [],
+                startedAt: new Date().toISOString(),
+              },
+              loading: false,
+              error: null,
+            });
+            // Start streaming logs from the existing run
+            startLogStream(id, activeRunId, set);
+          } else {
+            set({ error: "Pipeline is already running.", loading: false });
+          }
+        } else {
+          set({ error: msg, loading: false });
+        }
       }
     } catch (e) {
       set({ error: (e as Error).message, loading: false });
@@ -465,11 +557,14 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
           durationMs: (n.duration_ms as number) ?? 0,
         }));
 
+        const variableResults = raw.variable_results as Record<string, unknown> | undefined;
+
         const metrics: ExecutionMetrics = {
           rowsExtracted: totalRows,
           rowsTransformed: totalRows,
           rowsLoaded: totalRows,
           stepDurations,
+          ...(variableResults ? { variableResults } : {}),
         };
 
         set({ executionMetrics: metrics });

@@ -73,24 +73,24 @@ function TableNode({ data }: NodeProps) {
 
   return (
     <div
-      className="flex flex-col bg-white border border-[#c4c5d8] shadow-[3px_3px_0px_0px_rgba(99,102,241,0.15)]"
+      className="flex flex-col bg-white border border-outline-variant/30 rounded-lg shadow-card overflow-hidden"
       style={{ width: CARD_W, fontFamily: "inherit" }}
     >
-      <Handle type="target" position={Position.Left} style={{ width: 8, height: 8, background: "#6366F1", border: "2px solid white" }} />
-      <Handle type="source" position={Position.Right} style={{ width: 8, height: 8, background: "#6366F1", border: "2px solid white" }} />
-      <Handle type="target" position={Position.Top} style={{ width: 6, height: 6, background: "#6366F1", border: "2px solid white", opacity: 0.4 }} />
-      <Handle type="source" position={Position.Bottom} style={{ width: 6, height: 6, background: "#6366F1", border: "2px solid white", opacity: 0.4 }} />
+      <Handle type="target" position={Position.Left} style={{ width: 8, height: 8, background: "#0d9488", border: "2px solid white" }} />
+      <Handle type="source" position={Position.Right} style={{ width: 8, height: 8, background: "#0d9488", border: "2px solid white" }} />
+      <Handle type="target" position={Position.Top} style={{ width: 6, height: 6, background: "#0d9488", border: "2px solid white", opacity: 0.4 }} />
+      <Handle type="source" position={Position.Bottom} style={{ width: 6, height: 6, background: "#0d9488", border: "2px solid white", opacity: 0.4 }} />
 
       {/* Header */}
-      <div className="flex items-center gap-1.5 px-3 bg-[#EEF0FF] border-b border-[#c4c5d8]" style={{ height: HEADER_H }}>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" style={{ flexShrink: 0, color: "#6366F1" }}>
+      <div className="flex items-center gap-1.5 px-3 bg-primary/5 border-b border-outline-variant" style={{ height: HEADER_H }}>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" style={{ flexShrink: 0, color: "#0d9488" }}>
           <rect x="3" y="3" width="18" height="18" rx="1" stroke="currentColor" strokeWidth="2" fill="none" />
           <line x1="3" y1="9" x2="21" y2="9" stroke="currentColor" strokeWidth="2" />
           <line x1="3" y1="15" x2="21" y2="15" stroke="currentColor" strokeWidth="2" />
           <line x1="9" y1="9" x2="9" y2="21" stroke="currentColor" strokeWidth="2" />
         </svg>
         <span style={{ fontWeight: 700, fontSize: 12, color: "#111827", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>
-        <span style={{ fontSize: 9, color: "#6366F1", opacity: 0.7, flexShrink: 0 }}>{columnCount}c</span>
+        <span style={{ fontSize: 9, color: "#0d9488", opacity: 0.7, flexShrink: 0 }}>{columnCount}c</span>
       </div>
 
       {/* Columns */}
@@ -325,25 +325,25 @@ function ERCanvas({ tables, relations, isExpanded, onToggleExpand }: ERCanvasPro
     <section
       className={
         isExpanded
-          ? "absolute inset-0 z-40 bg-white border border-[#c4c5d8] flex flex-col"
-          : "xl:col-span-9 bg-white border border-[#c4c5d8] flex flex-col"
+          ? "absolute inset-0 z-40 bg-white border border-outline-variant rounded-xl overflow-hidden flex flex-col"
+          : "xl:col-span-9 bg-white border border-outline-variant rounded-xl overflow-hidden flex flex-col"
       }
       style={isExpanded ? {} : { height: 520 }}
     >
       {/* Toolbar */}
-      <div className="border-b border-[#e5e7eb] px-4 py-2.5 flex justify-between items-center bg-[#f9fafb] shrink-0">
-        <h2 className="font-label text-sm font-bold uppercase tracking-widest text-gray-800">
+      <div className="border-b border-outline-variant px-4 py-2.5 flex justify-between items-center bg-surface-container-low shrink-0">
+        <h2 className="font-label text-sm font-bold text-on-surface">
           Entity Relationship Topology
         </h2>
         <div className="flex items-center gap-1">
-          <span className="font-mono text-[10px] text-gray-400 mr-2 select-none tabular-nums">
+          <span className="font-mono text-[10px] text-on-surface-variant mr-2 select-none tabular-nums">
             {Math.round(zoom * 100)}%
           </span>
           <button
             type="button"
             onClick={() => zoomIn({ duration: 200 })}
             title="Zoom In"
-            className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors"
+            className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container rounded-md transition-colors"
           >
             <Icon name="zoom_in" size={18} />
           </button>
@@ -351,7 +351,7 @@ function ERCanvas({ tables, relations, isExpanded, onToggleExpand }: ERCanvasPro
             type="button"
             onClick={() => zoomOut({ duration: 200 })}
             title="Zoom Out"
-            className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors"
+            className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container rounded-md transition-colors"
           >
             <Icon name="zoom_out" size={18} />
           </button>
@@ -359,16 +359,16 @@ function ERCanvas({ tables, relations, isExpanded, onToggleExpand }: ERCanvasPro
             type="button"
             onClick={() => fitView({ padding: 0.18, duration: 300 })}
             title="Fit to view"
-            className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors"
+            className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container rounded-md transition-colors"
           >
             <Icon name="filter_center_focus" size={18} />
           </button>
-          <div className="w-px h-4 bg-gray-200 mx-1" />
+          <div className="w-px h-4 bg-outline-variant/30 mx-1" />
           <button
             type="button"
             onClick={onToggleExpand}
             title={isExpanded ? "Exit expanded view" : "Expand"}
-            className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors"
+            className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container rounded-md transition-colors"
           >
             <Icon name={isExpanded ? "fullscreen_exit" : "fullscreen"} size={18} />
           </button>
@@ -378,9 +378,9 @@ function ERCanvas({ tables, relations, isExpanded, onToggleExpand }: ERCanvasPro
       {/* Canvas */}
       <div className="flex-1 relative">
         {tables.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full text-center px-8 bg-[#FAFAFC]">
-            <Icon name="schema" size={48} className="text-gray-300 mb-4" />
-            <p className="text-gray-400 text-sm">No tables configured. Complete Step 1 to see the topology.</p>
+          <div className="flex flex-col items-center justify-center h-full text-center px-8 bg-surface-container-lowest">
+            <Icon name="schema" size={48} className="text-on-surface-variant/30 mb-4" />
+            <p className="text-on-surface-variant text-sm">No tables configured. Complete Step 1 to see the topology.</p>
           </div>
         ) : (
           <ReactFlow
@@ -421,9 +421,9 @@ function ERSection(props: ERCanvasProps) {
 
 // ── Data preview helpers ──────────────────────────────────────────────────────
 const statusStyle: Record<string, string> = {
-  Active: "bg-surface-container-high border border-outline-variant/50 text-on-surface",
-  "At Risk": "bg-tertiary-fixed text-tertiary border border-tertiary-fixed-dim",
-  Pending: "bg-surface-container-highest border border-outline-variant text-outline",
+  Active: "bg-surface-container-high border border-outline-variant/50 rounded-md text-on-surface",
+  "At Risk": "bg-tertiary-fixed text-tertiary border border-tertiary-fixed-dim rounded-md",
+  Pending: "bg-surface-container-highest border border-outline-variant rounded-md text-outline",
 };
 
 function generatePreviewRows(
@@ -550,14 +550,9 @@ export default function SemanticWizardValidationPage() {
       </div>
 
       <div className="flex-1 overflow-y-auto">
-        <div className="p-8 md:p-12 max-w-6xl mx-auto w-full flex flex-col gap-12">
-          <div>
-            <h1 className="font-display text-5xl md:text-6xl font-bold tracking-tighter text-on-surface uppercase">
-              Model Blueprint Preview
-            </h1>
-          </div>
+        <div className="p-6 w-full flex flex-col gap-8">
 
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-8">
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
             {/* ER Diagram — absolute inset-0 z-40 when expanded, stays inside this relative wrapper */}
             <ERSection
               tables={tables}
@@ -567,23 +562,23 @@ export default function SemanticWizardValidationPage() {
             />
 
             {/* Validation Status + Model Statistics */}
-            <section className="xl:col-span-3 flex flex-col gap-6">
-              <div className="bg-surface-container-lowest border border-outline-variant/15 p-6 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.2)]">
+            <section className="xl:col-span-3 flex flex-col gap-4">
+              <div className="bg-surface-container-lowest border border-outline-variant rounded-xl p-6 shadow-card">
                 <div className="flex items-center gap-3 mb-4">
-                  <div className={`w-3 h-3 ${allValid ? "bg-[#008A00]" : "bg-outline"}`} />
-                  <h3 className="font-headline font-bold uppercase tracking-wide text-sm">Validation Status</h3>
+                  <div className={`w-3 h-3 rounded-full ${allValid ? "bg-[#008A00]" : "bg-outline"}`} />
+                  <h3 className="font-headline font-bold text-sm">Validation Status</h3>
                 </div>
                 <p className="font-body text-2xl font-semibold mb-1 text-on-surface">{allValid ? "Passed" : "Pending"}</p>
-                <p className="font-label text-xs text-on-surface-variant uppercase tracking-wider">
+                <p className="font-label text-xs text-on-surface-variant">
                   {allValid ? "0 Errors, 0 Warnings" : `${pendingSteps.length} step${pendingSteps.length !== 1 ? "s" : ""} need configuration`}
                 </p>
               </div>
 
               {/* Pending Steps — navigation links to incomplete steps */}
               {pendingSteps.length > 0 && (
-                <div className="bg-surface-container-lowest border border-outline-variant/15 flex flex-col">
-                  <div className="border-b border-outline-variant/15 px-6 py-3 bg-surface-container-low">
-                    <h3 className="font-label text-sm font-bold uppercase tracking-widest text-on-surface">Pending Steps</h3>
+                <div className="bg-surface-container-lowest border border-outline-variant rounded-xl overflow-hidden flex flex-col">
+                  <div className="border-b border-outline-variant px-6 py-3 bg-surface-container-low">
+                    <h3 className="font-label text-sm font-bold text-on-surface">Pending Steps</h3>
                   </div>
                   <div className="p-4 flex flex-col gap-2">
                     {pendingSteps.map((ps) => (
@@ -591,12 +586,12 @@ export default function SemanticWizardValidationPage() {
                         key={ps.step}
                         type="button"
                         onClick={() => navigateToStep(ps.step)}
-                        className="flex items-center gap-3 px-3 py-2.5 border border-outline-variant/30 hover:bg-surface-container-low hover:border-primary/30 transition-colors group text-left w-full"
+                        className="flex items-center gap-3 px-3 py-2.5 border border-outline-variant/30 rounded-lg hover:bg-surface-container-low hover:border-primary/30 transition-colors group text-left w-full"
                       >
-                        <span className="w-5 h-5 flex items-center justify-center bg-surface-container-high text-on-surface-variant font-headline font-bold text-[10px] shrink-0 group-hover:bg-primary/10 group-hover:text-primary transition-colors">
+                        <span className="w-5 h-5 flex items-center justify-center bg-surface-container-high rounded-md text-on-surface-variant font-headline font-bold text-[10px] shrink-0 group-hover:bg-primary/10 group-hover:text-primary transition-colors">
                           {ps.step}
                         </span>
-                        <span className="font-label text-xs uppercase tracking-wider text-on-surface-variant group-hover:text-primary flex-1 transition-colors">
+                        <span className="font-label text-xs text-on-surface-variant group-hover:text-primary flex-1 transition-colors">
                           {ps.name}
                         </span>
                         <Icon name="arrow_forward" size={14} className="text-outline group-hover:text-primary transition-colors" />
@@ -606,9 +601,9 @@ export default function SemanticWizardValidationPage() {
                 </div>
               )}
 
-              <div className="bg-surface-container-lowest border border-outline-variant/15 flex-1 flex flex-col">
-                <div className="border-b border-outline-variant/15 px-6 py-3 bg-surface-container-low">
-                  <h3 className="font-label text-sm font-bold uppercase tracking-widest text-on-surface">Model Statistics</h3>
+              <div className="bg-surface-container-lowest border border-outline-variant rounded-xl overflow-hidden flex-1 flex flex-col">
+                <div className="border-b border-outline-variant px-6 py-3 bg-surface-container-low">
+                  <h3 className="font-label text-sm font-bold text-on-surface">Model Statistics</h3>
                 </div>
                 <div className="p-6 flex flex-col gap-5 flex-1 justify-center">
                   {[
@@ -619,8 +614,8 @@ export default function SemanticWizardValidationPage() {
                     { label: "Computed Metrics", value: metricsCount },
                     { label: "Security Rules", value: securityCount },
                   ].map((stat, i) => (
-                    <div key={stat.label} className={`flex justify-between items-end ${i < 5 ? "border-b border-outline-variant/15 pb-2" : ""}`}>
-                      <span className="font-label text-xs uppercase tracking-wider text-outline">{stat.label}</span>
+                    <div key={stat.label} className={`flex justify-between items-end ${i < 5 ? "border-b border-outline-variant pb-2" : ""}`}>
+                      <span className="font-label text-xs text-outline">{stat.label}</span>
                       <span className={`font-display font-bold text-2xl ${stat.value === 0 ? "text-outline" : stat.label === "Computed Metrics" ? "text-primary" : "text-on-surface"}`}>
                         {stat.value}
                       </span>
@@ -631,14 +626,14 @@ export default function SemanticWizardValidationPage() {
             </section>
 
             {/* Data Preview Table */}
-            <section className="xl:col-span-12 bg-surface-container-lowest border border-outline-variant/15 flex flex-col mt-4">
-              <div className="border-b border-outline-variant/15 p-4 flex flex-wrap justify-between items-center gap-4 bg-surface-container-low">
+            <section className="xl:col-span-12 bg-surface-container-lowest border border-outline-variant rounded-xl overflow-hidden flex flex-col">
+              <div className="border-b border-outline-variant p-4 flex flex-wrap justify-between items-center gap-4 bg-surface-container-low">
                 <div className="flex items-center gap-4">
-                  <h2 className="font-label text-sm font-bold uppercase tracking-widest text-on-surface">Synthesized Data Preview</h2>
-                  <span className="bg-surface-container-highest px-2 py-1 font-label text-[10px] uppercase tracking-widest text-on-surface border border-outline-variant/30">
+                  <h2 className="font-label text-sm font-bold text-on-surface">Synthesized Data Preview</h2>
+                  <span className="bg-surface-container-highest px-2 py-1 rounded-md font-label text-sm text-on-surface border border-outline-variant/30">
                     Limit: 100 Rows
                   </span>
-                  <span className="bg-surface-container-highest px-2 py-1 font-label text-[10px] uppercase tracking-widest text-on-surface border border-outline-variant/30">
+                  <span className="bg-surface-container-highest px-2 py-1 rounded-md font-label text-sm text-on-surface border border-outline-variant/30">
                     Seed: 8492A
                   </span>
                 </div>
@@ -650,13 +645,13 @@ export default function SemanticWizardValidationPage() {
                       value={previewSearch}
                       onChange={(e) => { setPreviewSearch(e.target.value); setPage(1); }}
                       placeholder="QUERY PREVIEW..."
-                      className="pl-9 pr-4 py-1.5 bg-surface text-sm font-label border-b-2 border-outline/30 focus:border-primary outline-none w-64 transition-colors placeholder:text-outline/50"
+                      className="pl-9 pr-4 py-1.5 bg-surface text-sm font-label border border-outline/20 rounded-lg focus:border-primary outline-none w-64 transition-colors placeholder:text-outline/50"
                     />
                   </div>
-                  <button type="button" className="flex items-center gap-2 px-3 py-1.5 border border-outline-variant/50 text-sm font-label uppercase tracking-wide hover:bg-surface-container-high transition-colors">
+                  <button type="button" className="flex items-center gap-2 px-3 py-1.5 border border-outline-variant/50 rounded-lg text-sm font-label hover:bg-surface-container-high transition-colors">
                     <Icon name="filter_list" size={18} /> Filters
                   </button>
-                  <button type="button" className="flex items-center gap-2 px-3 py-1.5 border border-outline-variant/50 text-sm font-label uppercase tracking-wide hover:bg-surface-container-high transition-colors">
+                  <button type="button" className="flex items-center gap-2 px-3 py-1.5 border border-outline-variant/50 rounded-lg text-sm font-label hover:bg-surface-container-high transition-colors">
                     <Icon name="view_column" size={18} /> Columns
                   </button>
                 </div>
@@ -675,8 +670,8 @@ export default function SemanticWizardValidationPage() {
                         {previewCols.map((col, i) => (
                           <th
                             key={col}
-                            className={`px-4 py-3 font-label text-xs font-bold uppercase tracking-wider ${
-                              i === 0 ? "sticky left-0 bg-surface z-10 border-r border-outline-variant/15 text-on-surface" : "text-outline-variant"
+                            className={`px-4 py-3 font-label text-xs font-bold ${
+                              i === 0 ? "sticky left-0 bg-surface z-10 border-r border-outline-variant text-on-surface" : "text-outline-variant"
                             }`}
                           >
                             {col.replace(/_/g, " ")}
@@ -684,7 +679,7 @@ export default function SemanticWizardValidationPage() {
                         ))}
                       </tr>
                     </thead>
-                    <tbody className="font-body text-sm text-on-surface divide-y divide-outline-variant/15">
+                    <tbody className="font-body text-sm text-on-surface divide-y divide-outline-variant">
                       {pagedData.map((row, ri) => (
                         <tr key={ri} className="hover:bg-surface-container-low transition-colors group">
                           {previewCols.map((col, ci) => (
@@ -692,14 +687,14 @@ export default function SemanticWizardValidationPage() {
                               key={col}
                               className={`px-4 py-3 ${
                                 ci === 0
-                                  ? "font-mono text-xs text-outline sticky left-0 bg-surface-container-lowest group-hover:bg-surface-container-low border-r border-outline-variant/15"
+                                  ? "font-mono text-xs text-outline sticky left-0 bg-surface-container-lowest group-hover:bg-surface-container-low border-r border-outline-variant"
                                   : col.includes("status") || col === "active"
                                   ? ""
                                   : "font-mono text-xs"
                               }`}
                             >
                               {col.includes("status") || col === "active" ? (
-                                <span className={`inline-block px-2 py-0.5 text-[10px] font-label uppercase tracking-widest ${statusStyle[row[col]] ?? "bg-surface-container-high text-on-surface"}`}>
+                                <span className={`inline-block px-2 py-0.5 text-[10px] font-label ${statusStyle[row[col]] ?? "bg-surface-container-high text-on-surface"}`}>
                                   {row[col]}
                                 </span>
                               ) : row[col]}
@@ -712,7 +707,7 @@ export default function SemanticWizardValidationPage() {
                 )}
               </div>
 
-              <div className="p-3 border-t border-outline-variant/15 flex justify-between items-center text-xs font-label text-outline bg-surface-container-low">
+              <div className="p-3 border-t border-outline-variant flex justify-between items-center text-xs font-label text-outline bg-surface-container-low">
                 <span>
                   Showing {filteredData.length > 0 ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, filteredData.length)} of {filteredData.length} sample rows
                 </span>
@@ -721,7 +716,7 @@ export default function SemanticWizardValidationPage() {
                     type="button"
                     disabled={page <= 1}
                     onClick={() => setPage((p) => p - 1)}
-                    className="w-6 h-6 flex items-center justify-center border border-outline-variant/50 hover:bg-surface-container-highest transition-colors disabled:opacity-30"
+                    className="w-6 h-6 flex items-center justify-center border border-outline-variant/50 rounded-md hover:bg-surface-container-highest transition-colors disabled:opacity-30"
                   >
                     <Icon name="chevron_left" size={14} />
                   </button>
@@ -729,7 +724,7 @@ export default function SemanticWizardValidationPage() {
                     type="button"
                     disabled={page >= totalPages}
                     onClick={() => setPage((p) => p + 1)}
-                    className="w-6 h-6 flex items-center justify-center border border-outline-variant/50 hover:bg-surface-container-highest transition-colors disabled:opacity-30"
+                    className="w-6 h-6 flex items-center justify-center border border-outline-variant/50 rounded-md hover:bg-surface-container-highest transition-colors disabled:opacity-30"
                   >
                     <Icon name="chevron_right" size={14} />
                   </button>
@@ -737,8 +732,6 @@ export default function SemanticWizardValidationPage() {
               </div>
             </section>
           </div>
-
-          <div className="h-24" />
         </div>
       </div>
     </div>

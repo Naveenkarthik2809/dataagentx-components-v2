@@ -34,7 +34,7 @@ function TextInput({
     <div>
       <label
         htmlFor={field.name}
-        className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1"
+        className="block text-sm font-medium text-on-surface mb-1.5"
       >
         {field.label}
         {field.required && <span className="text-error ml-0.5">*</span>}
@@ -44,7 +44,7 @@ function TextInput({
         type="text"
         placeholder={field.placeholder}
         {...register(field.name)}
-        className="w-full bg-surface-container-low border-b-2 border-outline px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none"
+        className="w-full rounded-lg border border-outline-variant bg-surface px-4 py-3 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
         aria-invalid={!!error}
         aria-describedby={error ? `${field.name}-error` : undefined}
       />
@@ -78,7 +78,7 @@ function PasswordInput({
     <div>
       <label
         htmlFor={field.name}
-        className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1"
+        className="block text-sm font-medium text-on-surface mb-1.5"
       >
         {field.label}
         {field.required && <span className="text-error ml-0.5">*</span>}
@@ -89,7 +89,7 @@ function PasswordInput({
           type={showPassword ? "text" : "password"}
           placeholder={field.placeholder}
           {...register(field.name)}
-          className="w-full bg-surface-container-low border-b-2 border-outline px-3 py-2 pr-10 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none"
+          className="w-full rounded-lg border border-outline-variant bg-surface px-4 py-3 pr-10 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
           aria-invalid={!!error}
           aria-describedby={error ? `${field.name}-error` : undefined}
         />
@@ -128,7 +128,7 @@ function SelectDropdown({
     <div>
       <label
         htmlFor={field.name}
-        className="block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-1"
+        className="block text-sm font-medium text-on-surface mb-1.5"
       >
         {field.label}
         {field.required && <span className="text-error ml-0.5">*</span>}
@@ -136,16 +136,22 @@ function SelectDropdown({
       <select
         id={field.name}
         {...register(field.name)}
-        className="w-full bg-surface-container-low border-b-2 border-outline px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none"
+        className="w-full rounded-lg border border-outline-variant bg-surface px-4 py-3 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
         aria-invalid={!!error}
         aria-describedby={error ? `${field.name}-error` : undefined}
       >
         <option value="">{field.placeholder ?? "Select an option..."}</option>
-        {field.options?.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            {opt.label}
-          </option>
-        ))}
+        {field.options?.map((opt) => {
+          // Backend may return plain strings or {label, value} objects
+          const value = typeof opt === "string" ? opt : opt.value;
+          const label = typeof opt === "string" ? opt : (opt.label ?? opt.value);
+          if (!value && !label) return null;
+          return (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          );
+        })}
       </select>
       {error && (
         <p
@@ -184,10 +190,10 @@ function Toggle({
             aria-invalid={!!error}
             aria-describedby={error ? `${field.name}-error` : undefined}
           />
-          <div className="w-10 h-5 bg-surface-container-high border border-outline peer-checked:bg-primary peer-checked:border-primary transition-colors" />
-          <div className="absolute top-0.5 left-0.5 w-4 h-4 bg-on-surface-variant peer-checked:bg-on-primary peer-checked:translate-x-5 transition-all" />
+          <div className="w-10 h-5 bg-surface-container-high border border-outline rounded-full peer-checked:bg-primary peer-checked:border-primary transition-colors" />
+          <div className="absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-on-surface-variant peer-checked:bg-on-primary peer-checked:translate-x-5 transition-all" />
         </div>
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant group-hover:text-on-surface transition-colors">
+        <span className="text-sm font-medium text-on-surface-variant group-hover:text-on-surface transition-colors">
           {field.label}
         </span>
       </label>

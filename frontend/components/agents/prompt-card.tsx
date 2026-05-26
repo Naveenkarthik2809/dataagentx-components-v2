@@ -11,9 +11,9 @@ interface PromptCardProps {
 
 export function PromptCard({ prompt, onOpen, onDelete }: PromptCardProps) {
   return (
-    <article className="bg-surface-container-lowest border border-outline-variant shadow-sm p-4 flex flex-col">
+    <article className="bg-surface-container-lowest border border-transparent rounded-lg shadow-card hover:shadow-lg transition-all p-4 flex flex-col">
       <div className="flex items-center gap-2 mb-3">
-        <div className="w-9 h-9 bg-surface-container-low flex items-center justify-center shrink-0 border border-outline-variant/15">
+        <div className="w-9 h-9 bg-surface-container-low flex items-center justify-center shrink-0 rounded-lg border border-transparent">
           <Icon name="description" size={20} className="text-primary" filled />
         </div>
         <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface tracking-tight truncate flex-1 min-w-0">
@@ -36,8 +36,8 @@ export function PromptCard({ prompt, onOpen, onDelete }: PromptCardProps) {
         ))}
       </div>
 
-      <div className="flex items-center justify-between border-t border-outline-variant/15 pt-3 mt-auto">
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+      <div className="flex items-center justify-between border-t border-outline-variant pt-3 mt-auto">
+        <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
           v{prompt.version} · {new Date(prompt.createdAt).toLocaleDateString()}
         </span>
       </div>

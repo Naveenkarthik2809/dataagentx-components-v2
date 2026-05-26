@@ -41,7 +41,7 @@ export function OnboardingOverlay() {
         <button
           type="button"
           onClick={() => setShowOnboarding(false)}
-          className="w-full px-4 py-2.5 bg-primary text-on-primary font-label text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist hover:-translate-y-0.5 hover:translate-x-0.5 transition-transform"
+          className="w-full px-4 py-2.5 bg-primary text-on-primary font-medium text-sm font-medium rounded-full shadow-card hover:shadow-lg transition-all"
         >
           Get Started
         </button>

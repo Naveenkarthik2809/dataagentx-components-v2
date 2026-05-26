@@ -20,6 +20,7 @@ class ConnectorType(str, Enum):
     SNOWFLAKE = "snowflake"
     QUICKBOOKS = "quickbooks"
     SALESFORCE = "salesforce"
+    GITHUB = "github"
 
 
 CONNECTOR_REGISTRY: Dict[str, Type[BaseConnector]] = {}

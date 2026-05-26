@@ -27,7 +27,7 @@ export default function EditAgentPage({ params }: { params: Promise<{ id: string
     return (
       <div className="p-[var(--content-padding)] flex items-center gap-3 text-on-surface-variant">
         <Icon name="sync" size={20} className="animate-spin" />
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest">Loading agent…</span>
+        <span className="font-label text-sm">Loading agent…</span>
       </div>
     );
   }
@@ -45,7 +45,7 @@ export default function EditAgentPage({ params }: { params: Promise<{ id: string
     <div className="p-[var(--content-padding)]">
       <Link
         href="/agents/library"
-        className="inline-flex items-center gap-2 mb-4 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:text-primary transition-colors"
+        className="inline-flex items-center gap-2 mb-4 font-label text-sm text-on-surface-variant hover:text-primary transition-colors"
       >
         <Icon name="arrow_back" size={18} />
         Back to Library

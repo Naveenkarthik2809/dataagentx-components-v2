@@ -817,3 +817,269 @@ class TestExecutionOptions:
         assert options.retry_count == 3
         assert options.pipeline_timeout_ms == 60000
         assert options.force is True
+
+
+class TestValidateTableInputEntryPoints:
+    """Tests for _validate_table_input_entry_points validation."""
+
+    def test_table_input_with_no_incoming_connections_passes(self, orchestrator):
+        """Table-input nodes with no incoming connections should pass validation."""
+        nodes = [
+            {"id": "node_1", "data": {"node_type": "table-input", "config": {}}},
+            {"id": "node_2", "data": {"node_type": "custom-sql", "config": {}}},
+        ]
+        edges = [("node_1", "node_2")]
+
+        # Should not raise
+        orchestrator._validate_table_input_entry_points(nodes, edges)
+
+    def test_multi_table_input_with_no_incoming_connections_passes(self, orchestrator):
+        """Multi-table-input nodes with no incoming connections should pass validation."""
+        nodes = [
+            {"id": "node_1", "data": {"node_type": "multi-table-input", "config": {}}},
+            {"id": "node_2", "data": {"node_type": "transformation", "config": {}}},
+        ]
+        edges = [("node_1", "node_2")]
+
+        # Should not raise
+        orchestrator._validate_table_input_entry_points(nodes, edges)
+
+    def test_table_input_with_incoming_connection_raises_error(self, orchestrator):
+        """Table-input node with incoming connections should raise ValueError."""
+        nodes = [
+            {"id": "node_1", "data": {"node_type": "custom-sql", "config": {}}},
+            {"id": "node_2", "data": {"node_type": "table-input", "config": {}}},
+        ]
+        edges = [("node_1", "node_2")]
+
+        with pytest.raises(ValueError, match="Table input nodes must be entry points"):
+            orchestrator._validate_table_input_entry_points(nodes, edges)
+
+    def test_multi_table_input_with_incoming_connection_raises_error(self, orchestrator):
+        """Multi-table-input node with incoming connections should raise ValueError."""
+        nodes = [
+            {"id": "node_1", "data": {"node_type": "transformation", "config": {}}},
+            {"id": "node_2", "data": {"node_type": "multi-table-input", "config": {}}},
+        ]
+        edges = [("node_1", "node_2")]
+
+        with pytest.raises(ValueError, match="Table input nodes must be entry points"):
+            orchestrator._validate_table_input_entry_points(nodes, edges)
+
+    def test_no_table_input_nodes_passes(self, orchestrator):
+        """Pipelines without table-input nodes should pass validation."""
+        nodes = [
+            {"id": "node_1", "data": {"node_type": "custom-sql", "config": {}}},
+            {"id": "node_2", "data": {"node_type": "transformation", "config": {}}},
+        ]
+        edges = [("node_1", "node_2")]
+
+        # Should not raise
+        orchestrator._validate_table_input_entry_points(nodes, edges)
+
+    def test_multiple_table_input_nodes_all_valid(self, orchestrator):
+        """Multiple table-input nodes all without incoming connections should pass."""
+        nodes = [
+            {"id": "node_1", "data": {"node_type": "table-input", "config": {}}},
+            {"id": "node_2", "data": {"node_type": "multi-table-input", "config": {}}},
+            {"id": "node_3", "data": {"node_type": "custom-sql", "config": {}}},
+        ]
+        edges = [("node_1", "node_3"), ("node_2", "node_3")]
+
+        # Should not raise
+        orchestrator._validate_table_input_entry_points(nodes, edges)
+
+    def test_empty_nodes_and_edges_passes(self, orchestrator):
+        """Empty pipeline should pass validation."""
+        nodes = []
+        edges = []
+
+        # Should not raise
+        orchestrator._validate_table_input_entry_points(nodes, edges)
+
+    def test_node_type_from_type_field_fallback(self, orchestrator):
+        """Should also check node_type from the 'type' field as fallback."""
+        nodes = [
+            {"id": "node_1", "data": {}, "type": "custom-sql"},
+            {"id": "node_2", "data": {}, "type": "table-input"},
+        ]
+        edges = [("node_1", "node_2")]
+
+        with pytest.raises(ValueError, match="Table input nodes must be entry points"):
+            orchestrator._validate_table_input_entry_points(nodes, edges)
+
+
+class TestValidatePipelineConstraints:
+    """Tests for _validate_pipeline_constraints dispatch."""
+
+    def test_transformation_pipeline_validates_entry_points(self, orchestrator):
+        """Transformation pipelines should validate table-input entry points."""
+        pipeline = MagicMock()
+        pipeline.pipeline_type = "transformation"
+
+        nodes = [
+            {"id": "node_1", "data": {"node_type": "custom-sql", "config": {}}},
+            {"id": "node_2", "data": {"node_type": "table-input", "config": {}}},
+        ]
+        nodes_by_id = {n["id"]: n for n in nodes}
+        edges = [("node_1", "node_2")]
+
+        with pytest.raises(ValueError, match="Table input nodes must be entry points"):
+            orchestrator._validate_pipeline_constraints(
+                pipeline=pipeline,
+                nodes=nodes,
+                nodes_by_id=nodes_by_id,
+                edges=edges,
+            )
+
+    def test_orchestration_pipeline_skips_table_input_validation(self, orchestrator):
+        """Orchestration pipelines should not validate table-input entry points."""
+        pipeline = MagicMock()
+        pipeline.pipeline_type = "orchestration"
+
+        # This would fail for transformation but should pass for orchestration
+        nodes = [
+            {"id": "node_1", "data": {"node_type": "custom-sql", "config": {}}},
+            {"id": "node_2", "data": {"node_type": "table-input", "config": {}}},
+        ]
+        nodes_by_id = {n["id"]: n for n in nodes}
+        edges = [("node_1", "node_2")]
+
+        # Should not raise for orchestration pipelines
+        orchestrator._validate_pipeline_constraints(
+            pipeline=pipeline,
+            nodes=nodes,
+            nodes_by_id=nodes_by_id,
+            edges=edges,
+        )
+
+    def test_valid_transformation_pipeline_passes(self, orchestrator):
+        """Valid transformation pipeline with table-input as entry point should pass."""
+        pipeline = MagicMock()
+        pipeline.pipeline_type = "transformation"
+
+        nodes = [
+            {"id": "node_1", "data": {"node_type": "table-input", "config": {}}},
+            {"id": "node_2", "data": {"node_type": "custom-sql", "config": {}}},
+        ]
+        nodes_by_id = {n["id"]: n for n in nodes}
+        edges = [("node_1", "node_2")]
+
+        # Should not raise
+        orchestrator._validate_pipeline_constraints(
+            pipeline=pipeline,
+            nodes=nodes,
+            nodes_by_id=nodes_by_id,
+            edges=edges,
+        )
+
+
+class TestPipelineTypeDispatch:
+    """Tests for pipeline type dispatch and validation in _validate_pipeline_type_constraints."""
+
+    def test_orchestration_allows_valid_node_types(
+        self, orchestrator,
+    ):
+        """Should allow all orchestration node types without raising."""
+        nodes = [
+            {"id": "n1", "data": {"node_type": "pipeline-start"}},
+            {"id": "n2", "data": {"node_type": "create-table"}},
+            {"id": "n3", "data": {"node_type": "connector"}},
+            {"id": "n4", "data": {"node_type": "mapping"}},
+            {"id": "n5", "data": {"node_type": "run-transformation"}},
+        ]
+        # Should not raise
+        orchestrator._validate_pipeline_type_constraints("orchestration", nodes)
+
+    def test_transformation_allows_valid_node_types(
+        self, orchestrator,
+    ):
+        """Should allow all transformation node types without raising."""
+        nodes = [
+            {"id": "n1", "data": {"node_type": "table-input"}},
+            {"id": "n2", "data": {"node_type": "multi-table-input"}},
+            {"id": "n3", "data": {"node_type": "custom-sql"}},
+            {"id": "n4", "data": {"node_type": "python-script"}},
+            {"id": "n5", "data": {"node_type": "transformation"}},
+            {"id": "n6", "data": {"node_type": "create-table"}},
+            {"id": "n7", "data": {"node_type": "mapping"}},
+            {"id": "n8", "data": {"node_type": "pipeline-start"}},
+        ]
+        # Should not raise
+        orchestrator._validate_pipeline_type_constraints("transformation", nodes)
+
+    def test_unsupported_pipeline_type_raises_value_error(
+        self, orchestrator,
+    ):
+        """Should raise ValueError for unsupported pipeline types."""
+        nodes = [{"id": "n1", "data": {"node_type": "pipeline-start"}}]
+
+        with pytest.raises(ValueError, match="Unsupported pipeline_type: unknown"):
+            orchestrator._validate_pipeline_type_constraints("unknown", nodes)
+
+    def test_orchestration_rejects_table_input_node(
+        self, orchestrator,
+    ):
+        """Should reject table-input nodes in orchestration pipelines."""
+        nodes = [
+            {"id": "n1", "data": {"node_type": "pipeline-start"}},
+            {"id": "n2", "data": {"node_type": "table-input"}},
+        ]
+
+        with pytest.raises(ValueError, match="not allowed in 'orchestration' pipelines"):
+            orchestrator._validate_pipeline_type_constraints("orchestration", nodes)
+
+    def test_transformation_rejects_connector_node(
+        self, orchestrator,
+    ):
+        """Should reject connector nodes in transformation pipelines."""
+        nodes = [
+            {"id": "n1", "data": {"node_type": "table-input"}},
+            {"id": "n2", "data": {"node_type": "connector"}},
+        ]
+
+        with pytest.raises(ValueError, match="not allowed in 'transformation' pipelines"):
+            orchestrator._validate_pipeline_type_constraints("transformation", nodes)
+
+    def test_transformation_rejects_run_transformation_node(
+        self, orchestrator,
+    ):
+        """Should reject run-transformation nodes in transformation pipelines."""
+        nodes = [
+            {"id": "n1", "data": {"node_type": "table-input"}},
+            {"id": "n2", "data": {"node_type": "run-transformation"}},
+        ]
+
+        with pytest.raises(ValueError, match="not allowed in 'transformation' pipelines"):
+            orchestrator._validate_pipeline_type_constraints("transformation", nodes)
+
+    def test_empty_node_type_is_skipped(
+        self, orchestrator,
+    ):
+        """Should skip nodes with empty node_type (no validation error)."""
+        nodes = [
+            {"id": "n1", "data": {"node_type": "pipeline-start"}},
+            {"id": "n2", "data": {}},  # No node_type
+            {"id": "n3", "data": {"node_type": ""}},  # Empty node_type
+        ]
+        # Should not raise
+        orchestrator._validate_pipeline_type_constraints("orchestration", nodes)
+
+    def test_node_type_from_type_field_fallback(
+        self, orchestrator,
+    ):
+        """Should check 'type' field when 'data.node_type' is missing."""
+        nodes = [
+            {"id": "n1", "type": "table-input", "data": {}},
+        ]
+
+        with pytest.raises(ValueError, match="not allowed in 'orchestration' pipelines"):
+            orchestrator._validate_pipeline_type_constraints("orchestration", nodes)
+
+    def test_supported_pipeline_types_class_attribute(
+        self, orchestrator,
+    ):
+        """Should have orchestration and transformation as supported types."""
+        assert "orchestration" in ExecutionOrchestrator.SUPPORTED_PIPELINE_TYPES
+        assert "transformation" in ExecutionOrchestrator.SUPPORTED_PIPELINE_TYPES
+        assert len(ExecutionOrchestrator.SUPPORTED_PIPELINE_TYPES) == 2

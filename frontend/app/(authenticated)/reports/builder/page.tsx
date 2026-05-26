@@ -44,8 +44,8 @@ export default function ReportBuilderPage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Config panel */}
         <div className="lg:col-span-1 space-y-6">
-          <div className="bg-surface-container-lowest shadow-brutalist p-5">
-            <h2 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface mb-4">
+          <div className="bg-surface-container-lowest rounded-lg shadow-card p-5">
+            <h2 className="font-headline text-[length:var(--text-headline-md)] font-semibold text-on-surface mb-4">
               Chart Type
             </h2>
             <div className="grid grid-cols-2 gap-2">
@@ -61,7 +61,7 @@ export default function ReportBuilderPage() {
                   }`}
                 >
                   <Icon name={chartIcons[t]} size={24} className={chartType === t ? "text-primary" : "text-on-surface-variant"} />
-                  <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface">
+                  <span className="font-label text-sm text-on-surface">
                     {t}
                   </span>
                 </button>
@@ -69,8 +69,8 @@ export default function ReportBuilderPage() {
             </div>
           </div>
 
-          <div className="bg-surface-container-lowest shadow-brutalist p-5">
-            <h2 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface mb-4">
+          <div className="bg-surface-container-lowest rounded-lg shadow-card p-5">
+            <h2 className="font-headline text-[length:var(--text-headline-md)] font-semibold text-on-surface mb-4">
               Data Source
             </h2>
             <select
@@ -86,8 +86,8 @@ export default function ReportBuilderPage() {
         </div>
 
         {/* Live preview */}
-        <div className="lg:col-span-2 bg-surface-container-lowest shadow-brutalist p-5">
-          <h2 className="border-l-4 border-primary pl-3 py-1 font-headline text-[length:var(--text-headline-md)] uppercase text-on-surface mb-4">
+        <div className="lg:col-span-2 bg-surface-container-lowest rounded-lg shadow-card p-5">
+          <h2 className="font-headline text-[length:var(--text-headline-md)] font-semibold text-on-surface mb-4">
             Preview
           </h2>
 
@@ -96,9 +96,9 @@ export default function ReportBuilderPage() {
               <table className="w-full border-collapse">
                 <thead>
                   <tr className="border-b border-outline-variant">
-                    <th className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Label</th>
-                    <th className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Value</th>
-                    <th className="px-3 py-2 text-left font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">Category</th>
+                    <th className="px-3 py-2 text-left font-label text-sm text-on-surface-variant">Label</th>
+                    <th className="px-3 py-2 text-left font-label text-sm text-on-surface-variant">Value</th>
+                    <th className="px-3 py-2 text-left font-label text-sm text-on-surface-variant">Category</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -116,7 +116,7 @@ export default function ReportBuilderPage() {
             <div className="flex items-center justify-center h-64 text-on-surface-variant">
               <div className="text-center">
                 <Icon name={chartIcons[chartType]} size={48} className="mx-auto mb-2 opacity-40" />
-                <p className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest">
+                <p className="font-label text-sm">
                   {chartData.length} data points loaded
                 </p>
               </div>

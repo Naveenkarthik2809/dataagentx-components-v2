@@ -21,10 +21,45 @@ import time
 from typing import Any
 
 from temporalio import activity
+from temporalio.exceptions import ApplicationError
 
 from app.temporal.schemas import BatchResult, ExtractionParams, LoadResult
 
 logger = logging.getLogger(__name__)
+
+# Snowflake error codes that indicate permanent connection failures (auth / network policy).
+# These will never resolve on retry — fail fast so the workflow surfaces the real error.
+_SNOWFLAKE_PERMANENT_CONNECT_CODES = {
+    250001,  # Failed to connect / Network policy is required
+    390100,  # Incorrect username or password
+    390144,  # IP is not allowed by network policy
+    390189,  # MFA token required
+}
+_PERMANENT_CONNECT_PHRASES = (
+    "network policy is required",
+    "failed to connect to db",
+    "incorrect username or password",
+    "ip is not allowed",
+)
+
+
+def _create_session(provider, config: dict) -> None:
+    """Call provider.create_session, converting permanent connection errors to non-retryable."""
+    try:
+        provider.create_session(config)
+    except Exception as exc:
+        msg = str(exc).lower()
+        errno = getattr(exc, "errno", None)
+        is_permanent = (
+            (errno is not None and errno in _SNOWFLAKE_PERMANENT_CONNECT_CODES)
+            or any(phrase in msg for phrase in _PERMANENT_CONNECT_PHRASES)
+        )
+        if is_permanent:
+            raise ApplicationError(
+                str(exc),
+                non_retryable=True,
+            ) from exc
+        raise
 
 
 # ─── Activity: Resolve Source Connection ──────────────────────────────────────
@@ -102,7 +137,7 @@ async def ensure_stage(params: dict[str, Any]) -> dict[str, Any]:
     activity.logger.info("Ensuring stage exists: @%s", stage_name)
 
     provider = get_runtime_provider(runtime_type, runtime_config)
-    provider.create_session(runtime_config)
+    _create_session(provider, runtime_config)
 
     try:
         clean_name = stage_name.lstrip("@")
@@ -185,6 +220,22 @@ async def extract_and_stage_batch(params: dict[str, Any]) -> BatchResult:
     cursor_state = params.get("cursor_state")
     batch_size = params["batch_size"]
 
+    # Use custom_query if provided; rebuild from individual fields if empty
+    custom_query = params.get("custom_query", "").strip()
+    if not custom_query:
+        schema_name = params.get("schema_name", "")
+        table_name  = params.get("table_name", "")
+        data_sel    = (params.get("data_selection") or "").strip()
+        filt        = (params.get("data_source_filter") or "").strip()
+        rlimit      = (params.get("row_limit") or "").strip()
+        if schema_name and table_name:
+            select_cols  = data_sel if data_sel else "*"
+            from_table   = f"{schema_name}.{table_name}"
+            where_clause = f" WHERE {filt}" if filt else ""
+            limit_clause = f" LIMIT {rlimit}" if rlimit else ""
+            custom_query = f"SELECT {select_cols} FROM {from_table}{where_clause}{limit_clause}"
+    activity.logger.info("Batch %d: custom_query=%r", batch_num, custom_query)
+
     # For stateless activities without cursor_column, use OFFSET to skip already-processed rows
     if not cursor_column and batch_num > 0:
         cursor_state = {"offset": batch_num * batch_size}
@@ -196,6 +247,7 @@ async def extract_and_stage_batch(params: dict[str, Any]) -> BatchResult:
         batch_size=batch_size,
         cursor_column=cursor_column,
         cursor_state=cursor_state,
+        custom_query=custom_query,
     )
 
     try:
@@ -226,7 +278,7 @@ async def extract_and_stage_batch(params: dict[str, Any]) -> BatchResult:
 
         # Stage to Snowflake
         provider = get_runtime_provider(params["runtime_type"], params["runtime_config"])
-        provider.create_session(params["runtime_config"])
+        _create_session(provider, params["runtime_config"])
 
         try:
             provider.stage_file(
@@ -298,7 +350,7 @@ async def load_to_target(params: dict[str, Any]) -> LoadResult:
     activity.heartbeat(f"COPY INTO {target_table}")
 
     provider = get_runtime_provider(params["runtime_type"], params["runtime_config"])
-    provider.create_session(params["runtime_config"])
+    _create_session(provider, params["runtime_config"])
 
     try:
         # Filter to only mapped columns
@@ -312,13 +364,19 @@ async def load_to_target(params: dict[str, Any]) -> LoadResult:
             else:
                 stage_ref = stage_name
 
+            # Support both key naming conventions:
+            # - "destinationColumn" (from source node config / old format)
+            # - "targetColumn" (from mapping node config / new format)
+            def _get_target_col(m: dict) -> str:
+                return m.get("destinationColumn") or m.get("targetColumn") or ""
+
             target_cols = ", ".join(
-                f'"{m["destinationColumn"]}"' for m in active_mappings
-                if m.get("destinationColumn")
+                f'"{_get_target_col(m)}"' for m in active_mappings
+                if _get_target_col(m)
             )
             source_exprs = ", ".join(
                 f'$1:"{m["sourceColumn"]}"::VARCHAR' for m in active_mappings
-                if m.get("destinationColumn")
+                if _get_target_col(m)
             )
 
             if target_cols and source_exprs:
@@ -485,7 +543,7 @@ async def cleanup_stage(params: dict[str, Any]) -> dict[str, Any]:
     activity.logger.info("Cleaning up stage: @%s", stage_name)
 
     provider = get_runtime_provider(params["runtime_type"], params["runtime_config"])
-    provider.create_session(params["runtime_config"])
+    _create_session(provider, params["runtime_config"])
 
     try:
         result = provider.cleanup_stage(stage_name)
@@ -510,20 +568,101 @@ async def execute_sql_node(params: dict[str, Any]) -> dict[str, Any]:
     """
     from app.services.runtimes.factory import get_runtime_provider
 
-    node_id = params["node_id"]
-    code = params["code"]
+    node_id      = params["node_id"]
+    code         = params["code"]
+    target_table = params.get("target_table", "")
+    post_proc    = params.get("post_processing", {}) or {}
 
     activity.logger.info("Executing SQL node %s", node_id)
+    activity.logger.info("SQL code for %s (len=%d):\n%s", node_id, len(code), code)
     activity.heartbeat(f"SQL node {node_id}: executing")
 
     provider = get_runtime_provider(params["runtime_type"], params["runtime_config"])
-    provider.create_session(params["runtime_config"])
+    _create_session(provider, params["runtime_config"])
 
     try:
         result = provider.execute_query(code)
         query_ids = result if isinstance(result, dict) else {}
         activity.logger.info("SQL node %s complete: %s", node_id, query_ids)
-        return {"status": "success", "node_id": node_id, "query_ids": query_ids}
+
+        # ── Post-processing: update scalar and grid variables ──────────────
+        variable_results: dict = {}
+        scalar_vars = post_proc.get("scalarVariables", []) or []
+        grid_vars   = post_proc.get("gridVariables", []) or []
+
+        for sv in scalar_vars:
+            var_name   = (sv.get("variable") or "").strip()
+            expression = (sv.get("expression") or "").strip()
+            if not var_name or not expression:
+                continue
+            try:
+                # Allow full SELECT or wrap a bare expression
+                sql_upper = expression.upper().lstrip()
+                if sql_upper.startswith("SELECT"):
+                    scalar_sql = expression
+                elif target_table:
+                    scalar_sql = f"SELECT ({expression}) AS _val FROM {target_table} LIMIT 1"
+                else:
+                    scalar_sql = f"SELECT ({expression}) AS _val"
+
+                rows = provider._session.sql(scalar_sql).collect()
+                value = str(rows[0][0]) if rows else None
+                qid = provider._get_last_query_id()
+                variable_results[var_name] = {"type": "scalar", "value": value, "query_id": qid}
+                activity.logger.info("Scalar var %r = %r", var_name, value)
+            except Exception as ve:
+                activity.logger.warning("Scalar variable %r failed: %s", var_name, ve)
+                variable_results[var_name] = {"type": "scalar", "error": str(ve)}
+
+        for gv in grid_vars:
+            var_name  = (gv.get("variable") or "").strip()
+            col_defs  = gv.get("columns") or []   # new format: [{id, name}, ...]
+            data_rows = gv.get("dataRows") or []  # new format: [{id, cells: {colId: val}}, ...]
+            if not var_name:
+                continue
+
+            # New table-editor format: convert columns + dataRows to [{colName: val, ...}, ...]
+            if isinstance(col_defs, list) and col_defs:
+                row_data = []
+                for dr in data_rows:
+                    cells = dr.get("cells") or {}
+                    row_dict = {c["name"]: cells.get(c["id"], "") for c in col_defs if c.get("name")}
+                    row_data.append(row_dict)
+                variable_results[var_name] = row_data
+                activity.logger.info("Grid var %r: %d rows from table editor", var_name, len(row_data))
+                continue
+
+            # Legacy fallback: query from target table using comma-sep columns string
+            columns  = (gv.get("columns") or "*") if isinstance(gv.get("columns"), str) else "*"
+            rows_val = (gv.get("rows") or "").strip() if isinstance(gv.get("rows"), str) else ""
+            if not target_table:
+                activity.logger.warning("Grid variable %r skipped: no target_table", var_name)
+                continue
+            try:
+                limit_clause = f" LIMIT {int(rows_val)}" if rows_val and rows_val.isdigit() else ""
+                grid_sql = f"SELECT {columns} FROM {target_table}{limit_clause}"
+                sf_rows = provider._session.sql(grid_sql).collect()
+                row_data = []
+                for row in sf_rows:
+                    try:
+                        row_data.append(row.as_dict())
+                    except Exception:
+                        try:
+                            row_data.append(dict(zip(row.__fields__, row)))
+                        except Exception:
+                            row_data.append({str(i): v for i, v in enumerate(row)})
+                variable_results[var_name] = row_data
+                activity.logger.info("Grid var %r: %d rows captured from %s", var_name, len(row_data), target_table)
+            except Exception as ve:
+                activity.logger.warning("Grid variable %r failed: %s", var_name, ve)
+                variable_results[var_name] = {"error": str(ve)}
+
+        return {
+            "status": "success",
+            "node_id": node_id,
+            "query_ids": query_ids,
+            "variable_results": variable_results,
+        }
     except Exception as e:
         activity.logger.error("SQL node %s failed: %s", node_id, e)
         raise
@@ -580,10 +719,23 @@ async def update_transfer_run(params: dict[str, Any]) -> dict[str, Any]:
             duration = (transfer_run.completed_at - transfer_run.started_at).total_seconds()
             transfer_run.duration_ms = int(duration * 1000)
 
-        # Merge metrics
+        # Merge metrics — collect all variable results from node results
         metrics = dict(transfer_run.metrics or {})
         metrics["node_results"] = node_results
         metrics["logs"] = logs
+
+        # Aggregate variable results from all nodes into a single map
+        # Grid vars are stored as plain arrays: { "employee_grid": [{...}, {...}] }
+        # Scalar vars are stored as: { "row_count": "5" }
+        all_variable_results: dict = {}
+        for node_result in node_results.values():
+            if isinstance(node_result, dict):
+                for var_name, var_data in (node_result.get("variable_results") or {}).items():
+                    all_variable_results[var_name] = var_data
+        if all_variable_results:
+            metrics["variable_results"] = all_variable_results
+            activity.logger.info("Variable results stored: %s", list(all_variable_results.keys()))
+
         transfer_run.metrics = metrics
         flag_modified(transfer_run, "metrics")
 
@@ -596,3 +748,181 @@ async def update_transfer_run(params: dict[str, Any]) -> dict[str, Any]:
         raise
     finally:
         db.close()
+
+
+# ─── Activity: Execute Python Node ───────────────────────────────────────────
+
+
+@activity.defn
+async def execute_python_node(params: dict[str, Any]) -> dict[str, Any]:
+    """Execute a python-execution node in a RestrictedPython sandbox.
+
+    Input: {"node_id": str, "node_name": str, "code": str,
+            "input_vars": dict, "output_var": str|None,
+            "timeout_seconds": int, "is_dry_run": bool,
+            "runtime_type": str, "runtime_config": dict}
+    Output: {"status": "success", "node_id": str, "node_name": str, "output": dict}
+    """
+    from app.pipeline.node_handlers.python_execution import PythonNodeHandler, PythonNodeConfig
+
+    node_id   = params["node_id"]
+    node_name = params.get("node_name", node_id)
+    activity.logger.info("Executing Python node '%s'", node_name)
+
+    config = PythonNodeConfig(
+        node_id=node_id,
+        node_name=node_name,
+        node_type="python-execution",
+        is_dry_run=params.get("is_dry_run", False),
+        code=params.get("code", ""),
+        input_vars=params.get("input_vars", {}),
+        output_var=params.get("output_var"),
+        timeout_seconds=int(params.get("timeout_seconds", 60)),
+        runtime_type=params.get("runtime_type", ""),
+        runtime_config=params.get("runtime_config", {}),
+    )
+
+    handler = PythonNodeHandler()
+    return await handler.execute(config, None)
+
+
+# ─── Activity: Execute Python via Snowpark ───────────────────────────────────
+
+
+@activity.defn
+async def execute_python_snowpark(params: dict[str, Any]) -> dict[str, Any]:
+    """
+    Execute user-supplied Python code using a live Snowpark session.
+
+    The code runs in a real Python interpreter (not RestrictedPython) with these
+    names pre-injected as globals:
+
+        session       — live snowflake.snowpark.Session
+        source_data   — Snowpark DataFrame of the upstream table (if supplied)
+        df            — alias for source_data
+        F             — snowflake.snowpark.functions module
+        lit, col, when, sum_, avg_, count, max_, min_  — common Snowpark funcs
+
+    The code MUST assign its output to one of:
+        result        — preferred output name (Snowpark DataFrame)
+        df            — also accepted
+
+    If a target_table is supplied, the result DataFrame is written there
+    (CREATE OR REPLACE TABLE semantics).
+
+    Example code:
+        result = df.with_column("salary", lit(100))
+
+        # or multi-step:
+        filtered = df.filter(col("salary") > 50000)
+        result   = filtered.with_column("bonus", col("salary") * lit(0.1))
+    """
+    from app.services.runtimes.factory import get_runtime_provider  # noqa: PLC0415
+
+    node_id      = params["node_id"]
+    node_name    = params.get("node_name", node_id)
+    code         = params.get("code", "")
+    source_table = params.get("source_table", "")
+    target_table = params.get("target_table", "")
+    write_mode   = params.get("write_mode", "overwrite")
+
+    activity.logger.info("Executing Python/Snowpark node '%s'", node_name)
+    activity.logger.info("Python code (len=%d):\n%s", len(code), code)
+    activity.heartbeat(f"Python/Snowpark node '{node_name}': executing")
+
+    provider = get_runtime_provider(params["runtime_type"], params["runtime_config"])
+    _create_session(provider, params["runtime_config"])
+
+    try:
+        import snowflake.snowpark.functions as _spF  # noqa: PLC0415
+
+        session = provider._session
+
+        # Build the execution globals — everything the user needs for Snowpark
+        exec_globals: dict[str, Any] = {
+            "__builtins__": __builtins__,
+            "session":      session,
+            "F":            _spF,
+            # Common shortcuts so users don't need to prefix with F.
+            "lit":   _spF.lit,
+            "col":   _spF.col,
+            "when":  _spF.when,
+            "sum_":  _spF.sum,
+            "avg_":  _spF.avg,
+            "count": _spF.count,
+            "max_":  _spF.max,
+            "min_":  _spF.min,
+        }
+
+        # Make upstream data available as `source_data` / `df`
+        if source_table:
+            try:
+                _src_df = session.table(source_table)
+                exec_globals["source_data"] = _src_df
+                exec_globals["df"]          = _src_df
+                activity.logger.info("Snowpark source_data = table(%r)", source_table)
+            except Exception as _te:
+                activity.logger.warning("Could not load source table %r: %s", source_table, _te)
+
+        exec_locals: dict[str, Any] = {}
+
+        try:
+            exec(code, exec_globals, exec_locals)  # noqa: S102
+        except Exception as exec_err:
+            raise RuntimeError(
+                f"Python/Snowpark node '{node_name}' runtime error: {exec_err}"
+            ) from exec_err
+
+        # Resolve result DataFrame — prefer explicit `result`, fall back to `df`
+        result_df = (
+            exec_locals.get("result")
+            or exec_locals.get("df")
+            or exec_globals.get("df")
+        )
+
+        rows_written = 0
+        if result_df is not None and target_table:
+            activity.logger.info("Writing result DataFrame to %r (mode=%s)", target_table, write_mode)
+            result_df.write.mode(write_mode).save_as_table(target_table)
+            rows_written = result_df.count()
+            activity.logger.info("Python/Snowpark node '%s': wrote %d rows to %s",
+                                  node_name, rows_written, target_table)
+        elif result_df is None:
+            activity.logger.warning(
+                "Python/Snowpark node '%s': code did not assign 'result' or 'df' — no data written",
+                node_name,
+            )
+
+        return {
+            "status": "success",
+            "node_id": node_id,
+            "node_name": node_name,
+            "rows_written": rows_written,
+            "target_table": target_table,
+        }
+
+    except Exception as e:
+        activity.logger.error("Python/Snowpark node '%s' failed: %s", node_name, e)
+        raise
+    finally:
+        provider.close_session()
+
+
+# ─── Dynamic Node Activity ────────────────────────────────────────────────────
+# Registered as a catch-all so the workflow can call activities by the NODE's
+# human-readable display name (e.g. "Create Table", "Run Transformation").
+# The Temporal timeline then shows the node name instead of the function name.
+#
+# The caller must embed `_impl` in the params dict to tell us which
+# internal implementation to dispatch to.
+#
+# Supported _impl values:
+#   "execute_sql_node"    → delegate to execute_sql_node()
+#   "load_to_target"      → delegate to load_to_target()
+#   "execute_python_node" → delegate to execute_python_node()
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Note: dynamic activity approach was removed because Temporal Python SDK
+# requires Sequence[temporalio.common.RawValue] signature for dynamic=True,
+# which conflicts with get_type_hints() resolution in some environments.
+# Node names are instead conveyed via activity_id (visible in Event History).

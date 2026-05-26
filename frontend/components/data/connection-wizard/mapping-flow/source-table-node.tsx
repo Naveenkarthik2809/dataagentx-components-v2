@@ -29,7 +29,7 @@ function SourceTableNodeComponent({ data }: NodeProps) {
         <span className="font-label text-[length:var(--text-label-lg)] font-medium text-on-surface truncate">
           {tableName}
         </span>
-        <span className="ml-auto px-1.5 py-0.5 text-[9px] font-label font-medium bg-primary/20 text-primary border border-primary/30">SOURCE</span>
+        <span className="ml-auto text-xs font-medium rounded-full px-3 py-1 bg-primary/20 text-primary border border-primary/30">SOURCE</span>
       </div>
 
       {/* Column Rows */}

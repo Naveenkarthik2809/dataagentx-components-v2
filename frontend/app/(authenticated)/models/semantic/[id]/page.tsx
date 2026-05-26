@@ -8,9 +8,9 @@ import { useSemanticModelStore } from "@/stores/semantic-model-store";
 import { VersionHistoryPanel } from "@/components/models/version-history-panel";
 
 const statusColorMap: Record<string, string> = {
-  active: "bg-tertiary text-on-primary",
-  draft: "bg-surface-container-high text-on-surface",
-  deprecated: "bg-error text-on-primary",
+  active: "bg-[#34c759]/10 text-[#34c759]",
+  draft: "bg-surface-container-low text-on-surface-variant",
+  deprecated: "bg-error/10 text-error",
 };
 
 export default function SemanticModelDetailPage() {
@@ -42,8 +42,8 @@ export default function SemanticModelDetailPage() {
   if (!selectedItem) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4 p-[var(--content-padding)]">
-        <p className="font-body text-[length:var(--text-body-lg)] text-on-surface-variant">Model not found</p>
-        <Link href="/models/semantic" className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-primary hover:underline">
+        <p className="text-on-surface-variant font-normal text-lg">Model not found</p>
+        <Link href="/models/semantic" className="font-label text-sm text-primary hover:underline">
           ← Back to Semantic Models
         </Link>
       </div>
@@ -64,14 +64,14 @@ export default function SemanticModelDetailPage() {
       {/* Page Header */}
       <div className="mb-10 max-w-5xl">
         <div className="flex items-center gap-3 mb-4">
-          <span className={`px-3 py-1 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest ${statusColorMap[model.status] ?? "bg-surface-container-high text-on-surface"}`}>
+          <span className={`px-3 py-1 font-label text-sm ${statusColorMap[model.status] ?? "bg-surface-container-high text-on-surface"}`}>
             {model.status}
           </span>
-          <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant uppercase tracking-widest">
+          <span className="font-label text-sm text-on-surface-variant">
             {model.version}
           </span>
         </div>
-        <h1 className="font-headline text-[length:var(--text-display-lg)] font-bold text-on-surface tracking-tight leading-none mb-6">
+        <h1 className="font-headline text-[length:var(--text-display-lg)] font-semibold text-on-surface leading-none mb-6">
           {model.name}
         </h1>
         <p className="font-body text-lg text-on-surface-variant max-w-3xl leading-relaxed border-l-4 border-outline-variant/30 pl-6">
@@ -84,27 +84,27 @@ export default function SemanticModelDetailPage() {
               await useSemanticModelStore.getState().loadModelForEdit(model.id);
               router.push(`/models/semantic/tables?mode=edit&id=${model.id}`);
             }}
-            className="flex items-center gap-2 bg-primary text-on-primary px-6 py-3 font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist"
+            className="flex items-center gap-2 bg-primary text-on-primary px-6 py-3 font-label font-medium text-sm rounded-full shadow-card"
           >
             <Icon name="edit" size={18} />
             Edit
           </button>
           {confirmDelete ? (
             <div className="flex items-center gap-2">
-              <span className="font-label text-[length:var(--text-label-sm)] text-error uppercase tracking-widest">
+              <span className="font-label text-sm text-error">
                 Delete?
               </span>
               <button
                 type="button"
                 onClick={handleDelete}
-                className="flex items-center gap-2 bg-error text-on-primary px-5 py-3 font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest shadow-brutalist"
+                className="flex items-center gap-2 bg-error text-on-primary px-5 py-3 font-label font-bold text-sm shadow-card"
               >
                 Confirm
               </button>
               <button
                 type="button"
                 onClick={() => setConfirmDelete(false)}
-                className="flex items-center gap-2 border border-outline-variant/30 px-5 py-3 font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant hover:bg-surface-container-low"
+                className="flex items-center gap-2 border border-outline-variant/30 px-5 py-3 font-label font-bold text-sm text-on-surface-variant hover:bg-surface-container-low"
               >
                 Cancel
               </button>
@@ -113,7 +113,7 @@ export default function SemanticModelDetailPage() {
             <button
               type="button"
               onClick={() => setConfirmDelete(true)}
-              className="flex items-center gap-2 border border-error/40 text-error px-6 py-3 font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest hover:bg-error/5 transition-colors"
+              className="flex items-center gap-2 border border-error/40 text-error px-6 py-3 font-label font-bold text-sm hover:bg-error/5 transition-colors"
             >
               <Icon name="delete" size={18} />
               Delete
@@ -126,21 +126,21 @@ export default function SemanticModelDetailPage() {
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-8 items-start">
         {/* Metric Cards */}
         <div className="xl:col-span-8 grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="bg-surface-container-lowest p-8 border border-outline-variant/15 hover:shadow-brutalist transition-shadow group">
+          <div className="bg-surface-container-lowest p-8 border border-outline-variant rounded-lg hover:shadow-lg transition-shadow group">
             <div className="flex justify-between items-start mb-10">
-              <h3 className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant group-hover:text-primary transition-colors">
+              <h3 className="font-label text-sm text-on-surface-variant group-hover:text-primary transition-colors">
                 Entities
               </h3>
               <Icon name="schema" size={22} className="text-on-surface-variant/30" />
             </div>
-            <span className="font-headline text-6xl font-bold tracking-tighter text-on-surface">
+            <span className="font-headline text-6xl font-semibold text-on-surface">
               {entityCount}
             </span>
           </div>
 
-          <div className="bg-surface-container-lowest p-8 border border-outline-variant/15 hover:shadow-brutalist transition-shadow group">
+          <div className="bg-surface-container-lowest p-8 border border-outline-variant rounded-lg hover:shadow-lg transition-shadow group">
             <div className="flex justify-between items-start mb-10">
-              <h3 className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant group-hover:text-primary transition-colors">
+              <h3 className="font-label text-sm text-on-surface-variant group-hover:text-primary transition-colors">
                 Team
               </h3>
               <Icon name="group" size={22} className="text-on-surface-variant/30" />
@@ -150,21 +150,21 @@ export default function SemanticModelDetailPage() {
             </span>
           </div>
 
-          <div className="bg-surface-container-lowest p-8 border border-outline-variant/15 hover:shadow-brutalist transition-shadow group">
+          <div className="bg-surface-container-lowest p-8 border border-outline-variant rounded-lg hover:shadow-lg transition-shadow group">
             <div className="flex justify-between items-start mb-10">
-              <h3 className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant group-hover:text-primary transition-colors">
+              <h3 className="font-label text-sm text-on-surface-variant group-hover:text-primary transition-colors">
                 Status
               </h3>
               <Icon name="check_circle" size={22} className="text-on-surface-variant/30" />
             </div>
-            <span className={`px-3 py-1.5 font-label text-[length:var(--text-label-sm)] font-bold uppercase tracking-widest ${statusColorMap[model.status] ?? ""}`}>
+            <span className={`px-3 py-1.5 font-label text-sm font-bold ${statusColorMap[model.status] ?? ""}`}>
               {model.status}
             </span>
           </div>
 
-          <div className="bg-surface-container-lowest p-8 border border-outline-variant/15 hover:shadow-brutalist transition-shadow group">
+          <div className="bg-surface-container-lowest p-8 border border-outline-variant rounded-lg hover:shadow-lg transition-shadow group">
             <div className="flex justify-between items-start mb-10">
-              <h3 className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant group-hover:text-primary transition-colors">
+              <h3 className="font-label text-sm text-on-surface-variant group-hover:text-primary transition-colors">
                 Last Activity
               </h3>
               <Icon name="schedule" size={22} className="text-on-surface-variant/30" />

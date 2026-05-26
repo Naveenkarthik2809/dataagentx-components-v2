@@ -37,7 +37,7 @@ export default function ScheduledReportsPage() {
         accessorKey: "type",
         header: "Type",
         cell: ({ getValue }) => (
-          <span className="px-2 py-0.5 bg-surface-container-high font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+          <span className="px-2 py-0.5 bg-surface-container-high font-label text-sm text-on-surface-variant">
             {getValue() as string}
           </span>
         ),
@@ -47,7 +47,7 @@ export default function ScheduledReportsPage() {
         accessorKey: "schedule",
         header: "Schedule",
         cell: ({ getValue }) => (
-          <code className="font-mono text-[length:var(--text-label-md)] bg-surface-container-high px-1.5 py-0.5">
+          <code className="font-mono text-sm bg-surface-container-high px-1.5 py-0.5">
             {getValue() as string}
           </code>
         ),

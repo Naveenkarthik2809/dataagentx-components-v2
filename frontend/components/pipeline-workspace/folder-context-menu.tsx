@@ -143,7 +143,7 @@ export function FolderContextMenu({
           background: var(--color-surface-container-lowest);
           border: 1px solid var(--color-outline-variant);
           border-radius: 0px;
-          box-shadow: var(--shadow-brutalist-soft);
+          box-shadow: var(--shadow-card);
           padding: 4px 0;
           min-width: 180px;
           font-family: var(--font-body);

@@ -32,18 +32,18 @@ const sortOptions = [
 ];
 
 const statusColorMap: Record<string, string> = {
-  active: "bg-tertiary text-on-primary",
-  draft: "bg-surface-container-high text-on-surface",
-  deprecated: "bg-error text-on-primary",
+  active: "bg-[#34c759]/10 text-[#34c759]",
+  draft: "bg-surface-container-low text-on-surface-variant",
+  deprecated: "bg-error/10 text-error",
 };
 
 function ViewToggle({ view, onChange }: { view: ViewMode; onChange: (next: ViewMode) => void }) {
   return (
-    <div className="flex border border-outline-variant">
+    <div className="flex border border-outline-variant/20 rounded-lg overflow-hidden">
       <button
         type="button"
         onClick={() => onChange("grid")}
-        className={`px-3 py-2 flex items-center gap-1.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+        className={`px-3 py-1.5 flex items-center gap-1.5 font-label text-sm transition-colors ${
           view === "grid"
             ? "bg-primary text-on-primary"
             : "text-on-surface-variant hover:bg-surface-container-low"
@@ -51,12 +51,11 @@ function ViewToggle({ view, onChange }: { view: ViewMode; onChange: (next: ViewM
         aria-label="Grid view"
       >
         <Icon name="grid_view" size={16} />
-        Grid
       </button>
       <button
         type="button"
         onClick={() => onChange("list")}
-        className={`px-3 py-2 flex items-center gap-1.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+        className={`px-3 py-1.5 flex items-center gap-1.5 font-label text-sm transition-colors ${
           view === "list"
             ? "bg-primary text-on-primary"
             : "text-on-surface-variant hover:bg-surface-container-low"
@@ -64,7 +63,6 @@ function ViewToggle({ view, onChange }: { view: ViewMode; onChange: (next: ViewM
         aria-label="List view"
       >
         <Icon name="table_rows" size={16} />
-        List
       </button>
     </div>
   );
@@ -179,17 +177,7 @@ export default function SemanticModelsRunHistoryPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="font-headline text-[length:var(--text-headline-lg)] text-on-surface tracking-tight leading-none">
-            Run History
-          </h1>
-          <p className="font-body text-[length:var(--text-body-md)] text-on-surface-variant mt-2">
-            All deployed semantic models and their latest activity.
-          </p>
-        </div>
-      </header>
-
+      {/* Search, filters, and view toggle — single row */}
       <SearchFilterBar
         searchValue={urlState.search}
         onSearchChange={handleSearchChange}
@@ -202,12 +190,7 @@ export default function SemanticModelsRunHistoryPage() {
           options={sortOptions}
           onChange={handleSortChange}
         />
-        <div className="flex flex-col gap-1">
-          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-            View
-          </span>
-          <ViewToggle view={urlState.view} onChange={handleViewChange} />
-        </div>
+        <ViewToggle view={urlState.view} onChange={handleViewChange} />
       </SearchFilterBar>
 
       {urlState.view === "list" ? (
@@ -229,7 +212,7 @@ export default function SemanticModelsRunHistoryPage() {
                 event.stopPropagation();
                 openModel(row.id);
               }}
-              className="border border-outline-variant text-on-surface font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest px-3 py-1.5 hover:bg-primary hover:text-on-primary hover:border-primary transition-colors flex items-center gap-1"
+              className="border border-outline-variant text-on-surface font-label font-bold text-sm px-3 py-1.5 rounded-lg hover:bg-primary hover:text-on-primary hover:border-primary transition-colors flex items-center gap-1"
             >
               <Icon name="visibility" size={14} /> View
             </button>
@@ -240,8 +223,8 @@ export default function SemanticModelsRunHistoryPage() {
           {paginatedModels.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-3 py-16 text-on-surface-variant">
               <Icon name="history" size={48} className="opacity-40" />
-              <span className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest">
-                No deployed models
+              <span className="font-label text-sm">
+                No deployed models.
               </span>
             </div>
           ) : (

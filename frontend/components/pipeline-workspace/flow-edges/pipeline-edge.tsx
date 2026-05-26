@@ -45,7 +45,7 @@ function PipelineEdgeComponent({
 
   const edgeColor = isHighlighted
     ? "var(--color-primary)"
-    : "var(--color-outline-variant)";
+    : "#9e9e9e";
 
   const markerId = `arrow-marker-${id}`;
 

@@ -11,32 +11,34 @@ interface ViewSwitcherProps {
 
 export function ViewSwitcher({ view, onChange }: ViewSwitcherProps) {
   return (
-    <div className="flex border border-outline-variant">
+    <div className="flex items-center gap-0.5 p-0.5 bg-surface-container-low rounded-lg" role="radiogroup" aria-label="View mode">
       <button
         type="button"
+        role="radio"
+        aria-checked={view === "grid"}
         onClick={() => onChange("grid")}
-        className={`px-3 py-2 flex items-center gap-1.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+        className={`p-1.5 rounded-md transition-all duration-150 ${
           view === "grid"
-            ? "bg-primary text-on-primary"
-            : "text-on-surface-variant hover:bg-surface-container-low"
+            ? "bg-surface-container-lowest text-on-surface shadow-sm"
+            : "text-on-surface-variant hover:text-on-surface"
         }`}
         aria-label="Grid view"
       >
         <Icon name="grid_view" size={16} />
-        Grid
       </button>
       <button
         type="button"
+        role="radio"
+        aria-checked={view === "table"}
         onClick={() => onChange("table")}
-        className={`px-3 py-2 flex items-center gap-1.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors ${
+        className={`p-1.5 rounded-md transition-all duration-150 ${
           view === "table"
-            ? "bg-primary text-on-primary"
-            : "text-on-surface-variant hover:bg-surface-container-low"
+            ? "bg-surface-container-lowest text-on-surface shadow-sm"
+            : "text-on-surface-variant hover:text-on-surface"
         }`}
         aria-label="Table view"
       >
         <Icon name="table_rows" size={16} />
-        Table
       </button>
     </div>
   );

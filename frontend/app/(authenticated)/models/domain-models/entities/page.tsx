@@ -71,14 +71,14 @@ function EventEditor({ event, fieldsByEntity, entityNames, onSave, saving }: { e
   );
 
   return (
-    <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)]">
+    <div className="bg-surface-container-lowest border border-outline-variant shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)]">
       <div className="p-6">
         <h3 className="font-headline font-bold text-[length:var(--text-headline-sm)] text-on-surface mb-4">
           Edit Event
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
           <div className="flex flex-col gap-1">
-            <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
+            <label className="font-label text-sm text-on-surface-variant">
               Event Name
             </label>
             <input
@@ -89,7 +89,7 @@ function EventEditor({ event, fieldsByEntity, entityNames, onSave, saving }: { e
             />
           </div>
           <div className="flex flex-col gap-1">
-            <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
+            <label className="font-label text-sm text-on-surface-variant">
               Classification
             </label>
             <select
@@ -105,7 +105,7 @@ function EventEditor({ event, fieldsByEntity, entityNames, onSave, saving }: { e
             </select>
           </div>
           <div className="flex flex-col gap-1 md:col-span-2">
-            <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
+            <label className="font-label text-sm text-on-surface-variant">
               Description
             </label>
             <textarea
@@ -118,7 +118,7 @@ function EventEditor({ event, fieldsByEntity, entityNames, onSave, saving }: { e
         </div>
       </div>
 
-      <div className="flex items-center justify-end border-t border-b border-outline-variant/15 px-4">
+      <div className="flex items-center justify-end border-t border-b border-outline-variant px-4">
         {(
           [
             { key: "visual" as const, label: "Visual Editor", icon: "tune" },
@@ -130,7 +130,7 @@ function EventEditor({ event, fieldsByEntity, entityNames, onSave, saving }: { e
             key={tab.key}
             type="button"
             onClick={() => setActiveTab(tab.key)}
-            className={`flex items-center gap-1.5 px-4 py-3 font-label text-[10px] uppercase tracking-widest border-b-2 -mb-px transition-colors ${
+            className={`flex items-center gap-1.5 px-4 py-3 font-label text-sm font-medium border-b-2 -mb-px transition-colors ${
               activeTab === tab.key
                 ? "border-primary text-primary"
                 : "border-transparent text-on-surface-variant hover:text-on-surface"
@@ -151,21 +151,21 @@ function EventEditor({ event, fieldsByEntity, entityNames, onSave, saving }: { e
               <button
                 type="button"
                 onClick={() => addTrigger(event.id)}
-                className="bg-surface-container-high px-3 py-1.5 font-label text-[10px] uppercase tracking-widest text-on-surface hover:bg-surface-dim transition-colors flex items-center gap-1"
+                className="bg-surface-container-high px-3 py-1.5 font-label text-sm font-medium text-on-surface hover:bg-surface-dim transition-colors flex items-center gap-1"
               >
                 <Icon name="add" size={14} /> Add Rule
               </button>
             </div>
 
             {event.triggers.length > 0 ? (
-              <div className="bg-surface-container-low p-4 flex flex-col gap-3 border border-outline-variant/15 relative">
+              <div className="bg-surface-container-low p-4 flex flex-col gap-3 border border-outline-variant relative">
                 <div className="absolute left-0 top-0 bottom-0 w-1 bg-primary" />
                 {event.triggers.map((row, index) => (
                   <div key={row.id}>
                     {index > 0 && (
                       <div className="flex items-center gap-3 my-2">
                         <div className="h-px bg-outline-variant flex-1" />
-                        <span className="bg-surface-container-high px-2 py-0.5 font-label text-[10px] uppercase tracking-widest text-on-surface">
+                        <span className="bg-surface-container-high px-2 py-0.5 font-label text-sm text-on-surface">
                           AND
                         </span>
                         <div className="h-px bg-outline-variant flex-1" />
@@ -173,7 +173,7 @@ function EventEditor({ event, fieldsByEntity, entityNames, onSave, saving }: { e
                     )}
                     <div className="flex gap-3 items-center overflow-hidden">
                       <span
-                        className={`font-label text-[10px] uppercase tracking-widest text-on-surface-variant w-5 shrink-0 ${index > 0 ? "opacity-0" : ""}`}
+                        className={`font-label text-sm text-on-surface-variant w-5 shrink-0 ${index > 0 ? "opacity-0" : ""}`}
                       >
                         IF
                       </span>
@@ -244,20 +244,20 @@ function EventEditor({ event, fieldsByEntity, entityNames, onSave, saving }: { e
 
         {activeTab === "sql" && (
           <div>
-            <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant block mb-2">
+            <label className="font-label text-sm text-on-surface-variant block mb-2">
               Trigger Conditions — SQL
             </label>
             <textarea
               value={sqlExpression}
               onChange={(e) => setSqlExpression(e.target.value)}
               placeholder={"-- Write your trigger condition as SQL\n-- Example:\nSELECT * FROM events\nWHERE entity = 'patients'\n  AND field = 'status'\n  AND value = 'admitted'"}
-              className="w-full bg-[#1e1e2e] text-[#cdd6f4] font-mono text-sm p-4 outline-none min-h-[200px] border border-outline-variant/15 resize-none"
+              className="w-full bg-[#1e1e2e] text-[#cdd6f4] font-mono text-sm p-4 outline-none min-h-[200px] border border-outline-variant resize-none"
             />
           </div>
         )}
 
         {activeTab === "ai" && (
-          <div className="bg-surface-container-low border border-outline-variant/15 p-6 text-center">
+          <div className="bg-surface-container-low border border-outline-variant p-6 text-center">
             <Icon name="auto_awesome" size={32} className="text-primary mb-2 mx-auto" />
             <h4 className="font-headline font-bold text-sm text-on-surface mb-1">AI Assistant</h4>
             <p className="font-body text-xs text-on-surface-variant mb-3 max-w-md mx-auto">
@@ -270,7 +270,7 @@ function EventEditor({ event, fieldsByEntity, entityNames, onSave, saving }: { e
               />
               <button
                 type="button"
-                className="px-4 py-1.5 bg-primary/10 text-primary border border-primary/20 font-label text-[10px] uppercase tracking-widest hover:bg-primary/20 transition-colors flex items-center gap-1.5 mx-auto"
+                className="px-4 py-1.5 bg-primary/10 text-primary border border-primary/20 font-label text-sm font-medium hover:bg-primary/20 transition-colors flex items-center gap-1.5 mx-auto"
               >
                 <Icon name="auto_awesome" size={14} /> Generate
               </button>
@@ -278,7 +278,7 @@ function EventEditor({ event, fieldsByEntity, entityNames, onSave, saving }: { e
           </div>
         )}
 
-        <div className="flex flex-col gap-3 mt-4 border-t border-outline-variant/15 pt-6">
+        <div className="flex flex-col gap-3 mt-4 border-t border-outline-variant pt-6">
           <div className="flex justify-between items-center">
             <h4 className="font-headline text-[length:var(--text-title-sm)] font-bold text-on-surface">
               Actions
@@ -287,7 +287,7 @@ function EventEditor({ event, fieldsByEntity, entityNames, onSave, saving }: { e
               <button
                 type="button"
                 onClick={() => setShowActionPicker(!showActionPicker)}
-                className="bg-surface-container-high px-3 py-1.5 font-label text-[10px] uppercase tracking-widest text-on-surface hover:bg-surface-dim transition-colors flex items-center gap-1"
+                className="bg-surface-container-high px-3 py-1.5 font-label text-sm font-medium text-on-surface hover:bg-surface-dim transition-colors flex items-center gap-1"
               >
                 <Icon name="add" size={14} /> Add Action
               </button>
@@ -312,12 +312,12 @@ function EventEditor({ event, fieldsByEntity, entityNames, onSave, saving }: { e
           {actions.length > 0 ? (
             <div className="flex flex-col gap-4">
               {actions.map((action) => (
-                <div key={action.id} className="bg-surface-container-low p-4 border border-outline-variant/15 relative">
+                <div key={action.id} className="bg-surface-container-low p-4 border border-outline-variant relative">
                   <div className="absolute left-0 top-0 bottom-0 w-1 bg-secondary" />
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-2">
                       <Icon name={action.icon} size={16} className="text-secondary" />
-                      <span className="font-label text-xs font-bold uppercase tracking-widest text-on-surface">{action.label}</span>
+                      <span className="font-label text-xs font-bold text-on-surface">{action.label}</span>
                     </div>
                     <button
                       type="button"
@@ -331,21 +331,21 @@ function EventEditor({ event, fieldsByEntity, entityNames, onSave, saving }: { e
                   {action.type === "apply_rule" && (
                     <div className="flex flex-col gap-3">
                       <div className="flex flex-col gap-1">
-                        <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">Rule Name</label>
+                        <label className="font-label text-sm text-on-surface-variant">Rule Name</label>
                         <input type="text" value={action.ruleName ?? ""} onChange={(e) => updateAction(action.id, { ruleName: e.target.value })}
                           placeholder="e.g. ValidatePremiumStatus"
                           className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors" />
                       </div>
                       <div className="flex justify-between items-center">
-                        <span className="font-label text-[10px] font-bold uppercase tracking-widest text-on-surface-variant">Conditions</span>
+                        <span className="font-label text-sm font-bold text-on-surface-variant">Conditions</span>
                         <button type="button" onClick={() => addRuleCondition(action.id)}
-                          className="font-label text-[10px] uppercase tracking-widest text-primary flex items-center gap-1">
+                          className="font-label text-sm font-medium text-primary flex items-center gap-1">
                           <Icon name="add" size={14} /> Add Rule
                         </button>
                       </div>
                       {(action.ruleConditions ?? []).map((cond, ci) => (
                         <div key={cond.id} className="flex gap-3 items-center overflow-hidden">
-                          <span className={`font-label text-[10px] uppercase tracking-widest text-on-surface-variant w-5 shrink-0 ${ci > 0 ? "opacity-0" : ""}`}>IF</span>
+                          <span className={`font-label text-sm text-on-surface-variant w-5 shrink-0 ${ci > 0 ? "opacity-0" : ""}`}>IF</span>
                           <select value={cond.field} onChange={(e) => updateRuleCondition(action.id, cond.id, "field", e.target.value)}
                             className="flex-1 min-w-0 bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary py-1.5 px-2 font-body text-sm outline-none">
                             <option value="">Field…</option>
@@ -369,7 +369,7 @@ function EventEditor({ event, fieldsByEntity, entityNames, onSave, saving }: { e
 
                   {action.type === "update_query" && (
                     <div className="flex flex-col gap-1">
-                      <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">SQL Query</label>
+                      <label className="font-label text-sm text-on-surface-variant">SQL Query</label>
                       <textarea value={action.query ?? ""} onChange={(e) => updateAction(action.id, { query: e.target.value })}
                         placeholder="UPDATE patients SET status = 'admitted' WHERE id = :patient_id" rows={3}
                         className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-mono text-sm p-2 outline-none transition-colors resize-none" />
@@ -378,7 +378,7 @@ function EventEditor({ event, fieldsByEntity, entityNames, onSave, saving }: { e
 
                   {action.type === "trigger_event" && (
                     <div className="flex flex-col gap-1">
-                      <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">Select Event</label>
+                      <label className="font-label text-sm text-on-surface-variant">Select Event</label>
                       <select value={action.eventName ?? ""} onChange={(e) => updateAction(action.id, { eventName: e.target.value })}
                         className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors">
                         <option value="">Choose an event…</option>
@@ -389,7 +389,7 @@ function EventEditor({ event, fieldsByEntity, entityNames, onSave, saving }: { e
 
                   {action.type === "execute_python" && (
                     <div className="flex flex-col gap-1">
-                      <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">Python Code</label>
+                      <label className="font-label text-sm text-on-surface-variant">Python Code</label>
                       <textarea value={action.pythonCode ?? ""} onChange={(e) => updateAction(action.id, { pythonCode: e.target.value })}
                         placeholder={"def handler(event):\n    return process(event.data)"} rows={4}
                         className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-mono text-sm p-2 outline-none transition-colors resize-none" />
@@ -400,13 +400,13 @@ function EventEditor({ event, fieldsByEntity, entityNames, onSave, saving }: { e
                     <div className="flex flex-col gap-3">
                       <div className="grid grid-cols-3 gap-3">
                         <div className="col-span-2 flex flex-col gap-1">
-                          <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">Webhook URL</label>
+                          <label className="font-label text-sm text-on-surface-variant">Webhook URL</label>
                           <input type="text" value={action.webhookUrl ?? ""} onChange={(e) => updateAction(action.id, { webhookUrl: e.target.value })}
                             placeholder="https://api.example.com/webhook"
                             className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors" />
                         </div>
                         <div className="flex flex-col gap-1">
-                          <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">Method</label>
+                          <label className="font-label text-sm text-on-surface-variant">Method</label>
                           <select value={action.webhookMethod ?? "POST"} onChange={(e) => updateAction(action.id, { webhookMethod: e.target.value })}
                             className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors">
                             <option value="POST">POST</option><option value="PUT">PUT</option><option value="PATCH">PATCH</option><option value="DELETE">DELETE</option>
@@ -414,7 +414,7 @@ function EventEditor({ event, fieldsByEntity, entityNames, onSave, saving }: { e
                         </div>
                       </div>
                       <div className="flex flex-col gap-1">
-                        <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">Request Body (JSON)</label>
+                        <label className="font-label text-sm text-on-surface-variant">Request Body (JSON)</label>
                         <textarea value={action.webhookBody ?? ""} onChange={(e) => updateAction(action.id, { webhookBody: e.target.value })}
                           placeholder={'{\n  "event": "{{event.name}}"\n}'} rows={3}
                           className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-mono text-sm p-2 outline-none transition-colors resize-none" />
@@ -435,12 +435,12 @@ function EventEditor({ event, fieldsByEntity, entityNames, onSave, saving }: { e
       </div>
 
       {/* Save button at the bottom of the form */}
-      <div className="flex justify-end px-6 py-4 border-t border-outline-variant/15">
+      <div className="flex justify-end px-6 py-4 border-t border-outline-variant">
         <button
           type="button"
           onClick={onSave}
           disabled={saving}
-          className="px-6 py-2.5 bg-primary text-on-primary font-label font-bold text-[10px] uppercase tracking-widest shadow-[3px_3px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-0.5 hover:translate-y-0.5 transition-all flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
+          className="px-6 py-2.5 bg-primary text-on-primary font-label font-medium text-sm rounded-full hover:bg-primary/90 transition-all flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
         >
           <Icon name={saving ? "sync" : "save"} size={14} className={saving ? "animate-spin" : ""} />
           {saving ? "Saving…" : "Save"}
@@ -763,14 +763,14 @@ export default function EntitiesPage() {
       <div className="p-[var(--content-padding)]">
         <header className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-6 border-b border-outline-variant/30 pb-6 mb-8">
           <div>
-            <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-primary block mb-1">
+            <span className="font-label text-sm text-primary block mb-1">
               Domain Model Detail
             </span>
             <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface">
               {activeModel?.name ?? "Entity Map"}
             </h1>
           </div>
-          <span className="bg-surface-container-high px-3 py-1.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant flex items-center gap-2">
+          <span className="bg-surface-container-high px-3 py-1.5 font-label text-sm text-on-surface-variant flex items-center gap-2">
             <Icon name="commit" size={16} />
             v{activeModel?.version ?? "1.0.0"}
           </span>
@@ -783,13 +783,13 @@ export default function EntitiesPage() {
               <button
                 type="button"
                 onClick={() => router.push("/models/domain-models/entities?mode=new")}
-                className="flex items-center gap-1 bg-primary text-on-primary px-4 py-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest"
+                className="flex items-center gap-1 bg-primary text-on-primary px-4 py-2 font-label text-sm font-medium rounded-full"
               >
                 <Icon name="add" size={16} />
                 Add Table
               </button>
             </div>
-            <div className="bg-surface-container-lowest shadow-brutalist p-4 flex flex-col gap-3 border border-outline-variant/15">
+            <div className="bg-surface-container-lowest shadow-card rounded-lg p-4 flex flex-col gap-3 border border-outline-variant">
               {existingSourceTables.map((table) => (
                 <SourceTableCard key={table.id} table={table} onDelete={() => handleDeleteTable(table.id)} />
               ))}
@@ -803,7 +803,7 @@ export default function EntitiesPage() {
           <div className="col-span-12 xl:col-span-4 flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface">Semantic Models</h3>
-              <button type="button" className="flex items-center gap-1 border border-outline-variant text-on-surface px-4 py-2 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest hover:border-primary hover:text-primary transition-colors">
+              <button type="button" className="flex items-center gap-1 border border-outline-variant text-on-surface px-4 py-2 font-label text-sm hover:border-primary hover:text-primary transition-colors">
                 <Icon name="link" size={16} />
                 Link
               </button>
@@ -826,9 +826,9 @@ export default function EntitiesPage() {
   return (
     <div className="flex flex-col h-[calc(100vh-var(--topbar-height))] overflow-hidden -mx-[var(--content-padding)] -mb-[var(--content-padding)]">
       {/* Header: model name + deploy/exit actions */}
-      <div className="px-4 py-3 border-b border-outline-variant/15 bg-surface-container-lowest shrink-0 flex items-center gap-4">
+      <div className="px-4 py-3 border-b border-outline-variant bg-surface-container-lowest shrink-0 flex items-center gap-4">
         <div className="flex-1 min-w-0">
-          <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">
+          <label className="font-label text-sm text-on-surface-variant block mb-1">
             Model Name
           </label>
           <input
@@ -841,7 +841,7 @@ export default function EntitiesPage() {
 
         <div className="flex items-center gap-2 shrink-0">
           {draftSavedAt && (
-            <span className="font-label text-[9px] text-on-surface-variant whitespace-nowrap hidden sm:block">
+            <span className="font-label text-sm text-on-surface-variant whitespace-nowrap hidden sm:block">
               Saved {new Date(draftSavedAt).toLocaleTimeString()}
             </span>
           )}
@@ -851,7 +851,7 @@ export default function EntitiesPage() {
             <button
               type="button"
               onClick={() => setShowVersionPanel((v) => !v)}
-              className="px-3 py-1.5 bg-primary text-on-primary font-label font-bold text-[10px] uppercase tracking-widest shadow-brutalist flex items-center gap-1"
+              className="px-3 py-1.5 bg-primary text-on-primary font-label font-medium text-sm rounded-full shadow-card flex items-center gap-1"
             >
               <Icon name={isEdit ? "save" : "rocket_launch"} size={12} />
               {isEdit ? "Save" : "Deploy"}
@@ -859,10 +859,10 @@ export default function EntitiesPage() {
 
             {showVersionPanel && (
               <div className="absolute top-full right-0 mt-1 z-50 bg-surface-container-lowest border border-outline-variant/30 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.4)] w-72">
-                <div className="flex items-center justify-between px-4 py-2.5 border-b border-outline-variant/15 bg-surface-container-low">
+                <div className="flex items-center justify-between px-4 py-2.5 border-b border-outline-variant bg-surface-container-low">
                   <div className="flex items-center gap-2">
                     <Icon name={isEdit ? "save" : "rocket_launch"} size={14} className="text-primary" />
-                    <span className="font-label text-[10px] uppercase tracking-widest font-bold text-on-surface">
+                    <span className="font-label text-sm font-bold text-on-surface">
                       {isEdit ? "Save Version" : "Deploy Model"}
                     </span>
                   </div>
@@ -876,7 +876,7 @@ export default function EntitiesPage() {
                 </div>
                 <div className="px-4 py-4 flex flex-col gap-3">
                   <div>
-                    <label className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant block mb-1.5">
+                    <label className="font-label text-sm text-on-surface-variant block mb-1.5">
                       Version
                     </label>
                     <input
@@ -897,7 +897,7 @@ export default function EntitiesPage() {
                       type="button"
                       onClick={handleConfirmDeploy}
                       disabled={!version.trim() || creationStore.saving}
-                      className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-primary text-on-primary font-label text-[10px] uppercase tracking-widest font-bold shadow-[2px_2px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-0.5 hover:translate-y-0.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed disabled:translate-x-0 disabled:translate-y-0"
+                      className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-primary text-on-primary font-label text-sm font-medium rounded-full hover:bg-primary/90 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       <Icon name={isEdit ? "save" : "rocket_launch"} size={12} />
                       {isEdit ? "Save" : "Deploy"}
@@ -905,7 +905,7 @@ export default function EntitiesPage() {
                     <button
                       type="button"
                       onClick={() => setShowVersionPanel(false)}
-                      className="px-3 py-2 border border-outline-variant/30 text-on-surface-variant font-label text-[10px] uppercase tracking-widest hover:bg-surface-container-low transition-colors"
+                      className="px-3 py-2 border border-outline-variant/30 text-on-surface-variant font-label text-sm font-medium hover:bg-surface-container-low rounded-lg transition-colors"
                     >
                       Cancel
                     </button>
@@ -929,9 +929,9 @@ export default function EntitiesPage() {
       {/* Two-column layout */}
       <div className="flex flex-1 overflow-hidden">
         {/* Left sidebar: Semantic Models + Events */}
-        <aside className="w-64 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
+        <aside className="w-64 border-r border-outline-variant bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
           {/* Semantic Models section */}
-          <div className="p-4 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
+          <div className="p-4 border-b border-outline-variant sticky top-0 bg-surface-container-lowest z-10">
             <h2 className="font-headline text-base font-bold text-on-surface">Semantic Models</h2>
           </div>
 
@@ -953,10 +953,10 @@ export default function EntitiesPage() {
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <span className="bg-primary text-on-primary px-1.5 py-0.5 font-label text-[8px] font-bold uppercase tracking-wider">
+                      <span className="bg-primary text-on-primary px-1.5 py-0.5 font-label text-[8px] font-medium rounded-full">
                         Selected
                       </span>
-                      <span className="font-label text-[9px] uppercase text-gray-400">{selectedSemanticModel.version}</span>
+                      <span className="font-label text-xs font-medium text-gray-400">{selectedSemanticModel.version}</span>
                       <span className="font-mono text-[8px] text-gray-400">{selectedSemanticModel.entityCount} entities</span>
                     </div>
                   </div>
@@ -993,10 +993,10 @@ export default function EntitiesPage() {
                         <span className="font-mono text-xs font-semibold text-on-surface truncate">{sm.name}</span>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <span className="bg-purple-100 text-purple-700 px-1.5 py-0.5 font-label text-[8px] font-bold uppercase tracking-wider">
+                        <span className="bg-purple-100 text-purple-700 px-1.5 py-0.5 font-label text-[8px] font-bold">
                           Semantic
                         </span>
-                        <span className="font-label text-[9px] uppercase text-gray-400">{sm.version}</span>
+                        <span className="font-label text-xs font-medium text-gray-400">{sm.version}</span>
                         <span className="font-mono text-[8px] text-gray-400">{sm.entityCount} entities</span>
                       </div>
                     </div>
@@ -1014,12 +1014,12 @@ export default function EntitiesPage() {
 
           {/* Events section — only visible when a semantic model is selected */}
           {selectedSemanticModel && (
-          <div className="p-4 border-t border-b border-outline-variant/15 bg-surface-container-lowest">
+          <div className="p-4 border-t border-b border-outline-variant bg-surface-container-lowest">
             <h2 className="font-headline text-base font-bold mb-3 text-on-surface">Events</h2>
             <button
               type="button"
               onClick={() => addEvent()}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-xs uppercase tracking-wider"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-xs"
             >
               <Icon name="add" size={16} /> Add Event
             </button>
@@ -1080,15 +1080,15 @@ export default function EntitiesPage() {
                 <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-4">
                   <div>
                     <div className="flex items-center gap-2 mb-1">
-                      <span className="bg-purple-100 text-purple-700 px-2 py-0.5 font-label text-[10px] font-bold uppercase tracking-wider">
+                      <span className="bg-purple-100 text-purple-700 px-2 py-0.5 font-label text-xs font-medium rounded-full">
                         Semantic
                       </span>
-                      <span className="font-label text-[9px] uppercase text-gray-400">{selectedSemanticModel.version}</span>
+                      <span className="font-label text-xs font-medium text-gray-400">{selectedSemanticModel.version}</span>
                     </div>
                     <h2 className="font-headline text-[length:var(--text-headline-md)] text-on-surface mb-1">
                       {selectedSemanticModel.name}
                     </h2>
-                    <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+                    <p className="font-label text-sm text-on-surface-variant">
                       {semanticModelTables.length} tables included
                     </p>
                   </div>
@@ -1130,7 +1130,7 @@ export default function EntitiesPage() {
                           />
                         </div>
                         <div className="mb-3 pr-6">
-                          <span className="inline-block px-1.5 py-0.5 bg-surface-container-low font-label text-[8px] font-bold uppercase tracking-wider text-on-surface-variant mb-1.5 truncate max-w-full">
+                          <span className="inline-block px-1.5 py-0.5 bg-surface-container-low font-label text-[8px] font-bold text-on-surface-variant mb-1.5 truncate max-w-full">
                             Schema: {table.schema}
                           </span>
                           <h3 className="font-headline font-bold text-sm text-on-surface flex items-center gap-1.5 truncate">
@@ -1142,8 +1142,8 @@ export default function EntitiesPage() {
                             <span className="truncate">{table.name}</span>
                           </h3>
                         </div>
-                        <div className="pt-2.5 border-t border-outline-variant/15">
-                          <p className="font-label text-[8px] uppercase tracking-widest text-on-surface-variant mb-0.5">Columns</p>
+                        <div className="pt-2.5 border-t border-outline-variant">
+                          <p className="font-label text-[8px] text-on-surface-variant mb-0.5">Columns</p>
                           <p className="font-bold text-on-surface text-xs">{table.columns}</p>
                         </div>
                         {table.columnNames.length > 0 && (

@@ -53,7 +53,7 @@ export function DestinationSelector() {
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
           {/* Destination type */}
           <div>
-            <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-2">Load Type</label>
+            <label className="font-medium text-sm text-on-surface-variant block mb-2">Load Type</label>
             <div className="grid grid-cols-2 gap-2">
               {destinationTypes.map((dt) => (
                 <button
@@ -62,13 +62,13 @@ export function DestinationSelector() {
                   onClick={() => setDestType(dt.value)}
                   className={`flex flex-col items-start gap-1 p-3 border transition-colors ${
                     destType === dt.value
-                      ? "border-primary bg-primary-container/20"
-                      : "border-outline-variant hover:border-outline hover:bg-surface-container-high"
+                      ? "border-primary bg-primary/10"
+                      : "border-outline-variant/50 hover:border-outline hover:bg-surface-container-high"
                   }`}
                 >
                   <div className="flex items-center gap-1.5">
                     <Icon name={dt.icon} size={16} className={destType === dt.value ? "text-primary" : "text-on-surface-variant"} />
-                    <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface">{dt.label}</span>
+                    <span className="font-medium text-sm text-on-surface">{dt.label}</span>
                   </div>
                   <span className="text-xs text-on-surface-variant">{dt.desc}</span>
                 </button>
@@ -78,21 +78,21 @@ export function DestinationSelector() {
 
           {/* Model name */}
           <div>
-            <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Model Name</label>
+            <label className="font-medium text-sm text-on-surface-variant block mb-1">Model Name</label>
             <input
               value={modelName}
               onChange={(e) => setModelName(e.target.value)}
-              className="w-full bg-surface-container-low border border-outline-variant px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none"
+              className="w-full bg-surface-container-low border border-outline-variant/50 px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none"
             />
           </div>
 
           {/* Materialization */}
           <div>
-            <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Materialization</label>
+            <label className="font-medium text-sm text-on-surface-variant block mb-1">Materialization</label>
             <select
               value={materialization}
               onChange={(e) => setMaterialization(e.target.value)}
-              className="w-full bg-surface-container-low border border-outline-variant px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none"
+              className="w-full bg-surface-container-low border border-outline-variant/50 px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none"
             >
               <option value="table">Table</option>
               <option value="view">View</option>
@@ -103,11 +103,11 @@ export function DestinationSelector() {
 
           {/* Target schema */}
           <div>
-            <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Target Schema</label>
+            <label className="font-medium text-sm text-on-surface-variant block mb-1">Target Schema</label>
             <select
               value={targetSchema}
               onChange={(e) => setTargetSchema(e.target.value)}
-              className="w-full bg-surface-container-low border border-outline-variant px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none"
+              className="w-full bg-surface-container-low border border-outline-variant/50 px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none"
             >
               <option value="raw">Raw</option>
               <option value="staging">Staging</option>
@@ -118,45 +118,45 @@ export function DestinationSelector() {
 
           {/* Description */}
           <div>
-            <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Description</label>
+            <label className="font-medium text-sm text-on-surface-variant block mb-1">Description</label>
             <textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows={2}
-              className="w-full bg-surface-container-low border border-outline-variant px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none resize-none"
+              className="w-full bg-surface-container-low border border-outline-variant/50 px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none resize-none"
             />
           </div>
 
           {/* Tags */}
           <div>
-            <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">Tags (comma-separated)</label>
+            <label className="font-medium text-sm text-on-surface-variant block mb-1">Tags (comma-separated)</label>
             <input
               value={tags}
               onChange={(e) => setTags(e.target.value)}
-              className="w-full bg-surface-container-low border border-outline-variant px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none"
+              className="w-full bg-surface-container-low border border-outline-variant/50 px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none"
             />
           </div>
 
           {/* Pipeline summary */}
-          <div className="border-t border-outline-variant pt-3">
-            <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-2">Pipeline Summary</label>
+          <div className="border-t border-outline-variant/50 pt-3">
+            <label className="font-medium text-sm text-on-surface-variant block mb-2">Pipeline Summary</label>
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="flex items-center gap-1 px-2 py-1 bg-primary-container text-on-primary-container font-label text-[length:var(--text-label-sm)]">
+              <span className="flex items-center gap-1 px-2 py-1 bg-primary/10 text-primary font-medium text-sm">
                 <Icon name="database" size={12} />
                 {sourceNodes.length} sources
               </span>
               <Icon name="arrow_forward" size={14} className="text-on-surface-variant" />
-              <span className="flex items-center gap-1 px-2 py-1 bg-tertiary-container text-on-surface font-label text-[length:var(--text-label-sm)]">
+              <span className="flex items-center gap-1 px-2 py-1 bg-primary/10 text-primary font-medium text-sm">
                 <Icon name="transform" size={12} />
                 {transformNodes.length} transforms
               </span>
               <Icon name="arrow_forward" size={14} className="text-on-surface-variant" />
-              <span className="flex items-center gap-1 px-2 py-1 bg-secondary-container text-on-surface font-label text-[length:var(--text-label-sm)]">
+              <span className="flex items-center gap-1 px-2 py-1 bg-primary/10 text-primary font-medium text-sm">
                 <Icon name="view_in_ar" size={12} />
                 {modelNodes.length} models
               </span>
             </div>
-            <div className="mt-2 flex items-center gap-3 font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
+            <div className="mt-2 flex items-center gap-3 font-medium text-sm text-on-surface-variant">
               <span>{nodes.length} nodes</span>
               <span>{connections.length} connections</span>
             </div>

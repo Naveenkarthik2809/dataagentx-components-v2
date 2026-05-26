@@ -42,7 +42,7 @@ export function ActionLibraryPanel({ onAddAction }: ActionLibraryPanelProps) {
             key={item.type}
             type="button"
             onClick={() => onAddAction(item.type, item.label)}
-            className="flex items-center justify-between p-3 bg-surface-container-lowest border border-outline-variant hover:border-primary transition-colors group"
+            className="flex items-center justify-between p-3 bg-surface-container-lowest border border-outline-variant/30 rounded-lg hover:border-primary transition-colors group"
           >
             <div className="flex items-center gap-3">
               <Icon name={item.icon} size={20} className="text-on-surface-variant group-hover:text-primary" />

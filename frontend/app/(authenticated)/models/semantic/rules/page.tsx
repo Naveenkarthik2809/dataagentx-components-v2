@@ -8,6 +8,7 @@ import {
   type RuleStatus,
 } from "@/stores/semantic-model-store";
 import { SemanticWizardStepper } from "@/components/semantic-architect/semantic-wizard-stepper";
+import { WizardSidebar } from "@/components/semantic-architect/wizard-sidebar";
 import { RULE_STATUS_BADGE, MOCK_OPERATORS, ACTION_TYPES } from "@/lib/semantic-architect/constants";
 import { validateRule } from "@/lib/semantic-architect/validators";
 
@@ -142,7 +143,7 @@ export default function SemanticWizardRulesPage() {
 
       {/* Save error banner */}
       {wizardStepSaveError && (
-        <div className="px-8 py-2 bg-error/10 border-b border-error/20 flex items-center gap-2">
+        <div className="px-8 py-2 mx-4 mt-2 bg-error/10 border border-error/20 rounded-lg flex items-center gap-2">
           <Icon name="error_outline" size={16} className="text-error shrink-0" />
           <p className="font-body text-sm text-error flex-1">{wizardStepSaveError}</p>
           <button
@@ -164,20 +165,20 @@ export default function SemanticWizardRulesPage() {
       )}
       <div className="flex-1 flex overflow-hidden">
         {/* Left: Rule List */}
-        <aside className="w-64 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
-          <div className="px-4 pt-2 pb-3 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
+        <WizardSidebar>
+          <div className="px-4 pt-2 pb-3 border-b border-outline-variant sticky top-0 bg-surface-container-lowest z-10">
             <h2 className="font-headline text-base font-bold mb-3 text-on-surface">Active Rules</h2>
             <button
               type="button"
               onClick={() => { resetForm(); setEditorOpen(true); }}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 font-label text-xs uppercase tracking-wider"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary/10 text-primary hover:bg-primary/20 transition-colors border border-primary/20 rounded-lg font-label text-xs"
             >
               <Icon name="add" size={16} /> New Rule
             </button>
           </div>
           <div className="p-4 flex flex-col gap-2">
             <div className="flex items-center justify-between mb-2">
-              <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+              <span className="font-label text-sm text-on-surface-variant">
                 Rules
               </span>
               <button type="button" className="text-on-surface-variant hover:text-primary p-1 transition-colors">
@@ -191,20 +192,20 @@ export default function SemanticWizardRulesPage() {
                 onClick={() => handleSelect(r)}
                 className={`w-full text-left p-3 border transition-colors ${
                   selectedId === r.id
-                    ? "border-l-4 border-primary bg-surface-container-high"
-                    : "border-outline-variant/15 bg-surface-container-lowest hover:border-outline-variant/40"
+                    ? "border-l-4 border-primary bg-surface-container-high rounded-lg"
+                    : "border-outline-variant bg-surface-container-lowest hover:border-outline-variant/40"
                 }`}
               >
                 <div className="flex items-center justify-between mb-1">
                   <span className="font-bold text-sm text-on-surface">{r.name}</span>
-                  <span className={`px-1.5 py-0.5 font-label text-[10px] uppercase tracking-widest ${statusBadge[r.status]}`}>
+                  <span className={`px-1.5 py-0.5 font-label text-sm ${statusBadge[r.status]}`}>
                     {r.status}
                   </span>
                 </div>
                 <p className="font-body text-xs text-on-surface-variant line-clamp-2 mb-1">
                   {r.description}
                 </p>
-                <span className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
+                <span className="font-label text-sm text-on-surface-variant">
                   {r.targetEntity}
                 </span>
               </button>
@@ -216,14 +217,14 @@ export default function SemanticWizardRulesPage() {
               </div>
             )}
           </div>
-        </aside>
+        </WizardSidebar>
 
         {/* Right: Editor */}
         <div className="flex-1 overflow-y-auto">
           {!editorOpen ? (
             <div className="flex items-center justify-center h-full">
               <div className="text-center max-w-sm px-6">
-                <div className="w-16 h-16 bg-surface-container-low border border-outline-variant/15 flex items-center justify-center mx-auto mb-5">
+                <div className="w-16 h-16 bg-surface-container-low border border-outline-variant flex items-center justify-center mx-auto mb-5">
                   <Icon name="rule" size={30} className="text-on-surface-variant/30" />
                 </div>
                 {rules.length === 0 ? (
@@ -244,7 +245,7 @@ export default function SemanticWizardRulesPage() {
                 <button
                   type="button"
                   onClick={() => { resetForm(); setEditorOpen(true); }}
-                  className="px-6 py-3 bg-primary text-on-primary font-label text-sm uppercase tracking-wider shadow-[3px_3px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-0.5 hover:translate-y-0.5 transition-all"
+                  className="px-6 py-3 bg-primary text-on-primary font-label text-sm font-medium rounded-full hover:bg-primary/90 transition-all"
                 >
                   + New Rule
                 </button>
@@ -252,9 +253,9 @@ export default function SemanticWizardRulesPage() {
             </div>
           ) : (
           <div className="p-[5px] w-full flex flex-col gap-3">
-            <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)]">
+            <div className="bg-surface-container-lowest border border-outline-variant shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)]">
               {/* Tab bar — top right */}
-              <div className="flex items-center justify-end border-b border-outline-variant/15 px-4">
+              <div className="flex items-center justify-end border-b border-outline-variant px-4">
                 {([
                   { key: "visual" as const, label: "Visual Picker", icon: "tune" },
                   { key: "sql" as const, label: "SQL Editor", icon: "code" },
@@ -264,7 +265,7 @@ export default function SemanticWizardRulesPage() {
                     key={tab.key}
                     type="button"
                     onClick={() => setActiveTab(tab.key)}
-                    className={`flex items-center gap-1.5 px-4 py-3 font-label text-[10px] uppercase tracking-widest border-b-2 -mb-px transition-colors ${
+                    className={`flex items-center gap-1.5 px-4 py-3 font-label text-sm font-medium border-b-2 -mb-px transition-colors ${
                       activeTab === tab.key
                         ? "border-primary text-primary"
                         : "border-transparent text-on-surface-variant hover:text-on-surface"
@@ -297,18 +298,18 @@ export default function SemanticWizardRulesPage() {
                   value={form.description}
                   onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
                   placeholder="Rule description..."
-                  className="w-full bg-surface-container-low border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors mb-6 min-h-[60px]"
+                  className="w-full bg-surface-container-low border border-outline rounded-lg focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors mb-6 min-h-[60px]"
                 />
 
                 {/* Target Entity */}
                 <div className="mb-6">
-                  <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-1">
+                  <label className="font-label text-sm text-on-surface-variant block mb-1">
                     Target Entity
                   </label>
                   <select
                     value={form.targetEntity}
                     onChange={(e) => { setForm((p) => ({ ...p, targetEntity: e.target.value })); setFormErrors((prev) => { const { targetEntity, ...rest } = prev; return rest; }); }}
-                    className={`w-full bg-surface-container-low border-0 border-b-2 ${formErrors.targetEntity ? "border-error" : "border-outline"} focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors`}
+                    className={`w-full bg-surface-container-low border rounded-lg ${formErrors.targetEntity ? "border-error" : "border-outline"} focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors`}
                   >
                     <option value="">Select entity...</option>
                     {entityNames.map((e) => (
@@ -325,16 +326,16 @@ export default function SemanticWizardRulesPage() {
                     {/* IF Block */}
                     <div className="mb-6">
                       <div className="flex items-center gap-2 mb-3">
-                        <span className="bg-primary text-on-primary px-3 py-1 font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest">
+                        <span className="bg-primary text-on-primary px-3 py-1 font-label font-medium text-sm rounded-full">
                           IF
                         </span>
                       </div>
-                      <div className="bg-surface-container-low border border-outline-variant/15 p-4">
+                      <div className="bg-surface-container-low border border-outline-variant p-4">
                         <div className="grid grid-cols-3 gap-3 mb-3">
                           <select
                             value={conditionField}
                             onChange={(e) => { setConditionField(e.target.value); setFormErrors((prev) => { const { condition, ...rest } = prev; return rest; }); }}
-                            className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
+                            className="bg-surface-container-lowest border border-outline rounded-lg focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
                           >
                             <option value="">Field...</option>
                             {entityFields(form.targetEntity).map((f) => (
@@ -344,7 +345,7 @@ export default function SemanticWizardRulesPage() {
                           <select
                             value={conditionOp}
                             onChange={(e) => { setConditionOp(e.target.value); setFormErrors((prev) => { const { condition, ...rest } = prev; return rest; }); }}
-                            className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
+                            className="bg-surface-container-lowest border border-outline rounded-lg focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
                           >
                             <option value="">Operator...</option>
                             {MOCK_OPERATORS.map((o) => (
@@ -356,19 +357,19 @@ export default function SemanticWizardRulesPage() {
                             value={conditionValue}
                             onChange={(e) => setConditionValue(e.target.value)}
                             placeholder="Value..."
-                            className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
+                            className="bg-surface-container-lowest border border-outline rounded-lg focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
                           />
                         </div>
                         <div className="flex gap-2">
                           <button
                             type="button"
-                            className="border border-outline-variant/15 text-on-surface-variant font-label text-[10px] uppercase tracking-widest px-3 py-1 hover:bg-surface-container-high transition-colors"
+                            className="border border-outline-variant text-on-surface-variant font-label text-sm font-medium px-3 py-1 hover:bg-surface-container-high transition-colors"
                           >
                             + AND
                           </button>
                           <button
                             type="button"
-                            className="border border-outline-variant/15 text-on-surface-variant font-label text-[10px] uppercase tracking-widest px-3 py-1 hover:bg-surface-container-high transition-colors"
+                            className="border border-outline-variant text-on-surface-variant font-label text-sm font-medium px-3 py-1 hover:bg-surface-container-high transition-colors"
                           >
                             + OR
                           </button>
@@ -382,16 +383,16 @@ export default function SemanticWizardRulesPage() {
                     {/* THEN Block */}
                     <div>
                       <div className="flex items-center gap-2 mb-3">
-                        <span className="bg-tertiary text-on-primary px-3 py-1 font-label font-bold text-[length:var(--text-label-sm)] uppercase tracking-widest">
+                        <span className="bg-[#34c759]/10 text-[#34c759] px-3 py-1 font-label font-bold text-sm">
                           THEN
                         </span>
                       </div>
-                      <div className="bg-surface-container-low border border-outline-variant/15 p-4">
+                      <div className="bg-surface-container-low border border-outline-variant p-4">
                         <div className="grid grid-cols-2 gap-3">
                           <select
                             value={actionType}
                             onChange={(e) => { setActionType(e.target.value); setFormErrors((prev) => { const { action, ...rest } = prev; return rest; }); }}
-                            className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
+                            className="bg-surface-container-lowest border border-outline rounded-lg focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
                           >
                             <option value="">Action type...</option>
                             {ACTION_TYPES.map((a) => (
@@ -403,7 +404,7 @@ export default function SemanticWizardRulesPage() {
                             value={actionMessage}
                             onChange={(e) => setActionMessage(e.target.value)}
                             placeholder="Message..."
-                            className="bg-surface-container-lowest border-0 border-b-2 border-outline focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
+                            className="bg-surface-container-lowest border border-outline rounded-lg focus:border-primary text-on-surface font-body text-sm p-2 outline-none transition-colors"
                           />
                         </div>
                       </div>
@@ -416,14 +417,14 @@ export default function SemanticWizardRulesPage() {
 
                 {activeTab === "sql" && (
                   <div>
-                    <label className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant block mb-2">
+                    <label className="font-label text-sm text-on-surface-variant block mb-2">
                       SQL Expression
                     </label>
                     <textarea
                       value={form.sqlExpression}
                       onChange={(e) => { setForm((p) => ({ ...p, sqlExpression: e.target.value })); setFormErrors((prev) => { const { sqlExpression, condition, ...rest } = prev; return rest; }); }}
                       placeholder="-- Write your validation SQL here..."
-                      className={`w-full bg-[#1e1e2e] text-[#cdd6f4] font-mono text-sm p-4 outline-none min-h-[200px] border ${formErrors.sqlExpression || formErrors.condition ? "border-error" : "border-outline-variant/15"}`}
+                      className={`w-full bg-[#1e1e2e] text-[#cdd6f4] font-mono text-sm p-4 outline-none min-h-[200px] border ${formErrors.sqlExpression || formErrors.condition ? "border-error" : "border-outline-variant"}`}
                     />
                     {(formErrors.sqlExpression || formErrors.condition) && (
                       <p className="text-error font-body text-xs mt-1">{formErrors.sqlExpression || formErrors.condition}</p>
@@ -432,7 +433,7 @@ export default function SemanticWizardRulesPage() {
                 )}
 
                 {activeTab === "ai" && (
-                  <div className="bg-surface-container-low border border-outline-variant/15 p-8 text-center">
+                  <div className="bg-surface-container-low border border-outline-variant p-8 text-center">
                     <Icon name="auto_awesome" size={40} className="text-primary mb-3 mx-auto" />
                     <p className="font-body text-sm text-on-surface-variant">
                       AI-assisted rule generation coming soon. Describe your rule in natural language and let AI build the condition.
@@ -441,11 +442,11 @@ export default function SemanticWizardRulesPage() {
                 )}
               
               {/* Bottom Actions */}
-              <div className="flex justify-end gap-4 pt-6 border-t border-outline-variant/15 mt-6">
+              <div className="flex justify-end gap-4 pt-6 border-t border-outline-variant mt-6">
                 <button
                   type="button"
                   onClick={resetForm}
-                  className="px-6 py-2 border border-outline-variant bg-transparent text-on-surface font-label text-sm uppercase tracking-wider hover:bg-surface-container-low transition-colors"
+                  className="px-6 py-2 border border-outline-variant bg-transparent text-on-surface font-label text-sm hover:bg-surface-container-low transition-colors"
                 >
                   Cancel
                 </button>
@@ -453,7 +454,7 @@ export default function SemanticWizardRulesPage() {
                   <button
                     type="button"
                     onClick={handleDelete}
-                    className="px-6 py-2 border border-outline-variant text-error font-label text-sm uppercase tracking-wider hover:bg-error/5 transition-colors"
+                    className="px-6 py-2 border border-outline-variant text-error font-label text-sm hover:bg-error/5 transition-colors"
                   >
                     Delete
                   </button>
@@ -461,7 +462,7 @@ export default function SemanticWizardRulesPage() {
                 <button
                   type="button"
                   onClick={handleSave}
-                  className="px-8 py-2 bg-primary text-on-primary font-label text-sm uppercase tracking-wider shadow-[4px_4px_0px_0px_rgba(196,197,216,0.4)] hover:shadow-none hover:translate-x-1 hover:translate-y-1 active:translate-x-1 active:translate-y-1 transition-all"
+                  className="px-8 py-2 bg-primary text-on-primary font-label text-sm font-medium rounded-full hover:bg-primary/90 transition-all"
                 >
                   Save Rule
                 </button>

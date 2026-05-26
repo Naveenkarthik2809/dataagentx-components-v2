@@ -5,8 +5,9 @@ import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import { useSchemaDiscoveryStore } from "@/stores/schema-discovery-store";
-import { ColumnTreeEditor } from "./column-tree-editor";
+import { ColumnEditorModal } from "./column-editor-modal";
 import { mockSchemaTree } from "./source-config-wizard";
+import { WorkspaceModal, ModalCancelButton, ModalPrimaryButton } from "./workspace-modal";
 import type { ColumnDef } from "@/lib/pipeline-workspace/types";
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -84,6 +85,9 @@ export function CreateTableWizard({
   );
   const [showSourceTablePicker, setShowSourceTablePicker] = useState(false);
   const [pickerSelectedTables, setPickerSelectedTables] = useState<string[]>([]);
+  const [columnModalOpen, setColumnModalOpen] = useState(false);
+  const [pkPickerOpen, setPkPickerOpen] = useState(false);
+  const [ckPickerOpen, setCkPickerOpen] = useState(false);
 
   const createTableMode = (currentConfig.createTableMode as "select-existing" | "create-new") ?? "create-new";
   const columns = (currentConfig.createTableColumns as ColumnDef[]) ?? [];
@@ -94,6 +98,8 @@ export function CreateTableWizard({
   const ddlCollation = (currentConfig.ddlCollation as string) ?? "";
   const primaryKeys = (currentConfig.primaryKeys as string) ?? "";
   const clusteringKeys = (currentConfig.clusteringKeys as string) ?? "";
+  const dataRetention = (currentConfig.dataRetention as string) ?? "";
+  const tableComment = (currentConfig.comment as string) ?? "";
   const ifNotExists = (currentConfig.ifNotExists as boolean) ?? true;
 
   // Derive mapped count from workspace store column mappings
@@ -333,51 +339,6 @@ export function CreateTableWizard({
     }
   }, [schemaColumns, effectiveDatabase, schema, tableName, createTableMode, onFieldChange, columnsSyncedFor]);
 
-  // Column tree editor handlers
-  const handleAddColumn = useCallback(
-    (column: ColumnDef) => {
-      onFieldChange("createTableColumns", [...columns, column]);
-    },
-    [columns, onFieldChange],
-  );
-
-  const handleUpdateColumn = useCallback(
-    (index: number, column: ColumnDef) => {
-      const updated = columns.map((c, i) => (i === index ? column : c));
-      onFieldChange("createTableColumns", updated);
-    },
-    [columns, onFieldChange],
-  );
-
-  const handleRemoveColumn = useCallback(
-    (index: number) => {
-      onFieldChange(
-        "createTableColumns",
-        columns.filter((_, i) => i !== index),
-      );
-    },
-    [columns, onFieldChange],
-  );
-
-  const handleToggleSelect = useCallback(
-    (index: number) => {
-      const updated = columns.map((c, i) =>
-        i === index ? { ...c, selected: !c.selected } : c,
-      );
-      onFieldChange("createTableColumns", updated);
-    },
-    [columns, onFieldChange],
-  );
-
-  const handleSelectAll = useCallback(() => {
-    const updated = columns.map((c) => ({ ...c, selected: true }));
-    onFieldChange("createTableColumns", updated);
-  }, [columns, onFieldChange]);
-
-  const handleDeselectAll = useCallback(() => {
-    const updated = columns.map((c) => ({ ...c, selected: false }));
-    onFieldChange("createTableColumns", updated);
-  }, [columns, onFieldChange]);
 
   // Source tables with columns from upstream source node(s)
   const sourceTablesWithColumns = useMemo(() => {
@@ -490,13 +451,26 @@ export function CreateTableWizard({
         database: effectiveDatabase,
         schema,
         tableName: tableName.trim(),
-        columns: columns.map((c) => ({
-          name: c.name,
-          data_type: c.type,
-          nullable: c.nullable ?? true,
-        })),
+        columns: columns.map((c) => {
+          const col = c as unknown as Record<string, unknown>;
+          return {
+            name: c.name,
+            data_type: c.type,
+            nullable: c.nullable ?? true,
+            ...(col.size ? { precision: String(col.size) } : {}),
+            ...(col.precision ? { scale: String(col.precision) } : {}),
+            ...(col.defaultValue ? { default: String(col.defaultValue) } : {}),
+            ...(col.notNull ? { unique: false } : {}),
+            unique: col.unique === true || col.unique === "Yes",
+            ...(col.maskingPolicy ? { masking_policy: String(col.maskingPolicy) } : {}),
+          };
+        }),
         tableType: tableType,
         ifNotExists: ifNotExists,
+        primaryKeys: primaryKeys || undefined,
+        clusteringKeys: clusteringKeys || undefined,
+        dataRetention: dataRetention ? Number(dataRetention) : undefined,
+        comment: tableComment || undefined,
       },
       discoveryContext,
     );
@@ -517,7 +491,7 @@ export function CreateTableWizard({
     } else {
       setDdlError(result.error ?? "Failed to create table");
     }
-  }, [tableName, schema, effectiveDatabase, columns, tableType, ifNotExists, createTableOnRuntime, discoveryContext, addUserCreatedTable, onFieldChange, refetchSchemaTree]);
+  }, [tableName, schema, effectiveDatabase, columns, tableType, ifNotExists, primaryKeys, clusteringKeys, dataRetention, tableComment, createTableOnRuntime, discoveryContext, addUserCreatedTable, onFieldChange, refetchSchemaTree]);
 
   const tableSavedToSchema = (currentConfig.tableSavedToSchema as boolean) ?? false;
 
@@ -540,10 +514,10 @@ export function CreateTableWizard({
 
   const handleSave = useCallback(() => {
     onFieldChange("createTableWizardStage", currentStage);
-    // Save column mappings from workspace store
     const currentMappings = useWorkspaceStore.getState().columnMappings;
     onFieldChange("columnMappings", currentMappings.filter((m) => m.mapped));
     onFieldChange("mappedColumnCount", currentMappings.filter((m) => m.mapped).length);
+    onFieldChange("nodeConfigured", true);
     deselectAll();
   }, [onFieldChange, currentStage, deselectAll]);
 
@@ -603,62 +577,17 @@ export function CreateTableWizard({
         </select>
       </div>
 
-      {/* Table Mode Toggle */}
+      {/* Table Name Input */}
       <div className="space-y-1">
-        <label className="block text-xs font-medium text-gray-700">Table</label>
-        <div className="flex rounded border border-gray-300 overflow-hidden">
-          <button
-            type="button"
-            onClick={() => handleModeChange("select-existing")}
-            className={`flex-1 px-3 py-2 text-xs font-medium transition-colors ${
-              createTableMode === "select-existing"
-                ? "bg-blue-600 text-white"
-                : "bg-white text-gray-700 hover:bg-gray-50"
-            }`}
-          >
-            Select Existing
-          </button>
-          <button
-            type="button"
-            onClick={() => handleModeChange("create-new")}
-            className={`flex-1 px-3 py-2 text-xs font-medium transition-colors ${
-              createTableMode === "create-new"
-                ? "bg-blue-600 text-white"
-                : "bg-white text-gray-700 hover:bg-gray-50"
-            }`}
-          >
-            Create New
-          </button>
-        </div>
+        <label className="block text-xs font-medium text-gray-700">Table Name</label>
+        <input
+          type="text"
+          value={tableName}
+          onChange={(e) => onFieldChange("tableName", e.target.value)}
+          placeholder="Enter new table name"
+          className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+        />
       </div>
-
-      {/* Table input based on mode */}
-      {createTableMode === "select-existing" ? (
-        <div className="space-y-1">
-          <select
-            value={tableName}
-            onChange={(e) => handleTableSelect(e.target.value)}
-            className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-          >
-            <option value="">Select Table...</option>
-            {tableOptions.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </div>
-      ) : (
-        <div className="space-y-1">
-          <input
-            type="text"
-            value={tableName}
-            onChange={(e) => onFieldChange("tableName", e.target.value)}
-            placeholder="Enter new table name"
-            className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-          />
-        </div>
-      )}
 
       {/* Columns Section */}
       <div className="space-y-1">
@@ -670,7 +599,7 @@ export function CreateTableWizard({
             <button
               type="button"
               onClick={handleImportSourceSchema}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium rounded border border-green-300 text-green-700 bg-green-50 hover:bg-green-100 transition-colors"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium rounded border border-[#34c759]/30 text-[#34c759] bg-[#34c759]/10 hover:bg-[#34c759]/20 transition-colors"
             >
               <Icon name="download" size={16} />
               Import Source Schema
@@ -725,16 +654,36 @@ export function CreateTableWizard({
           </div>
         )}
 
-        <ColumnTreeEditor
-          columns={columns}
-          onAdd={handleAddColumn}
-          onUpdate={handleUpdateColumn}
-          onRemove={handleRemoveColumn}
-          onToggleSelect={handleToggleSelect}
-          onSelectAll={handleSelectAll}
-          onDeselectAll={handleDeselectAll}
-        />
+        {/* Column summary + open modal button */}
+        <div className="flex items-center justify-between px-3 py-2 bg-gray-50 border border-gray-200 rounded">
+          <span className="text-xs text-gray-600">
+            {columns.length === 0
+              ? "No columns defined"
+              : `${columns.filter((c) => c.selected).length}/${columns.length} column${columns.length !== 1 ? "s" : ""} selected`}
+          </span>
+          <button
+            type="button"
+            onClick={() => setColumnModalOpen(true)}
+            className="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 font-medium"
+          >
+            <Icon name="settings" size={14} />
+            {columns.length === 0 ? "Add Columns" : "Edit Columns"}
+          </button>
+        </div>
+        {columns.length > 0 && (
+          <div className="text-[10px] text-gray-400 px-1 truncate">
+            {columns.map((c) => c.name).join(", ")}
+          </div>
+        )}
       </div>
+
+      {/* Column Editor Modal */}
+      <ColumnEditorModal
+        open={columnModalOpen}
+        columns={columns}
+        onSave={(updated) => onFieldChange("createTableColumns", updated)}
+        onClose={() => setColumnModalOpen(false)}
+      />
 
       {/* Save Table to Schema button (only in Create New mode with valid data) */}
       {createTableMode === "create-new" && tableName.trim() && schema && columns.length > 0 && (
@@ -809,28 +758,199 @@ export function CreateTableWizard({
         />
       </div>
 
-      {/* Primary Keys */}
+      {/* Primary Keys — single-select modal */}
       <div className="space-y-1">
         <label className="block text-xs font-medium text-gray-700">Primary Keys</label>
+        <div className="relative">
+          <input
+            type="text"
+            value={primaryKeys}
+            readOnly
+            placeholder={columns.length > 0 ? "Click ⚙ to select" : "Define columns first"}
+            className="w-full rounded border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none cursor-pointer"
+            onClick={() => columns.length > 0 && setPkPickerOpen(true)}
+          />
+          <button
+            type="button"
+            disabled={columns.length === 0}
+            onClick={() => setPkPickerOpen(true)}
+            className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-blue-600 disabled:opacity-30 transition-colors"
+          >
+            <Icon name="settings" size={14} />
+          </button>
+        </div>
+      </div>
+
+      {/* Clustering Keys — multi-select modal */}
+      <div className="space-y-1">
+        <label className="block text-xs font-medium text-gray-700">Clustering Keys</label>
+        <div className="relative">
+          <input
+            type="text"
+            value={clusteringKeys}
+            readOnly
+            placeholder={columns.length > 0 ? "Click ⚙ to select" : "Define columns first"}
+            className="w-full rounded border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none cursor-pointer"
+            onClick={() => columns.length > 0 && setCkPickerOpen(true)}
+          />
+          <button
+            type="button"
+            disabled={columns.length === 0}
+            onClick={() => setCkPickerOpen(true)}
+            className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-blue-600 disabled:opacity-30 transition-colors"
+          >
+            <Icon name="settings" size={14} />
+          </button>
+        </div>
+      </div>
+
+      {/* Primary Key picker — single-select (radio) */}
+      <WorkspaceModal
+        open={pkPickerOpen}
+        onClose={() => setPkPickerOpen(false)}
+        title="Select Primary Key"
+        icon="key"
+        iconColor="text-primary"
+        maxWidth="max-w-md"
+        footer={
+          <>
+            <ModalCancelButton onClick={() => setPkPickerOpen(false)} />
+            <ModalPrimaryButton onClick={() => setPkPickerOpen(false)}>Apply</ModalPrimaryButton>
+          </>
+        }
+      >
+        <div className="flex-1 overflow-y-auto px-4 py-3 space-y-1">
+          <p className="text-xs text-gray-500 mb-3">Select one column as the primary key.</p>
+          {columns.map((col) => {
+            const isSelected = primaryKeys.trim() === col.name;
+            return (
+              <label
+                key={col.name}
+                className="flex items-center gap-3 px-2 py-2 hover:bg-surface-container-low rounded cursor-pointer"
+              >
+                <input
+                  type="radio"
+                  name="primary-key"
+                  checked={isSelected}
+                  onChange={() => onFieldChange("primaryKeys", col.name)}
+                  className="w-4 h-4 accent-primary shrink-0"
+                />
+                <span className="text-sm text-on-surface flex-1">{col.name}</span>
+                <span className="text-xs text-on-surface-variant font-mono shrink-0">{col.type}</span>
+              </label>
+            );
+          })}
+        </div>
+      </WorkspaceModal>
+
+      {/* Clustering Keys picker — multi-select (checkboxes) */}
+      <WorkspaceModal
+        open={ckPickerOpen}
+        onClose={() => setCkPickerOpen(false)}
+        title="Select Clustering Keys"
+        icon="sort"
+        iconColor="text-primary"
+        maxWidth="max-w-md"
+        footer={
+          <>
+            <ModalCancelButton onClick={() => setCkPickerOpen(false)} />
+            <ModalPrimaryButton onClick={() => setCkPickerOpen(false)}>Apply</ModalPrimaryButton>
+          </>
+        }
+      >
+        <div className="flex-1 overflow-y-auto px-4 py-3 space-y-1">
+          {/* Select all / deselect all */}
+          <div className="flex items-center gap-3 pb-2 border-b border-gray-100 mb-2">
+            <input
+              type="checkbox"
+              id="ck-select-all"
+              checked={
+                clusteringKeys.split(",").map((s) => s.trim()).filter(Boolean).length === columns.length
+              }
+              onChange={(e) => {
+                onFieldChange("clusteringKeys", e.target.checked ? columns.map((c) => c.name).join(", ") : "");
+              }}
+              className="w-4 h-4 accent-primary"
+            />
+            <label htmlFor="ck-select-all" className="text-xs font-semibold text-on-surface-variant uppercase tracking-wider cursor-pointer">
+              {clusteringKeys.split(",").map((s) => s.trim()).filter(Boolean).length === columns.length
+                ? "Deselect All"
+                : "Select All"}
+            </label>
+            <span className="ml-auto text-xs text-on-surface-variant">
+              {clusteringKeys.split(",").map((s) => s.trim()).filter(Boolean).length}/{columns.length} selected
+            </span>
+          </div>
+          {columns.map((col) => {
+            const selected = clusteringKeys.split(",").map((s) => s.trim()).filter(Boolean).includes(col.name);
+            return (
+              <label
+                key={col.name}
+                className="flex items-center gap-3 px-2 py-2 hover:bg-surface-container-low rounded cursor-pointer"
+              >
+                <input
+                  type="checkbox"
+                  checked={selected}
+                  onChange={(e) => {
+                    const current = clusteringKeys.split(",").map((s) => s.trim()).filter(Boolean);
+                    const next = e.target.checked
+                      ? [...current, col.name]
+                      : current.filter((c) => c !== col.name);
+                    onFieldChange("clusteringKeys", next.join(", "));
+                  }}
+                  className="w-4 h-4 accent-primary shrink-0"
+                />
+                <span className="text-sm text-on-surface flex-1">{col.name}</span>
+                <span className="text-xs text-on-surface-variant font-mono shrink-0">{col.type}</span>
+              </label>
+            );
+          })}
+        </div>
+      </WorkspaceModal>
+
+      {/* Data Retention Time in Days */}
+      <div className="space-y-1">
+        <label className="block text-xs font-medium text-gray-700">
+          Data Retention Time in Days <span className="text-gray-400 font-normal">(optional)</span>
+        </label>
         <input
-          type="text"
-          value={primaryKeys}
-          onChange={(e) => onFieldChange("primaryKeys", e.target.value)}
-          placeholder="e.g. id, composite_key"
+          type="number"
+          value={dataRetention}
+          onChange={(e) => onFieldChange("dataRetention", e.target.value)}
+          placeholder="e.g. 7"
+          min={0}
+          max={90}
           className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
         />
       </div>
 
-      {/* Clustering Keys */}
+      {/* Comment */}
       <div className="space-y-1">
-        <label className="block text-xs font-medium text-gray-700">Clustering Keys</label>
+        <label className="block text-xs font-medium text-gray-700">
+          Comment <span className="text-gray-400 font-normal">(optional)</span>
+        </label>
         <input
           type="text"
-          value={clusteringKeys}
-          onChange={(e) => onFieldChange("clusteringKeys", e.target.value)}
-          placeholder="e.g. created_at, region"
+          value={tableComment}
+          onChange={(e) => onFieldChange("comment", e.target.value)}
+          placeholder="e.g. Customer master data"
           className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
         />
+      </div>
+
+      {/* Masking Policy */}
+      <div className="space-y-1">
+        <label className="block text-xs font-medium text-gray-700">
+          Masking Policy <span className="text-gray-400 font-normal">(optional)</span>
+        </label>
+        <input
+          type="text"
+          value={(currentConfig.maskingPolicy as string) ?? ""}
+          onChange={(e) => onFieldChange("maskingPolicy", e.target.value)}
+          placeholder="e.g. pii_mask_policy"
+          className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+        />
+        <p className="text-xs text-gray-400">Snowflake masking policy name to apply to this table</p>
       </div>
 
       {/* IF NOT EXISTS */}
@@ -851,9 +971,9 @@ export function CreateTableWizard({
   // ── Main Render ───────────────────────────────────────────────────────────
 
   return (
-    <div className="flex h-full flex-col border-l border-gray-200 bg-white">
+    <div className="flex h-full flex-col bg-surface-container-low rounded-lg">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
+      <div className="flex items-center justify-between border-b border-outline-variant/30 px-4 py-3">
         <div>
           <h3 className="text-sm font-semibold text-gray-900">Create Table</h3>
           <p className="text-xs text-gray-500">DDL — create-table</p>
@@ -861,7 +981,7 @@ export function CreateTableWizard({
         <button
           type="button"
           onClick={() => deselectAll()}
-          className="p-1 text-gray-400 hover:text-gray-600 transition-colors"
+          className="p-1 rounded-lg text-gray-400 hover:text-gray-600 transition-colors"
           aria-label="Close"
         >
           <Icon name="close" size={18} />

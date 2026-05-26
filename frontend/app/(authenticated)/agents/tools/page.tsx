@@ -14,10 +14,10 @@ import { useToolsStore } from "@/stores/tools-store";
 import type { AgentTool } from "@/lib/mock/generators/agents";
 
 const typeColors: Record<string, string> = {
-  mcp: "bg-primary text-on-primary",
-  function: "bg-tertiary text-on-primary",
-  api: "bg-secondary text-on-primary",
-  webhook: "bg-surface-container-high text-on-surface-variant",
+  mcp: "bg-primary/10 text-primary",
+  function: "bg-[#34c759]/10 text-[#34c759]",
+  api: "bg-primary/10 text-primary",
+  webhook: "bg-surface-container-low text-on-surface-variant",
 };
 
 export default function ToolsPage() {
@@ -92,7 +92,7 @@ export default function ToolsPage() {
         cell: ({ getValue }) => {
           const t = getValue() as string;
           return (
-            <span className={`px-2 py-0.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest ${typeColors[t] ?? "bg-surface-container-high text-on-surface-variant"}`}>
+            <span className={`px-2 py-0.5 font-label text-sm ${typeColors[t] ?? "bg-surface-container-high text-on-surface-variant"}`}>
               {t}
             </span>
           );
@@ -131,7 +131,7 @@ export default function ToolsPage() {
           {filteredSorted.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-3 py-16 text-on-surface-variant">
               <Icon name="build" size={48} className="opacity-40" />
-              <span className="font-label text-[length:var(--text-label-md)] uppercase tracking-widest">
+              <span className="font-label text-sm">
                 No tools match the current criteria
               </span>
             </div>

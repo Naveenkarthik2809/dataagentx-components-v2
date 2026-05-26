@@ -45,7 +45,7 @@ export default function DashboardPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <span className="inline-block font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant mb-8">
+      <span className="inline-block font-label text-sm text-on-surface-variant mb-8">
         Last 7 days
       </span>
 
@@ -82,7 +82,6 @@ export default function DashboardPage() {
           trend="neutral"
           trendValue="0.1%"
           sparkData={[93, 94, 94.2, 94.5, 94.7]}
-          accent
         />
         <HeroMetric
           label="Success Rate"
@@ -91,24 +90,23 @@ export default function DashboardPage() {
           trend="up"
           trendValue="+2%"
           sparkData={[88, 89, 90, 91, 92, successRate]}
-          accent
         />
       </div>
 
       {/* ── Chart + Recent Runs — two-column trust section ── */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 mb-8">
         {/* Weekly pipeline runs bar chart */}
-        <div className="lg:col-span-2 bg-surface-container-lowest border border-outline-variant shadow-brutalist p-6">
+        <div className="lg:col-span-2 bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-card p-6">
           <div className="flex items-center justify-between mb-6">
-            <h2 className="font-headline text-[length:var(--text-title-md)] text-on-surface">
+            <h2 className="font-headline text-[length:var(--text-title-md)] font-semibold text-on-surface">
               Pipeline Runs — This Week
             </h2>
             <div className="flex items-center gap-4">
-              <span className="flex items-center gap-1.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-                <span className="inline-block w-3 h-3 bg-primary" /> Success
+              <span className="flex items-center gap-1.5 font-label text-[length:var(--text-label-md)] text-on-surface-variant">
+                <span className="inline-block w-2.5 h-2.5 bg-brand rounded-sm" /> Success
               </span>
-              <span className="flex items-center gap-1.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-                <span className="inline-block w-3 h-3 bg-error" /> Failed
+              <span className="flex items-center gap-1.5 font-label text-[length:var(--text-label-md)] text-on-surface-variant">
+                <span className="inline-block w-2.5 h-2.5 bg-error rounded-sm" /> Failed
               </span>
             </div>
           </div>
@@ -116,21 +114,21 @@ export default function DashboardPage() {
         </div>
 
         {/* Recent pipelines list */}
-        <div className="bg-surface-container-lowest border border-outline-variant shadow-brutalist p-6 flex flex-col">
-          <h2 className="font-headline text-[length:var(--text-title-md)] text-on-surface mb-4">
+        <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-card p-6 flex flex-col">
+          <h2 className="font-headline text-[length:var(--text-title-md)] font-semibold text-on-surface mb-4">
             Recent Pipelines
           </h2>
-          <div className="flex flex-col gap-3 flex-1">
+          <div className="flex flex-col gap-1 flex-1">
             {pipelinesData.slice(0, 5).map((pipeline) => (
               <div
                 key={pipeline.id}
-                className="flex items-center justify-between py-2 border-b border-outline-variant last:border-b-0"
+                className="flex items-center justify-between py-2.5 px-3 rounded-xl hover:bg-surface-container-low transition-colors"
               >
                 <div className="flex flex-col gap-0.5 min-w-0">
-                  <span className="font-body text-[length:var(--text-body-md)] text-on-surface truncate">
+                  <span className="font-body text-[length:var(--text-body-md)] font-medium text-on-surface truncate">
                     {pipeline.name}
                   </span>
-                  <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant uppercase tracking-widest">
+                  <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
                     {pipeline.avgDuration} · {pipeline.schedule}
                   </span>
                 </div>
@@ -153,7 +151,7 @@ export default function DashboardPage() {
           <button
             type="button"
             onClick={() => router.push("/pipelines/dashboard")}
-            className="mt-4 font-label text-[length:var(--text-label-md)] uppercase tracking-widest text-primary hover:text-on-surface transition-colors flex items-center gap-1 self-end"
+            className="mt-4 font-label text-[length:var(--text-label-md)] text-accent hover:text-on-surface transition-colors flex items-center gap-1 self-end"
           >
             View all runs
             <Icon name="arrow_forward" size={16} />
@@ -177,40 +175,39 @@ interface HeroMetricProps {
   trend: "up" | "down" | "neutral";
   trendValue: string;
   sparkData: number[];
-  accent?: boolean;
 }
 
-function HeroMetric({ label, value, icon, trend, trendValue, sparkData, accent }: HeroMetricProps) {
+function HeroMetric({ label, value, icon, trend, trendValue, sparkData }: HeroMetricProps) {
   const trendConfig = {
-    up: { icon: "trending_up", color: "text-tertiary" },
-    down: { icon: "trending_down", color: "text-error" },
-    neutral: { icon: "trending_flat", color: "text-on-surface-variant" },
+    up: { icon: "trending_up", color: "text-emerald-600 bg-emerald-50" },
+    down: { icon: "trending_down", color: "text-error bg-error/10" },
+    neutral: { icon: "trending_flat", color: "text-on-surface-variant bg-surface-container-high" },
   }[trend];
 
   return (
-    <div className="bg-surface-container-lowest border border-outline-variant shadow-sm p-3 flex flex-col gap-2">
+    <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-card hover:shadow-card-hover transition-shadow p-4 flex flex-col gap-3">
       {/* Icon + label */}
-      <div className="flex items-center gap-2">
-        <span className={`flex items-center justify-center w-8 h-8 ${accent ? "bg-primary text-on-primary" : "bg-surface-container-high text-primary"}`}>
-          <Icon name={icon} size={18} />
-        </span>
-        <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
-          {label}
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <span className="flex items-center justify-center w-8 h-8 bg-brand-muted text-brand rounded-lg">
+            <Icon name={icon} size={18} />
+          </span>
+          <span className="font-label text-[length:var(--text-label-md)] text-on-surface-variant">
+            {label}
+          </span>
+        </div>
+        <span className={`inline-flex items-center gap-0.5 px-2 py-0.5 font-label text-[length:var(--text-label-sm)] font-semibold rounded-full ${trendConfig.color}`}>
+          <Icon name={trendConfig.icon} size={12} />
+          {trendValue}
         </span>
       </div>
 
-      {/* Big value */}
-      <span className="font-headline text-[length:var(--text-headline-md)] text-on-surface leading-none">
-        {value}
-      </span>
-
-      {/* Sparkline + trend */}
-      <div className="flex items-end justify-between gap-2">
-        <MiniSparkline data={sparkData} />
-        <span className={`inline-flex items-center gap-1 font-label text-[length:var(--text-label-sm)] ${trendConfig.color}`}>
-          <Icon name={trendConfig.icon} size={14} />
-          {trendValue}
+      {/* Big value + sparkline */}
+      <div className="flex items-end justify-between">
+        <span className="font-headline text-[length:var(--text-headline-md)] text-on-surface leading-none font-semibold">
+          {value}
         </span>
+        <MiniSparkline data={sparkData} />
       </div>
     </div>
   );
@@ -230,8 +227,8 @@ function MiniSparkline({ data }: { data: number[] }) {
     .join(" ");
 
   return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="text-primary" aria-hidden="true">
-      <polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.5" />
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="text-brand" aria-hidden="true">
+      <polyline points={points} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -278,7 +275,8 @@ function WeeklyBarChart({ data }: { data: { day: string; success: number; failed
               y={chartH - successH}
               width={barW}
               height={successH}
-              fill="var(--color-primary)"
+              rx="4"
+              fill="var(--color-brand)"
               className="transition-all"
             />
             {/* Failed bar */}
@@ -287,6 +285,7 @@ function WeeklyBarChart({ data }: { data: { day: string; success: number; failed
               y={chartH - failedH}
               width={barW}
               height={failedH}
+              rx="4"
               fill="var(--color-error)"
               className="transition-all"
             />

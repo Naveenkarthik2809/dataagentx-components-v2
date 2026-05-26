@@ -19,7 +19,7 @@ export function BreadcrumbNav() {
 
   return (
     <nav aria-label="Breadcrumb" className="mb-4">
-      <ol className="flex items-center gap-1 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">
+      <ol className="flex items-center gap-1 font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
         <li>
           <Link href={section.href} className="hover:text-primary transition-colors">
             {section.label}

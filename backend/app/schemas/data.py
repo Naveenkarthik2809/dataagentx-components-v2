@@ -37,6 +37,22 @@ class ConnectorCatalogResponse(SchemaBase):
     updated_at: datetime
 
 
+# ─── CodeTemplate Schemas ─────────────────────────────────────────────────────
+
+
+class CodeTemplateResponse(SchemaBase):
+    """Code template entry returned from API."""
+
+    id: uuid.UUID
+    template_key: str
+    language: str
+    template: str
+    category: str
+    description: str
+    created_at: datetime
+    updated_at: datetime
+
+
 # ─── Project Schemas ──────────────────────────────────────────────────────────
 
 
