@@ -371,8 +371,66 @@ function PipelineWorkspacePage() {
               <DynamicConfigSidebar />
             </div>
           )}
-          {sidebarOpen && !configSidebarOpen && <NodeSidebar />}
-          {inspectorOpen && !sidebarOpen && !configSidebarOpen && <InspectorPanel />}
+          {sidebarOpen && !configSidebarOpen && (
+            <div
+              className="absolute top-[64px] right-3 bottom-3 z-40 bg-surface-container-lowest/95 backdrop-blur-sm border border-outline/40 rounded-2xl shadow-lg overflow-hidden flex flex-col transition-all duration-200"
+              style={{ width: "480px", maxWidth: "50vw" }}
+            >
+              {/* Resize handle — left edge, visible on hover */}
+              <div
+                className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize opacity-0 hover:opacity-100 hover:bg-primary/30 active:opacity-100 active:bg-primary/50 z-10 transition-opacity rounded-l-2xl"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  const panel = e.currentTarget.parentElement;
+                  if (!panel) return;
+                  const startX = e.clientX;
+                  const startWidth = panel.offsetWidth;
+                  const handleMouseMove = (ev: MouseEvent) => {
+                    const delta = startX - ev.clientX;
+                    const newWidth = Math.min(Math.max(startWidth + delta, 360), window.innerWidth * 0.5);
+                    panel.style.width = `${newWidth}px`;
+                  };
+                  const handleMouseUp = () => {
+                    document.removeEventListener('mousemove', handleMouseMove);
+                    document.removeEventListener('mouseup', handleMouseUp);
+                  };
+                  document.addEventListener('mousemove', handleMouseMove);
+                  document.addEventListener('mouseup', handleMouseUp);
+                }}
+              />
+              <NodeSidebar />
+            </div>
+          )}
+          {inspectorOpen && !sidebarOpen && !configSidebarOpen && (
+            <div
+              className="absolute top-[64px] right-3 bottom-3 z-40 bg-surface-container-lowest/95 backdrop-blur-sm border border-outline/40 rounded-2xl shadow-lg overflow-hidden flex flex-col transition-all duration-200"
+              style={{ width: "320px", maxWidth: "50vw" }}
+            >
+              {/* Resize handle — left edge, visible on hover */}
+              <div
+                className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize opacity-0 hover:opacity-100 hover:bg-primary/30 active:opacity-100 active:bg-primary/50 z-10 transition-opacity rounded-l-2xl"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  const panel = e.currentTarget.parentElement;
+                  if (!panel) return;
+                  const startX = e.clientX;
+                  const startWidth = panel.offsetWidth;
+                  const handleMouseMove = (ev: MouseEvent) => {
+                    const delta = startX - ev.clientX;
+                    const newWidth = Math.min(Math.max(startWidth + delta, 280), window.innerWidth * 0.5);
+                    panel.style.width = `${newWidth}px`;
+                  };
+                  const handleMouseUp = () => {
+                    document.removeEventListener('mousemove', handleMouseMove);
+                    document.removeEventListener('mouseup', handleMouseUp);
+                  };
+                  document.addEventListener('mousemove', handleMouseMove);
+                  document.addEventListener('mouseup', handleMouseUp);
+                }}
+              />
+              <InspectorPanel />
+            </div>
+          )}
         </div>
         <PipelineRunner />
         <NodeRunDrawer />

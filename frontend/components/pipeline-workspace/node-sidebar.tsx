@@ -203,14 +203,9 @@ export function NodeSidebar() {
   const title = tabTitles[sidebarTab] ?? sidebarTab;
 
   return (
-    <div className="flex flex-col h-full overflow-hidden relative" style={{ width: `${sidebarWidth}px` }}>
-      {/* Resize handle — left edge */}
-      <div
-        className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-primary/20 active:bg-primary/30 z-10"
-        onMouseDown={handleResizeStart}
-      />
+    <div className="flex flex-col h-full overflow-hidden relative">
       {/* Header */}
-      <div className="flex items-center justify-between px-3 py-2.5 border-b border-outline/30">
+      <div className="flex items-center justify-between px-3 py-2.5 border-b border-outline/20">
         <span className="font-semibold text-sm text-on-surface">
           {title}
         </span>

@@ -198,18 +198,18 @@ export function PublishSidebar({ isOpen, onClose }: PublishSidebarProps) {
   return (
     <div
       ref={panelRef}
-      className={`absolute top-[120px] right-3 bottom-3 z-40 bg-surface border border-outline/40 rounded-xl shadow-sm flex flex-col transition-all duration-300 ease-in-out overflow-hidden ${
+      className={`absolute top-[64px] right-3 bottom-3 z-40 bg-surface-container-lowest/95 backdrop-blur-sm border border-outline/40 rounded-2xl shadow-lg flex flex-col transition-all duration-300 ease-in-out overflow-hidden ${
         isOpen ? "opacity-100 translate-x-0" : "opacity-0 translate-x-4 pointer-events-none"
       }`}
-      style={{ width: `${PANEL_WIDTH}px` }}
+      style={{ width: `${PANEL_WIDTH}px`, maxWidth: "50vw" }}
       role="complementary"
       aria-label="Publish sidebar"
     >
-      {/* Resize handle — left edge */}
-      <div className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize z-10 rounded-l-xl hover:bg-primary/20 active:bg-primary/30 transition-colors" />
+      {/* Resize handle — left edge, visible on hover */}
+      <div className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize opacity-0 hover:opacity-100 hover:bg-primary/30 active:opacity-100 active:bg-primary/50 z-10 transition-opacity rounded-l-2xl" />
 
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-2.5 border-b border-outline/30">
+      <div className="flex items-center justify-between px-4 py-2.5 border-b border-outline/20">
         <h2 className="text-sm font-semibold text-on-surface">
           Publish Changes
         </h2>
