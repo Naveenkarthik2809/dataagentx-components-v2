@@ -496,7 +496,7 @@ function FloatingCanvasChatInput() {
   }, [handleSubmit]);
 
   return (
-    <div className="bg-surface-container-low/95 backdrop-blur-md rounded-2xl shadow-lg overflow-hidden">
+    <div className="bg-surface-container-lowest border border-outline-variant backdrop-blur-md rounded-2xl shadow-card-hover overflow-hidden">
       {/* Input area */}
       <div className="px-4 pt-4 pb-2">
         <textarea
@@ -506,12 +506,12 @@ function FloatingCanvasChatInput() {
           onKeyDown={handleKeyDown}
           placeholder={planMode ? "Describe what you want to plan..." : "What would you like to change or create?"}
           rows={1}
-          className="w-full bg-transparent text-sm text-on-surface placeholder:text-on-surface-variant/70 border-none resize-none min-h-[28px] max-h-[120px]"
+          className="w-full bg-transparent text-sm text-on-surface placeholder:text-on-surface-variant/60 border-none resize-none min-h-[28px] max-h-[120px]"
           style={{ height: "auto", outline: "none" }}
         />
       </div>
       {/* Bottom toolbar */}
-      <div className="flex items-center justify-between px-4 pb-3 pt-1">
+      <div className="flex items-center justify-between px-4 pb-3 pt-1 border-t border-outline-variant">
         {/* Left actions */}
         <div className="flex items-center gap-1">
           <button

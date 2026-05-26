@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, DragEvent, MouseEvent } from "react";
+import { useTheme } from "next-themes";
 import {
   ReactFlow,
   Controls,
@@ -65,6 +66,8 @@ const edgeTypes: EdgeTypes = {
 
 export function ReactFlowCanvas() {
   const { screenToFlowPosition } = useReactFlow();
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === "dark";
 
   // Store state
   const nodes = useWorkspaceStore((s) => s.nodes);
@@ -254,7 +257,7 @@ export function ReactFlowCanvas() {
 
           ctx.beginPath();
           ctx.arc(x, y, DOT_SIZE, 0, Math.PI * 2);
-          ctx.fillStyle = `rgba(0, 0, 0, ${alpha})`;
+          ctx.fillStyle = isDark ? `rgba(255, 255, 255, ${alpha})` : `rgba(0, 0, 0, ${alpha})`;
           ctx.fill();
         }
       }
@@ -282,7 +285,7 @@ export function ReactFlowCanvas() {
       container.removeEventListener("mousemove", handleMouseMove);
       container.removeEventListener("mouseleave", handleMouseLeave);
     };
-  }, []);
+  }, [isDark]);
 
   // ── Render ───────────────────────────────────────────────────────────────
 
@@ -322,9 +325,9 @@ export function ReactFlowCanvas() {
         <Background
           variant={BackgroundVariant.Dots}
           gap={20}
-          size={1.5}
-          color="var(--color-outline)"
-          style={{ backgroundColor: "var(--color-surface-container-low)" }}
+          size={0}
+          color="transparent"
+          style={{ backgroundColor: isDark ? "var(--color-surface)" : "var(--color-surface-container-low)" }}
         />
       </ReactFlow>
     </div>
