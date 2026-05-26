@@ -890,19 +890,27 @@ class TemporalPipelineService:
                 continue
 
             # ── S3 Load nodes: resolve credentials and generate final SQL ──
-            if node_type == "s3-load":
+            if node_type == "s3-load" or node_type_from_data == "s3-load":
                 try:
                     from app.services.pipelines.code_generator import generate_code as _s3_gc
                     from app.schemas.code_generation import CodeGenerationRequest as _S3Req
                     from app.models.cloud_credentials import CloudCredential
                     from app.services.encryption_service import EncryptionService
 
-                    _s3_cfg = {**comp_cfg, **node_cfg}
+                    # Merge all config sources: component config, node config, node.data.config
+                    _s3_cfg = {
+                        **comp_cfg,
+                        **node_cfg,
+                        **node_def.get("config", {}),
+                        **(node_data.get("config", {}) or {}),
+                    }
                     _s3_req = _S3Req(
                         node_type="s3-load",
                         node_label=node_def.get("label", "") or "S3 Load",
                         config=_s3_cfg,
                     )
+                    logger.info("[s3-load] node=%s generating SQL from config: stageName=%s, targetTable=%s, credentialId=%s",
+                                node_id[:8], _s3_cfg.get("stageName"), _s3_cfg.get("targetTable"), _s3_cfg.get("credentialId"))
                     _s3_gen = _s3_gc(_s3_req, db)
                     _s3_sql = (_s3_gen.get("sql") or "").strip()
 

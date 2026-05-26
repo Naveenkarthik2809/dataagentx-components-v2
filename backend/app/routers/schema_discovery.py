@@ -28,7 +28,9 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.workspace import WorkspaceContext, get_workspace_context
 from app.models.system_runtimes import SystemRuntime
+from app.models.cloud_credentials import CloudCredential
 from app.models.workspace_service_configs import WorkspaceServiceConfig
+from app.services.encryption_service import EncryptionService
 from app.services.runtimes.credential_encryptor import CredentialEncryptor
 from app.services.runtimes.factory import get_runtime_provider
 
@@ -949,6 +951,7 @@ class CreateStageRequest(BaseModel):
     url: str = Field(..., description="S3 URL (e.g., s3://bucket-name/path/)")
     aws_key_id: Optional[str] = Field(None, description="AWS Access Key ID (optional if using storage integration)")
     aws_secret_key: Optional[str] = Field(None, description="AWS Secret Access Key")
+    credential_id: Optional[str] = Field(None, description="Cloud credential ID to resolve AWS keys from")
     storage_integration: Optional[str] = Field(None, description="Snowflake storage integration name")
     file_format: Optional[str] = Field(None, description="Default file format (e.g., PARQUET, CSV)")
     comment: Optional[str] = Field(None, description="Stage comment")
@@ -1045,11 +1048,35 @@ async def create_stage(
         parts = [f"CREATE OR REPLACE STAGE {fqn}"]
         parts.append(f"  URL = '{body.url}'")
 
+        # Resolve AWS credentials from credential_id if provided
+        aws_key_id = body.aws_key_id
+        aws_secret_key = body.aws_secret_key
+
+        if body.credential_id and not (aws_key_id and aws_secret_key):
+            try:
+                credential = (
+                    db.query(CloudCredential)
+                    .filter(
+                        CloudCredential.id == UUID(body.credential_id),
+                        CloudCredential.workspace_id == ctx.workspace_id,
+                        CloudCredential.deleted_at.is_(None),
+                    )
+                    .first()
+                )
+                if credential:
+                    encryption_service = EncryptionService()
+                    aws_key_id = credential.aws_access_key_id
+                    aws_secret_key = encryption_service.decrypt(
+                        credential.encrypted_aws_secret_access_key
+                    )
+            except Exception as e:
+                logger.warning("Failed to resolve credential %s: %s", body.credential_id, e)
+
         # Credentials (either storage integration or direct keys)
         if body.storage_integration:
             parts.append(f"  STORAGE_INTEGRATION = {body.storage_integration}")
-        elif body.aws_key_id and body.aws_secret_key:
-            parts.append(f"  CREDENTIALS = (AWS_KEY_ID = '{body.aws_key_id}' AWS_SECRET_KEY = '{body.aws_secret_key}')")
+        elif aws_key_id and aws_secret_key:
+            parts.append(f"  CREDENTIALS = (AWS_KEY_ID = '{aws_key_id}' AWS_SECRET_KEY = '{aws_secret_key}')")
 
         # File format
         if body.file_format:
@@ -1091,6 +1118,10 @@ class InferStageSchemaRequest(BaseModel):
     stage_name: str = Field(..., description="Stage name (e.g., my_s3_stage)")
     file_format: str = Field(default="PARQUET", description="File format type")
     prefix: Optional[str] = Field(None, description="Optional path prefix within the stage")
+    database: Optional[str] = Field(None, description="Database where the stage resides")
+    schema_name: Optional[str] = Field(None, alias="schema", description="Schema where the stage resides")
+
+    model_config = {"populate_by_name": True}
 
 
 class InferredColumn(BaseModel):
@@ -1132,23 +1163,43 @@ async def infer_stage_schema(
         raise HTTPException(status_code=500, detail=f"Failed to connect to runtime: {str(e)}")
 
     try:
-        # Build the stage location reference
-        stage_location = f"@{body.stage_name}"
+        # Build the stage location reference with proper quoting
+        # Stage names with special characters (hyphens, spaces) must be double-quoted
+        stage_name_quoted = f'"{body.stage_name}"'
+
+        # Use fully qualified name if database/schema provided
+        if body.database and body.schema_name:
+            stage_location = f'@"{body.database}"."{body.schema_name}".{stage_name_quoted}'
+        elif body.database:
+            stage_location = f'@"{body.database}"."PUBLIC".{stage_name_quoted}'
+        else:
+            stage_location = f"@{stage_name_quoted}"
+
         if body.prefix:
             stage_location = f"{stage_location}/{body.prefix}"
 
-        # Use INFER_SCHEMA to discover columns from the staged files
-        infer_sql = (
-            f"SELECT * FROM TABLE(INFER_SCHEMA("
-            f"LOCATION => '{stage_location}', "
-            f"FILE_FORMAT => '(TYPE={body.file_format})'"
-            f")) ORDER BY ORDER_ID"
-        )
+        # Use INFER_SCHEMA to discover columns from the staged files.
+        # Snowflake's INFER_SCHEMA FILE_FORMAT parameter needs a named file format.
+        # We create a session-scoped temp format, then reference it.
+        import uuid as _uuid
+        temp_format_name = f"INFER_TMP_{_uuid.uuid4().hex[:8].upper()}"
 
         columns: list[InferredColumn] = []
         file_count = 0
 
         if hasattr(provider, "_session") and provider._session:
+            # Create temporary file format with explicit type
+            create_fmt_sql = f"CREATE TEMPORARY FILE FORMAT {temp_format_name} TYPE = '{body.file_format}'"
+            logger.info("Creating temp format: %s", create_fmt_sql)
+            provider._session.sql(create_fmt_sql).collect()
+
+            # Build the location for INFER_SCHEMA
+            infer_location = stage_location
+
+            # Run INFER_SCHEMA with the named format
+            infer_sql = f"SELECT * FROM TABLE(INFER_SCHEMA(LOCATION => '{infer_location}', FILE_FORMAT => '{temp_format_name}'))"
+
+            logger.info("Running INFER_SCHEMA: %s", infer_sql)
             rows = provider._session.sql(infer_sql).collect()
             for i, row in enumerate(rows):
                 row_dict = row.asDict() if hasattr(row, "asDict") else {}
@@ -1161,7 +1212,8 @@ async def infer_stage_schema(
 
             # Get file count from LIST
             try:
-                list_rows = provider._session.sql(f"LIST {stage_location}").collect()
+                list_sql = f"LIST {stage_location}"
+                list_rows = provider._session.sql(list_sql).collect()
                 file_count = len(list_rows)
             except Exception:
                 pass

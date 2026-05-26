@@ -142,6 +142,8 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
     try {
       const fileType = (config.fileType as string) || "PARQUET";
       const prefix = (config.s3Prefix as string) || "";
+      const stageDatabase = (config.stageDatabase as string) || (config.targetDatabase as string) || "";
+      const stageSchema = (config.stageSchema as string) || (config.targetSchema as string) || "";
       const res = await apiClient.post<{
         columns: Array<{ name: string; data_type: string; nullable: boolean; order: number }>;
         file_count: number;
@@ -150,6 +152,8 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
         stage_name: stageName,
         file_format: fileType,
         prefix: prefix || undefined,
+        database: stageDatabase || undefined,
+        schema: stageSchema || undefined,
       });
 
       if (res.success && res.data && res.data.columns.length > 0) {
@@ -198,6 +202,17 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
             // Auto-infer Parquet columns when stage is selected
             if (v) {
               inferStageColumns(v);
+            }
+          }}
+          onStageCreated={(stageName, database, schema, s3Url) => {
+            // Persist all stage-related fields to node config
+            handleFieldChange("stageName", stageName);
+            handleFieldChange("stageDatabase", database);
+            handleFieldChange("stageSchema", schema);
+            handleFieldChange("stageS3Url", s3Url);
+            // Auto-infer columns from the newly created stage
+            if (stageName) {
+              inferStageColumns(stageName);
             }
           }}
           error={errors.stageName}
@@ -253,10 +268,30 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
           </SidebarSelect>
         </SidebarField>
 
+        <SectionGroup title="Target Table" icon="table_rows" />
+
+        <TargetTableSelector
+          database={str("targetDatabase")}
+          schema={str("targetSchema")}
+          table={str("targetTable")}
+          onDatabaseChange={(v) => handleFieldChange("targetDatabase", v)}
+          onSchemaChange={(v) => handleFieldChange("targetSchema", v)}
+          onTableChange={(v) => handleFieldChange("targetTable", v)}
+        />
+
         <SectionGroup title="Match Options" icon="table_chart" />
 
         <SidebarCheckbox id="matchByColumnName" label="Match by Column Name (case insensitive)"
           checked={bool("matchByColumnName")} onChange={(v) => handleFieldChange("matchByColumnName", v)} />
+
+        {/* Inferred Columns — shows discovered schema from Parquet/CSV files */}
+        <InferredColumnsSection
+          columns={(config.columns as Array<{ name: string; type: string }>) ?? []}
+          stageName={str("stageName")}
+          s3Prefix={str("s3Prefix")}
+          fileType={str("fileType")}
+          onInfer={inferStageColumns}
+        />
 
         <SectionGroup title="Format" icon="description" />
 
@@ -343,8 +378,286 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
       </div>
 
       {/* ── Save button — identical to RewriteTableConfig ── */}
-      <SidebarSaveBtn onClick={() => useWorkspaceStore.getState().deselectAll()} />
+      <SidebarSaveBtn onClick={() => {
+        // Generate COPY INTO SQL from config and save as component code
+        if (currentPipelineId && selectedNode) {
+          const cfg = selectedNode.config as Record<string, unknown>;
+          const db = (cfg.targetDatabase as string) || (cfg.stageDatabase as string) || "";
+          const sch = (cfg.targetSchema as string) || (cfg.stageSchema as string) || "PUBLIC";
+          const tbl = (cfg.targetTable as string) || "";
+          const stage = (cfg.stageName as string) || "";
+          const prefix = (cfg.s3Prefix as string) || "";
+          const fileType = (cfg.fileType as string) || "PARQUET";
+          const credId = (cfg.credentialId as string) || "";
+          const matchByCol = cfg.matchByColumnName as boolean;
 
+          if (stage && db && sch && tbl) {
+            const prefixClause = prefix ? `/${prefix}` : "";
+            const parts: string[] = [
+              `-- S3 Load: ${selectedNode.label || "S3 Load"}`,
+              `COPY INTO "${db}"."${sch}"."${tbl}"`,
+              `FROM '@"${db}"."${sch}"."${stage}"${prefixClause}'`,
+              `CREDENTIALS = (AWS_KEY_ID = '{{AWS_KEY_ID}}' AWS_SECRET_KEY = '{{AWS_SECRET_KEY}}')`,
+              `FILE_FORMAT = (TYPE = '${fileType}')`,
+            ];
+            if (matchByCol) parts.push(`MATCH_BY_COLUMN_NAME = 'CASE_INSENSITIVE'`);
+            const onError = (cfg.onError as string);
+            if (onError) parts.push(`ON_ERROR = '${onError}'`);
+            const force = cfg.force as boolean;
+            if (force) parts.push(`FORCE = TRUE`);
+            const purge = cfg.purge as boolean;
+            if (purge) parts.push(`PURGE = TRUE`);
+
+            const sql = parts.join("\n") + ";";
+            setComponent(nodeId, {
+              code: sql,
+              language: "sql",
+              config: { ...cfg, credentialId: credId },
+            }, currentPipelineId);
+          }
+        }
+        useWorkspaceStore.getState().deselectAll();
+      }} />
+
+    </div>
+  );
+}
+
+// ── Target Table Selector ────────────────────────────────────────────────────
+
+interface TargetTableSelectorProps {
+  database: string;
+  schema: string;
+  table: string;
+  onDatabaseChange: (v: string) => void;
+  onSchemaChange: (v: string) => void;
+  onTableChange: (v: string) => void;
+}
+
+function TargetTableSelector({
+  database, schema, table,
+  onDatabaseChange, onSchemaChange, onTableChange,
+}: TargetTableSelectorProps) {
+  const [databases, setDatabases] = useState<string[]>([]);
+  const [schemas, setSchemas] = useState<string[]>([]);
+  const [tables, setTables] = useState<string[]>([]);
+  const [dbTree, setDbTree] = useState<Array<{ name: string; schemas?: Array<{ name: string; tables?: Array<{ name: string }> }> }>>([]);
+  const [loadingDbs, setLoadingDbs] = useState(false);
+  const [loadingSchemas, setLoadingSchemas] = useState(false);
+  const [loadingTables, setLoadingTables] = useState(false);
+
+  const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
+  const pipelines = usePipelineBuilderStore((s) => s.pipelines);
+  const runtimeId = useMemo(() => {
+    if (!currentPipelineId) return "";
+    const pipeline = pipelines.find((p) => p.id === currentPipelineId);
+    return (pipeline as Record<string, unknown>)?.systemRuntimeId as string || "";
+  }, [currentPipelineId, pipelines]);
+
+  // Fetch databases on mount
+  useEffect(() => {
+    if (!runtimeId) return;
+    setLoadingDbs(true);
+    apiClient.post<{
+      databases: Array<{ name: string; schemas?: Array<{ name: string; tables?: Array<{ name: string }> }> }>;
+    }>("/schema-discovery/tree", { runtime_id: runtimeId })
+      .then((res) => {
+        if (res.success && res.data) {
+          setDatabases(res.data.databases.map((d) => d.name));
+          setDbTree(res.data.databases);
+        }
+      })
+      .finally(() => setLoadingDbs(false));
+  }, [runtimeId]);
+
+  // Update schemas when database changes
+  useEffect(() => {
+    if (!database) { setSchemas([]); setTables([]); return; }
+    const db = dbTree.find((d) => d.name === database);
+    if (db?.schemas) {
+      setSchemas(db.schemas.map((s) => s.name));
+    } else {
+      setSchemas([]);
+    }
+    setTables([]);
+  }, [database, dbTree]);
+
+  // Update tables when schema changes
+  useEffect(() => {
+    if (!database || !schema) { setTables([]); return; }
+    const db = dbTree.find((d) => d.name === database);
+    const sch = db?.schemas?.find((s) => s.name === schema);
+    if (sch?.tables) {
+      setTables(sch.tables.map((t) => t.name));
+    } else {
+      // Fetch tables if not in cache
+      if (!runtimeId) return;
+      setLoadingTables(true);
+      apiClient.post<{
+        databases: Array<{ name: string; schemas: Array<{ name: string; tables: Array<{ name: string }> }> }>;
+      }>("/schema-discovery/tree", { runtime_id: runtimeId })
+        .then((res) => {
+          if (res.success && res.data) {
+            setDbTree(res.data.databases);
+            const freshDb = res.data.databases.find((d) => d.name === database);
+            const freshSch = freshDb?.schemas?.find((s) => s.name === schema);
+            setTables(freshSch?.tables?.map((t) => t.name) || []);
+          }
+        })
+        .finally(() => setLoadingTables(false));
+    }
+  }, [database, schema, dbTree, runtimeId]);
+
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-2">
+        <SidebarField label="Database">
+          <select
+            value={database}
+            onChange={(e) => {
+              onDatabaseChange(e.target.value);
+              onSchemaChange("");
+              onTableChange("");
+            }}
+            className="w-full rounded border border-gray-300 bg-white px-2.5 py-2 text-sm focus:border-blue-500 focus:outline-none"
+          >
+            <option value="">{loadingDbs ? "Loading..." : "Select database..."}</option>
+            {databases.map((db) => (
+              <option key={db} value={db}>{db}</option>
+            ))}
+          </select>
+        </SidebarField>
+        <SidebarField label="Schema">
+          <select
+            value={schema}
+            onChange={(e) => {
+              onSchemaChange(e.target.value);
+              onTableChange("");
+            }}
+            className="w-full rounded border border-gray-300 bg-white px-2.5 py-2 text-sm focus:border-blue-500 focus:outline-none"
+          >
+            <option value="">{loadingSchemas ? "Loading..." : "Select schema..."}</option>
+            {schemas.map((s) => (
+              <option key={s} value={s}>{s}</option>
+            ))}
+          </select>
+        </SidebarField>
+      </div>
+      <SidebarField label="Table">
+        <select
+          value={table}
+          onChange={(e) => onTableChange(e.target.value)}
+          className="w-full rounded border border-gray-300 bg-white px-2.5 py-2 text-sm focus:border-blue-500 focus:outline-none"
+        >
+          <option value="">{loadingTables ? "Loading..." : "Select table..."}</option>
+          {tables.map((t) => (
+            <option key={t} value={t}>{t}</option>
+          ))}
+        </select>
+      </SidebarField>
+      {database && schema && table && (
+        <div className="flex items-center gap-1.5 px-2 py-1.5 bg-green-50 border border-green-200 rounded text-xs text-green-700">
+          <Icon name="check_circle" size={13} />
+          <span className="font-mono">{database}.{schema}.{table}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Inferred Columns Section ────────────────────────────────────────────────
+
+interface InferredColumnsSectionProps {
+  columns: Array<{ name: string; type: string }>;
+  stageName: string;
+  s3Prefix: string;
+  fileType: string;
+  onInfer: (stageName: string) => Promise<void>;
+}
+
+function InferredColumnsSection({ columns, stageName, s3Prefix, fileType, onInfer }: InferredColumnsSectionProps) {
+  const [inferring, setInferring] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+
+  const handleInfer = useCallback(async () => {
+    if (!stageName) return;
+    setInferring(true);
+    try {
+      await onInfer(stageName);
+      setExpanded(true);
+    } finally {
+      setInferring(false);
+    }
+  }, [stageName, onInfer]);
+
+  return (
+    <div className="space-y-2">
+      <SectionGroup title="Column Schema" icon="view_column" />
+
+      {/* Infer button */}
+      {stageName && (
+        <button
+          type="button"
+          onClick={handleInfer}
+          disabled={inferring}
+          className="w-full flex items-center justify-center gap-1.5 px-3 py-2 border border-blue-300 bg-blue-50 text-blue-700 text-xs font-medium rounded hover:bg-blue-100 transition-colors disabled:opacity-50"
+        >
+          <Icon name={inferring ? "hourglass_empty" : "auto_fix_high"} size={14} className={inferring ? "animate-spin" : ""} />
+          {inferring ? "Inferring schema..." : "Infer Columns from Stage"}
+        </button>
+      )}
+
+      {!stageName && (
+        <p className="text-xs text-gray-400 italic">
+          Select a stage first to infer column schema from Parquet files.
+        </p>
+      )}
+
+      {/* Column list */}
+      {columns.length > 0 && (
+        <div className="border border-green-200 bg-green-50/50 rounded overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setExpanded(!expanded)}
+            className="w-full flex items-center justify-between px-3 py-2 text-left hover:bg-green-100/50 transition-colors"
+          >
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-green-700">
+              <Icon name="check_circle" size={13} />
+              {columns.length} columns discovered
+            </span>
+            <Icon name={expanded ? "expand_less" : "expand_more"} size={14} className="text-green-600" />
+          </button>
+
+          {expanded && (
+            <div className="border-t border-green-200 max-h-[200px] overflow-y-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="bg-green-100/50 border-b border-green-200">
+                    <th className="px-3 py-1.5 text-left font-semibold text-green-800 uppercase tracking-wider">#</th>
+                    <th className="px-3 py-1.5 text-left font-semibold text-green-800 uppercase tracking-wider">Column</th>
+                    <th className="px-3 py-1.5 text-left font-semibold text-green-800 uppercase tracking-wider">Type</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-green-100">
+                  {columns.map((col, idx) => (
+                    <tr key={col.name} className="hover:bg-green-50">
+                      <td className="px-3 py-1 text-gray-400">{idx + 1}</td>
+                      <td className="px-3 py-1 font-mono text-gray-800">{col.name}</td>
+                      <td className="px-3 py-1 text-gray-500">{col.type}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {columns.length > 0 && (
+        <p className="text-[10px] text-gray-500 leading-tight">
+          These columns will be used for column mapping. Enable &quot;Match by Column Name&quot; above to map by name, or columns will be loaded by position order.
+        </p>
+      )}
     </div>
   );
 }
@@ -354,6 +667,7 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
 interface StageSelectorProps {
   value: string;
   onChange: (v: string) => void;
+  onStageCreated?: (stageName: string, database: string, schema: string, s3Url: string) => void;
   error?: string;
   credentialId?: string;
 }
@@ -366,7 +680,7 @@ interface StageOption {
   stage_type: string;
 }
 
-function StageSelector({ value, onChange, error, credentialId }: StageSelectorProps) {
+function StageSelector({ value, onChange, onStageCreated, error, credentialId }: StageSelectorProps) {
   const [stages, setStages] = useState<StageOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
@@ -387,6 +701,7 @@ function StageSelector({ value, onChange, error, credentialId }: StageSelectorPr
   // Database/Schema dropdown state
   const [databases, setDatabases] = useState<string[]>([]);
   const [schemas, setSchemas] = useState<string[]>([]);
+  const [dbTree, setDbTree] = useState<Array<{ name: string; schemas?: Array<{ name: string }> }>>([]);
   const [loadingDbs, setLoadingDbs] = useState(false);
   const [loadingSchemas, setLoadingSchemas] = useState(false);
 
@@ -432,13 +747,16 @@ function StageSelector({ value, onChange, error, credentialId }: StageSelectorPr
     setLoadingDbs(true);
     try {
       const res = await apiClient.post<{
-        databases: Array<{ name: string; schemas?: unknown[] }>;
+        databases: Array<{ name: string; schemas?: Array<{ name: string }> }>;
         runtime_type: string;
         resolution_mode: string;
       }>("/schema-discovery/tree", { runtime_id: runtimeId });
 
       if (res.success && res.data) {
-        setDatabases(res.data.databases.map((d) => d.name));
+        const dbNames = res.data.databases.map((d) => d.name);
+        setDatabases(dbNames);
+        // Cache the full tree for schema lookups
+        setDbTree(res.data.databases);
       }
     } catch (e) {
       // Silently fail
@@ -455,6 +773,15 @@ function StageSelector({ value, onChange, error, credentialId }: StageSelectorPr
     }
     setLoadingSchemas(true);
     try {
+      // First try to use cached tree data
+      const cachedDb = dbTree.find((d) => d.name === database);
+      if (cachedDb && cachedDb.schemas && cachedDb.schemas.length > 0) {
+        setSchemas(cachedDb.schemas.map((s) => s.name));
+        setLoadingSchemas(false);
+        return;
+      }
+
+      // Fallback: re-fetch the tree
       const res = await apiClient.post<{
         databases: Array<{ name: string; schemas: Array<{ name: string }> }>;
         runtime_type: string;
@@ -464,20 +791,21 @@ function StageSelector({ value, onChange, error, credentialId }: StageSelectorPr
       if (res.success && res.data) {
         const db = res.data.databases.find((d) => d.name === database);
         setSchemas(db?.schemas?.map((s) => s.name) || []);
+        setDbTree(res.data.databases);
       }
     } catch (e) {
       // Silently fail
     } finally {
       setLoadingSchemas(false);
     }
-  }, [runtimeId]);
+  }, [runtimeId, dbTree]);
 
   // Fetch databases when create form opens
   useEffect(() => {
-    if (showCreate && databases.length === 0) {
+    if (showCreate && runtimeId && databases.length === 0) {
       fetchDatabases();
     }
-  }, [showCreate, databases.length, fetchDatabases]);
+  }, [showCreate, runtimeId, databases.length, fetchDatabases]);
 
   // Fetch schemas when database changes
   useEffect(() => {
@@ -504,12 +832,16 @@ function StageSelector({ value, onChange, error, credentialId }: StageSelectorPr
           stage_name: newStageName,
           url: newStageUrl,
           file_format: newStageFormat || undefined,
+          credential_id: credentialId || undefined,
         },
       );
 
       if (res.success && res.data?.status === "success") {
-        // Select the newly created stage
+        // Select the newly created stage and persist database/schema
         onChange(newStageName);
+        if (onStageCreated) {
+          onStageCreated(newStageName, newStageDb, newStageSchema || "PUBLIC", newStageUrl);
+        }
         setShowCreate(false);
         setNewStageName("");
         setNewStageUrl("");

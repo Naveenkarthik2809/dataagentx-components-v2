@@ -156,7 +156,7 @@ export function WorkspaceTopBar() {
           className="flex items-center gap-1.5 px-2 py-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low rounded-md transition-colors shrink-0"
           aria-label="Back to Pipelines"
         >
-          <Icon name="segment" size={16} className="scale-x-[-1]" />
+          <Icon name="menu_open" size={16} />
           <span className="text-xs font-medium">Back</span>
         </button>
 

@@ -84,19 +84,17 @@ class S3LoadExecutor:
         # Validate required fields
         target_table = config.get("targetTable")
         warehouse = config.get("warehouse")
-        database = config.get("database")
-        schema = config.get("schema")
+        database = config.get("database") or config.get("targetDatabase")
+        schema = config.get("schema") or config.get("targetSchema")
         stage_name = config.get("stageName")
 
         missing = []
         if not target_table:
             missing.append("targetTable")
-        if not warehouse:
-            missing.append("warehouse")
         if not database:
-            missing.append("database")
+            missing.append("database/targetDatabase")
         if not schema:
-            missing.append("schema")
+            missing.append("schema/targetSchema")
         if not stage_name:
             missing.append("stageName")
 
@@ -203,20 +201,21 @@ class S3LoadExecutor:
         Returns:
             Complete COPY INTO SQL string with credential placeholders.
         """
-        database = config["database"]
-        schema = config["schema"]
+        database = config.get("database") or config.get("targetDatabase")
+        schema = config.get("schema") or config.get("targetSchema")
         target_table = config["targetTable"]
         stage_name = config["stageName"]
         prefix = config.get("s3Prefix", "")
         load_columns = config.get("loadColumns", "")
+        match_by_column_name = config.get("matchByColumnName", False)
 
-        # Target specification
-        target = f"{database}.{schema}.{target_table}"
+        # Target specification — quote identifiers with special characters
+        target = f'"{database}"."{schema}"."{target_table}"'
         if load_columns:
             target = f"{target} ({load_columns})"
 
-        # FROM clause with stage and optional prefix
-        from_path = f"@{stage_name}"
+        # FROM clause with stage and optional prefix — quote stage name
+        from_path = f'@"{database}"."{schema}"."{stage_name}"'
         if prefix:
             from_path = f"{from_path}/{prefix}"
 
@@ -233,6 +232,10 @@ class S3LoadExecutor:
         format_parts = self._build_file_format(config)
         if format_parts:
             parts.append(f"FILE_FORMAT = ({', '.join(format_parts)})")
+
+        # Match by column name (important for Parquet)
+        if match_by_column_name:
+            parts.append("MATCH_BY_COLUMN_NAME = 'CASE_INSENSITIVE'")
 
         # Pattern clause
         pattern = config.get("pattern")

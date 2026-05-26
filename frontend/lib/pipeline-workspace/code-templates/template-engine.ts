@@ -744,36 +744,38 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
 
   // S3 Load placeholders
   if (type === "s3-load") {
-    const s3Database = (config as Record<string, unknown>).database as string || "MY_DB";
-    const s3Schema = (config as Record<string, unknown>).schema as string || "PUBLIC";
-    const s3TargetTable = (config as Record<string, unknown>).targetTable as string || "MY_TABLE";
-    const s3StageName = (config as Record<string, unknown>).stageName as string || "my_stage";
-    const s3Prefix = (config as Record<string, unknown>).s3Prefix as string || "";
-    const s3Pattern = (config as Record<string, unknown>).pattern as string || "";
-    const s3LoadColumns = (config as Record<string, unknown>).loadColumns as string || "";
-    const s3FileType = (config as Record<string, unknown>).fileType as string || "";
-    const s3Compression = (config as Record<string, unknown>).compression as string || "";
-    const s3RecordDelimiter = (config as Record<string, unknown>).recordDelimiter as string || "";
-    const s3FieldDelimiter = (config as Record<string, unknown>).fieldDelimiter as string || "";
-    const s3SkipHeader = (config as Record<string, unknown>).skipHeader as number | undefined;
-    const s3SkipBlankLines = (config as Record<string, unknown>).skipBlankLines as boolean | undefined;
-    const s3DateFormat = (config as Record<string, unknown>).dateFormat as string || "";
-    const s3TimeFormat = (config as Record<string, unknown>).timeFormat as string || "";
-    const s3TimestampFormat = (config as Record<string, unknown>).timestampFormat as string || "";
-    const s3Escape = (config as Record<string, unknown>).escape as string || "";
-    const s3EscapeUnenclosed = (config as Record<string, unknown>).escapeUnenclosedField as string || "";
-    const s3TrimSpace = (config as Record<string, unknown>).trimSpace as boolean | undefined;
-    const s3FieldOptionallyEnclosed = (config as Record<string, unknown>).fieldOptionallyEnclosed as string || "";
-    const s3NullIf = (config as Record<string, unknown>).nullIf as string || "";
-    const s3OnError = (config as Record<string, unknown>).onError as string || "";
-    const s3SizeLimit = (config as Record<string, unknown>).sizeLimit as number | undefined;
-    const s3Purge = (config as Record<string, unknown>).purge as boolean | undefined;
-    const s3TruncateColumns = (config as Record<string, unknown>).truncateColumns as boolean | undefined;
-    const s3Force = (config as Record<string, unknown>).force as boolean | undefined;
-    const s3ErrorOnColumnCount = (config as Record<string, unknown>).errorOnColumnCountMismatch as boolean | undefined;
-    const s3EmptyFieldAsNull = (config as Record<string, unknown>).emptyFieldAsNull as boolean | undefined;
-    const s3ReplaceInvalidChars = (config as Record<string, unknown>).replaceInvalidCharacters as boolean | undefined;
-    const s3EncodingType = (config as Record<string, unknown>).encodingType as string || "";
+    const cfg = config as Record<string, unknown>;
+    const s3Database = (cfg.targetDatabase as string) || (cfg.database as string) || (cfg.stageDatabase as string) || "MY_DB";
+    const s3Schema = (cfg.targetSchema as string) || (cfg.schema as string) || (cfg.stageSchema as string) || "PUBLIC";
+    const s3TargetTable = (cfg.targetTable as string) || "MY_TABLE";
+    const s3StageName = (cfg.stageName as string) || "my_stage";
+    const s3Prefix = (cfg.s3Prefix as string) || "";
+    const s3Pattern = (cfg.pattern as string) || "";
+    const s3LoadColumns = (cfg.loadColumns as string) || "";
+    const s3FileType = (cfg.fileType as string) || "";
+    const s3Compression = (cfg.compression as string) || "";
+    const s3MatchByColumnName = cfg.matchByColumnName as boolean | undefined;
+    const s3RecordDelimiter = (cfg.recordDelimiter as string) || "";
+    const s3FieldDelimiter = (cfg.fieldDelimiter as string) || "";
+    const s3SkipHeader = cfg.skipHeader as number | undefined;
+    const s3SkipBlankLines = cfg.skipBlankLines as boolean | undefined;
+    const s3DateFormat = (cfg.dateFormat as string) || "";
+    const s3TimeFormat = (cfg.timeFormat as string) || "";
+    const s3TimestampFormat = (cfg.timestampFormat as string) || "";
+    const s3Escape = (cfg.escape as string) || "";
+    const s3EscapeUnenclosed = (cfg.escapeUnenclosedField as string) || "";
+    const s3TrimSpace = cfg.trimSpace as boolean | undefined;
+    const s3FieldOptionallyEnclosed = (cfg.fieldOptionallyEnclosed as string) || "";
+    const s3NullIf = (cfg.nullIf as string) || "";
+    const s3OnError = (cfg.onError as string) || "";
+    const s3SizeLimit = cfg.sizeLimit as number | undefined;
+    const s3Purge = cfg.purge as boolean | undefined;
+    const s3TruncateColumns = cfg.truncateColumns as boolean | undefined;
+    const s3Force = cfg.force as boolean | undefined;
+    const s3ErrorOnColumnCount = cfg.errorOnColumnCountMismatch as boolean | undefined;
+    const s3EmptyFieldAsNull = cfg.emptyFieldAsNull as boolean | undefined;
+    const s3ReplaceInvalidChars = cfg.replaceInvalidCharacters as boolean | undefined;
+    const s3EncodingType = (cfg.encodingType as string) || "";
 
     placeholders.s3_database = s3Database;
     placeholders.s3_schema = s3Schema;
@@ -814,6 +816,7 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
     if (s3EmptyFieldAsNull !== undefined && s3EmptyFieldAsNull !== null) optionParts.push(`EMPTY_FIELD_AS_NULL = ${String(s3EmptyFieldAsNull).toUpperCase()}`);
     if (s3ReplaceInvalidChars !== undefined && s3ReplaceInvalidChars !== null) optionParts.push(`REPLACE_INVALID_CHARACTERS = ${String(s3ReplaceInvalidChars).toUpperCase()}`);
     if (s3EncodingType) optionParts.push(`ENCODING_TYPE = '${s3EncodingType}'`);
+    if (s3MatchByColumnName) optionParts.push(`MATCH_BY_COLUMN_NAME = 'CASE_INSENSITIVE'`);
     placeholders.s3_options_clause = optionParts.length > 0 ? optionParts.join("\n") + "\n" : "";
   }
 
