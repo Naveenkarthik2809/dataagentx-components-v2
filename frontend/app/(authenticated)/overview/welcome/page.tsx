@@ -73,7 +73,7 @@ export default function WelcomePage() {
               placeholder="Describe your data pipeline, agent, or workflow…"
               className="flex-1 min-w-0 bg-transparent py-4 pl-6 pr-2 font-body text-[length:var(--text-body-lg)] text-on-surface dark:text-white placeholder:text-on-surface-variant/60 dark:placeholder:text-white/40 focus:outline-none"
             />
-            <div className="pr-3 shrink-0">
+            <div className="pr-2 py-2 shrink-0">
               <button
                 type="button"
                 onClick={handleSubmit}
