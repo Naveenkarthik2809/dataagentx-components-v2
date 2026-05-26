@@ -129,9 +129,9 @@
   --color-surface-dim: #0e0e14;
   --color-surface-bright: #1e1e2a;
   --color-surface-variant: #1e1e2a;
-  --color-on-surface: #ffffff;
-  --color-on-background: #ffffff;
-  --color-on-surface-variant: #8080a0;
+  --color-on-surface: #f5f5fa;
+  --color-on-background: #f5f5fa;
+  --color-on-surface-variant: #d0d0e0;
   --color-primary: #a5b4fc;
   --color-primary-container: #2a2654;
   --color-on-primary: #111118;
@@ -145,9 +145,9 @@
   --color-error-container: #2d1a1a;
   --color-on-error: #111118;
   --color-on-error-container: #fca5a5;
-  --color-secondary: #9999b0;
+  --color-secondary: #d0d0e0;
   --color-secondary-container: #2c2c3c;
-  --color-on-secondary-container: #ccccdd;
+  --color-on-secondary-container: #e8e8f2;
   --color-tertiary: #67e8f9;
   --color-tertiary-container: #1a2e33;
   --color-on-tertiary-container: #a5f3fc;
@@ -166,8 +166,8 @@
   --color-sidenav-bg: #141420;
   --color-sidenav-bg-hover: #1e1e2e;
   --color-sidenav-bg-active: #6366f1;
-  --color-sidenav-text: #e8e8f0;
-  --color-sidenav-text-muted: #8080a0;
+  --color-sidenav-text: #f2f2f8;
+  --color-sidenav-text-muted: #d0d0e0;
   --color-sidenav-text-heading: #a5b4fc;
   --color-sidenav-border: #2a2a3a;
   --color-sidenav-icon: #818cf8;
