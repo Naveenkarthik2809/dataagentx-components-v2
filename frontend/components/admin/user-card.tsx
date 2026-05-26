@@ -26,7 +26,7 @@ export function UserCard({ user, onOpen, onDelete }: UserCardProps) {
       <p className="font-body text-xs text-on-surface-variant truncate">{user.email}</p>
 
       {/* Badges + last login */}
-      <div className="flex items-center justify-between gap-2 pt-2 border-t border-outline-variant/15 mt-auto">
+      <div className="flex items-center justify-between gap-2 pt-2 border-t border-outline-variant mt-auto">
         <div className="flex items-center gap-1.5">
           <span className={`text-xs font-medium rounded-full px-3 py-1 ${roleColorMap[user.role] ?? ""}`}>{user.role}</span>
           <span className={`text-xs font-medium rounded-full px-3 py-1 ${statusColorMap[user.status] ?? ""}`}>{user.status}</span>

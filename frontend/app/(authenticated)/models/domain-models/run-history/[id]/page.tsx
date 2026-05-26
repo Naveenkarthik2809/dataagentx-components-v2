@@ -132,7 +132,7 @@ export default function DomainModelRunHistoryDetailPage({ params }: { params: Pr
 
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div className="flex items-start gap-4">
-            <div className="w-12 h-12 bg-surface-container-low flex items-center justify-center border border-outline-variant/15 shrink-0">
+            <div className="w-12 h-12 bg-surface-container-low flex items-center justify-center border border-outline-variant shrink-0">
               <Icon name={iconName} size={24} className="text-primary" filled />
             </div>
             <div>
@@ -168,7 +168,7 @@ export default function DomainModelRunHistoryDetailPage({ params }: { params: Pr
       {/* KPI row */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
         {kpis.map((k) => (
-          <div key={k.label} className="bg-surface-container-lowest border border-outline-variant/15 p-4 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.3)] flex flex-col gap-1">
+          <div key={k.label} className="bg-surface-container-lowest border border-outline-variant p-4 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.3)] flex flex-col gap-1">
             <div className="flex items-center gap-2 mb-1">
               <Icon name={k.icon} size={16} className="text-primary" />
               <span className="text-xs font-medium text-on-surface-variant">{k.label}</span>
@@ -180,9 +180,9 @@ export default function DomainModelRunHistoryDetailPage({ params }: { params: Pr
       </div>
 
       {/* Data Preview */}
-      <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.2)]">
+      <div className="bg-surface-container-lowest border border-outline-variant shadow-[4px_4px_0px_0px_rgba(196,197,216,0.2)]">
         {/* Toolbar */}
-        <div className="px-5 py-3 border-b border-outline-variant/15 bg-surface-container-low flex items-center justify-between gap-4 flex-wrap">
+        <div className="px-5 py-3 border-b border-outline-variant bg-surface-container-low flex items-center justify-between gap-4 flex-wrap">
           <div className="flex items-center gap-2">
             <Icon name="table_view" size={16} className="text-primary" />
             <h2 className="font-label text-sm font-bold text-on-surface">Data Preview</h2>
@@ -218,20 +218,20 @@ export default function DomainModelRunHistoryDetailPage({ params }: { params: Pr
                 <tr className="bg-surface border-b-2 border-on-surface">
                   {columns.map((col, i) => (
                     <th key={col} className={`px-4 py-2.5 font-label text-sm font-bold ${
-                      i === 0 ? "sticky left-0 bg-surface z-10 border-r border-outline-variant/15 text-on-surface" : "text-outline-variant"
+                      i === 0 ? "sticky left-0 bg-surface z-10 border-r border-outline-variant text-on-surface" : "text-outline-variant"
                     }`}>
                       {col.replace(/_/g, " ")}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-outline-variant/10">
+              <tbody className="divide-y divide-outline-variant">
                 {paged.map((row, ri) => (
                   <tr key={ri} className="hover:bg-surface-container-low transition-colors group">
                     {columns.map((col, ci) => (
                       <td key={col} className={`px-4 py-2.5 font-mono text-xs ${
                         ci === 0
-                          ? "text-outline sticky left-0 bg-surface-container-lowest group-hover:bg-surface-container-low border-r border-outline-variant/15"
+                          ? "text-outline sticky left-0 bg-surface-container-lowest group-hover:bg-surface-container-low border-r border-outline-variant"
                           : "text-on-surface-variant"
                       }`}>
                         {row[col]}
@@ -245,7 +245,7 @@ export default function DomainModelRunHistoryDetailPage({ params }: { params: Pr
         </div>
 
         {/* Pagination */}
-        <div className="px-5 py-3 border-t border-outline-variant/15 bg-surface-container-low flex items-center justify-between text-xs font-label text-outline">
+        <div className="px-5 py-3 border-t border-outline-variant bg-surface-container-low flex items-center justify-between text-xs font-label text-outline">
           <span>
             Showing {filtered.length > 0 ? (page - 1) * PAGE_SIZE + 1 : 0}–{Math.min(page * PAGE_SIZE, filtered.length)} of {filtered.length} rows
           </span>

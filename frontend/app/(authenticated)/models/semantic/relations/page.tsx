@@ -313,7 +313,7 @@ function ColRow({ col, side, isSelected, onClick }: ColRowProps) {
     <button
       type="button"
       onClick={onClick}
-      className={`w-full flex items-center gap-2 px-2 sm:px-3 py-1.5 sm:py-2 border-b border-outline-variant/10 transition-all text-left group relative
+      className={`w-full flex items-center gap-2 px-2 sm:px-3 py-1.5 sm:py-2 border-b border-outline-variant transition-all text-left group relative
         ${isSelected
           ? "bg-primary/10 border-l-2 border-l-primary"
           : "hover:bg-surface-container-low"
@@ -393,7 +393,7 @@ function EntityCard({ side, entityName, selectedCol, entities, columns, onSelect
         <button
           type="button"
           onClick={() => setOpen((o) => !o)}
-          className="w-full flex items-center gap-2 px-2 py-2 sm:px-3 sm:py-2.5 bg-gray-50 border-b border-outline-variant/15 hover:bg-gray-100 transition-colors"
+          className="w-full flex items-center gap-2 px-2 py-2 sm:px-3 sm:py-2.5 bg-gray-50 border-b border-outline-variant hover:bg-gray-100 transition-colors"
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" className={`shrink-0 ${accentText}`}>
             <rect x="3" y="3" width="18" height="18" rx="1" stroke="currentColor" strokeWidth="2" fill="none" />
@@ -431,7 +431,7 @@ function EntityCard({ side, entityName, selectedCol, entities, columns, onSelect
       <div className="flex-1 overflow-y-auto overflow-x-hidden">
         {entityName && columns.length > 0 ? (
           <div className="flex flex-col">
-            <div className="px-2 py-1.5 bg-gray-50 border-b border-outline-variant/10 font-label text-[8px] text-gray-400 flex items-center justify-between">
+            <div className="px-2 py-1.5 bg-gray-50 border-b border-outline-variant font-label text-[8px] text-gray-400 flex items-center justify-between">
               <span>{columns.length} columns</span>
               <span className={`${accentText} text-[8px]`}>click to set {isSource ? "PK" : "FK"}</span>
             </div>
@@ -697,7 +697,7 @@ export default function SemanticWizardRelationsPage() {
       <div className="flex-1 flex overflow-hidden">
         {/* Sidebar — relationship list */}
         <WizardSidebar>
-          <div className="px-4 pt-2 pb-3 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
+          <div className="px-4 pt-2 pb-3 border-b border-outline-variant sticky top-0 bg-surface-container-lowest z-10">
             <h2 className="font-headline text-base font-bold mb-3 text-on-surface">Relationships</h2>
             <button
               type="button"
@@ -781,7 +781,7 @@ export default function SemanticWizardRelationsPage() {
 
               {/* Interactive diagram canvas — content-sized */}
               <div className="overflow-hidden">
-                <div className="flex w-full min-h-[520px] items-stretch gap-0 bg-white border border-outline-variant/15 rounded-xl shadow-card origin-top-left scale-[0.76] sm:scale-[0.82] md:scale-[0.9] lg:scale-[0.95] xl:scale-100">
+                <div className="flex w-full min-h-[520px] items-stretch gap-0 bg-white border border-outline-variant rounded-xl shadow-card origin-top-left scale-[0.76] sm:scale-[0.82] md:scale-[0.9] lg:scale-[0.95] xl:scale-100">
                 {/* Source entity */}
                 <EntityCard
                   side="source"
@@ -794,7 +794,7 @@ export default function SemanticWizardRelationsPage() {
                 />
 
                 {/* Connector */}
-                <div className="border-l border-r border-outline-variant/10 bg-[#FAFAFC]">
+                <div className="border-l border-r border-outline-variant bg-[#FAFAFC]">
                   <ConnectorPanel
                     cardinality={form.cardinality}
                     joinType={form.joinType}
@@ -821,7 +821,7 @@ export default function SemanticWizardRelationsPage() {
               </div>
 
               {/* Save status bar */}
-              <div className="shrink-0 flex flex-wrap items-center gap-3 px-4 py-2 bg-white border border-outline-variant/15 rounded-lg text-xs font-label">
+              <div className="shrink-0 flex flex-wrap items-center gap-3 px-4 py-2 bg-white border border-outline-variant rounded-lg text-xs font-label">
                 <span className={`flex items-center gap-1 ${form.sourceEntity ? "text-green-600" : "text-gray-400"}`}>
                   <span className={`w-1.5 h-1.5 rounded-full ${form.sourceEntity ? "bg-green-500" : "bg-gray-200"}`} />
                   Source entity
@@ -878,7 +878,7 @@ export default function SemanticWizardRelationsPage() {
 
             {/* Right: ER Diagram — same as Step 7 validation */}
             <WizardSidebar side="right">
-              <div className="px-4 py-2.5 border-b border-outline-variant/15 bg-[#f9fafb] shrink-0">
+              <div className="px-4 py-2.5 border-b border-outline-variant bg-[#f9fafb] shrink-0">
                 <h3 className="font-label text-xs font-bold text-gray-800">
                   Entity Relationship Topology
                 </h3>

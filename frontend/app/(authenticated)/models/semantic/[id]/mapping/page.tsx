@@ -114,7 +114,7 @@ export default function SemanticModelMappingPage() {
           <span className="font-label text-sm text-primary block mb-1">{model.name}</span>
           <h2 className="font-headline text-4xl font-semibold text-on-surface mb-2">Business Mapping</h2>
         </div>
-        <button type="button" onClick={resetForm} className="bg-surface-container-lowest text-primary font-label text-sm font-bold px-4 py-2 border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.4)] flex items-center gap-2 hover:bg-surface-container-low transition-colors shrink-0">
+        <button type="button" onClick={resetForm} className="bg-surface-container-lowest text-primary font-label text-sm font-bold px-4 py-2 border border-outline-variant shadow-[4px_4px_0px_0px_rgba(196,197,216,0.4)] flex items-center gap-2 hover:bg-surface-container-low transition-colors shrink-0">
           <Icon name="add" size={18} /> Add Mapping
         </button>
       </div>
@@ -233,7 +233,7 @@ export default function SemanticModelMappingPage() {
               </button>
             </div>
           )}
-          <div className="bg-surface-container-lowest shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)] flex flex-col border border-outline-variant/15 relative">
+          <div className="bg-surface-container-lowest shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)] flex flex-col border border-outline-variant relative">
             {(editingId || form.sourceColumn) && <div className="absolute -top-3 -right-3 bg-primary text-on-primary font-label text-xs font-medium rounded-full px-3 py-1">{editingId ? "Editing" : "New"}</div>}
             <div className="flex border-b border-surface-container-high">
               {([{ key: "calculation" as EditorTab, label: "Custom Calculation", icon: "code" }, { key: "governance" as EditorTab, label: "Governance", icon: "gavel" }]).map((tab) => (

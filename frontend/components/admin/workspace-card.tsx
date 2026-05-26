@@ -20,7 +20,7 @@ export function WorkspaceCard({ workspace, onOpen, onDelete }: WorkspaceCardProp
         <button type="button" onClick={onOpen} className="text-on-surface-variant hover:text-primary p-0.5 shrink-0 transition-colors" aria-label="View"><Icon name="open_in_new" size={14} /></button>
       </div>
       <p className="font-body text-xs text-on-surface-variant mb-4">{workspace.description}</p>
-      <div className="flex items-center justify-between border-t border-outline-variant/15 pt-3 mt-auto">
+      <div className="flex items-center justify-between border-t border-outline-variant pt-3 mt-auto">
         <span className={`text-xs font-medium rounded-full px-3 py-1 shrink-0 ${planColorMap[workspace.plan] ?? ""}`}>{workspace.plan}</span>
         <span className="text-xs font-medium text-on-surface-variant">{workspace.memberCount} members</span>
       </div>

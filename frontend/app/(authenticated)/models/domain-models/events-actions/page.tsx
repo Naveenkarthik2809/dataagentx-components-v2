@@ -90,7 +90,7 @@ function EventEditor({ event }: { event: CreationEvent }) {
   );
 
   return (
-    <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)]">
+    <div className="bg-surface-container-lowest border border-outline-variant shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)]">
       <div className="p-6">
         {/* Event header */}
         <h3 className="font-headline font-bold text-[length:var(--text-headline-sm)] text-on-surface mb-4">
@@ -145,7 +145,7 @@ function EventEditor({ event }: { event: CreationEvent }) {
       </div>{/* close first p-6 */}
 
       {/* Tab bar — above Trigger Conditions only */}
-      <div className="flex items-center justify-center border-t border-b border-outline-variant/15 px-4">
+      <div className="flex items-center justify-center border-t border-b border-outline-variant px-4">
         {([
           { key: "visual" as const, label: "Visual Editor", icon: "tune" },
           { key: "sql" as const, label: "SQL Editor", icon: "code" },
@@ -184,7 +184,7 @@ function EventEditor({ event }: { event: CreationEvent }) {
         </div>
 
         {event.triggers.length > 0 ? (
-          <div className="bg-surface-container-low p-4 flex flex-col gap-3 border border-outline-variant/15 relative">
+          <div className="bg-surface-container-low p-4 flex flex-col gap-3 border border-outline-variant relative">
             <div className="absolute left-0 top-0 bottom-0 w-1 bg-primary" />
             {event.triggers.map((row, index) => (
               <div key={row.id}>
@@ -293,14 +293,14 @@ function EventEditor({ event }: { event: CreationEvent }) {
             value={sqlExpression}
             onChange={(e) => setSqlExpression(e.target.value)}
             placeholder={"-- Write your trigger condition as SQL\n-- Example:\nSELECT * FROM events\nWHERE entity = 'patients'\n  AND field = 'status'\n  AND value = 'admitted'"}
-            className="w-full bg-[#1e1e2e] text-[#cdd6f4] font-mono text-sm p-4 outline-none min-h-[200px] border border-outline-variant/15 resize-none"
+            className="w-full bg-[#1e1e2e] text-[#cdd6f4] font-mono text-sm p-4 outline-none min-h-[200px] border border-outline-variant resize-none"
           />
         </div>
       )}
 
       {/* AI Assistant tab — trigger conditions only */}
       {activeTab === "ai" && (
-        <div className="bg-surface-container-low border border-outline-variant/15 p-6 text-center">
+        <div className="bg-surface-container-low border border-outline-variant p-6 text-center">
           <Icon name="auto_awesome" size={32} className="text-primary mb-2 mx-auto" />
           <h4 className="font-headline font-bold text-sm text-on-surface mb-1">AI Assistant</h4>
           <p className="font-body text-xs text-on-surface-variant mb-3 max-w-md mx-auto">
@@ -322,7 +322,7 @@ function EventEditor({ event }: { event: CreationEvent }) {
       )}
 
       {/* ── Actions — always visible regardless of tab ── */}
-      <div className="flex flex-col gap-3 mt-4 border-t border-outline-variant/15 pt-6">
+      <div className="flex flex-col gap-3 mt-4 border-t border-outline-variant pt-6">
         <div className="flex justify-between items-center">
           <h4 className="font-headline text-[length:var(--text-title-sm)] font-bold text-on-surface">
             Actions
@@ -356,7 +356,7 @@ function EventEditor({ event }: { event: CreationEvent }) {
         {actions.length > 0 ? (
           <div className="flex flex-col gap-4">
             {actions.map((action) => (
-              <div key={action.id} className="bg-surface-container-low p-4 border border-outline-variant/15 relative">
+              <div key={action.id} className="bg-surface-container-low p-4 border border-outline-variant relative">
                 <div className="absolute left-0 top-0 bottom-0 w-1 bg-secondary" />
                 {/* Action header */}
                 <div className="flex items-center justify-between mb-3">
@@ -521,8 +521,8 @@ export default function EventsActionsPage() {
       {/* Left-right split */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
         {/* Left panel: Events only */}
-        <aside className="w-64 border-r border-outline-variant/15 bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
-          <div className="p-4 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
+        <aside className="w-64 border-r border-outline-variant bg-surface-container-lowest flex flex-col overflow-y-auto shrink-0">
+          <div className="p-4 border-b border-outline-variant sticky top-0 bg-surface-container-lowest z-10">
             <h2 className="font-headline text-base font-bold mb-3 text-on-surface">Events</h2>
             <button
               type="button"

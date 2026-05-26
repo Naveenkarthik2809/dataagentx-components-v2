@@ -380,7 +380,7 @@ export default function SemanticWizardMappingPage() {
       <div className="flex-1 flex overflow-hidden">
         {/* Left Panel: Raw Schema */}
         <WizardSidebar>
-          <div className="px-4 pt-2 pb-3 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
+          <div className="px-4 pt-2 pb-3 border-b border-outline-variant sticky top-0 bg-surface-container-lowest z-10">
             <h2 className="font-headline text-base font-bold text-on-surface">Raw Schema</h2>
           </div>
           <div className="p-4">
@@ -544,10 +544,10 @@ export default function SemanticWizardMappingPage() {
 
               {/* Existing mappings table */}
               {mappings.length > 0 && (
-                <div className="border border-outline-variant/15 rounded-lg overflow-hidden">
+                <div className="border border-outline-variant rounded-lg overflow-hidden">
                   <table className="w-full">
                     <thead>
-                      <tr className="bg-surface-container-low border-b border-outline-variant/15">
+                      <tr className="bg-surface-container-low border-b border-outline-variant">
                         <th className="text-left p-3 font-label text-xs text-on-surface-variant">Source Column</th>
                         <th className="text-left p-3 font-label text-xs text-on-surface-variant">Business Name</th>
                         <th className="text-left p-3 font-label text-xs text-on-surface-variant">Data Type</th>
@@ -559,7 +559,7 @@ export default function SemanticWizardMappingPage() {
                       {mappings.map((m, idx) => (
                         <tr
                           key={m.id}
-                          className={`border-b border-outline-variant/10 hover:bg-surface-container-low transition-colors cursor-pointer ${idx % 2 === 1 ? "bg-surface-container-low/40" : ""}`}
+                          className={`border-b border-outline-variant hover:bg-surface-container-low transition-colors cursor-pointer ${idx % 2 === 1 ? "bg-surface-container-low/40" : ""}`}
                           onClick={() => {
                             setEditingId(m.id);
                             setForm({
@@ -661,9 +661,9 @@ export default function SemanticWizardMappingPage() {
             {/* Editor + Mapped List */}
             <div className="flex flex-col gap-6">
               {/* Editor Card */}
-              <div className="bg-surface-container-lowest shadow-card rounded-xl flex flex-col border border-outline-variant/15">
+              <div className="bg-surface-container-lowest shadow-card rounded-xl flex flex-col border border-outline-variant">
                 {/* Tab bar — top right */}
-                <div className="flex items-center border-b border-outline-variant/15 px-4">
+                <div className="flex items-center border-b border-outline-variant px-4">
                   <div className="flex items-center gap-2 flex-1 py-3">
                     <Icon name="schema" size={16} className="text-primary" />
                     <span className="font-label text-xs text-on-surface">
@@ -688,7 +688,7 @@ export default function SemanticWizardMappingPage() {
 
                   {/* AI tab panel */}
                   {activeTab === "ai" && (
-                    <div className="bg-surface-container-low border border-outline-variant/15 rounded-lg p-6 flex flex-col gap-4">
+                    <div className="bg-surface-container-low border border-outline-variant rounded-lg p-6 flex flex-col gap-4">
                       <div className="flex items-center gap-2">
                         <Icon name="auto_awesome" size={18} className="text-primary" />
                         <h4 className="font-label text-sm text-on-surface">AI Assistant</h4>
@@ -847,7 +847,7 @@ export default function SemanticWizardMappingPage() {
                       </div>
                     </div>
 
-                    <div className="border-t border-outline-variant/15 pt-6">
+                    <div className="border-t border-outline-variant pt-6">
                       <div className="flex items-center justify-between mb-4">
                         <div className="flex items-center gap-2">
                           <Icon name="visibility_off" size={18} className="text-primary" />
@@ -876,7 +876,7 @@ export default function SemanticWizardMappingPage() {
                       </div>
 
                       {showMaskingForm && (
-                        <div className="bg-surface-container-low border border-outline-variant/15 rounded-lg p-4 mb-4">
+                        <div className="bg-surface-container-low border border-outline-variant rounded-lg p-4 mb-4">
                           {/* Row 1: Entity → Column (entity-driven) → Data Type → Pattern → Exempt Roles */}
                           <div className="grid grid-cols-1 md:grid-cols-5 gap-3 mb-3">
                             {/* Entity first so the column select can populate */}
@@ -969,7 +969,7 @@ export default function SemanticWizardMappingPage() {
                               <button
                                 type="button"
                                 onClick={resetMaskingForm}
-                                className="border border-outline-variant/15 rounded-lg text-on-surface font-label text-sm px-4 py-2 hover:bg-surface-container-low transition-colors"
+                                className="border border-outline-variant rounded-lg text-on-surface font-label text-sm px-4 py-2 hover:bg-surface-container-low transition-colors"
                               >
                                 Cancel
                               </button>
@@ -978,10 +978,10 @@ export default function SemanticWizardMappingPage() {
                         </div>
                       )}
 
-                      <div className="overflow-x-auto border border-outline-variant/15 rounded-lg">
+                      <div className="overflow-x-auto border border-outline-variant rounded-lg">
                         <table className="w-full">
                           <thead>
-                            <tr className="border-b border-outline-variant/15">
+                            <tr className="border-b border-outline-variant">
                               <th className="text-left p-3 font-label text-xs text-on-surface-variant">Entity.Column</th>
                               <th className="text-left p-3 font-label text-xs text-on-surface-variant">Data Type</th>
                               <th className="text-left p-3 font-label text-xs text-on-surface-variant">Masking Pattern</th>
@@ -992,7 +992,7 @@ export default function SemanticWizardMappingPage() {
                           </thead>
                           <tbody>
                             {filteredMasking.map((m, idx) => (
-                              <tr key={m.id} className={`border-b border-outline-variant/10 hover:bg-surface-container-low transition-colors ${idx % 2 === 1 ? "bg-surface-container-low/50" : ""}`}>
+                              <tr key={m.id} className={`border-b border-outline-variant hover:bg-surface-container-low transition-colors ${idx % 2 === 1 ? "bg-surface-container-low/50" : ""}`}>
                                 <td className="p-3 font-semibold text-sm text-on-surface">{m.entity}.{m.column}</td>
                                 <td className="p-3 font-body text-sm text-on-surface-variant">{m.dataType}</td>
                                 <td className="p-3">
@@ -1041,7 +1041,7 @@ export default function SemanticWizardMappingPage() {
                         </table>
                       </div>
                     </div>
-                    <div className="flex justify-end gap-4 pt-6 border-t border-outline-variant/15 mt-6">
+                    <div className="flex justify-end gap-4 pt-6 border-t border-outline-variant mt-6">
                       <button
                         type="button"
                         onClick={resetForm}

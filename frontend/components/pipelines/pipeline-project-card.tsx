@@ -45,7 +45,7 @@ export function PipelineProjectCard({ project, onOpen, onDelete }: PipelineProje
       onClick={onOpen}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className="group relative bg-surface-container-lowest border border-outline-variant/15 rounded-xl px-4 py-3.5 flex flex-col cursor-pointer transition-all duration-150 hover:border-outline-variant/40 hover:shadow-[var(--shadow-card-hover)]"
+      className="group relative bg-surface-container-lowest border border-outline-variant rounded-xl px-4 py-3.5 flex flex-col cursor-pointer transition-all duration-150 hover:border-outline-variant hover:shadow-[var(--shadow-card-hover)]"
       role="button"
       tabIndex={0}
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}
@@ -69,7 +69,7 @@ export function PipelineProjectCard({ project, onOpen, onDelete }: PipelineProje
       )}
 
       {/* Footer: env + tags + updated + delete */}
-      <div className="flex items-center gap-1.5 mt-auto pt-2 border-t border-outline-variant/15">
+      <div className="flex items-center gap-1.5 mt-auto pt-2 border-t border-outline-variant">
         {/* Environment badge */}
         <span className={`text-[10px] font-semibold tracking-wide uppercase rounded-md px-1.5 py-0.5 ${envBadge}`}>
           {project.environment}

@@ -68,7 +68,7 @@ export default function DomainModelDetailPage() {
       <div className="mb-10 max-w-5xl">
         <div className="flex items-center gap-3 mb-4">
           {model.tags[0] && (
-            <span className="bg-surface-container-high text-on-surface px-3 py-1 font-label text-sm border border-outline-variant/15">
+            <span className="bg-surface-container-high text-on-surface px-3 py-1 font-label text-sm border border-outline-variant">
               {model.tags[0]}
             </span>
           )}
@@ -114,7 +114,7 @@ export default function DomainModelDetailPage() {
       </div>
 
       {/* Tab Bar */}
-      <div className="flex border-b-2 border-outline-variant/15 mb-10 overflow-x-auto">
+      <div className="flex border-b-2 border-outline-variant mb-10 overflow-x-auto">
         {tabs.map((tab) => (
           <Link
             key={tab.href}
@@ -135,7 +135,7 @@ export default function DomainModelDetailPage() {
         {/* Metric Cards */}
         <div className="xl:col-span-8 grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Total Entities */}
-          <div className="bg-surface-container-lowest p-8 border border-outline-variant/15 rounded-lg hover:shadow-lg transition-shadow cursor-pointer group">
+          <div className="bg-surface-container-lowest p-8 border border-outline-variant rounded-lg hover:shadow-lg transition-shadow cursor-pointer group">
             <div className="flex justify-between items-start mb-10">
               <h3 className="font-label text-sm text-on-surface-variant group-hover:text-primary transition-colors">
                 Total Entities
@@ -153,7 +153,7 @@ export default function DomainModelDetailPage() {
           </div>
 
           {/* Active Events */}
-          <div className="bg-surface-container-lowest p-8 border border-outline-variant/15 rounded-lg hover:shadow-lg transition-shadow cursor-pointer group relative overflow-hidden">
+          <div className="bg-surface-container-lowest p-8 border border-outline-variant rounded-lg hover:shadow-lg transition-shadow cursor-pointer group relative overflow-hidden">
             <div className="absolute -right-12 -top-12 w-48 h-48 bg-surface-container-low opacity-50 rotate-45" />
             <div className="relative z-10">
               <div className="flex justify-between items-start mb-10">
@@ -174,7 +174,7 @@ export default function DomainModelDetailPage() {
           </div>
 
           {/* Semantic Models */}
-          <div className="bg-surface-container-lowest p-8 border border-outline-variant/15 rounded-lg hover:shadow-lg transition-shadow cursor-pointer group">
+          <div className="bg-surface-container-lowest p-8 border border-outline-variant rounded-lg hover:shadow-lg transition-shadow cursor-pointer group">
             <div className="flex justify-between items-start mb-10">
               <h3 className="font-label text-sm text-on-surface-variant group-hover:text-primary transition-colors">
                 Semantic Models
@@ -192,7 +192,7 @@ export default function DomainModelDetailPage() {
           </div>
 
           {/* Conformance Rules */}
-          <div className="bg-surface-container-lowest p-8 border border-outline-variant/15 rounded-lg hover:shadow-lg transition-shadow cursor-pointer group">
+          <div className="bg-surface-container-lowest p-8 border border-outline-variant rounded-lg hover:shadow-lg transition-shadow cursor-pointer group">
             <div className="flex justify-between items-start mb-10">
               <h3 className="font-label text-sm text-on-surface-variant group-hover:text-primary transition-colors">
                 Conformance Rules

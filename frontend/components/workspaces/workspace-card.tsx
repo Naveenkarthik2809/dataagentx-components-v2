@@ -72,7 +72,7 @@ export function WorkspaceCard({ workspace, isActive }: WorkspaceCardProps) {
       </div>
 
       {/* Footer */}
-      <div className="flex items-center justify-between border-t border-outline-variant/15 px-3 py-2">
+      <div className="flex items-center justify-between border-t border-outline-variant px-3 py-2">
         <div className="flex items-center gap-2">
           <span className="font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
             {totalResources} resources

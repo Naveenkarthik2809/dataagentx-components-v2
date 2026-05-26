@@ -175,11 +175,11 @@ export default function PipelinesDashboardPage() {
       {loading && projects.length === 0 && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="bg-surface-container-lowest border border-outline-variant/15 rounded-xl p-5 animate-pulse">
+            <div key={i} className="bg-surface-container-lowest border border-outline-variant rounded-xl p-5 animate-pulse">
               <div className="h-4 bg-surface-container-high rounded w-3/4 mb-3" />
               <div className="h-3 bg-surface-container-low rounded w-full mb-2" />
               <div className="h-3 bg-surface-container-low rounded w-1/2" />
-              <div className="flex gap-2 mt-4 pt-3 border-t border-outline-variant/15">
+              <div className="flex gap-2 mt-4 pt-3 border-t border-outline-variant">
                 <div className="h-4 bg-surface-container-low rounded w-10" />
                 <div className="h-4 bg-surface-container-low rounded w-8" />
               </div>

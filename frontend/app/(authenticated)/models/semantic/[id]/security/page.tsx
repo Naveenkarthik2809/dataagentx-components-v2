@@ -134,7 +134,7 @@ export default function SemanticModelSecurityPage() {
   return (
     <div className="p-[var(--content-padding)]">
       {/* Header */}
-      <header className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-6 border-b border-outline-variant/15 pb-6 mb-8">
+      <header className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-6 border-b border-outline-variant pb-6 mb-8">
         <div>
           <span className="font-label text-xs text-primary block mb-1">
             {model.name}
@@ -144,7 +144,7 @@ export default function SemanticModelSecurityPage() {
         <div className="flex gap-3">
           <button
             type="button"
-            className="border border-outline-variant/15 text-on-surface font-label text-sm px-4 py-2 hover:bg-surface-container-low transition-colors"
+            className="border border-outline-variant text-on-surface font-label text-sm px-4 py-2 hover:bg-surface-container-low transition-colors"
           >
             Discard Changes
           </button>
@@ -160,8 +160,8 @@ export default function SemanticModelSecurityPage() {
       {/* Bento Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         {/* ── Row-Level Security (col-span-2) ── */}
-        <div className="lg:col-span-2 bg-surface-container-lowest border border-outline-variant/15 shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
-          <div className="p-4 border-b border-outline-variant/15 flex items-center justify-between">
+        <div className="lg:col-span-2 bg-surface-container-lowest border border-outline-variant shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
+          <div className="p-4 border-b border-outline-variant flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Icon name="filter_alt" size={18} className="text-primary" />
               <h3 className="font-label text-sm font-bold text-on-surface">
@@ -179,7 +179,7 @@ export default function SemanticModelSecurityPage() {
 
           <div className="p-4 flex flex-col gap-3">
             {showRlsForm && (
-              <div className="bg-surface-container-low border border-outline-variant/15 p-4 mb-2">
+              <div className="bg-surface-container-low border border-outline-variant p-4 mb-2">
                 <h4 className="font-label text-xs text-on-surface-variant mb-3">
                   {editingRlsId ? "Edit RLS Rule" : "New RLS Rule"}
                 </h4>
@@ -220,7 +220,7 @@ export default function SemanticModelSecurityPage() {
             )}
 
             {rlsRules.map((rule) => (
-              <div key={rule.id} className="p-4 border border-outline-variant/15 bg-surface-container-lowest hover:border-outline-variant/40 transition-colors">
+              <div key={rule.id} className="p-4 border border-outline-variant bg-surface-container-lowest hover:border-outline-variant/40 transition-colors">
                 <div className="flex items-center justify-between mb-2">
                   <div className="flex items-center gap-3">
                     <span className="bg-surface-container-high px-2 py-0.5 font-label text-sm font-bold text-on-surface">
@@ -255,8 +255,8 @@ export default function SemanticModelSecurityPage() {
         </div>
 
         {/* ── Role Assignments (col-span-1) ── */}
-        <div className="lg:col-span-1 bg-surface-container-lowest border border-outline-variant/15 shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
-          <div className="p-4 border-b border-outline-variant/15 flex items-center gap-2">
+        <div className="lg:col-span-1 bg-surface-container-lowest border border-outline-variant shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
+          <div className="p-4 border-b border-outline-variant flex items-center gap-2">
             <Icon name="badge" size={18} className="text-primary" />
             <h3 className="font-label text-sm font-bold text-on-surface">
               Role Assignments
@@ -296,7 +296,7 @@ export default function SemanticModelSecurityPage() {
 
             <button
               type="button"
-              className="w-full mt-4 border border-outline-variant/15 text-on-surface font-label text-sm px-4 py-2 hover:bg-surface-container-low transition-colors text-center"
+              className="w-full mt-4 border border-outline-variant text-on-surface font-label text-sm px-4 py-2 hover:bg-surface-container-low transition-colors text-center"
             >
               Manage Roles
             </button>
@@ -304,8 +304,8 @@ export default function SemanticModelSecurityPage() {
         </div>
 
         {/* ── Column-Level Masking (col-span-3) ── */}
-        <div className="lg:col-span-3 bg-surface-container-lowest border border-outline-variant/15 shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
-          <div className="p-4 border-b border-outline-variant/15 flex items-center justify-between">
+        <div className="lg:col-span-3 bg-surface-container-lowest border border-outline-variant shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
+          <div className="p-4 border-b border-outline-variant flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Icon name="visibility_off" size={18} className="text-primary" />
               <h3 className="font-label text-sm font-bold text-on-surface">
@@ -334,7 +334,7 @@ export default function SemanticModelSecurityPage() {
           </div>
 
           {showMaskingForm && (
-            <div className="p-4 bg-surface-container-low border-b border-outline-variant/15">
+            <div className="p-4 bg-surface-container-low border-b border-outline-variant">
               <h4 className="font-label text-xs text-on-surface-variant mb-3">
                 {editingMaskingId ? "Edit Masking Rule" : "New Masking Rule"}
               </h4>
@@ -388,7 +388,7 @@ export default function SemanticModelSecurityPage() {
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead>
-                <tr className="border-b border-outline-variant/15">
+                <tr className="border-b border-outline-variant">
                   <th className="text-left p-3 font-label text-xs text-on-surface-variant">Entity.Column</th>
                   <th className="text-left p-3 font-label text-xs text-on-surface-variant">Data Type</th>
                   <th className="text-left p-3 font-label text-xs text-on-surface-variant">Masking Pattern</th>
@@ -398,7 +398,7 @@ export default function SemanticModelSecurityPage() {
               </thead>
               <tbody>
                 {filteredMasking.map((m, idx) => (
-                  <tr key={m.id} className={`border-b border-outline-variant/10 hover:bg-surface-container-low transition-colors ${idx % 2 === 1 ? "bg-surface-container-low/50" : ""}`}>
+                  <tr key={m.id} className={`border-b border-outline-variant hover:bg-surface-container-low transition-colors ${idx % 2 === 1 ? "bg-surface-container-low/50" : ""}`}>
                     <td className="p-3 font-semibold text-sm text-on-surface">{m.entity}.{m.column}</td>
                     <td className="p-3 font-body text-sm text-on-surface-variant">{m.dataType}</td>
                     <td className="p-3">

@@ -131,7 +131,7 @@ export default function SemanticWizardSecurityPage() {
 
         {/* ── Left Sidebar ── */}
         <WizardSidebar>
-          <div className="px-4 pt-2 pb-3 border-b border-outline-variant/15 sticky top-0 bg-surface-container-lowest z-10">
+          <div className="px-4 pt-2 pb-3 border-b border-outline-variant sticky top-0 bg-surface-container-lowest z-10">
             <h2 className="font-headline text-base font-bold mb-3 text-on-surface">RLS Rules</h2>
             <button
               type="button"
@@ -163,7 +163,7 @@ export default function SemanticWizardSecurityPage() {
                   className={`w-full text-left p-3 transition-colors group cursor-pointer ${
                     selectedId === rule.id
                       ? "border-l-4 border-primary bg-surface-container-high rounded-lg"
-                      : "border border-outline-variant/15 rounded-lg border-l-4 border-l-transparent hover:bg-surface-container-low"
+                      : "border border-outline-variant rounded-lg border-l-4 border-l-transparent hover:bg-surface-container-low"
                   }`}
                 >
                   <div className="flex items-center justify-between">
@@ -198,7 +198,7 @@ export default function SemanticWizardSecurityPage() {
           {!editorOpen ? (
             <div className="flex items-center justify-center h-full">
               <div className="text-center max-w-sm px-6">
-                <div className="w-16 h-16 bg-surface-container-low border border-outline-variant/15 flex items-center justify-center mx-auto mb-5">
+                <div className="w-16 h-16 bg-surface-container-low border border-outline-variant flex items-center justify-center mx-auto mb-5">
                   <Icon name="shield" size={30} className="text-on-surface-variant/30" />
                 </div>
                 {rlsRules.length === 0 ? (
@@ -228,10 +228,10 @@ export default function SemanticWizardSecurityPage() {
           ) : (
             <div className="p-[5px] w-full flex flex-col gap-3">
               {/* RLS Editor Card */}
-              <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
+              <div className="bg-surface-container-lowest border border-outline-variant shadow-[8px_8px_0px_0px_rgba(196,197,216,0.4)]">
 
                 {/* Tab bar */}
-                <div className="flex items-center border-b border-outline-variant/15 px-4">
+                <div className="flex items-center border-b border-outline-variant px-4">
                   <div className="flex items-center gap-2 flex-1 py-3">
                     <Icon name="filter_alt" size={18} className="text-primary" />
                     <h3 className="font-label text-sm font-bold text-on-surface">
@@ -253,7 +253,7 @@ export default function SemanticWizardSecurityPage() {
                 </div>
 
                 {/* Rule name row — always visible */}
-                <div className="flex items-center gap-4 px-6 pt-5 pb-4 border-b border-outline-variant/15">
+                <div className="flex items-center gap-4 px-6 pt-5 pb-4 border-b border-outline-variant">
                   <div className="w-10 h-10 flex items-center justify-center bg-primary/10 text-primary shrink-0">
                     <Icon name="filter_alt" size={22} />
                   </div>
@@ -326,7 +326,7 @@ export default function SemanticWizardSecurityPage() {
                 {/* AI tab */}
                 {activeTab === "ai" && (
                   <div className="p-6">
-                    <div className="bg-surface-container-low border border-outline-variant/15 p-6 flex flex-col gap-4">
+                    <div className="bg-surface-container-low border border-outline-variant p-6 flex flex-col gap-4">
                       <div className="flex items-center gap-2">
                         <Icon name="auto_awesome" size={18} className="text-primary" />
                         <h4 className="font-label text-sm text-on-surface">AI Assistant</h4>
@@ -342,7 +342,7 @@ export default function SemanticWizardSecurityPage() {
                 )}
 
                 {/* Bottom actions */}
-                <div className="flex justify-end gap-4 px-6 py-4 border-t border-outline-variant/15">
+                <div className="flex justify-end gap-4 px-6 py-4 border-t border-outline-variant">
                   <button type="button" onClick={resetForm}
                     className="px-6 py-2 border border-outline-variant bg-transparent text-on-surface font-label text-sm hover:bg-surface-container-low transition-colors">
                     Cancel

@@ -25,7 +25,7 @@ export default function ModelActionsPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <header className="border-b border-outline-variant/15 pb-6 mb-8">
+      <header className="border-b border-outline-variant pb-6 mb-8">
         <span className="font-label text-sm text-primary block mb-1">{model.name}</span>
         <h1 className="font-headline text-[length:var(--text-display-lg)] text-on-surface">Actions</h1>
         <p className="font-body text-[length:var(--text-body-md)] text-on-surface-variant mt-2">
@@ -34,7 +34,7 @@ export default function ModelActionsPage() {
       </header>
 
       <div className="flex flex-col gap-4">
-        <h2 className="font-label text-sm font-bold text-on-surface-variant border-b border-outline-variant/15 pb-2">
+        <h2 className="font-label text-sm font-bold text-on-surface-variant border-b border-outline-variant pb-2">
           Execution Sequence
         </h2>
 
@@ -46,7 +46,7 @@ export default function ModelActionsPage() {
                 <div className="w-12 h-12 shrink-0 bg-surface-container-lowest border border-outline-variant/30 flex items-center justify-center rounded-lg shadow-card">
                   <Icon name={action.type === "apply_rule" ? "rule" : action.type === "update_query" ? "database" : action.type === "trigger_event" ? "notifications_active" : action.type === "execute_python" ? "code" : "webhook"} size={20} className="text-secondary" />
                 </div>
-                <div className="flex-1 bg-surface-container-lowest p-6 border border-outline-variant/15">
+                <div className="flex-1 bg-surface-container-lowest p-6 border border-outline-variant">
                   <div className="flex items-center gap-3 mb-2">
                     <span className="font-label text-sm font-bold bg-surface-container-high px-2 py-1 text-on-surface-variant">Step {index + 1}</span>
                     <h3 className="font-bold text-[length:var(--text-body-md)]">{action.label}</h3>

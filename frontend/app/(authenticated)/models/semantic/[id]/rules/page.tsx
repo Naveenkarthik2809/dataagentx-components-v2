@@ -114,7 +114,7 @@ export default function SemanticModelRulesPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <header className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-6 border-b border-outline-variant/15 pb-6 mb-8">
+      <header className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-6 border-b border-outline-variant pb-6 mb-8">
         <div>
           <span className="font-label text-sm text-primary block mb-1">
             {model.name}
@@ -128,8 +128,8 @@ export default function SemanticModelRulesPage() {
       <div className="grid grid-cols-3 gap-6">
         {/* Left: Rule List */}
         <div className="col-span-1">
-          <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)]">
-            <div className="p-4 border-b border-outline-variant/15 flex items-center justify-between">
+          <div className="bg-surface-container-lowest border border-outline-variant shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)]">
+            <div className="p-4 border-b border-outline-variant flex items-center justify-between">
               <h3 className="font-label text-sm text-on-surface">
                 Active Rules
               </h3>
@@ -153,7 +153,7 @@ export default function SemanticModelRulesPage() {
                   className={`w-full text-left p-3 border transition-colors ${
                     selectedId === r.id
                       ? "border-l-4 border-primary bg-surface-container-high"
-                      : "border-outline-variant/15 bg-surface-container-lowest hover:border-outline-variant/40"
+                      : "border-outline-variant bg-surface-container-lowest hover:border-outline-variant/40"
                   }`}
                 >
                   <div className="flex items-center justify-between mb-1">
@@ -182,7 +182,7 @@ export default function SemanticModelRulesPage() {
 
         {/* Right: Editor */}
         <div className="col-span-2">
-          <div className="bg-surface-container-lowest border border-outline-variant/15 shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)] p-6">
+          <div className="bg-surface-container-lowest border border-outline-variant shadow-[4px_4px_0px_0px_rgba(196,197,216,0.15)] p-6">
             {/* Rule Name + Actions */}
             <div className="flex items-start justify-between mb-4">
               <input
@@ -197,7 +197,7 @@ export default function SemanticModelRulesPage() {
                   <button
                     type="button"
                     onClick={handleDelete}
-                    className="border border-outline-variant/15 text-error font-label text-sm px-4 py-2 hover:bg-error/5 transition-colors"
+                    className="border border-outline-variant text-error font-label text-sm px-4 py-2 hover:bg-error/5 transition-colors"
                   >
                     Delete
                   </button>
@@ -220,7 +220,7 @@ export default function SemanticModelRulesPage() {
             />
 
             {/* Mode Tabs */}
-            <div className="flex gap-0 border-b border-outline-variant/15 mb-6">
+            <div className="flex gap-0 border-b border-outline-variant mb-6">
               {([
                 { key: "visual" as const, label: "Visual Picker", icon: "tune" },
                 { key: "sql" as const, label: "SQL Editor", icon: "code" },
@@ -267,7 +267,7 @@ export default function SemanticModelRulesPage() {
                       IF
                     </span>
                   </div>
-                  <div className="bg-surface-container-low border border-outline-variant/15 p-4">
+                  <div className="bg-surface-container-low border border-outline-variant p-4">
                     <div className="grid grid-cols-3 gap-3 mb-3">
                       <select
                         value={conditionField}
@@ -300,13 +300,13 @@ export default function SemanticModelRulesPage() {
                     <div className="flex gap-2">
                       <button
                         type="button"
-                        className="border border-outline-variant/15 text-on-surface-variant font-label text-sm font-medium px-3 py-1 hover:bg-surface-container-high transition-colors"
+                        className="border border-outline-variant text-on-surface-variant font-label text-sm font-medium px-3 py-1 hover:bg-surface-container-high transition-colors"
                       >
                         + AND
                       </button>
                       <button
                         type="button"
-                        className="border border-outline-variant/15 text-on-surface-variant font-label text-sm font-medium px-3 py-1 hover:bg-surface-container-high transition-colors"
+                        className="border border-outline-variant text-on-surface-variant font-label text-sm font-medium px-3 py-1 hover:bg-surface-container-high transition-colors"
                       >
                         + OR
                       </button>
@@ -321,7 +321,7 @@ export default function SemanticModelRulesPage() {
                       THEN
                     </span>
                   </div>
-                  <div className="bg-surface-container-low border border-outline-variant/15 p-4">
+                  <div className="bg-surface-container-low border border-outline-variant p-4">
                     <div className="grid grid-cols-2 gap-3">
                       <select
                         value={actionType}
@@ -355,13 +355,13 @@ export default function SemanticModelRulesPage() {
                   value={form.sqlExpression}
                   onChange={(e) => setForm((p) => ({ ...p, sqlExpression: e.target.value }))}
                   placeholder="-- Write your validation SQL here..."
-                  className="w-full bg-[#1e1e2e] text-[#cdd6f4] font-mono text-sm p-4 outline-none min-h-[200px] border border-outline-variant/15"
+                  className="w-full bg-[#1e1e2e] text-[#cdd6f4] font-mono text-sm p-4 outline-none min-h-[200px] border border-outline-variant"
                 />
               </div>
             )}
 
             {activeTab === "ai" && (
-              <div className="bg-surface-container-low border border-outline-variant/15 p-8 text-center">
+              <div className="bg-surface-container-low border border-outline-variant p-8 text-center">
                 <Icon name="auto_awesome" size={40} className="text-primary mb-3 mx-auto" />
                 <p className="font-body text-sm text-on-surface-variant">
                   AI-assisted rule generation coming soon. Describe your rule in natural language and let AI build the condition.

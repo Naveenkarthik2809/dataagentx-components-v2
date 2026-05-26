@@ -56,7 +56,7 @@ export function SearchInput({
         value={local}
         onChange={(e) => handleChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full bg-surface-container-lowest border border-outline/60 rounded-lg py-2 pl-9 pr-3 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-on-surface-variant/50 focus:ring-1 focus:ring-on-surface-variant/10 focus:outline-none transition-all"
+        className="w-full bg-surface-container-lowest border border-outline rounded-lg py-2 pl-9 pr-3 font-body text-[length:var(--text-body-md)] text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary/50 focus:ring-1 focus:ring-primary/10 focus:outline-none transition-all"
       />
     </div>
   );
@@ -89,7 +89,7 @@ export function SelectFilter({
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="bg-surface-container-lowest border border-outline/60 rounded-lg px-2.5 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-on-surface-variant/50 focus:ring-1 focus:ring-on-surface-variant/10 focus:outline-none transition-all appearance-none cursor-pointer"
+        className="bg-surface-container-lowest border border-outline rounded-lg px-2.5 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary/50 focus:ring-1 focus:ring-primary/10 focus:outline-none transition-all appearance-none cursor-pointer"
       >
         <option value="">All</option>
         {options.map((opt) => (
@@ -186,14 +186,14 @@ export function DateRangeFilter({
           type="date"
           value={startDate}
           onChange={(e) => onChange(e.target.value, endDate)}
-          className="bg-surface-container-lowest border border-outline/60 rounded-lg px-2 py-1.5 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-on-surface-variant/50 focus:outline-none transition-all"
+          className="bg-surface-container-lowest border border-outline rounded-lg px-2 py-1.5 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-on-surface-variant/50 focus:outline-none transition-all"
         />
         <span className="text-on-surface-variant text-xs">to</span>
         <input
           type="date"
           value={endDate}
           onChange={(e) => onChange(startDate, e.target.value)}
-          className="bg-surface-container-lowest border border-outline/60 rounded-lg px-2 py-1.5 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-on-surface-variant/50 focus:outline-none transition-all"
+          className="bg-surface-container-lowest border border-outline rounded-lg px-2 py-1.5 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-on-surface-variant/50 focus:outline-none transition-all"
         />
       </div>
     </div>

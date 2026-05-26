@@ -35,7 +35,7 @@ export default function ModelEntitiesPage() {
 
   return (
     <div className="p-[var(--content-padding)]">
-      <header className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-6 border-b border-outline-variant/15 pb-6 mb-8">
+      <header className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-6 border-b border-outline-variant pb-6 mb-8">
         <div>
           <span className="font-label text-sm text-primary block mb-1">
             {model.name}
@@ -50,7 +50,7 @@ export default function ModelEntitiesPage() {
       <div className="grid grid-cols-12 gap-8">
         <div className="col-span-12 xl:col-span-8 flex flex-col gap-4">
           <h3 className="font-headline text-[length:var(--text-title-md)] text-on-surface">Source Tables</h3>
-          <div className="bg-surface-container-lowest rounded-lg shadow-card p-4 flex flex-col gap-3 border border-outline-variant/15">
+          <div className="bg-surface-container-lowest rounded-lg shadow-card p-4 flex flex-col gap-3 border border-outline-variant">
             {sourceTables.map((table) => (
               <SourceTableCard key={table.id} table={table} onDelete={() => handleDeleteTable(table.id)} />
             ))}
