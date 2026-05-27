@@ -164,7 +164,7 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
           nullable: true,
           isPii: false,
         }));
-        updateNodeConfig(nodeId, { columns: inferredCols, schema: "STAGE", table: stageName });
+        updateNodeConfig(nodeId, { columns: inferredCols, stageSchema: "STAGE", stageTable: stageName });
       }
     } catch {
       // Non-critical — mapping will just not have source columns
@@ -279,6 +279,21 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
           onInfer={inferStageColumns}
         />
 
+        <SectionGroup title="Target Table" icon="table_chart" />
+
+        <TargetTableSelector
+          database={str("targetDatabase")}
+          schema={str("targetSchema")}
+          table={str("targetTable")}
+          onDatabaseChange={(v) => handleFieldChange("targetDatabase", v)}
+          onSchemaChange={(v) => handleFieldChange("targetSchema", v)}
+          onTableChange={(v) => handleFieldChange("targetTable", v)}
+        />
+
+        <p className="text-[10px] text-gray-500 leading-tight">
+          Optional. If a downstream Mapping node is connected, the target table will be resolved from it automatically.
+        </p>
+
         <SectionGroup title="Format" icon="description" />
 
         <SidebarField label="File Type">
@@ -374,15 +389,22 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
           const credId = (cfg.credentialId as string) || "";
           const stageDb = (cfg.stageDatabase as string) || "DATAAGENTX";
           const stageSch = (cfg.stageSchema as string) || "PUBLIC";
+          const targetDb = (cfg.targetDatabase as string) || "";
+          const targetSch = (cfg.targetSchema as string) || "";
+          const targetTbl = (cfg.targetTable as string) || "";
 
           if (stage) {
             // When used with a downstream Mapping node, the S3 Load node
             // acts as a pass-through — the Mapping node handles the COPY INTO.
             // The backend pipeline_service.py will regenerate proper COPY INTO
             // SQL at execution time using the s3-load template + credential resolution.
+            const targetLine = targetDb && targetSch && targetTbl
+              ? `-- Target: "${targetDb}"."${targetSch}"."${targetTbl}"`
+              : `-- Target: resolved from downstream Mapping node`;
             const sql = [
               `-- S3 Load: ${selectedNode.label || "S3 Load"}`,
               `-- Stage: @"${stageDb}"."${stageSch}"."${stage}"${prefix ? `/${prefix}` : ""}`,
+              targetLine,
               `-- File Format: ${fileType}`,
               `-- Code is generated at execution time by the pipeline service.`,
               `SELECT 1;`,
@@ -399,6 +421,9 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
                 stageName: stage,
                 s3Prefix: prefix,
                 fileType: fileType,
+                targetDatabase: targetDb,
+                targetSchema: targetSch,
+                targetTable: targetTbl,
               },
             }, currentPipelineId);
           }

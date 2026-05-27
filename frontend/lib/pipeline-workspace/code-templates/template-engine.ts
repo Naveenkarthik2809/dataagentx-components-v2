@@ -746,8 +746,10 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   if (type === "s3-load") {
     const cfg = config as Record<string, unknown>;
     const s3Database = (cfg.targetDatabase as string) || (cfg.database as string) || (cfg.stageDatabase as string) || "MY_DB";
-    const s3Schema = (cfg.targetSchema as string) || (cfg.schema as string) || (cfg.stageSchema as string) || "PUBLIC";
+    const s3Schema = (cfg.targetSchema as string) || (cfg.schema as string) || "PUBLIC";
     const s3TargetTable = (cfg.targetTable as string) || "MY_TABLE";
+    const s3StageDatabase = (cfg.stageDatabase as string) || (cfg.database as string) || s3Database;
+    const s3StageSchema = (cfg.stageSchema as string) || (cfg.schema as string) || "STAGE";
     const s3StageName = (cfg.stageName as string) || "my_stage";
     const s3Prefix = (cfg.s3Prefix as string) || "";
     const s3Pattern = (cfg.pattern as string) || "";
@@ -780,6 +782,8 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
     placeholders.s3_database = s3Database;
     placeholders.s3_schema = s3Schema;
     placeholders.s3_target_table = s3TargetTable;
+    placeholders.s3_stage_database = s3StageDatabase;
+    placeholders.s3_stage_schema = s3StageSchema;
     placeholders.s3_stage_name = s3StageName;
     placeholders.s3_prefix_clause = s3Prefix ? `/${s3Prefix}` : "";
     placeholders.s3_load_columns_clause = s3LoadColumns ? ` (${s3LoadColumns})` : "";
@@ -816,7 +820,9 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
     if (s3EmptyFieldAsNull !== undefined && s3EmptyFieldAsNull !== null) optionParts.push(`EMPTY_FIELD_AS_NULL = ${String(s3EmptyFieldAsNull).toUpperCase()}`);
     if (s3ReplaceInvalidChars !== undefined && s3ReplaceInvalidChars !== null) optionParts.push(`REPLACE_INVALID_CHARACTERS = ${String(s3ReplaceInvalidChars).toUpperCase()}`);
     if (s3EncodingType) optionParts.push(`ENCODING_TYPE = '${s3EncodingType}'`);
-    if (s3MatchByColumnName) optionParts.push(`MATCH_BY_COLUMN_NAME = 'CASE_INSENSITIVE'`);
+    // Default MATCH_BY_COLUMN_NAME to true for Parquet/AVRO/ORC (required for multi-column loads)
+    const effectiveMatchByColumn = s3MatchByColumnName ?? ["PARQUET", "AVRO", "ORC"].includes(s3FileType.toUpperCase());
+    if (effectiveMatchByColumn) optionParts.push(`MATCH_BY_COLUMN_NAME = 'CASE_INSENSITIVE'`);
     placeholders.s3_options_clause = optionParts.length > 0 ? optionParts.join("\n") + "\n" : "";
   }
 

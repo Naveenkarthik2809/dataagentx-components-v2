@@ -776,9 +776,13 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
 
     # S3 Load placeholders
     if node_type == "s3-load":
-        s3_database = _str(config.get("database"), "MY_DB")
-        s3_schema = _str(config.get("schema"), "PUBLIC")
+        # Target table identifiers (where data is loaded INTO)
+        s3_database = _str(config.get("targetDatabase") or config.get("database"), "MY_DB")
+        s3_schema = _str(config.get("targetSchema") or config.get("schema"), "PUBLIC")
         s3_target_table = _str(config.get("targetTable"), "MY_TABLE")
+        # Stage identifiers (where data is loaded FROM) — may differ from target
+        s3_stage_database = _str(config.get("stageDatabase") or config.get("database") or s3_database, s3_database)
+        s3_stage_schema = _str(config.get("stageSchema") or config.get("schema") or "STAGE", "STAGE")
         s3_stage_name = _str(config.get("stageName"), "my_stage")
         s3_prefix = _str(config.get("s3Prefix"), "")
         s3_pattern = _str(config.get("pattern"), "")
@@ -810,9 +814,16 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
         ph["s3_database"] = s3_database
         ph["s3_schema"] = s3_schema
         ph["s3_target_table"] = s3_target_table
+        ph["s3_stage_database"] = s3_stage_database
+        ph["s3_stage_schema"] = s3_stage_schema
         ph["s3_stage_name"] = s3_stage_name
         ph["s3_prefix_clause"] = f"/{s3_prefix}" if s3_prefix else ""
         ph["s3_load_columns_clause"] = f" ({s3_load_columns})" if s3_load_columns else ""
+
+        # Determine format family for option filtering
+        _ft = s3_file_type.upper()
+        _is_csv = _ft in ("CSV", "")
+        _is_csv_or_json = _is_csv or _ft == "JSON"
 
         # Build FILE_FORMAT clause
         format_parts: list[str] = []
@@ -820,40 +831,46 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
             format_parts.append(f"TYPE = '{s3_file_type}'")
         if s3_compression:
             format_parts.append(f"COMPRESSION = '{s3_compression}'")
-        if s3_record_delimiter:
+        # CSV-only FILE_FORMAT options
+        if _is_csv and s3_record_delimiter:
             format_parts.append(f"RECORD_DELIMITER = '{s3_record_delimiter}'")
-        if s3_field_delimiter:
+        if _is_csv and s3_field_delimiter:
             format_parts.append(f"FIELD_DELIMITER = '{s3_field_delimiter}'")
-        if s3_skip_header is not None:
+        if _is_csv and s3_skip_header is not None:
             format_parts.append(f"SKIP_HEADER = {s3_skip_header}")
-        if s3_skip_blank_lines is not None:
+        if _is_csv and s3_skip_blank_lines is not None:
             format_parts.append(f"SKIP_BLANK_LINES = {str(s3_skip_blank_lines).upper()}")
-        if s3_date_format:
-            format_parts.append(f"DATE_FORMAT = '{s3_date_format}'")
-        if s3_time_format:
-            format_parts.append(f"TIME_FORMAT = '{s3_time_format}'")
-        if s3_timestamp_format:
-            format_parts.append(f"TIMESTAMP_FORMAT = '{s3_timestamp_format}'")
-        if s3_escape:
+        if _is_csv and s3_escape:
             format_parts.append(f"ESCAPE = '{s3_escape}'")
-        if s3_escape_unenclosed:
+        if _is_csv and s3_escape_unenclosed:
             format_parts.append(f"ESCAPE_UNENCLOSED_FIELD = '{s3_escape_unenclosed}'")
-        if s3_trim_space is not None:
+        if _is_csv and s3_trim_space is not None:
             format_parts.append(f"TRIM_SPACE = {str(s3_trim_space).upper()}")
-        if s3_field_optionally_enclosed:
+        if _is_csv and s3_field_optionally_enclosed:
             format_parts.append(f"FIELD_OPTIONALLY_ENCLOSED_BY = '{s3_field_optionally_enclosed}'")
-        if s3_null_if:
+        if _is_csv and s3_null_if:
             format_parts.append(f"NULL_IF = '{s3_null_if}'")
+        # CSV + JSON FILE_FORMAT options (not valid for PARQUET/AVRO/ORC)
+        if _is_csv_or_json and s3_date_format:
+            format_parts.append(f"DATE_FORMAT = '{s3_date_format}'")
+        if _is_csv_or_json and s3_time_format:
+            format_parts.append(f"TIME_FORMAT = '{s3_time_format}'")
+        if _is_csv_or_json and s3_timestamp_format:
+            format_parts.append(f"TIMESTAMP_FORMAT = '{s3_timestamp_format}'")
+        # REPLACE_INVALID_CHARACTERS: FILE_FORMAT param for PARQUET/AVRO/ORC/JSON
+        if not _is_csv and s3_replace_invalid_chars is not None:
+            format_parts.append(f"REPLACE_INVALID_CHARACTERS = {str(s3_replace_invalid_chars).upper()}")
         ph["s3_file_format_clause"] = f"FILE_FORMAT = ({', '.join(format_parts)})\n" if format_parts else ""
 
         # Pattern clause
         ph["s3_pattern_clause"] = f"PATTERN = '{s3_pattern}'\n" if s3_pattern else ""
 
-        # Options clause
+        # Options clause (top-level COPY options)
         option_parts: list[str] = []
         if s3_on_error:
             option_parts.append(f"ON_ERROR = '{s3_on_error}'")
-        if s3_size_limit is not None:
+        # SIZE_LIMIT must be a positive integer; skip 0 (Snowflake rejects it)
+        if s3_size_limit is not None and s3_size_limit > 0:
             option_parts.append(f"SIZE_LIMIT = {s3_size_limit}")
         if s3_purge is not None:
             option_parts.append(f"PURGE = {str(s3_purge).upper()}")
@@ -861,16 +878,22 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
             option_parts.append(f"TRUNCATECOLUMNS = {str(s3_truncate_columns).upper()}")
         if s3_force is not None:
             option_parts.append(f"FORCE = {str(s3_force).upper()}")
-        if s3_error_on_column_count is not None:
+        # CSV-only copy options
+        if _is_csv and s3_error_on_column_count is not None:
             option_parts.append(f"ERROR_ON_COLUMN_COUNT_MISMATCH = {str(s3_error_on_column_count).upper()}")
-        if s3_empty_field_as_null is not None:
+        if _is_csv and s3_empty_field_as_null is not None:
             option_parts.append(f"EMPTY_FIELD_AS_NULL = {str(s3_empty_field_as_null).upper()}")
-        if s3_replace_invalid_chars is not None:
+        # REPLACE_INVALID_CHARACTERS goes in FILE_FORMAT for non-CSV; omit here
+        if _is_csv and s3_replace_invalid_chars is not None:
             option_parts.append(f"REPLACE_INVALID_CHARACTERS = {str(s3_replace_invalid_chars).upper()}")
-        if s3_encoding_type:
-            option_parts.append(f"ENCODING_TYPE = '{s3_encoding_type}'")
+        # ENCODING is a FILE_FORMAT param for CSV only, not a COPY-level option
+        if _is_csv and s3_encoding_type:
+            option_parts.append(f"ENCODING = '{s3_encoding_type}'")
         # MATCH_BY_COLUMN_NAME for auto-mapping Parquet columns to table columns
+        # Default to True for Parquet/AVRO/ORC since multi-column loads require it
         s3_match_by_column = config.get("matchByColumnName")
+        if s3_match_by_column is None and _ft in ("PARQUET", "AVRO", "ORC"):
+            s3_match_by_column = True
         if s3_match_by_column:
             option_parts.append("MATCH_BY_COLUMN_NAME = 'CASE_INSENSITIVE'")
         ph["s3_options_clause"] = "\n".join(option_parts) + "\n" if option_parts else ""
@@ -929,7 +952,13 @@ def generate_code(request: CodeGenerationRequest, db: Session) -> dict[str, str]
             result[lang] = default_comment
             continue
 
-        code = _interpolate(raw, placeholders)
+        # For s3-load nodes, use fallthrough interpolation to preserve
+        # credential placeholders ({{AWS_KEY_ID}}, {{AWS_SECRET_KEY}})
+        # which are resolved later at execution time by pipeline_service.
+        if request.node_type == "s3-load":
+            code = _interpolate_with_fallthrough(raw, placeholders)
+        else:
+            code = _interpolate(raw, placeholders)
         if request.pipeline_variables:
             code = _interpolate_with_fallthrough(code, request.pipeline_variables)
         result[lang] = code

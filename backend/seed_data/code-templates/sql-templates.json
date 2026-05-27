@@ -123,5 +123,5 @@
 
   "model": "-- Model: {{label}}\n{{ config(\n    materialized='table',\n    schema='{{schema_sql}}'\n) }}\n\nSELECT *\nFROM {{ ref('{{source_table}}') }}",
 
-  "s3_load": "-- S3 Load: {{label}}\nCOPY INTO \"{{s3_database}}\".\"{{s3_schema}}\".\"{{s3_target_table}}\"{{s3_load_columns_clause}}\nFROM '@\"{{s3_database}}\".\"{{s3_schema}}\".\"{{s3_stage_name}}\"{{s3_prefix_clause}}'\nCREDENTIALS = (AWS_KEY_ID = '{{AWS_KEY_ID}}' AWS_SECRET_KEY = '{{AWS_SECRET_KEY}}')\n{{s3_file_format_clause}}{{s3_pattern_clause}}{{s3_options_clause}}"
+  "s3_load": "-- S3 Load: {{label}}\nCOPY INTO \"{{s3_database}}\".\"{{s3_schema}}\".\"{{s3_target_table}}\"{{s3_load_columns_clause}}\nFROM '@\"{{s3_stage_database}}\".\"{{s3_stage_schema}}\".\"{{s3_stage_name}}\"{{s3_prefix_clause}}'\nCREDENTIALS = (AWS_KEY_ID = '{{AWS_KEY_ID}}' AWS_SECRET_KEY = '{{AWS_SECRET_KEY}}')\n{{s3_file_format_clause}}{{s3_pattern_clause}}{{s3_options_clause}}"
 }

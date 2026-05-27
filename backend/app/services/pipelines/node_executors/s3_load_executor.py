@@ -84,8 +84,8 @@ class S3LoadExecutor:
         # Validate required fields
         target_table = config.get("targetTable")
         warehouse = config.get("warehouse")
-        database = config.get("database") or config.get("targetDatabase")
-        schema = config.get("schema") or config.get("targetSchema")
+        database = config.get("targetDatabase") or config.get("database")
+        schema = config.get("targetSchema") or config.get("schema")
         stage_name = config.get("stageName")
 
         missing = []
@@ -201,8 +201,8 @@ class S3LoadExecutor:
         Returns:
             Complete COPY INTO SQL string with credential placeholders.
         """
-        database = config.get("database") or config.get("targetDatabase")
-        schema = config.get("schema") or config.get("targetSchema")
+        database = config.get("targetDatabase") or config.get("database")
+        schema = config.get("targetSchema") or config.get("schema")
         target_table = config["targetTable"]
         stage_name = config["stageName"]
         prefix = config.get("s3Prefix", "")
@@ -255,6 +255,9 @@ class S3LoadExecutor:
                 parts.append(f"ENCRYPTION = (TYPE = '{encryption_type}')")
 
         # Optional clauses
+        file_type = (config.get("fileType") or "").upper()
+        is_csv = file_type in ("CSV", "")
+
         optional_map = {
             "onError": "ON_ERROR",
             "sizeLimit": "SIZE_LIMIT",
@@ -267,23 +270,59 @@ class S3LoadExecutor:
             "encodingType": "ENCODING_TYPE",
         }
         for config_key, sql_key in optional_map.items():
+            if not is_csv and config_key in self._CSV_ONLY_COPY_KEYS:
+                continue
             value = config.get(config_key)
-            if value is not None and value != "":
-                if isinstance(value, bool):
-                    parts.append(f"{sql_key} = {str(value).upper()}")
-                elif isinstance(value, int):
-                    parts.append(f"{sql_key} = {value}")
-                else:
-                    parts.append(f"{sql_key} = '{value}'")
+            if value is None or value == "":
+                continue
+            # SIZE_LIMIT must be a positive integer; skip 0 (Snowflake rejects it)
+            if config_key == "sizeLimit" and isinstance(value, int) and value <= 0:
+                continue
+            if isinstance(value, bool):
+                parts.append(f"{sql_key} = {str(value).upper()}")
+            elif isinstance(value, int):
+                parts.append(f"{sql_key} = {value}")
+            else:
+                parts.append(f"{sql_key} = '{value}'")
 
         return "\n".join(parts) + ";"
+
+    # FILE_FORMAT keys valid for CSV only
+    _CSV_ONLY_FORMAT_KEYS = frozenset({
+        "recordDelimiter",
+        "fieldDelimiter",
+        "skipHeader",
+        "skipBlankLines",
+        "escape",
+        "escapeUnenclosedField",
+        "trimSpace",
+        "fieldOptionallyEnclosed",
+        "nullIf",           # CSV only in FILE_FORMAT
+    })
+
+    # FILE_FORMAT keys valid for CSV and JSON but NOT for PARQUET/AVRO/ORC
+    _CSV_JSON_FORMAT_KEYS = frozenset({
+        "dateFormat",
+        "timeFormat",
+        "timestampFormat",
+    })
+
+    # Top-level COPY options invalid for PARQUET/AVRO/ORC
+    # replaceInvalidCharacters moves to FILE_FORMAT for those types
+    _CSV_ONLY_COPY_KEYS = frozenset({
+        "errorOnColumnCountMismatch",
+        "emptyFieldAsNull",
+        "replaceInvalidCharacters",
+        "encodingType",     # ENCODING is a FILE_FORMAT param for CSV, not a COPY option
+    })
 
     def _build_file_format(self, config: dict[str, Any]) -> list[str]:
         """Build FILE_FORMAT clause parts from config.
 
         Maps node configuration format fields to their Snowflake SQL
         equivalents. String values are quoted, numeric and boolean values
-        are rendered unquoted.
+        are rendered unquoted. CSV-only options are suppressed for non-CSV
+        file types (PARQUET, AVRO, ORC, JSON, XML).
 
         Args:
             config: Node configuration dict containing format fields.
@@ -292,6 +331,10 @@ class S3LoadExecutor:
             List of "KEY = value" strings for the FILE_FORMAT clause.
             Empty list if no format fields are configured.
         """
+        file_type = (config.get("fileType") or "").upper()
+        is_csv = file_type in ("CSV", "")
+        is_csv_or_json = is_csv or file_type == "JSON"
+
         parts: list[str] = []
         format_map = {
             "fileType": ("TYPE", True),
@@ -310,6 +353,10 @@ class S3LoadExecutor:
             "nullIf": ("NULL_IF", True),
         }
         for config_key, (sql_key, is_string) in format_map.items():
+            if not is_csv and config_key in self._CSV_ONLY_FORMAT_KEYS:
+                continue
+            if not is_csv_or_json and config_key in self._CSV_JSON_FORMAT_KEYS:
+                continue
             value = config.get(config_key)
             if value is not None and value != "":
                 if is_string:
@@ -318,4 +365,11 @@ class S3LoadExecutor:
                     parts.append(f"{sql_key} = {str(value).upper()}")
                 else:
                     parts.append(f"{sql_key} = {value}")
+
+        # REPLACE_INVALID_CHARACTERS is a FILE_FORMAT param for PARQUET/AVRO/ORC/JSON
+        if not is_csv:
+            replace_invalid = config.get("replaceInvalidCharacters")
+            if replace_invalid is not None:
+                parts.append(f"REPLACE_INVALID_CHARACTERS = {str(replace_invalid).upper()}")
+
         return parts

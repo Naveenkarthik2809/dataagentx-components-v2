@@ -904,6 +904,60 @@ class TemporalPipelineService:
                         **node_def.get("config", {}),
                         **(node_data.get("config", {}) or {}),
                     }
+
+                    # If targetTable/database are not explicitly set on the S3 Load node,
+                    # resolve them from the downstream Mapping node (which holds the
+                    # user-selected target table: database, schema, table).
+                    # NOTE: Only check the explicit "targetTable"/"targetDatabase" keys.
+                    # The generic "table"/"database" keys may hold stage metadata
+                    # (set by column inference) and do NOT represent the COPY INTO target.
+                    _has_target = (
+                        _s3_cfg.get("targetTable") and
+                        _s3_cfg.get("targetDatabase")
+                    )
+                    if not _has_target:
+                        for _conn in connections:
+                            _csrc = _conn.get("source") or _conn.get("source_node") or _conn.get("sourceNodeId", "")
+                            _ctgt = _conn.get("target") or _conn.get("target_node") or _conn.get("targetNodeId", "")
+                            if _csrc != node_id:
+                                continue
+                            _dn = next((n for n in nodes if n["id"] == _ctgt), {})
+                            _dn_data = _dn.get("data", {})
+                            _dn_type = _dn_data.get("node_type", "") or _dn.get("type", "")
+                            _dn_comp = component_map.get(_ctgt)
+                            # Detect mapping nodes by type name OR by mappingConfig presence
+                            _is_mapping_node = (
+                                _dn_type == "mapping" or
+                                (_dn_comp and _dn_comp.config and _dn_comp.config.get("mappingConfig"))
+                            )
+                            if not _is_mapping_node:
+                                continue
+                            _dc = {}
+                            if _dn_comp and _dn_comp.config:
+                                _dc = dict(_dn_comp.config)
+                            _dc.update(_dn.get("config", {}) or _dn_data.get("config", {}) or {})
+
+                            _d_db = _dc.get("targetDatabase") or _dc.get("target_database") or ""
+                            _d_schema = _dc.get("targetSchema") or _dc.get("target_schema") or ""
+                            _d_table = _dc.get("targetTable") or _dc.get("target_table") or ""
+
+                            logger.info(
+                                "[s3-load] node=%s downstream node=%s type=%r is_mapping=%s dc_keys=%s",
+                                node_id[:8], _ctgt[:8], _dn_type, _is_mapping_node, list(_dc.keys())[:10],
+                            )
+
+                            if _d_table:
+                                _s3_cfg.setdefault("targetTable", _d_table)
+                                _s3_cfg.setdefault("targetDatabase", _d_db)
+                                _s3_cfg.setdefault("database", _d_db)
+                                _s3_cfg.setdefault("targetSchema", _d_schema)
+                                _s3_cfg.setdefault("schema", _d_schema)
+                                logger.info(
+                                    "[s3-load] node=%s target resolved from downstream mapping node %s: %s.%s.%s",
+                                    node_id[:8], _ctgt[:8], _d_db, _d_schema, _d_table,
+                                )
+                            break
+
                     _s3_req = _S3Req(
                         node_type="s3-load",
                         node_label=node_def.get("label", "") or "S3 Load",
