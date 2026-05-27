@@ -21,6 +21,10 @@ import { MappingNodeConfig } from "@/components/pipeline-workspace/mapping-node-
 import { RunTransformationConfig } from "@/components/pipeline-workspace/run-transformation-config";
 import { S3LoadSidebar } from "@/components/pipeline-workspace/s3-load-sidebar";
 import { NodeVariablePanel } from "@/components/pipeline-workspace/node-variable-panel";
+import { FilterConditionsModal, type FilterConditionRow } from "@/components/pipeline-workspace/filter-conditions-modal";
+import { CodeEditorModal } from "@/components/pipeline-workspace/code-editor-modal";
+import { RulesTableModal, type RulesTableRow, type RulesTableColumnDef } from "@/components/pipeline-workspace/rules-table-modal";
+import type { EditorLanguage } from "@/components/ui/code-editor";
 import { Icon } from "@/components/ui/icon";
 
 // ── Dynamic Column Fields ───────────────────────────────────────────────────
@@ -1110,6 +1114,189 @@ function StateTableField({
   );
 }
 
+// ── Filter Conditions Field ──────────────────────────────────────────────────
+
+function FilterConditionsField({
+  nodeId,
+  field,
+  value,
+  onChange,
+}: {
+  nodeId: string;
+  field: ConfigField;
+  value: FilterConditionRow[] | undefined;
+  onChange: (val: FilterConditionRow[]) => void;
+}) {
+  const [modalOpen, setModalOpen] = useState(false);
+  const nodes = useWorkspaceStore((s) => s.nodes);
+  const connections = useWorkspaceStore((s) => s.connections);
+
+  // Resolve upstream columns for the column dropdown
+  const columns: Array<{ name: string; type?: string }> = useMemo(() => {
+    const cols = resolveUpstreamColumns(nodeId);
+    return cols.map((c) => ({ name: c.value, type: undefined }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nodeId, nodes, connections]);
+
+  const rows = Array.isArray(value) ? value : [];
+  const summary = rows.length > 0
+    ? rows.map((r) => `${r.column} ${r.qualifier === "Not" ? "NOT " : ""}${r.comparator} ${r.value}`).join(", ")
+    : "";
+
+  return (
+    <>
+      <div className="relative">
+        <input
+          type="text"
+          value={summary}
+          readOnly
+          placeholder="Click ⚙ to configure filter conditions"
+          className="w-full border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none cursor-pointer"
+          onClick={() => setModalOpen(true)}
+        />
+        <button
+          type="button"
+          onClick={() => setModalOpen(true)}
+          className="absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant/60 hover:text-primary transition-colors"
+          aria-label="Open filter conditions"
+        >
+          <Icon name="settings" size={14} />
+        </button>
+      </div>
+      <FilterConditionsModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        rows={rows}
+        columns={columns}
+        onSave={onChange}
+      />
+    </>
+  );
+}
+
+// ── Code Editor Field ────────────────────────────────────────────────────────
+
+function CodeEditorField({
+  field,
+  value,
+  onChange,
+}: {
+  field: ConfigField;
+  value: { code: string; language: EditorLanguage } | undefined;
+  onChange: (val: { code: string; language: EditorLanguage }) => void;
+}) {
+  const [modalOpen, setModalOpen] = useState(false);
+  const code = value?.code ?? "";
+  const language = value?.language ?? "sql";
+
+  const summary = code
+    ? `${code.substring(0, 60)}${code.length > 60 ? "…" : ""}`
+    : "";
+
+  return (
+    <>
+      <div className="relative">
+        <input
+          type="text"
+          value={summary}
+          readOnly
+          placeholder="Click to open code editor"
+          className="w-full border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none cursor-pointer font-mono"
+          onClick={() => setModalOpen(true)}
+        />
+        <button
+          type="button"
+          onClick={() => setModalOpen(true)}
+          className="absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant/60 hover:text-primary transition-colors"
+          aria-label="Open code editor"
+        >
+          <Icon name="code" size={14} />
+        </button>
+      </div>
+      <CodeEditorModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={field.label ?? "Custom Filter"}
+        value={code}
+        language={language as EditorLanguage}
+        onSave={(newCode, newLang) => onChange({ code: newCode, language: newLang })}
+      />
+    </>
+  );
+}
+
+// ── Rules Table Field ────────────────────────────────────────────────────────
+
+function RulesTableField({
+  nodeId,
+  field,
+  value,
+  onChange,
+}: {
+  nodeId: string;
+  field: ConfigField;
+  value: RulesTableRow[] | undefined;
+  onChange: (val: RulesTableRow[]) => void;
+}) {
+  const [modalOpen, setModalOpen] = useState(false);
+  const nodes = useWorkspaceStore((s) => s.nodes);
+  const connections = useWorkspaceStore((s) => s.connections);
+
+  // Resolve upstream columns for column-type dropdowns
+  const upstreamColumns: Array<{ name: string; type?: string }> = useMemo(() => {
+    const cols = resolveUpstreamColumns(nodeId);
+    return cols.map((c) => ({ name: c.value, type: undefined }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nodeId, nodes, connections]);
+
+  const rows = Array.isArray(value) ? value : [];
+  const columnDefs: RulesTableColumnDef[] = (field.tableColumns ?? []).map((tc) => ({
+    key: tc.key,
+    label: tc.label,
+    type: tc.type,
+    options: tc.options,
+    placeholder: tc.placeholder,
+    useUpstreamColumns: tc.useUpstreamColumns,
+    visibleWhen: tc.visibleWhen,
+  }));
+
+  const summary = rows.length > 0
+    ? `${rows.length} rule${rows.length !== 1 ? "s" : ""} configured`
+    : "";
+
+  return (
+    <>
+      <div className="relative">
+        <input
+          type="text"
+          value={summary}
+          readOnly
+          placeholder="Click ⚙ to configure rules"
+          className="w-full border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none cursor-pointer"
+          onClick={() => setModalOpen(true)}
+        />
+        <button
+          type="button"
+          onClick={() => setModalOpen(true)}
+          className="absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant/60 hover:text-primary transition-colors"
+          aria-label="Open rules table"
+        >
+          <Icon name="settings" size={14} />
+        </button>
+      </div>
+      <RulesTableModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={field.label}
+        columnDefs={columnDefs}
+        rows={rows}
+        upstreamColumns={upstreamColumns}
+        onSave={onChange}
+      />
+    </>
+  );
+}
+
 // ── Connection Auth Section (for source-table / destination nodes) ───────────
 
 function ConnectionAuthSection({
@@ -1739,6 +1926,32 @@ export function DynamicConfigSidebar() {
           <StateTableField
             field={field}
             value={value as StateTableValue}
+            onChange={(val) => handleFieldChange(field.name, val)}
+          />
+        );
+      case "filter-conditions":
+        return (
+          <FilterConditionsField
+            nodeId={selectedNodeId!}
+            field={field}
+            value={value as FilterConditionRow[] | undefined}
+            onChange={(val) => handleFieldChange(field.name, val)}
+          />
+        );
+      case "code-editor":
+        return (
+          <CodeEditorField
+            field={field}
+            value={value as { code: string; language: EditorLanguage } | undefined}
+            onChange={(val) => handleFieldChange(field.name, val)}
+          />
+        );
+      case "rules-table":
+        return (
+          <RulesTableField
+            nodeId={selectedNodeId!}
+            field={field}
+            value={value as RulesTableRow[] | undefined}
             onChange={(val) => handleFieldChange(field.name, val)}
           />
         );

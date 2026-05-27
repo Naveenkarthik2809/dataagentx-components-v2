@@ -616,7 +616,10 @@ export type ConfigFieldType =
   | "textarea"
   | "key-value-list"
   | "state-table"
-  | "column-definition-list";
+  | "column-definition-list"
+  | "filter-conditions"
+  | "code-editor"
+  | "rules-table";
 
 export interface ConfigFieldValidation {
   required?: boolean;
@@ -643,6 +646,16 @@ export interface ConfigField {
   visibleWhen?: ConditionalVisibility;
   order: number;
   disabled?: boolean;
+  /** Column definitions for rules-table field type */
+  tableColumns?: Array<{
+    key: string;
+    label: string;
+    type: "select" | "text";
+    options?: Array<{ label: string; value: string }>;
+    placeholder?: string;
+    useUpstreamColumns?: boolean;
+    visibleWhen?: { column: string; value: string | string[] };
+  }>;
 }
 
 export interface NodeConfigSchema {

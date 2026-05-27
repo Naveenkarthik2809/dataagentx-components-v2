@@ -15,7 +15,7 @@ const MonacoEditor = dynamic(() => import("@monaco-editor/react").then((m) => m.
   ),
 });
 
-export type EditorLanguage = "python" | "sql" | "json" | "yaml" | "javascript" | "markdown";
+export type EditorLanguage = "python" | "sql" | "json" | "yaml" | "javascript" | "markdown" | "shell" | "powershell" | "typescript" | "r";
 
 export interface CodeEditorProps {
   value: string;
