@@ -136,6 +136,9 @@ def _process_post_processing(
     """
     Run scalar and grid variable queries defined in a node's postProcessing config.
 
+    Uses provider.execute_scalar_query() and provider.execute_query_to_rows()
+    for runtime-agnostic execution.
+
     Returns a dict mapping variable_name → captured value / rows.
     """
     variable_results: dict = {}
@@ -157,10 +160,8 @@ def _process_post_processing(
             else:
                 scalar_sql = f"SELECT ({expression}) AS _val"
 
-            rows  = provider._session.sql(scalar_sql).collect()
-            value = str(rows[0][0]) if rows else None
-            qid   = provider._get_last_query_id()
-            variable_results[var_name] = {"type": "scalar", "value": value, "query_id": qid}
+            value = provider.execute_scalar_query(scalar_sql)
+            variable_results[var_name] = {"type": "scalar", "value": str(value) if value is not None else None}
             logger.info("[%s] scalar var %r = %r", label, var_name, value)
         except Exception as ve:
             logger.warning("[%s] scalar var %r failed: %s", label, var_name, ve)
@@ -194,16 +195,7 @@ def _process_post_processing(
         try:
             limit_clause = f" LIMIT {int(rows_val)}" if rows_val and rows_val.isdigit() else ""
             grid_sql     = f"SELECT {columns} FROM {target_table}{limit_clause}"
-            sf_rows      = provider._session.sql(grid_sql).collect()
-            row_data     = []
-            for row in sf_rows:
-                try:
-                    row_data.append(row.as_dict())
-                except Exception:
-                    try:
-                        row_data.append(dict(zip(row.__fields__, row)))
-                    except Exception:
-                        row_data.append({str(i): v for i, v in enumerate(row)})
+            row_data     = provider.execute_query_to_rows(grid_sql)
             variable_results[var_name] = row_data
             logger.info("[%s] grid var %r: %d rows from %s", label, var_name, len(row_data), target_table)
         except Exception as ve:

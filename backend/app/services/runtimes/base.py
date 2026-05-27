@@ -90,6 +90,27 @@ class RuntimeProviderBase(ABC):
 
     # ─── Staging Methods (non-abstract, opt-in for batch extraction) ──────────
 
+    def ensure_staging_area(self, stage_name: str, file_format: str = "PARQUET") -> dict:
+        """
+        Ensure the staging area exists on the runtime.
+
+        Each runtime implements this differently:
+        - Snowflake: CREATE STAGE IF NOT EXISTS
+        - Databricks: CREATE VOLUME / ensure DBFS path
+        - BigQuery: ensure GCS bucket/prefix exists
+
+        Args:
+            stage_name: Logical name for the staging area.
+            file_format: Default file format for staged files.
+
+        Returns:
+            dict with keys: status, stage_name
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not support staging. "
+            "Implement ensure_staging_area() to enable batch extraction."
+        )
+
     def stage_file(
         self,
         local_path: str,
@@ -125,18 +146,23 @@ class RuntimeProviderBase(ABC):
         """
         Load all staged files into the target table.
 
-        Executes the equivalent of Snowflake's COPY INTO — bulk loading
-        from staged files with parallel processing, deduplication, and
-        error handling managed by the runtime.
+        Executes the runtime-specific bulk load command:
+        - Snowflake: COPY INTO with MATCH_BY_COLUMN_NAME
+        - Databricks: COPY INTO or CREATE TABLE USING
+        - BigQuery: bq load from GCS
 
         Args:
             stage_name: Name of the stage containing files.
             target_table: Fully qualified target table name.
             file_format: Format specification, e.g. {"type": "PARQUET"}.
-            options: Additional options, e.g. {"on_error": "CONTINUE"}.
+            options: Additional options:
+                - column_mappings: list[dict] with sourceColumn/destinationColumn
+                - on_error: error handling strategy ("CONTINUE", "ABORT")
+                - force: bool to force reload
+                - pattern: file pattern to match
 
         Returns:
-            dict with keys: status, target, files_loaded
+            dict with keys: status, target, rows_loaded, files_loaded, errors, details
         """
         raise NotImplementedError(
             f"{self.__class__.__name__} does not support stage loading. "
@@ -164,4 +190,132 @@ class RuntimeProviderBase(ABC):
         raise NotImplementedError(
             f"{self.__class__.__name__} does not support stage cleanup. "
             "Implement cleanup_stage() to enable batch extraction."
+        )
+
+    # ─── Python/DataFrame Execution (non-abstract, opt-in) ────────────────────
+
+    def get_python_execution_context(self) -> dict[str, Any]:
+        """
+        Return the globals dict for DataFrame-based Python node execution.
+
+        Each runtime provides its own session and function library:
+        - Snowflake: {session: SnowparkSession, F: snowpark.functions, ...}
+        - Databricks: {spark: SparkSession, F: pyspark.sql.functions, ...}
+        - BigQuery: {client: BigQueryClient, pd: pandas, ...}
+
+        The returned dict is injected as globals when executing user Python code.
+
+        Returns:
+            dict of name → object to inject into the Python execution namespace.
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not support Python/DataFrame execution. "
+            "Implement get_python_execution_context() to enable Python nodes."
+        )
+
+    def write_dataframe_to_table(
+        self,
+        df: Any,
+        target_table: str,
+        mode: str = "overwrite",
+    ) -> dict:
+        """
+        Write a DataFrame result to a target table on the runtime.
+
+        Used after Python node execution to persist the result DataFrame.
+
+        Args:
+            df: The DataFrame object (Snowpark DataFrame, PySpark DataFrame, etc.)
+            target_table: Fully qualified target table name.
+            mode: Write mode — "overwrite" (CREATE OR REPLACE) or "append".
+
+        Returns:
+            dict with keys: status, target_table, rows_written
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not support DataFrame writes. "
+            "Implement write_dataframe_to_table() to enable Python node output."
+        )
+
+    def execute_scalar_query(self, sql: str) -> Any:
+        """
+        Execute a SQL query and return the scalar result (first row, first column).
+
+        Used for post-processing scalar variable capture.
+
+        Args:
+            sql: The SQL query to execute.
+
+        Returns:
+            The scalar value (string, int, float, None).
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not support scalar queries. "
+            "Implement execute_scalar_query() for post-processing variables."
+        )
+
+    def execute_query_to_rows(self, sql: str) -> list[dict[str, Any]]:
+        """
+        Execute a SQL query and return all rows as list of dicts.
+
+        Used for post-processing grid variable capture.
+
+        Args:
+            sql: The SQL query to execute.
+
+        Returns:
+            List of row dicts, e.g. [{"col1": val1, "col2": val2}, ...]
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not support row queries. "
+            "Implement execute_query_to_rows() for post-processing variables."
+        )
+
+    # ─── Direct Load Support (non-abstract, opt-in for external sources) ──────
+
+    def supports_direct_load(self, source_type: str) -> bool:
+        """
+        Check if this runtime can load directly from an external source
+        without going through the batch extraction loop.
+
+        For example, Snowflake can COPY INTO directly from S3/GCS/Azure.
+        Databricks can read directly from S3/ADLS.
+
+        Args:
+            source_type: The connector type (e.g., "s3", "gcs", "azure_blob").
+
+        Returns:
+            True if direct load is supported for this source type.
+        """
+        return False
+
+    def direct_load_from_source(
+        self,
+        source_type: str,
+        source_config: dict[str, Any],
+        target_table: str,
+        extraction_config: dict[str, Any],
+    ) -> dict[str, Any]:
+        """
+        Load data directly from an external source into the runtime.
+
+        Bypasses the extract → Parquet → stage → COPY loop entirely.
+        The runtime reads from the source natively.
+
+        Examples:
+        - Snowflake: COPY INTO table FROM 's3://bucket/prefix' CREDENTIALS=(...)
+        - Databricks: CREATE TABLE USING parquet LOCATION 's3://...'
+
+        Args:
+            source_type: Connector type (e.g., "s3", "gcs").
+            source_config: Source credentials (bucket, keys, etc.).
+            target_table: Fully qualified target table on the runtime.
+            extraction_config: Extraction params from connector.build_extraction_config().
+
+        Returns:
+            dict with keys: status, target_table, rows_loaded, details
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not support direct load from '{source_type}'. "
+            "Implement direct_load_from_source() to enable bypass extraction."
         )

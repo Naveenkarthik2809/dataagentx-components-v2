@@ -600,6 +600,20 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
 
     # ─── Staging Methods (for batch extraction) ───────────────────────────────
 
+    def ensure_staging_area(self, stage_name: str, file_format: str = "PARQUET") -> dict:
+        """Create Snowflake internal stage if it doesn't exist."""
+        self._ensure_session()
+        clean_name = stage_name.lstrip("@")
+        try:
+            self._session.sql(
+                f"CREATE STAGE IF NOT EXISTS {clean_name} "
+                f"FILE_FORMAT = (TYPE = '{file_format}')"
+            ).collect()
+            return {"status": "ok", "stage_name": stage_name}
+        except Exception as e:
+            logger.warning("Could not ensure stage %s: %s", stage_name, e)
+            return {"status": "warning", "stage_name": stage_name, "error": str(e)}
+
     def stage_file(
         self,
         local_path: str,
@@ -649,17 +663,22 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
     ) -> dict:
         """Load staged files into a Snowflake table via COPY INTO.
 
-        Snowflake handles parallel loading, file deduplication, and
-        retry internally. This is the high-performance bulk load path.
+        Handles column mappings, error reporting, and partial load detection.
+        This is the single source of truth for Snowflake COPY INTO logic.
 
         Args:
-            stage_name: Stage reference (e.g., "@my_stage").
+            stage_name: Stage reference (e.g., "@my_stage" or "my_stage").
             target_table: Fully qualified table name (e.g., "RAW.customers").
             file_format: Format spec, e.g. {"type": "PARQUET"}.
-            options: Additional COPY options.
+            options: Additional COPY options:
+                - column_mappings: list[dict] with sourceColumn/destinationColumn/targetColumn
+                - on_error: "CONTINUE" | "ABORT_STATEMENT" (default: CONTINUE)
+                - force: bool
+                - pattern: file glob pattern
 
         Returns:
-            dict with status, target, and load details.
+            dict with status, target, rows_loaded, rows_parsed, errors_seen,
+            failed_files, details.
         """
         self._ensure_session()
 
@@ -667,37 +686,134 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
             stage_name = f"@{stage_name}"
 
         fmt_type = file_format.get("type", "PARQUET")
-        copy_sql = (
-            f"COPY INTO {target_table} FROM {stage_name} "
-            f"FILE_FORMAT=(TYPE='{fmt_type}') "
-            f"MATCH_BY_COLUMN_NAME=CASE_INSENSITIVE"
-        )
+        options = options or {}
+        column_mappings = options.get("column_mappings", [])
+        on_error = options.get("on_error", "CONTINUE")
 
-        if options:
-            if options.get("on_error"):
-                copy_sql += f" ON_ERROR='{options['on_error']}'"
-            if options.get("force"):
-                copy_sql += " FORCE=TRUE"
-            if options.get("pattern"):
-                copy_sql += f" PATTERN='{options['pattern']}'"
+        # Quote each part of the fully-qualified table name to preserve case
+        def _quote_table_ref(table_ref: str) -> str:
+            parts = table_ref.split(".")
+            return ".".join(f'"{p}"' if not p.startswith('"') else p for p in parts)
+
+        quoted_target = _quote_table_ref(target_table)
+
+        # Filter to only active mappings
+        active_mappings = [m for m in column_mappings if m.get("mapped", True)]
+
+        if active_mappings:
+            # Use COPY INTO with column mapping via SELECT from stage
+            def _get_target_col(m: dict) -> str:
+                return m.get("destinationColumn") or m.get("targetColumn") or ""
+
+            target_cols = ", ".join(
+                f'"{_get_target_col(m)}"' for m in active_mappings
+                if _get_target_col(m)
+            )
+            source_exprs = ", ".join(
+                f'$1:"{m["sourceColumn"]}"::VARCHAR' for m in active_mappings
+                if _get_target_col(m)
+            )
+
+            if target_cols and source_exprs:
+                copy_sql = (
+                    f"COPY INTO {quoted_target} ({target_cols}) "
+                    f"FROM (SELECT {source_exprs} FROM {stage_name}) "
+                    f"FILE_FORMAT=(TYPE='{fmt_type}') "
+                    f"ON_ERROR='{on_error}'"
+                )
+            else:
+                # Fallback if no valid mappings resolved
+                copy_sql = (
+                    f"COPY INTO {quoted_target} FROM {stage_name} "
+                    f"FILE_FORMAT=(TYPE='{fmt_type}') "
+                    f"MATCH_BY_COLUMN_NAME=CASE_INSENSITIVE "
+                    f"ON_ERROR='{on_error}'"
+                )
+        else:
+            # No mappings — use MATCH_BY_COLUMN_NAME
+            copy_sql = (
+                f"COPY INTO {quoted_target} FROM {stage_name} "
+                f"FILE_FORMAT=(TYPE='{fmt_type}') "
+                f"MATCH_BY_COLUMN_NAME=CASE_INSENSITIVE "
+                f"ON_ERROR='{on_error}'"
+            )
+
+        # Additional options
+        if options.get("force"):
+            copy_sql += " FORCE=TRUE"
+        if options.get("pattern"):
+            copy_sql += f" PATTERN='{options['pattern']}'"
 
         try:
             result = self._session.sql(copy_sql).collect()
-            logger.info(
-                "Loaded from %s into %s", stage_name, target_table
-            )
+            logger.info("COPY INTO %s from %s executed", target_table, stage_name)
+
+            # Parse COPY INTO result rows
+            actual_rows_loaded = 0
+            total_rows_parsed = 0
+            total_errors_seen = 0
+            failed_files: list[dict] = []
+
+            for row in result:
+                try:
+                    if hasattr(row, "asDict"):
+                        row_dict = row.asDict()
+                    elif hasattr(row, "as_dict"):
+                        row_dict = row.as_dict()
+                    else:
+                        row_dict = row.__dict__
+                except Exception:
+                    row_dict = {}
+
+                row_lower = {k.lower(): v for k, v in row_dict.items()}
+                rows_loaded_val = int(row_lower.get("rows_loaded", 0) or 0)
+                rows_parsed_val = int(row_lower.get("rows_parsed", 0) or 0)
+                errors_seen_val = int(row_lower.get("errors_seen", 0) or 0)
+                status_val = str(row_lower.get("status", "")).upper()
+                first_error = row_lower.get("first_error", None)
+                file_name = row_lower.get("file", "unknown")
+
+                actual_rows_loaded += rows_loaded_val
+                total_rows_parsed += rows_parsed_val
+                total_errors_seen += errors_seen_val
+
+                if status_val == "LOAD_FAILED" or errors_seen_val > 0:
+                    failed_files.append({
+                        "file": file_name,
+                        "status": status_val,
+                        "rows_parsed": rows_parsed_val,
+                        "rows_loaded": rows_loaded_val,
+                        "errors_seen": errors_seen_val,
+                        "first_error": first_error,
+                    })
+
+            # Determine overall status
+            if actual_rows_loaded == 0 and total_rows_parsed > 0:
+                status = "failed"
+            elif total_errors_seen > 0:
+                status = "partial"
+            else:
+                status = "success"
+
             return {
-                "status": "loaded",
+                "status": status,
                 "target": target_table,
                 "stage": stage_name,
-                "result": [str(row) for row in result] if result else [],
+                "rows_loaded": actual_rows_loaded,
+                "rows_parsed": total_rows_parsed,
+                "errors_seen": total_errors_seen,
+                "failed_files": failed_files,
+                "details": [str(row) for row in result] if result else [],
             }
         except Exception as e:
-            logger.error(
-                "Failed to load from %s into %s: %s",
-                stage_name, target_table, e,
-            )
-            raise
+            logger.error("Failed to load from %s into %s: %s", stage_name, target_table, e)
+            return {
+                "status": "failed",
+                "target": target_table,
+                "stage": stage_name,
+                "rows_loaded": 0,
+                "error": str(e),
+            }
 
     def cleanup_stage(
         self,
@@ -738,6 +854,182 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
                 "stage": stage_name,
                 "error": str(e),
             }
+
+    # ─── Python/DataFrame Execution ───────────────────────────────────────────
+
+    def get_python_execution_context(self) -> dict[str, Any]:
+        """Return Snowpark-specific globals for Python node execution.
+
+        Provides: session, F (functions module), and common function shortcuts.
+        """
+        self._ensure_session()
+        import snowflake.snowpark.functions as _spF
+
+        return {
+            "session": self._session,
+            "F": _spF,
+            "lit": _spF.lit,
+            "col": _spF.col,
+            "when": _spF.when,
+            "sum_": _spF.sum,
+            "avg_": _spF.avg,
+            "count": _spF.count,
+            "max_": _spF.max,
+            "min_": _spF.min,
+        }
+
+    def write_dataframe_to_table(
+        self,
+        df: Any,
+        target_table: str,
+        mode: str = "overwrite",
+    ) -> dict:
+        """Write a Snowpark DataFrame to a Snowflake table."""
+        self._ensure_session()
+        try:
+            if mode == "append":
+                df.write.mode("append").save_as_table(target_table)
+            else:
+                df.write.mode("overwrite").save_as_table(target_table)
+            row_count = df.count()
+            logger.info("Wrote %d rows to %s (mode=%s)", row_count, target_table, mode)
+            return {"status": "success", "target_table": target_table, "rows_written": row_count}
+        except Exception as e:
+            logger.error("Failed to write DataFrame to %s: %s", target_table, e)
+            raise
+
+    def execute_scalar_query(self, sql: str) -> Any:
+        """Execute SQL and return the first row's first column value."""
+        self._ensure_session()
+        rows = self._session.sql(sql).collect()
+        if rows:
+            return rows[0][0]
+        return None
+
+    def execute_query_to_rows(self, sql: str) -> list[dict[str, Any]]:
+        """Execute SQL and return all rows as list of dicts."""
+        self._ensure_session()
+        rows = self._session.sql(sql).collect()
+        result = []
+        for row in rows:
+            try:
+                result.append(row.asDict())
+            except Exception:
+                try:
+                    result.append(row.as_dict())
+                except Exception:
+                    try:
+                        result.append(dict(zip(row.__fields__, row)))
+                    except Exception:
+                        result.append({str(i): v for i, v in enumerate(row)})
+        return result
+
+    # ─── Direct Load Support ──────────────────────────────────────────────────
+
+    def supports_direct_load(self, source_type: str) -> bool:
+        """Snowflake supports direct load from S3, GCS, and Azure Blob."""
+        return source_type in ("s3", "gcs", "azure_blob")
+
+    def direct_load_from_source(
+        self,
+        source_type: str,
+        source_config: dict[str, Any],
+        target_table: str,
+        extraction_config: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Load directly from external storage into Snowflake via COPY INTO.
+
+        Bypasses the extract → Parquet → stage → COPY loop entirely.
+        Snowflake reads from the external source natively.
+        """
+        self._ensure_session()
+
+        def _quote_table_ref(table_ref: str) -> str:
+            parts = table_ref.split(".")
+            return ".".join(f'"{p}"' if not p.startswith('"') else p for p in parts)
+
+        quoted_target = _quote_table_ref(target_table)
+
+        if source_type == "s3":
+            bucket = source_config.get("bucket", "")
+            prefix = extraction_config.get("prefix", "")
+            pattern = extraction_config.get("pattern", "")
+            file_format = extraction_config.get("file_format", "parquet")
+            aws_key = source_config.get("access_key_id", "")
+            aws_secret = source_config.get("secret_access_key", "")
+
+            s3_path = f"s3://{bucket}/{prefix}".rstrip("/") + "/"
+
+            copy_sql = (
+                f"COPY INTO {quoted_target} "
+                f"FROM '{s3_path}' "
+                f"CREDENTIALS=(AWS_KEY_ID='{aws_key}' AWS_SECRET_KEY='{aws_secret}') "
+                f"FILE_FORMAT=(TYPE='{file_format.upper()}') "
+                f"MATCH_BY_COLUMN_NAME=CASE_INSENSITIVE "
+                f"ON_ERROR='CONTINUE'"
+            )
+            if pattern:
+                copy_sql += f" PATTERN='{pattern}'"
+
+        elif source_type == "gcs":
+            bucket = source_config.get("bucket", "")
+            prefix = extraction_config.get("prefix", "")
+            file_format = extraction_config.get("file_format", "parquet")
+            gcs_path = f"gcs://{bucket}/{prefix}".rstrip("/") + "/"
+
+            # GCS requires a storage integration (pre-configured in Snowflake)
+            integration = source_config.get("storage_integration", "")
+            copy_sql = (
+                f"COPY INTO {quoted_target} "
+                f"FROM '{gcs_path}' "
+                f"STORAGE_INTEGRATION={integration} "
+                f"FILE_FORMAT=(TYPE='{file_format.upper()}') "
+                f"MATCH_BY_COLUMN_NAME=CASE_INSENSITIVE "
+                f"ON_ERROR='CONTINUE'"
+            )
+
+        elif source_type == "azure_blob":
+            container = source_config.get("container", "")
+            account = source_config.get("storage_account", "")
+            prefix = extraction_config.get("prefix", "")
+            file_format = extraction_config.get("file_format", "parquet")
+            sas_token = source_config.get("sas_token", "")
+            azure_path = f"azure://{account}.blob.core.windows.net/{container}/{prefix}".rstrip("/") + "/"
+
+            copy_sql = (
+                f"COPY INTO {quoted_target} "
+                f"FROM '{azure_path}' "
+                f"CREDENTIALS=(AZURE_SAS_TOKEN='{sas_token}') "
+                f"FILE_FORMAT=(TYPE='{file_format.upper()}') "
+                f"MATCH_BY_COLUMN_NAME=CASE_INSENSITIVE "
+                f"ON_ERROR='CONTINUE'"
+            )
+        else:
+            return {"status": "failed", "error": f"Direct load not supported for source_type={source_type}"}
+
+        try:
+            result = self._session.sql(copy_sql).collect()
+            logger.info("Direct load from %s into %s complete", source_type, target_table)
+
+            # Parse result
+            rows_loaded = 0
+            for row in result:
+                try:
+                    row_dict = row.asDict() if hasattr(row, "asDict") else row.as_dict()
+                    row_lower = {k.lower(): v for k, v in row_dict.items()}
+                    rows_loaded += int(row_lower.get("rows_loaded", 0) or 0)
+                except Exception:
+                    pass
+
+            return {
+                "status": "success",
+                "target_table": target_table,
+                "rows_loaded": rows_loaded,
+                "details": [str(r) for r in result],
+            }
+        except Exception as e:
+            logger.error("Direct load from %s failed: %s", source_type, e)
+            return {"status": "failed", "target_table": target_table, "error": str(e)}
 
     # ─── Private Helper Methods ───────────────────────────────────────────
 
