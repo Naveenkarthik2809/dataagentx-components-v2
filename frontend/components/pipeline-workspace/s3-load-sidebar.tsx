@@ -270,30 +270,6 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
             placeholder="e.g. .*\\.csv" />
         </SidebarField>
 
-        {/* Inferred Columns — shows discovered schema from Parquet/CSV files */}
-        <InferredColumnsSection
-          columns={(config.columns as Array<{ name: string; type: string }>) ?? []}
-          stageName={str("stageName")}
-          s3Prefix={str("s3Prefix")}
-          fileType={str("fileType")}
-          onInfer={inferStageColumns}
-        />
-
-        <SectionGroup title="Target Table" icon="table_chart" />
-
-        <TargetTableSelector
-          database={str("targetDatabase")}
-          schema={str("targetSchema")}
-          table={str("targetTable")}
-          onDatabaseChange={(v) => handleFieldChange("targetDatabase", v)}
-          onSchemaChange={(v) => handleFieldChange("targetSchema", v)}
-          onTableChange={(v) => handleFieldChange("targetTable", v)}
-        />
-
-        <p className="text-[10px] text-gray-500 leading-tight">
-          Optional. If a downstream Mapping node is connected, the target table will be resolved from it automatically.
-        </p>
-
         <SectionGroup title="Format" icon="description" />
 
         <SidebarField label="File Type">
@@ -307,6 +283,15 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
           <SidebarTextInput value={str("compression")} onChange={(v) => handleFieldChange("compression", v)}
             placeholder="e.g. GZIP, BROTLI" />
         </SidebarField>
+
+        {/* Inferred Columns — shows discovered schema from Parquet/CSV files */}
+        <InferredColumnsSection
+          columns={(config.columns as Array<{ name: string; type: string }>) ?? []}
+          stageName={str("stageName")}
+          s3Prefix={str("s3Prefix")}
+          fileType={str("fileType")}
+          onInfer={inferStageColumns}
+        />
 
         <SidebarField label="Field Delimiter" optional>
           <SidebarTextInput value={str("fieldDelimiter")} onChange={(v) => handleFieldChange("fieldDelimiter", v)}
