@@ -46,45 +46,40 @@ def _build_write_statements(
     order_by: str = "",
     is_dry_run: bool = False,
     dry_run_row_limit: int = 1,
+    runtime_provider: Any = None,
 ) -> list[dict]:
     """
     Generate runtime-appropriate write statement(s) for the bridge output.
 
-    Returns a list of {"id": str, "code": str} dicts.
-    Multiple statements are returned for append/truncate modes.
-    """
-    order_clause = f" ORDER BY {order_by}" if order_by else ""
+    Delegates to runtime_provider.build_table_write_sql() when a provider is
+    available. Falls back to the base class default logic otherwise.
 
+    Returns a list of {"id": str, "code": str} dicts.
+    """
     # For dry runs, limit the number of rows written
     if is_dry_run:
         select_sql = f"SELECT * FROM ({select_sql}) AS __dry_run_limit LIMIT {dry_run_row_limit}"
 
-    if output_type == "rewrite-table":
-        if runtime_type in ("snowflake", "bigquery", "databricks"):
-            sql = f"CREATE OR REPLACE TABLE {target} AS\n{select_sql}{order_clause};"
-        elif runtime_type in ("postgresql", "redshift"):
-            sql = (
-                f"DROP TABLE IF EXISTS {target};\n"
-                f"CREATE TABLE {target} AS\n{select_sql}{order_clause};"
-            )
-        else:
-            sql = f"CREATE OR REPLACE TABLE {target} AS\n{select_sql}{order_clause};"
-        return [{"id": "bridge::rewrite", "code": sql}]
+    # Delegate to runtime provider
+    if runtime_provider is not None:
+        return runtime_provider.build_table_write_sql(
+            output_type=output_type,
+            write_mode=write_mode,
+            target_table=target,
+            select_sql=select_sql,
+            order_by=order_by,
+        )
 
-    # Append / truncate+reload modes
-    stmts = [
-        {
-            "id": "bridge::create",
-            "code": f"CREATE TABLE IF NOT EXISTS {target} AS\n{select_sql} WHERE 1=0;",
-        }
-    ]
-    if write_mode == "truncate":
-        stmts.append({"id": "bridge::truncate", "code": f"TRUNCATE TABLE {target};"})
-    stmts.append({
-        "id": "bridge::insert",
-        "code": f"INSERT INTO {target}\n{select_sql}{order_clause};",
-    })
-    return stmts
+    # Fallback when no provider is available — use base class default logic
+    from app.services.runtimes.base import RuntimeProviderBase
+    _base = RuntimeProviderBase.__new__(RuntimeProviderBase)
+    return _base.build_table_write_sql(
+        output_type=output_type,
+        write_mode=write_mode,
+        target_table=target,
+        select_sql=select_sql,
+        order_by=order_by,
+    )
 
 
 # ── Nested-CTE flattener ─────────────────────────────────────────────────────
@@ -282,6 +277,9 @@ def assemble_bridge_chain(context: Any) -> None:
     ]
 
     # ── 6. Generate write statement(s) ────────────────────────────────────────
+    # Use runtime provider if available on context for runtime-specific SQL generation
+    runtime_provider = getattr(context, "runtime_provider", None)
+
     write_stmts = _build_write_statements(
         runtime_type=runtime_type,
         output_type=output_node_type,
@@ -291,6 +289,7 @@ def assemble_bridge_chain(context: Any) -> None:
         order_by=output_order_by,
         is_dry_run=is_dry_run,
         dry_run_row_limit=dry_run_limit,
+        runtime_provider=runtime_provider,
     )
 
     for i, ws in enumerate(write_stmts):

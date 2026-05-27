@@ -271,6 +271,55 @@ class RuntimeProviderBase(ABC):
             "Implement execute_query_to_rows() for post-processing variables."
         )
 
+    # ─── Table Write SQL Generation (non-abstract, overridable) ─────────────────
+
+    def build_table_write_sql(
+        self,
+        output_type: str,
+        write_mode: str,
+        target_table: str,
+        select_sql: str,
+        order_by: str = "",
+    ) -> list[dict[str, str]]:
+        """
+        Generate runtime-specific SQL statement(s) for writing query results to a table.
+
+        Each runtime may have different DDL syntax for table creation, replacement,
+        truncation, and insertion. This method encapsulates those differences.
+
+        Args:
+            output_type: The output node type — "rewrite-table", "table-output", or "table-update".
+            write_mode: Write strategy — "overwrite", "append", or "truncate".
+            target_table: Fully qualified target table name (already quoted).
+            select_sql: The SELECT statement (or CTE chain) that produces the data.
+            order_by: Optional ORDER BY clause (without the ORDER BY keyword).
+
+        Returns:
+            List of statement dicts: [{"id": "bridge::rewrite", "code": "CREATE OR REPLACE ..."}]
+            Multiple statements are returned for append/truncate modes.
+        """
+        order_clause = f" ORDER BY {order_by}" if order_by else ""
+
+        if output_type == "rewrite-table":
+            # Default: CREATE OR REPLACE (works for Snowflake, BigQuery, Databricks)
+            sql = f"CREATE OR REPLACE TABLE {target_table} AS\n{select_sql}{order_clause};"
+            return [{"id": "bridge::rewrite", "code": sql}]
+
+        # table-output / table-update: append or truncate+reload
+        stmts = [
+            {
+                "id": "bridge::create",
+                "code": f"CREATE TABLE IF NOT EXISTS {target_table} AS\n{select_sql} WHERE 1=0;",
+            }
+        ]
+        if write_mode == "truncate":
+            stmts.append({"id": "bridge::truncate", "code": f"TRUNCATE TABLE {target_table};"})
+        stmts.append({
+            "id": "bridge::insert",
+            "code": f"INSERT INTO {target_table}\n{select_sql}{order_clause};",
+        })
+        return stmts
+
     # ─── Stage/Storage Discovery (non-abstract, opt-in) ─────────────────────────
 
     def list_stages(
