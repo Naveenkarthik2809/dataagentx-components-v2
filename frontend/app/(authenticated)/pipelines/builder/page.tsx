@@ -28,6 +28,11 @@ import { NodeRunDrawer } from "@/components/pipeline-workspace/node-run-drawer";
 import { PublishSidebar } from "@/components/pipeline-workspace/publish-sidebar";
 import { VariablePanel } from "@/components/pipelines/variable-panel";
 import { PANEL_CONSTRAINTS } from "@/lib/pipeline-workspace/types";
+import { ValidationConfigSidebar } from "@/components/pipeline-workspace/validation/validation-config-sidebar";
+import { ValidationResultsModal } from "@/components/pipeline-workspace/validation/validation-results-modal";
+import { DryRunConfigSidebar } from "@/components/pipeline-workspace/dry-run/dry-run-config-sidebar";
+import { DryRunResultsModal } from "@/components/pipeline-workspace/dry-run/dry-run-results-modal";
+import { NodeHoverPopover } from "@/components/pipeline-workspace/node-hover-popover";
 import { Icon } from "@/components/ui/icon";
 import { CloudCredentialWizard } from "@/components/pipelines/cloud-credential-wizard";
 import { useFileSyncStore } from "@/stores/file-sync-store";
@@ -511,6 +516,21 @@ function PipelineWorkspacePage() {
             </div>
           </div>
         )}
+
+        {/* Validation Config Sidebar */}
+        <ValidationConfigSidebar />
+
+        {/* Dry Run Config Sidebar */}
+        <DryRunConfigSidebar />
+
+        {/* Validation Results Modal */}
+        <ValidationResultsModal />
+
+        {/* Dry Run Results Modal */}
+        <DryRunResultsModal />
+
+        {/* Node Hover Popover */}
+        <NodeHoverPopover />
       </div>
     </ReactFlowProvider>
   );

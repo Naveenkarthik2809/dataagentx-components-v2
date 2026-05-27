@@ -267,12 +267,12 @@ function buildSourceQuery(nodeId: string): string {
 
 interface DestNodeConfigProps {
   nodeId: string; label: string; currentConfig: Record<string, unknown>;
-  onFieldChange: (f: string, v: unknown) => void; onClose: () => void;
+  onFieldChange: (f: string, v: unknown) => void; onSave: () => void; onClose: () => void;
 }
 
 // ── TableOutputConfig ─────────────────────────────────────────────────────────
 
-function TableOutputConfig({ nodeId, label, currentConfig, onFieldChange, onClose }: DestNodeConfigProps) {
+function TableOutputConfig({ nodeId, label, currentConfig, onFieldChange, onSave, onClose }: DestNodeConfigProps) {
   const schemaTree = useSchemaDiscoveryStore((s) => s.schemaTree);
   const fetchSchemaTree = useSchemaDiscoveryStore((s) => s.fetchSchemaTree);
   const cachedColumns = useSchemaDiscoveryStore((s) => s.columns);
@@ -447,7 +447,7 @@ function TableOutputConfig({ nodeId, label, currentConfig, onFieldChange, onClos
           </SelectWrapper>
         </SidebarField>
       </div>
-      <SidebarSaveBtn onClick={onClose} />
+      <SidebarSaveBtn onClick={onSave} />
 
       {/* Column Mapping Modal */}
       <WorkspaceModal
@@ -523,7 +523,7 @@ function TableOutputConfig({ nodeId, label, currentConfig, onFieldChange, onClos
 
 // ── RewriteTableConfig ────────────────────────────────────────────────────────
 
-function RewriteTableConfig({ nodeId, label, currentConfig, onFieldChange, onClose }: DestNodeConfigProps) {
+function RewriteTableConfig({ nodeId, label, currentConfig, onFieldChange, onSave, onClose }: DestNodeConfigProps) {
   const schemaTree = useSchemaDiscoveryStore((s) => s.schemaTree);
   const fetchSchemaTree = useSchemaDiscoveryStore((s) => s.fetchSchemaTree);
   const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
@@ -614,14 +614,14 @@ function RewriteTableConfig({ nodeId, label, currentConfig, onFieldChange, onClo
         </SidebarField>
 
       </div>
-      <SidebarSaveBtn onClick={onClose} />
+      <SidebarSaveBtn onClick={onSave} />
     </div>
   );
 }
 
 // ── TableUpdateConfig ─────────────────────────────────────────────────────────
 
-function TableUpdateConfig({ nodeId, label, currentConfig, onFieldChange, onClose }: DestNodeConfigProps) {
+function TableUpdateConfig({ nodeId, label, currentConfig, onFieldChange, onSave, onClose }: DestNodeConfigProps) {
   const schemaTree = useSchemaDiscoveryStore((s) => s.schemaTree);
   const fetchSchemaTree = useSchemaDiscoveryStore((s) => s.fetchSchemaTree);
   const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
@@ -786,7 +786,7 @@ function TableUpdateConfig({ nodeId, label, currentConfig, onFieldChange, onClos
           {executing ? <><Icon name="hourglass_empty" size={14} className="animate-spin" />Executing...</> : <><Icon name="edit_note" size={14} />Execute Update</>}
         </button>
       </div>
-      <SidebarSaveBtn onClick={onClose} />
+      <SidebarSaveBtn onClick={onSave} />
     </div>
   );
 }
@@ -1527,18 +1527,6 @@ export function DynamicConfigSidebar() {
   if (
     selectedNode.type === "transform" && selectedNode.config.transformType === "mapping"
   ) {
-    if (currentConfig.nodeConfigured) {
-      return (
-        <GenericNodeSummary
-          nodeId={selectedNodeId}
-          nodeLabel="Mapping"
-          nodeType="mapping"
-          currentConfig={currentConfig}
-          onFieldChange={handleFieldChange}
-          onClose={() => useWorkspaceStore.getState().deselectAll()}
-        />
-      );
-    }
     return (
       <div className="flex h-full flex-col bg-surface-container-lowest">
         <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant shrink-0">
@@ -1569,125 +1557,70 @@ export function DynamicConfigSidebar() {
 
   // ── Table Input ──────────────────────────────────────────────────────────────
   if (selectedNode.type === "table-input") {
-    if (currentConfig.nodeConfigured) {
-      return (
-        <GenericNodeSummary
-          nodeId={selectedNodeId}
-          nodeLabel={selectedNode.label}
-          nodeType="table-input"
-          currentConfig={currentConfig}
-          onFieldChange={handleFieldChange}
-          onClose={() => useWorkspaceStore.getState().deselectAll()}
-        />
-      );
-    }
     return (
       <TableInputConfig
         nodeId={selectedNodeId}
         label={selectedNode.label}
         currentConfig={currentConfig}
         onFieldChange={handleFieldChange}
-        onClose={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
+        onSave={() => { handleFieldChange("nodeConfigured", true); }}
+        onClose={() => useWorkspaceStore.getState().deselectAll()}
       />
     );
   }
 
   // ── Multi Table Input ─────────────────────────────────────────────────────────
   if (selectedNode.type === "multi-table-input") {
-    if (currentConfig.nodeConfigured) {
-      return (
-        <GenericNodeSummary
-          nodeId={selectedNodeId}
-          nodeLabel={selectedNode.label}
-          nodeType="multi-table-input"
-          currentConfig={currentConfig}
-          onFieldChange={handleFieldChange}
-          onClose={() => useWorkspaceStore.getState().deselectAll()}
-        />
-      );
-    }
     return (
       <MultiTableInputConfig
         nodeId={selectedNodeId}
         label={selectedNode.label}
         currentConfig={currentConfig}
         onFieldChange={handleFieldChange}
-        onClose={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
+        onSave={() => { handleFieldChange("nodeConfigured", true); }}
+        onClose={() => useWorkspaceStore.getState().deselectAll()}
       />
     );
   }
 
   // ── Table Output ──────────────────────────────────────────────────────────────
   if (selectedNode.type === "table-output") {
-    if (currentConfig.nodeConfigured) {
-      return (
-        <GenericNodeSummary
-          nodeId={selectedNodeId}
-          nodeLabel={selectedNode.label}
-          nodeType="table-output"
-          currentConfig={currentConfig}
-          onFieldChange={handleFieldChange}
-          onClose={() => useWorkspaceStore.getState().deselectAll()}
-        />
-      );
-    }
     return (
       <TableOutputConfig
         nodeId={selectedNodeId}
         label={selectedNode.label}
         currentConfig={currentConfig}
         onFieldChange={handleFieldChange}
-        onClose={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
+        onSave={() => { handleFieldChange("nodeConfigured", true); }}
+        onClose={() => useWorkspaceStore.getState().deselectAll()}
       />
     );
   }
 
   // ── Rewrite Table ─────────────────────────────────────────────────────────────
   if (selectedNode.type === "rewrite-table") {
-    if (currentConfig.nodeConfigured) {
-      return (
-        <GenericNodeSummary
-          nodeId={selectedNodeId}
-          nodeLabel={selectedNode.label}
-          nodeType="rewrite-table"
-          currentConfig={currentConfig}
-          onFieldChange={handleFieldChange}
-          onClose={() => useWorkspaceStore.getState().deselectAll()}
-        />
-      );
-    }
     return (
       <RewriteTableConfig
         nodeId={selectedNodeId}
         label={selectedNode.label}
         currentConfig={currentConfig}
         onFieldChange={handleFieldChange}
-        onClose={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
+        onSave={() => { handleFieldChange("nodeConfigured", true); }}
+        onClose={() => useWorkspaceStore.getState().deselectAll()}
       />
     );
   }
 
   // ── Table Update ──────────────────────────────────────────────────────────────
   if (selectedNode.type === "table-update") {
-    if (currentConfig.nodeConfigured) {
-      return (
-        <GenericNodeSummary
-          nodeId={selectedNodeId}
-          nodeLabel={selectedNode.label}
-          nodeType="table-update"
-          currentConfig={currentConfig}
-          onFieldChange={handleFieldChange}
-          onClose={() => useWorkspaceStore.getState().deselectAll()}
-        />
-      );
-    }
     return (
       <TableUpdateConfig
         nodeId={selectedNodeId}
         label={selectedNode.label}
         currentConfig={currentConfig}
         onFieldChange={handleFieldChange}
-        onClose={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
+        onSave={() => { handleFieldChange("nodeConfigured", true); }}
+        onClose={() => useWorkspaceStore.getState().deselectAll()}
       />
     );
   }
@@ -1820,29 +1753,7 @@ export function DynamicConfigSidebar() {
 
   // ── Source-table nodes use the wizard ───────────────────────────────────────
   if (selectedNode.type === "source-table") {
-    // If wizard is completed, show a compact summary with an Edit button
-    if (currentConfig.wizardCompleted) {
-      const connectorName =
-        (currentConfig.connector as string) ?? "Unknown Connector";
-      const selectedTables = Array.isArray(currentConfig.selectedTables)
-        ? (currentConfig.selectedTables as string[])
-        : [];
-
-      return (
-        <BridgeNodeConfigSummary
-          nodeId={selectedNodeId}
-          nodeLabel={schema.label}
-          nodeType={selectedNode.type}
-          connectorName={connectorName}
-          selectedTablesCount={selectedTables.length}
-          currentConfig={currentConfig}
-          onFieldChange={handleFieldChange}
-          onClose={() => useWorkspaceStore.getState().deselectAll()}
-        />
-      );
-    }
-
-    // Show the wizard for source-table nodes that haven't completed config
+    // Show the wizard for source-table nodes (with saved data pre-filled)
     return (
       <SourceConfigWizard
         nodeId={selectedNodeId}
@@ -1857,18 +1768,6 @@ export function DynamicConfigSidebar() {
 
   // ── Create-table nodes use the wizard ───────────────────────────────────────
   if (selectedNode.type === "ddl" && selectedNode.config.subtype === "create-table") {
-    if (currentConfig.nodeConfigured) {
-      return (
-        <GenericNodeSummary
-          nodeId={selectedNodeId}
-          nodeLabel={schema?.label ?? "Create Table"}
-          nodeType="ddl"
-          currentConfig={currentConfig}
-          onFieldChange={handleFieldChange}
-          onClose={() => useWorkspaceStore.getState().deselectAll()}
-        />
-      );
-    }
     return (
       <CreateTableWizard
         nodeId={selectedNodeId}
@@ -1885,18 +1784,6 @@ export function DynamicConfigSidebar() {
     selectedNode.type === "custom" &&
     (selectedNode.config as Record<string, unknown>)?.action === "run-transformation"
   ) {
-    if (currentConfig.nodeConfigured) {
-      return (
-        <GenericNodeSummary
-          nodeId={selectedNodeId}
-          nodeLabel="Run Transformation"
-          nodeType="custom"
-          currentConfig={currentConfig}
-          onFieldChange={handleFieldChange}
-          onClose={() => useWorkspaceStore.getState().deselectAll()}
-        />
-      );
-    }
     return (
       <div className="flex h-full flex-col bg-transparent">
         {/* Header */}
@@ -1924,7 +1811,7 @@ export function DynamicConfigSidebar() {
         <div className="border-t border-outline/20 px-4 py-3">
           <button
             type="button"
-            onClick={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
+            onClick={() => { handleFieldChange("nodeConfigured", true); }}
             className="w-full rounded bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2"
           >
             Save
@@ -1935,19 +1822,6 @@ export function DynamicConfigSidebar() {
   }
 
   // ── Standard schema-driven form ────────────────────────────────────────────
-
-  if (currentConfig.nodeConfigured) {
-    return (
-      <GenericNodeSummary
-        nodeId={selectedNodeId}
-          nodeLabel={schema.label}
-        nodeType={selectedNode.type}
-        currentConfig={currentConfig}
-        onFieldChange={handleFieldChange}
-        onClose={() => useWorkspaceStore.getState().deselectAll()}
-      />
-    );
-  }
 
   return (
     <div className="flex h-full flex-col bg-transparent">
@@ -2037,7 +1911,7 @@ export function DynamicConfigSidebar() {
       <div className="border-t border-outline/20 px-4 py-3">
         <button
           type="button"
-          onClick={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
+          onClick={() => { handleFieldChange("nodeConfigured", true); }}
           className="w-full rounded bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2"
         >
           Save
@@ -2126,9 +2000,9 @@ function SidebarSaveBtn({ onClick }: { onClick: () => void }) {
 
 // ── TableInputConfig ──────────────────────────────────────────────────────────
 
-function TableInputConfig({ nodeId, label, currentConfig, onFieldChange, onClose }: {
+function TableInputConfig({ nodeId, label, currentConfig, onFieldChange, onSave, onClose }: {
   nodeId: string; label: string; currentConfig: Record<string, unknown>;
-  onFieldChange: (f: string, v: unknown) => void; onClose: () => void;
+  onFieldChange: (f: string, v: unknown) => void; onSave: () => void; onClose: () => void;
 }) {
   const schemaTree = useSchemaDiscoveryStore((s) => s.schemaTree);
   const fetchSchemaTree = useSchemaDiscoveryStore((s) => s.fetchSchemaTree);
@@ -2331,16 +2205,16 @@ function TableInputConfig({ nodeId, label, currentConfig, onFieldChange, onClose
           />
         </SidebarField>
       </div>
-      <SidebarSaveBtn onClick={onClose} />
+      <SidebarSaveBtn onClick={onSave} />
     </div>
   );
 }
 
 // ── MultiTableInputConfig ─────────────────────────────────────────────────────
 
-function MultiTableInputConfig({ nodeId, label, currentConfig, onFieldChange, onClose }: {
+function MultiTableInputConfig({ nodeId, label, currentConfig, onFieldChange, onSave, onClose }: {
   nodeId: string; label: string; currentConfig: Record<string, unknown>;
-  onFieldChange: (f: string, v: unknown) => void; onClose: () => void;
+  onFieldChange: (f: string, v: unknown) => void; onSave: () => void; onClose: () => void;
 }) {
   const schemaTree = useSchemaDiscoveryStore((s) => s.schemaTree);
   const fetchSchemaTree = useSchemaDiscoveryStore((s) => s.fetchSchemaTree);
@@ -2451,7 +2325,7 @@ function MultiTableInputConfig({ nodeId, label, currentConfig, onFieldChange, on
           />
         </SidebarField>
       </div>
-      <SidebarSaveBtn onClick={onClose} />
+      <SidebarSaveBtn onClick={onSave} />
     </div>
   );
 }

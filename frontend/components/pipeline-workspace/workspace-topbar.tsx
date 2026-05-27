@@ -10,6 +10,7 @@ import { usePipelineExecutionStore } from "@/stores/pipeline-execution-store";
 import { useSystemRuntimesStore } from "@/stores/system-runtimes-store";
 import { RUNTIME_CONFIGS } from "@/lib/pipeline-workspace/types";
 import { PipelineTabDropdown, ViewSwitcher } from "./pipeline-tab-bar";
+import { usePipelineValidationStore } from "@/stores/pipeline-validation-store";
 
 export function WorkspaceTopBar() {
   const router = useRouter();
@@ -265,10 +266,13 @@ export function WorkspaceTopBar() {
         {/* Divider */}
         <div className="w-px h-5 bg-outline/30 mx-0.5" />
 
-        {/* Dry Run */}
+        {/* Dry Run — opens config sidebar */}
         <button
           type="button"
-          onClick={() => handleStartExecution("dry-run")}
+          onClick={() => {
+            const { openDryRunSidebar } = usePipelineValidationStore.getState();
+            openDryRunSidebar();
+          }}
           className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-medium text-xs text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors"
         >
           <Icon name="science" size={13} />
@@ -283,6 +287,19 @@ export function WorkspaceTopBar() {
         >
           <Icon name="play_arrow" size={13} />
           Run{selectedCount > 0 ? ` (${selectedCount})` : ""}
+        </button>
+
+        {/* Validate — opens config sidebar */}
+        <button
+          type="button"
+          onClick={() => {
+            const { openValidationSidebar } = usePipelineValidationStore.getState();
+            openValidationSidebar();
+          }}
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-medium text-xs text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors"
+        >
+          <Icon name="verified" size={13} />
+          <span className="hidden sm:inline">Validate</span>
         </button>
 
         {/* Publish */}
