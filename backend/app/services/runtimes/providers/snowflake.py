@@ -1031,6 +1031,92 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
             logger.error("Direct load from %s failed: %s", source_type, e)
             return {"status": "failed", "target_table": target_table, "error": str(e)}
 
+    # ─── Stage/Storage Discovery ──────────────────────────────────────────────
+
+    def list_stages(
+        self,
+        database: str | None = None,
+        schema: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """List Snowflake stages via SHOW STAGES."""
+        self._ensure_session()
+
+        if database and schema:
+            show_sql = f'SHOW STAGES IN SCHEMA "{database}"."{schema}"'
+        elif database:
+            show_sql = f'SHOW STAGES IN DATABASE "{database}"'
+        else:
+            show_sql = "SHOW STAGES IN ACCOUNT"
+
+        rows = self._session.sql(show_sql).collect()
+        stages = []
+        for row in rows:
+            row_dict = row.asDict() if hasattr(row, "asDict") else {}
+            stages.append({
+                "name": row_dict.get("name") or "",
+                "database_name": row_dict.get("database_name") or "",
+                "schema_name": row_dict.get("schema_name") or "",
+                "url": row_dict.get("url") or "",
+                "stage_type": row_dict.get("type") or "",
+                "cloud": row_dict.get("cloud") or "",
+                "comment": row_dict.get("comment") or "",
+            })
+        return stages
+
+    def infer_schema_from_stage(
+        self,
+        stage_name: str,
+        file_format: str = "PARQUET",
+        prefix: str = "",
+        database: str | None = None,
+        schema: str | None = None,
+    ) -> dict[str, Any]:
+        """Infer column schema from staged files using Snowflake INFER_SCHEMA."""
+        self._ensure_session()
+        import uuid as _uuid
+
+        # Build stage location
+        stage_name_quoted = f'"{stage_name}"' if not stage_name.startswith('"') else stage_name
+        if database and schema:
+            stage_location = f'@"{database}"."{schema}".{stage_name_quoted}'
+        elif database:
+            stage_location = f'@"{database}"."PUBLIC".{stage_name_quoted}'
+        else:
+            stage_location = f"@{stage_name_quoted}"
+
+        if prefix:
+            stage_location = f"{stage_location}/{prefix}"
+
+        # Create temporary file format
+        temp_format_name = f"INFER_TMP_{_uuid.uuid4().hex[:8].upper()}"
+        create_fmt_sql = f"CREATE TEMPORARY FILE FORMAT {temp_format_name} TYPE = '{file_format}'"
+        self._session.sql(create_fmt_sql).collect()
+
+        # Run INFER_SCHEMA
+        infer_sql = f"SELECT * FROM TABLE(INFER_SCHEMA(LOCATION => '{stage_location}', FILE_FORMAT => '{temp_format_name}'))"
+        rows = self._session.sql(infer_sql).collect()
+
+        columns = []
+        for i, row in enumerate(rows):
+            row_dict = row.asDict() if hasattr(row, "asDict") else {}
+            columns.append({
+                "name": row_dict.get("COLUMN_NAME") or row_dict.get("column_name") or f"col_{i}",
+                "data_type": row_dict.get("TYPE") or row_dict.get("type") or "VARCHAR",
+                "nullable": row_dict.get("NULLABLE") if row_dict.get("NULLABLE") is not None else True,
+                "order": row_dict.get("ORDER_ID") or row_dict.get("order_id") or i,
+            })
+
+        # Get file count
+        file_count = 0
+        try:
+            list_sql = f"LIST {stage_location}"
+            list_rows = self._session.sql(list_sql).collect()
+            file_count = len(list_rows)
+        except Exception:
+            pass
+
+        return {"columns": columns, "file_count": file_count}
+
     # ─── Private Helper Methods ───────────────────────────────────────────
 
     def _ensure_session(self) -> None:

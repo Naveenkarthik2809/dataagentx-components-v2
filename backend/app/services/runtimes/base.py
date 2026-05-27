@@ -271,6 +271,64 @@ class RuntimeProviderBase(ABC):
             "Implement execute_query_to_rows() for post-processing variables."
         )
 
+    # ─── Stage/Storage Discovery (non-abstract, opt-in) ─────────────────────────
+
+    def list_stages(
+        self,
+        database: str | None = None,
+        schema: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """
+        List available staging areas on the runtime.
+
+        Each runtime has its own concept of staging:
+        - Snowflake: SHOW STAGES
+        - Databricks: list volumes / DBFS paths
+        - BigQuery: list GCS buckets
+
+        Args:
+            database: Optional database filter.
+            schema: Optional schema filter.
+
+        Returns:
+            List of stage dicts with at minimum: name, database_name, schema_name, stage_type
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not support stage listing. "
+            "Implement list_stages() to enable stage discovery."
+        )
+
+    def infer_schema_from_stage(
+        self,
+        stage_name: str,
+        file_format: str = "PARQUET",
+        prefix: str = "",
+        database: str | None = None,
+        schema: str | None = None,
+    ) -> dict[str, Any]:
+        """
+        Infer column schema from files in a staging area.
+
+        Each runtime has its own mechanism:
+        - Snowflake: INFER_SCHEMA function
+        - Databricks: spark.read.schema() / DESCRIBE
+        - BigQuery: bq show --schema
+
+        Args:
+            stage_name: Name of the stage to inspect.
+            file_format: Format of files in the stage.
+            prefix: Optional path prefix within the stage.
+            database: Optional database context.
+            schema: Optional schema context.
+
+        Returns:
+            dict with keys: columns (list of {name, data_type, nullable, order}), file_count
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not support schema inference from stages. "
+            "Implement infer_schema_from_stage() to enable stage schema discovery."
+        )
+
     # ─── Direct Load Support (non-abstract, opt-in for external sources) ──────
 
     def supports_direct_load(self, source_type: str) -> bool:
