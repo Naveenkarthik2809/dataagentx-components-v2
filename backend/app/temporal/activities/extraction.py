@@ -471,6 +471,36 @@ async def execute_sql_node(params: dict[str, Any]) -> dict[str, Any]:
     post_proc    = params.get("post_processing", {}) or {}
 
     activity.logger.info("Executing SQL node %s", node_id)
+
+    # Resolve S3 credentials if placeholders are present
+    s3_credential_id = params.get("s3_credential_id", "")
+    if s3_credential_id and "{{AWS_KEY_ID}}" in code:
+        try:
+            from app.models.cloud_credentials import CloudCredential
+            from app.services.encryption_service import EncryptionService
+            from uuid import UUID as _UUID
+            from app.database import SessionLocal
+
+            with SessionLocal() as db:
+                cred = (
+                    db.query(CloudCredential)
+                    .filter(
+                        CloudCredential.id == _UUID(s3_credential_id),
+                        CloudCredential.deleted_at.is_(None),
+                    )
+                    .first()
+                )
+                if cred:
+                    enc_svc = EncryptionService()
+                    secret_key = enc_svc.decrypt(cred.encrypted_aws_secret_access_key)
+                    code = code.replace("{{AWS_KEY_ID}}", cred.aws_access_key_id)
+                    code = code.replace("{{AWS_SECRET_KEY}}", secret_key)
+                    activity.logger.info("SQL node %s: S3 credentials resolved ✓", node_id)
+                else:
+                    activity.logger.warning("SQL node %s: credential %s not found", node_id, s3_credential_id)
+        except Exception as cred_err:
+            activity.logger.warning("SQL node %s: credential resolution failed: %s", node_id, cred_err)
+
     activity.logger.info("SQL code for %s (len=%d):\n%s", node_id, len(code), code)
     activity.heartbeat(f"SQL node {node_id}: executing")
 

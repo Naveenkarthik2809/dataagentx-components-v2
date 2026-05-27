@@ -965,6 +965,30 @@ class TemporalPipelineService:
                     )
                     logger.info("[s3-load] node=%s generating SQL from config: stageName=%s, targetTable=%s, credentialId=%s",
                                 node_id[:8], _s3_cfg.get("stageName"), _s3_cfg.get("targetTable"), _s3_cfg.get("credentialId"))
+
+                    # Check if this S3 Load has a downstream Mapping node.
+                    # If so, skip the S3 Load SQL step — the Mapping node will
+                    # generate the COPY INTO with column mappings instead.
+                    _has_downstream_mapping = False
+                    for _conn in connections:
+                        _csrc = _conn.get("source") or _conn.get("source_node") or _conn.get("sourceNodeId", "")
+                        _ctgt = _conn.get("target") or _conn.get("target_node") or _conn.get("targetNodeId", "")
+                        if _csrc != node_id:
+                            continue
+                        _dn = next((n for n in nodes if n["id"] == _ctgt), {})
+                        _dn_data = _dn.get("data", {})
+                        _dn_type = _dn_data.get("node_type", "") or _dn.get("type", "")
+                        _dn_comp = component_map.get(_ctgt)
+                        if _dn_type == "mapping" or (_dn_comp and _dn_comp.config and _dn_comp.config.get("mappingConfig")):
+                            _has_downstream_mapping = True
+                            break
+
+                    if _has_downstream_mapping:
+                        # Don't run COPY INTO here — the Mapping node will handle it
+                        # with proper column mappings. Store stage info for the mapping node.
+                        logger.info("[s3-load] node=%s has downstream mapping node — skipping SQL, deferring to mapping", node_id[:8])
+                        continue
+
                     _s3_gen = _s3_gc(_s3_req, db)
                     _s3_sql = (_s3_gen.get("sql") or "").strip()
 
@@ -1398,14 +1422,14 @@ class TemporalPipelineService:
                 elif source_table_name:
                     full_source = quoted_table
                 else:
-                    # Fallback: look for upstream table-input node's table reference
+                    # Fallback: look for upstream table-input or s3-load node
                     full_source = ""
                     for conn in connections:
                         conn_target = conn.get("target") or conn.get("target_node") or conn.get("targetNodeId", "")
                         conn_source = conn.get("source") or conn.get("source_node") or conn.get("sourceNodeId", "")
                         if conn_target == node_id and conn_source:
                             upstream_node = next((n for n in nodes if n["id"] == conn_source), {})
-                            upstream_type = upstream_node.get("type", "")
+                            upstream_type = upstream_node.get("type", "") or upstream_node.get("data", {}).get("node_type", "")
                             if upstream_type in ("table-input", "multi-table-input"):
                                 upstream_cfg = upstream_node.get("config", {})
                                 upstream_comp = component_map.get(conn_source)
@@ -1422,18 +1446,72 @@ class TemporalPipelineService:
                                     full_source = u_table
                             break
 
+                # Resolve S3 Load upstream: if the upstream node is s3-load,
+                # pass stage info so the mapping execution can generate COPY INTO
+                # with column mappings.
+                s3_stage_name = ""
+                s3_credential_id = ""
+                s3_file_format = "parquet"
+                s3_stage_database = ""
+                s3_stage_schema = ""
+                s3_prefix = ""
+                for conn in connections:
+                    conn_target = conn.get("target") or conn.get("target_node") or conn.get("targetNodeId", "")
+                    conn_source = conn.get("source") or conn.get("source_node") or conn.get("sourceNodeId", "")
+                    if conn_target == node_id and conn_source:
+                        upstream_node = next((n for n in nodes if n["id"] == conn_source), {})
+                        upstream_type = upstream_node.get("type", "") or upstream_node.get("data", {}).get("node_type", "")
+                        if upstream_type == "s3-load":
+                            upstream_cfg = upstream_node.get("config", {})
+                            upstream_comp = component_map.get(conn_source)
+                            if upstream_comp and upstream_comp.config:
+                                upstream_cfg = {**upstream_comp.config, **upstream_cfg}
+                            s3_stage_name = upstream_cfg.get("stageName", "")
+                            s3_credential_id = upstream_cfg.get("credentialId", "") or upstream_cfg.get("credential_id", "")
+                            s3_file_format = (upstream_cfg.get("fileType", "") or "parquet").lower()
+                            s3_stage_database = upstream_cfg.get("stageDatabase", "") or upstream_cfg.get("database", "") or upstream_cfg.get("targetDatabase", "")
+                            # Fallback to runtime database if stage database is not configured
+                            if not s3_stage_database and runtime and runtime.config:
+                                s3_stage_database = runtime.config.get("database", "")
+                            s3_stage_schema = upstream_cfg.get("stageSchema", "") or upstream_cfg.get("schema", "")
+                            # Filter out "STAGE" — this was incorrectly set by old column inference code
+                            # and is not a real Snowflake schema name
+                            if s3_stage_schema.upper() == "STAGE":
+                                s3_stage_schema = ""
+                            # Fallback to runtime schema if stage schema is not configured
+                            if not s3_stage_schema and runtime and runtime.config:
+                                s3_stage_schema = runtime.config.get("schema", "PUBLIC")
+                            s3_prefix = upstream_cfg.get("s3Prefix", "")
+                            logger.info(
+                                "Mapping node %s: upstream s3-load detected, stage=%s, db=%s, schema=%s, credential=%s",
+                                node_id[:8], s3_stage_name, s3_stage_database, s3_stage_schema,
+                                s3_credential_id[:8] if s3_credential_id else "none",
+                            )
+                            break
+
                 logger.info(
-                    "Mapping node %s: source_table=%s, target_table=%s, mappings=%d",
-                    node_id[:8], full_source, full_target, len(mappings),
+                    "Mapping node %s: source_table=%s, target_table=%s, mappings=%d, s3_stage=%s",
+                    node_id[:8], full_source, full_target, len(mappings), s3_stage_name or "none",
                 )
 
-                mapping_node_configs.append({
+                mapping_entry = {
                     "node_id": node_id,
                     "node_name": self._resolve_node_name(node_def, node_type_from_data),
                     "target_table": full_target,
                     "source_table": full_source,
                     "column_mappings": mappings,
-                })
+                }
+
+                # If upstream is S3 Load, include stage info for COPY INTO generation
+                if s3_stage_name:
+                    mapping_entry["s3_stage_name"] = s3_stage_name
+                    mapping_entry["s3_credential_id"] = s3_credential_id
+                    mapping_entry["s3_file_format"] = s3_file_format
+                    mapping_entry["s3_stage_database"] = s3_stage_database
+                    mapping_entry["s3_stage_schema"] = s3_stage_schema
+                    mapping_entry["s3_prefix"] = s3_prefix
+
+                mapping_node_configs.append(mapping_entry)
 
         # ── Non-bridge pipeline: undo premature transform inlining ───────────────
         # When a run-transformation node is in a source→mapping→transform pipeline

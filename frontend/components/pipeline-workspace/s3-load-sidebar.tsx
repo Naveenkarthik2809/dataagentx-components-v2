@@ -164,7 +164,7 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
           nullable: true,
           isPii: false,
         }));
-        updateNodeConfig(nodeId, { columns: inferredCols, stageSchema: "STAGE", stageTable: stageName });
+        updateNodeConfig(nodeId, { columns: inferredCols, stageSchema: "PUBLIC", stageTable: stageName });
       }
     } catch {
       // Non-critical — mapping will just not have source columns
@@ -875,7 +875,17 @@ function StageSelector({ value, onChange, onStageCreated, error, credentialId }:
         <div className="flex gap-1.5">
           <select
             value={value}
-            onChange={(e) => onChange(e.target.value)}
+            onChange={(e) => {
+              const selectedName = e.target.value;
+              onChange(selectedName);
+              // Persist the stage's actual database and schema from the fetched metadata
+              if (selectedName && onStageCreated) {
+                const selectedStage = stages.find((s) => s.name === selectedName);
+                if (selectedStage) {
+                  onStageCreated(selectedName, selectedStage.database_name, selectedStage.schema_name, selectedStage.url);
+                }
+              }
+            }}
             className="flex-1 rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 truncate focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
             title={value || "Select a stage"}
           >

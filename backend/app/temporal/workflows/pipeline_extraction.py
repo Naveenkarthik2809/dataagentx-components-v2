@@ -291,6 +291,60 @@ class PipelineExtractionWorkflow:
                 self._log("mapping_start", f'"{node_name}" — Loading data into {target_table}...',
                           node_name=node_name, node_id=node_id)
 
+                # Check if this mapping has S3 Load upstream (stage info passed from pipeline_service)
+                s3_stage_name = mapping_cfg.get("s3_stage_name", "")
+
+                if s3_stage_name:
+                    # ── S3 Load → Mapping: use load_to_target (same as Postgres flow) ──
+                    # The S3 external stage is still a Snowflake stage, so we use the
+                    # same load_to_target activity that handles column mappings via
+                    # provider.load_from_stage(). The only difference is the stage path
+                    # includes database.schema qualification.
+                    s3_stage_db = mapping_cfg.get("s3_stage_database", "")
+                    s3_stage_sch = mapping_cfg.get("s3_stage_schema", "PUBLIC")
+                    s3_file_format = mapping_cfg.get("s3_file_format", "parquet")
+                    s3_prefix = mapping_cfg.get("s3_prefix", "")
+
+                    # Build fully qualified stage name (same format load_from_stage expects)
+                    if s3_stage_db and s3_stage_sch:
+                        fq_stage = f'"{s3_stage_db}"."{s3_stage_sch}"."{s3_stage_name}"'
+                    elif s3_stage_sch:
+                        fq_stage = f'"{s3_stage_sch}"."{s3_stage_name}"'
+                    else:
+                        fq_stage = s3_stage_name
+
+                    if s3_prefix:
+                        fq_stage = f"{fq_stage}/{s3_prefix}"
+
+                    try:
+                        result = await workflow.execute_activity(
+                            "load_to_target",
+                            {"stage_name": fq_stage, "target_table": target_table,
+                             "file_format": s3_file_format, "runtime_type": runtime_type,
+                             "runtime_config": runtime_config, "total_rows": 0,
+                             "column_mappings": column_mappings},
+                            activity_id=f"{node_name} — Load to Target",
+                            start_to_close_timeout=timedelta(minutes=30),
+                            retry_policy=RetryPolicy(maximum_attempts=2),
+                        )
+                        load_status = result.get("status", "unknown")
+                        rows_loaded = result.get("rows_loaded", 0)
+                        if load_status == "failed":
+                            raise RuntimeError(result.get("error", "Load failed"))
+
+                        node_results[node_id] = {"status": "success", "rows_loaded": rows_loaded}
+                        self._log("mapping_complete",
+                                  f'"{node_name}" — Completed successfully ({self._format_count(rows_loaded)} rows loaded)',
+                                  node_name=node_name, node_id=node_id)
+                    except Exception as e:
+                        has_failure = True
+                        error_msg = str(getattr(e, "cause", None) or getattr(e, "message", None) or e)
+                        error_desc, full_error = self._format_error(error_msg, mapping_cfg)
+                        node_results[node_id] = {"status": "failed", "error": error_msg}
+                        self._log("mapping_failed", f'"{node_name}" — Failed: {error_desc}',
+                                  level="error", node_name=node_name, node_id=node_id, error=full_error)
+                    continue
+
                 # Lazily resolve stage_name from source results
                 if not _stage_name:
                     for src_nid in _source_node_ids:
@@ -472,19 +526,10 @@ class PipelineExtractionWorkflow:
             retry_policy=RetryPolicy(maximum_attempts=2),
         )
         estimated_rows = estimate_result.get("estimated_rows", 0)
-        # Cap estimate by row_limit if one is set
-        row_limit_str = source_cfg.get("row_limit", "") or ""
-        row_limit = int(row_limit_str) if str(row_limit_str).strip().isdigit() else 0
-        effective_rows = min(estimated_rows, row_limit) if row_limit > 0 else estimated_rows
-        self._log(
-            "estimate",
-            f"Estimated {estimated_rows:,} rows in source table"
-            + (f" (row limit: {row_limit:,} → effective: {effective_rows:,})" if row_limit > 0 else ""),
-        )
-        if effective_rows > 0:
-            estimated_batches = (effective_rows // source_cfg["batch_size"]) + 1
+        self._log("estimate", f"Estimated {estimated_rows:,} rows in source table")
+        if estimated_rows > 0:
+            estimated_batches = (estimated_rows // source_cfg["batch_size"]) + 1
             self._log("estimate", f"Expected ~{estimated_batches} batches (batch_size={source_cfg['batch_size']:,})")
-        self._progress["estimated_rows"] = effective_rows
         self._progress["estimated_rows"] = estimated_rows
 
         # 3. Extract in batches
