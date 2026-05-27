@@ -507,33 +507,31 @@ async def preview_table_data(
         fqn = f'"{body.database}"."{body.schema_name}"."{body.table}"'
         preview_sql = f"SELECT * FROM {fqn} LIMIT {body.limit}"
 
-        if hasattr(provider, "_session") and provider._session:
-            rows = provider._session.sql(preview_sql).collect()
-            if rows:
-                columns = list(rows[0].asDict().keys()) if hasattr(rows[0], "asDict") else []
-                row_data = []
-                for row in rows:
-                    row_dict = row.asDict() if hasattr(row, "asDict") else {}
-                    cleaned = {}
-                    for k, v in row_dict.items():
-                        if v is None:
-                            cleaned[k] = None
-                        elif isinstance(v, (str, int, float, bool)):
-                            cleaned[k] = v
-                        else:
-                            cleaned[k] = str(v)
-                    row_data.append(cleaned)
+        rows = provider.execute_query_to_rows(preview_sql)
+        if rows:
+            columns = list(rows[0].keys())
+            row_data = []
+            for row in rows:
+                cleaned = {}
+                for k, v in row.items():
+                    if v is None:
+                        cleaned[k] = None
+                    elif isinstance(v, (str, int, float, bool)):
+                        cleaned[k] = v
+                    else:
+                        cleaned[k] = str(v)
+                row_data.append(cleaned)
 
-                return PreviewResponse(
-                    database=body.database,
-                    schema=body.schema_name,
-                    table=body.table,
-                    columns=columns,
-                    rows=row_data,
-                    row_count=len(row_data),
-                    runtime_type=runtime_type,
-                    resolution_mode=resolution_mode,
-                )
+            return PreviewResponse(
+                database=body.database,
+                schema=body.schema_name,
+                table=body.table,
+                columns=columns,
+                rows=row_data,
+                row_count=len(row_data),
+                runtime_type=runtime_type,
+                resolution_mode=resolution_mode,
+            )
 
         return PreviewResponse(
             database=body.database,
@@ -980,29 +978,22 @@ async def list_stages(
         raise HTTPException(status_code=500, detail=f"Failed to connect to runtime: {str(e)}")
 
     try:
-        # Build SHOW STAGES command
-        if body.database and body.schema_name:
-            show_sql = f'SHOW STAGES IN SCHEMA "{body.database}"."{body.schema_name}"'
-        elif body.database:
-            show_sql = f'SHOW STAGES IN DATABASE "{body.database}"'
-        else:
-            show_sql = "SHOW STAGES IN ACCOUNT"
-
         stages: list[StageInfo] = []
 
-        if hasattr(provider, "_session") and provider._session:
-            rows = provider._session.sql(show_sql).collect()
-            for row in rows:
-                row_dict = row.asDict() if hasattr(row, "asDict") else {}
-                stages.append(StageInfo(
-                    name=row_dict.get("name") or "",
-                    database_name=row_dict.get("database_name") or "",
-                    schema_name=row_dict.get("schema_name") or "",
-                    url=row_dict.get("url") or "",
-                    stage_type=row_dict.get("type") or "",
-                    cloud=row_dict.get("cloud") or "",
-                    comment=row_dict.get("comment") or "",
-                ))
+        raw_stages = provider.list_stages(
+            database=body.database or None,
+            schema=body.schema_name or None,
+        )
+        for s in raw_stages:
+            stages.append(StageInfo(
+                name=s.get("name") or "",
+                database_name=s.get("database_name") or "",
+                schema_name=s.get("schema_name") or "",
+                url=s.get("url") or "",
+                stage_type=s.get("stage_type") or "",
+                cloud=s.get("cloud") or "",
+                comment=s.get("comment") or "",
+            ))
 
         return StagesResponse(
             stages=stages,
@@ -1163,60 +1154,25 @@ async def infer_stage_schema(
         raise HTTPException(status_code=500, detail=f"Failed to connect to runtime: {str(e)}")
 
     try:
-        # Build the stage location reference with proper quoting
-        # Stage names with special characters (hyphens, spaces) must be double-quoted
-        stage_name_quoted = f'"{body.stage_name}"'
-
-        # Use fully qualified name if database/schema provided
-        if body.database and body.schema_name:
-            stage_location = f'@"{body.database}"."{body.schema_name}".{stage_name_quoted}'
-        elif body.database:
-            stage_location = f'@"{body.database}"."PUBLIC".{stage_name_quoted}'
-        else:
-            stage_location = f"@{stage_name_quoted}"
-
-        if body.prefix:
-            stage_location = f"{stage_location}/{body.prefix}"
-
-        # Use INFER_SCHEMA to discover columns from the staged files.
-        # Snowflake's INFER_SCHEMA FILE_FORMAT parameter needs a named file format.
-        # We create a session-scoped temp format, then reference it.
-        import uuid as _uuid
-        temp_format_name = f"INFER_TMP_{_uuid.uuid4().hex[:8].upper()}"
-
         columns: list[InferredColumn] = []
         file_count = 0
 
-        if hasattr(provider, "_session") and provider._session:
-            # Create temporary file format with explicit type
-            create_fmt_sql = f"CREATE TEMPORARY FILE FORMAT {temp_format_name} TYPE = '{body.file_format}'"
-            logger.info("Creating temp format: %s", create_fmt_sql)
-            provider._session.sql(create_fmt_sql).collect()
+        infer_result = provider.infer_schema_from_stage(
+            stage_name=body.stage_name,
+            file_format=body.file_format,
+            prefix=body.prefix or "",
+            database=body.database or None,
+            schema=body.schema_name or None,
+        )
 
-            # Build the location for INFER_SCHEMA
-            infer_location = stage_location
-
-            # Run INFER_SCHEMA with the named format
-            infer_sql = f"SELECT * FROM TABLE(INFER_SCHEMA(LOCATION => '{infer_location}', FILE_FORMAT => '{temp_format_name}'))"
-
-            logger.info("Running INFER_SCHEMA: %s", infer_sql)
-            rows = provider._session.sql(infer_sql).collect()
-            for i, row in enumerate(rows):
-                row_dict = row.asDict() if hasattr(row, "asDict") else {}
-                columns.append(InferredColumn(
-                    name=row_dict.get("COLUMN_NAME") or row_dict.get("column_name") or f"col_{i}",
-                    data_type=row_dict.get("TYPE") or row_dict.get("type") or "VARCHAR",
-                    nullable=row_dict.get("NULLABLE") if row_dict.get("NULLABLE") is not None else True,
-                    order=row_dict.get("ORDER_ID") or row_dict.get("order_id") or i,
-                ))
-
-            # Get file count from LIST
-            try:
-                list_sql = f"LIST {stage_location}"
-                list_rows = provider._session.sql(list_sql).collect()
-                file_count = len(list_rows)
-            except Exception:
-                pass
+        for col in infer_result.get("columns", []):
+            columns.append(InferredColumn(
+                name=col.get("name", ""),
+                data_type=col.get("data_type", "VARCHAR"),
+                nullable=col.get("nullable", True),
+                order=col.get("order", 0),
+            ))
+        file_count = infer_result.get("file_count", 0)
 
         return InferStageSchemaResponse(
             columns=columns,

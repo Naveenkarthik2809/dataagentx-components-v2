@@ -28,6 +28,11 @@ import { NodeRunDrawer } from "@/components/pipeline-workspace/node-run-drawer";
 import { PublishSidebar } from "@/components/pipeline-workspace/publish-sidebar";
 import { VariablePanel } from "@/components/pipelines/variable-panel";
 import { PANEL_CONSTRAINTS } from "@/lib/pipeline-workspace/types";
+import { ValidationConfigSidebar } from "@/components/pipeline-workspace/validation/validation-config-sidebar";
+import { ValidationResultsModal } from "@/components/pipeline-workspace/validation/validation-results-modal";
+import { DryRunConfigSidebar } from "@/components/pipeline-workspace/dry-run/dry-run-config-sidebar";
+import { DryRunResultsModal } from "@/components/pipeline-workspace/dry-run/dry-run-results-modal";
+import { NodeHoverPopover } from "@/components/pipeline-workspace/node-hover-popover";
 import { Icon } from "@/components/ui/icon";
 import { CloudCredentialWizard } from "@/components/pipelines/cloud-credential-wizard";
 import { useFileSyncStore } from "@/stores/file-sync-store";
@@ -288,25 +293,25 @@ function PipelineWorkspacePage() {
               <WorkspaceTopBar />
             </div>
 
-            {/* Floating canvas action buttons — only in canvas mode, anchored to right edge */}
+            {/* Floating Agent button — left side, only in canvas mode when chat is closed */}
+            {viewMode === "canvas" && !agentChatOpen && (
+              <button
+                type="button"
+                onClick={() => useAgentChatStore.getState().toggleChat()}
+                className="absolute top-[60px] left-3 z-30 w-10 h-10 flex items-center justify-center bg-primary text-on-primary rounded-xl shadow-brutalist hover:opacity-90 transition-opacity"
+                title="Agent"
+                aria-label="Open D.Ai"
+              >
+                <Icon name="smart_toy" size={20} />
+              </button>
+            )}
+
+            {/* Floating canvas action buttons — only in canvas mode, horizontal row on right edge */}
             {viewMode === "canvas" && (
             <div
-              className="absolute top-[60px] z-30 flex flex-col items-center gap-2"
+              className="absolute top-[60px] z-30 flex flex-row items-center gap-2"
               style={{ right: `${floatingButtonsRight}px`, transition: "right 200ms ease-in-out" }}
             >
-              {/* Floating Agent button — only when chat is closed */}
-              {!agentChatOpen && (
-                <button
-                  type="button"
-                  onClick={() => useAgentChatStore.getState().toggleChat()}
-                  className="w-10 h-10 flex items-center justify-center bg-primary text-on-primary rounded-xl shadow-brutalist hover:opacity-90 transition-opacity"
-                  title="Agent"
-                  aria-label="Open D.Ai"
-                >
-                  <Icon name="smart_toy" size={20} />
-                </button>
-              )}
-
               {/* Add Node button */}
               <button
                 type="button"
@@ -511,6 +516,21 @@ function PipelineWorkspacePage() {
             </div>
           </div>
         )}
+
+        {/* Validation Config Sidebar */}
+        <ValidationConfigSidebar />
+
+        {/* Dry Run Config Sidebar */}
+        <DryRunConfigSidebar />
+
+        {/* Validation Results Modal */}
+        <ValidationResultsModal />
+
+        {/* Dry Run Results Modal */}
+        <DryRunResultsModal />
+
+        {/* Node Hover Popover */}
+        <NodeHoverPopover />
       </div>
     </ReactFlowProvider>
   );

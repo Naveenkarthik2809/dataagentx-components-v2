@@ -21,6 +21,11 @@ import { MappingNodeConfig } from "@/components/pipeline-workspace/mapping-node-
 import { RunTransformationConfig } from "@/components/pipeline-workspace/run-transformation-config";
 import { S3LoadSidebar } from "@/components/pipeline-workspace/s3-load-sidebar";
 import { NodeVariablePanel } from "@/components/pipeline-workspace/node-variable-panel";
+import { FilterConditionsModal, type FilterConditionRow } from "@/components/pipeline-workspace/filter-conditions-modal";
+import { CodeEditorModal } from "@/components/pipeline-workspace/code-editor-modal";
+import { RulesTableModal, type RulesTableRow, type RulesTableColumnDef } from "@/components/pipeline-workspace/rules-table-modal";
+import { BusinessRulesModal, type BusinessRulesConfig, defaultBusinessRulesConfig } from "@/components/pipeline-workspace/business-rules-modal";
+import type { EditorLanguage } from "@/components/ui/code-editor";
 import { Icon } from "@/components/ui/icon";
 
 // ── Dynamic Column Fields ───────────────────────────────────────────────────
@@ -267,12 +272,12 @@ function buildSourceQuery(nodeId: string): string {
 
 interface DestNodeConfigProps {
   nodeId: string; label: string; currentConfig: Record<string, unknown>;
-  onFieldChange: (f: string, v: unknown) => void; onClose: () => void;
+  onFieldChange: (f: string, v: unknown) => void; onSave: () => void; onClose: () => void;
 }
 
 // ── TableOutputConfig ─────────────────────────────────────────────────────────
 
-function TableOutputConfig({ nodeId, label, currentConfig, onFieldChange, onClose }: DestNodeConfigProps) {
+function TableOutputConfig({ nodeId, label, currentConfig, onFieldChange, onSave, onClose }: DestNodeConfigProps) {
   const schemaTree = useSchemaDiscoveryStore((s) => s.schemaTree);
   const fetchSchemaTree = useSchemaDiscoveryStore((s) => s.fetchSchemaTree);
   const cachedColumns = useSchemaDiscoveryStore((s) => s.columns);
@@ -447,7 +452,7 @@ function TableOutputConfig({ nodeId, label, currentConfig, onFieldChange, onClos
           </SelectWrapper>
         </SidebarField>
       </div>
-      <SidebarSaveBtn onClick={onClose} />
+      <SidebarSaveBtn onClick={onSave} />
 
       {/* Column Mapping Modal */}
       <WorkspaceModal
@@ -523,7 +528,7 @@ function TableOutputConfig({ nodeId, label, currentConfig, onFieldChange, onClos
 
 // ── RewriteTableConfig ────────────────────────────────────────────────────────
 
-function RewriteTableConfig({ nodeId, label, currentConfig, onFieldChange, onClose }: DestNodeConfigProps) {
+function RewriteTableConfig({ nodeId, label, currentConfig, onFieldChange, onSave, onClose }: DestNodeConfigProps) {
   const schemaTree = useSchemaDiscoveryStore((s) => s.schemaTree);
   const fetchSchemaTree = useSchemaDiscoveryStore((s) => s.fetchSchemaTree);
   const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
@@ -614,14 +619,14 @@ function RewriteTableConfig({ nodeId, label, currentConfig, onFieldChange, onClo
         </SidebarField>
 
       </div>
-      <SidebarSaveBtn onClick={onClose} />
+      <SidebarSaveBtn onClick={onSave} />
     </div>
   );
 }
 
 // ── TableUpdateConfig ─────────────────────────────────────────────────────────
 
-function TableUpdateConfig({ nodeId, label, currentConfig, onFieldChange, onClose }: DestNodeConfigProps) {
+function TableUpdateConfig({ nodeId, label, currentConfig, onFieldChange, onSave, onClose }: DestNodeConfigProps) {
   const schemaTree = useSchemaDiscoveryStore((s) => s.schemaTree);
   const fetchSchemaTree = useSchemaDiscoveryStore((s) => s.fetchSchemaTree);
   const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
@@ -786,7 +791,7 @@ function TableUpdateConfig({ nodeId, label, currentConfig, onFieldChange, onClos
           {executing ? <><Icon name="hourglass_empty" size={14} className="animate-spin" />Executing...</> : <><Icon name="edit_note" size={14} />Execute Update</>}
         </button>
       </div>
-      <SidebarSaveBtn onClick={onClose} />
+      <SidebarSaveBtn onClick={onSave} />
     </div>
   );
 }
@@ -1108,6 +1113,260 @@ function StateTableField({
       </div>
     </div>
   );
+}
+
+// ── Filter Conditions Field ──────────────────────────────────────────────────
+
+function FilterConditionsField({
+  nodeId,
+  field,
+  value,
+  onChange,
+}: {
+  nodeId: string;
+  field: ConfigField;
+  value: FilterConditionRow[] | undefined;
+  onChange: (val: FilterConditionRow[]) => void;
+}) {
+  const [modalOpen, setModalOpen] = useState(false);
+  const nodes = useWorkspaceStore((s) => s.nodes);
+  const connections = useWorkspaceStore((s) => s.connections);
+
+  // Resolve upstream columns for the column dropdown
+  const columns: Array<{ name: string; type?: string }> = useMemo(() => {
+    const cols = resolveUpstreamColumns(nodeId);
+    return cols.map((c) => ({ name: c.value, type: undefined }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nodeId, nodes, connections]);
+
+  const rows = Array.isArray(value) ? value : [];
+  const summary = rows.length > 0
+    ? rows.map((r) => `${r.column} ${r.qualifier === "Not" ? "NOT " : ""}${r.comparator} ${r.value}`).join(", ")
+    : "";
+
+  return (
+    <>
+      <div className="relative">
+        <input
+          type="text"
+          value={summary}
+          readOnly
+          placeholder="Click ⚙ to configure filter conditions"
+          className="w-full border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none cursor-pointer"
+          onClick={() => setModalOpen(true)}
+        />
+        <button
+          type="button"
+          onClick={() => setModalOpen(true)}
+          className="absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant/60 hover:text-primary transition-colors"
+          aria-label="Open filter conditions"
+        >
+          <Icon name="settings" size={14} />
+        </button>
+      </div>
+      <FilterConditionsModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        rows={rows}
+        columns={columns}
+        onSave={onChange}
+      />
+    </>
+  );
+}
+
+// ── Code Editor Field ────────────────────────────────────────────────────────
+
+function CodeEditorField({
+  field,
+  value,
+  onChange,
+}: {
+  field: ConfigField;
+  value: { code: string; language: EditorLanguage } | undefined;
+  onChange: (val: { code: string; language: EditorLanguage }) => void;
+}) {
+  const [modalOpen, setModalOpen] = useState(false);
+  const code = value?.code ?? "";
+  const language = value?.language ?? "sql";
+
+  const summary = code
+    ? `${code.substring(0, 60)}${code.length > 60 ? "…" : ""}`
+    : "";
+
+  return (
+    <>
+      <div className="relative">
+        <input
+          type="text"
+          value={summary}
+          readOnly
+          placeholder="Click to open code editor"
+          className="w-full border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none cursor-pointer font-mono"
+          onClick={() => setModalOpen(true)}
+        />
+        <button
+          type="button"
+          onClick={() => setModalOpen(true)}
+          className="absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant/60 hover:text-primary transition-colors"
+          aria-label="Open code editor"
+        >
+          <Icon name="code" size={14} />
+        </button>
+      </div>
+      <CodeEditorModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={field.label ?? "Custom Filter"}
+        value={code}
+        language={language as EditorLanguage}
+        onSave={(newCode, newLang) => onChange({ code: newCode, language: newLang })}
+      />
+    </>
+  );
+}
+
+// ── Rules Table Field ────────────────────────────────────────────────────────
+
+function RulesTableField({
+  nodeId,
+  field,
+  value,
+  onChange,
+}: {
+  nodeId: string;
+  field: ConfigField;
+  value: RulesTableRow[] | undefined;
+  onChange: (val: RulesTableRow[]) => void;
+}) {
+  const [modalOpen, setModalOpen] = useState(false);
+  const nodes = useWorkspaceStore((s) => s.nodes);
+  const connections = useWorkspaceStore((s) => s.connections);
+
+  // Resolve upstream columns for column-type dropdowns
+  const upstreamColumns: Array<{ name: string; type?: string }> = useMemo(() => {
+    const cols = resolveUpstreamColumns(nodeId);
+    return cols.map((c) => ({ name: c.value, type: undefined }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nodeId, nodes, connections]);
+
+  const rows = Array.isArray(value) ? value : [];
+  const columnDefs: RulesTableColumnDef[] = (field.tableColumns ?? []).map((tc) => ({
+    key: tc.key,
+    label: tc.label,
+    type: tc.type,
+    options: tc.options,
+    placeholder: tc.placeholder,
+    useUpstreamColumns: tc.useUpstreamColumns,
+    visibleWhen: tc.visibleWhen,
+  }));
+
+  const summary = rows.length > 0
+    ? `${rows.length} rule${rows.length !== 1 ? "s" : ""} configured`
+    : "";
+
+  return (
+    <>
+      <div className="relative">
+        <input
+          type="text"
+          value={summary}
+          readOnly
+          placeholder="Click ⚙ to configure rules"
+          className="w-full border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none cursor-pointer"
+          onClick={() => setModalOpen(true)}
+        />
+        <button
+          type="button"
+          onClick={() => setModalOpen(true)}
+          className="absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant/60 hover:text-primary transition-colors"
+          aria-label="Open rules table"
+        >
+          <Icon name="settings" size={14} />
+        </button>
+      </div>
+      <RulesTableModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={field.label}
+        columnDefs={columnDefs}
+        rows={rows}
+        upstreamColumns={upstreamColumns}
+        onSave={onChange}
+      />
+    </>
+  );
+}
+
+// ── Business Rules Field ─────────────────────────────────────────────────────
+
+function BusinessRulesField({
+  nodeId,
+  field,
+  value,
+  onChange,
+}: {
+  nodeId: string;
+  field: ConfigField;
+  value: BusinessRulesConfig | undefined;
+  onChange: (val: BusinessRulesConfig) => void;
+}) {
+  const [modalOpen, setModalOpen] = useState(false);
+  const nodes = useWorkspaceStore((s) => s.nodes);
+  const connections = useWorkspaceStore((s) => s.connections);
+
+  const upstreamColumns: Array<{ name: string; type?: string }> = useMemo(() => {
+    const cols = resolveUpstreamColumns(nodeId);
+    return cols.map((c) => ({ name: c.value, type: undefined }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nodeId, nodes, connections]);
+
+  const config = value ?? defaultBusinessRulesConfig();
+  const ruleCount = countRules(config.rules);
+  const summary = ruleCount > 0
+    ? `${ruleCount} rule${ruleCount !== 1 ? "s" : ""} configured`
+    : "";
+
+  return (
+    <>
+      <div className="relative">
+        <input
+          type="text"
+          value={summary}
+          readOnly
+          placeholder="Click to configure business rules"
+          className="w-full border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none cursor-pointer"
+          onClick={() => setModalOpen(true)}
+        />
+        <button
+          type="button"
+          onClick={() => setModalOpen(true)}
+          className="absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant/60 hover:text-primary transition-colors"
+          aria-label="Open business rules editor"
+        >
+          <Icon name="checklist_rtl" size={14} />
+        </button>
+      </div>
+      <BusinessRulesModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        value={config}
+        columns={upstreamColumns}
+        onSave={onChange}
+      />
+    </>
+  );
+}
+
+function countRules(rules: Array<{ type: string; children?: Array<{ type: string; children?: unknown[] }> }>): number {
+  let count = 0;
+  for (const r of rules) {
+    if (r.type === "rule") count++;
+    else if (r.type === "group" && Array.isArray(r.children)) {
+      count += countRules(r.children as Array<{ type: string; children?: Array<{ type: string; children?: unknown[] }> }>);
+    }
+  }
+  return count;
 }
 
 // ── Connection Auth Section (for source-table / destination nodes) ───────────
@@ -1527,18 +1786,6 @@ export function DynamicConfigSidebar() {
   if (
     selectedNode.type === "transform" && selectedNode.config.transformType === "mapping"
   ) {
-    if (currentConfig.nodeConfigured) {
-      return (
-        <GenericNodeSummary
-          nodeId={selectedNodeId}
-          nodeLabel="Mapping"
-          nodeType="mapping"
-          currentConfig={currentConfig}
-          onFieldChange={handleFieldChange}
-          onClose={() => useWorkspaceStore.getState().deselectAll()}
-        />
-      );
-    }
     return (
       <div className="flex h-full flex-col bg-surface-container-lowest">
         <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant shrink-0">
@@ -1569,125 +1816,70 @@ export function DynamicConfigSidebar() {
 
   // ── Table Input ──────────────────────────────────────────────────────────────
   if (selectedNode.type === "table-input") {
-    if (currentConfig.nodeConfigured) {
-      return (
-        <GenericNodeSummary
-          nodeId={selectedNodeId}
-          nodeLabel={selectedNode.label}
-          nodeType="table-input"
-          currentConfig={currentConfig}
-          onFieldChange={handleFieldChange}
-          onClose={() => useWorkspaceStore.getState().deselectAll()}
-        />
-      );
-    }
     return (
       <TableInputConfig
         nodeId={selectedNodeId}
         label={selectedNode.label}
         currentConfig={currentConfig}
         onFieldChange={handleFieldChange}
-        onClose={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
+        onSave={() => { handleFieldChange("nodeConfigured", true); }}
+        onClose={() => useWorkspaceStore.getState().deselectAll()}
       />
     );
   }
 
   // ── Multi Table Input ─────────────────────────────────────────────────────────
   if (selectedNode.type === "multi-table-input") {
-    if (currentConfig.nodeConfigured) {
-      return (
-        <GenericNodeSummary
-          nodeId={selectedNodeId}
-          nodeLabel={selectedNode.label}
-          nodeType="multi-table-input"
-          currentConfig={currentConfig}
-          onFieldChange={handleFieldChange}
-          onClose={() => useWorkspaceStore.getState().deselectAll()}
-        />
-      );
-    }
     return (
       <MultiTableInputConfig
         nodeId={selectedNodeId}
         label={selectedNode.label}
         currentConfig={currentConfig}
         onFieldChange={handleFieldChange}
-        onClose={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
+        onSave={() => { handleFieldChange("nodeConfigured", true); }}
+        onClose={() => useWorkspaceStore.getState().deselectAll()}
       />
     );
   }
 
   // ── Table Output ──────────────────────────────────────────────────────────────
   if (selectedNode.type === "table-output") {
-    if (currentConfig.nodeConfigured) {
-      return (
-        <GenericNodeSummary
-          nodeId={selectedNodeId}
-          nodeLabel={selectedNode.label}
-          nodeType="table-output"
-          currentConfig={currentConfig}
-          onFieldChange={handleFieldChange}
-          onClose={() => useWorkspaceStore.getState().deselectAll()}
-        />
-      );
-    }
     return (
       <TableOutputConfig
         nodeId={selectedNodeId}
         label={selectedNode.label}
         currentConfig={currentConfig}
         onFieldChange={handleFieldChange}
-        onClose={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
+        onSave={() => { handleFieldChange("nodeConfigured", true); }}
+        onClose={() => useWorkspaceStore.getState().deselectAll()}
       />
     );
   }
 
   // ── Rewrite Table ─────────────────────────────────────────────────────────────
   if (selectedNode.type === "rewrite-table") {
-    if (currentConfig.nodeConfigured) {
-      return (
-        <GenericNodeSummary
-          nodeId={selectedNodeId}
-          nodeLabel={selectedNode.label}
-          nodeType="rewrite-table"
-          currentConfig={currentConfig}
-          onFieldChange={handleFieldChange}
-          onClose={() => useWorkspaceStore.getState().deselectAll()}
-        />
-      );
-    }
     return (
       <RewriteTableConfig
         nodeId={selectedNodeId}
         label={selectedNode.label}
         currentConfig={currentConfig}
         onFieldChange={handleFieldChange}
-        onClose={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
+        onSave={() => { handleFieldChange("nodeConfigured", true); }}
+        onClose={() => useWorkspaceStore.getState().deselectAll()}
       />
     );
   }
 
   // ── Table Update ──────────────────────────────────────────────────────────────
   if (selectedNode.type === "table-update") {
-    if (currentConfig.nodeConfigured) {
-      return (
-        <GenericNodeSummary
-          nodeId={selectedNodeId}
-          nodeLabel={selectedNode.label}
-          nodeType="table-update"
-          currentConfig={currentConfig}
-          onFieldChange={handleFieldChange}
-          onClose={() => useWorkspaceStore.getState().deselectAll()}
-        />
-      );
-    }
     return (
       <TableUpdateConfig
         nodeId={selectedNodeId}
         label={selectedNode.label}
         currentConfig={currentConfig}
         onFieldChange={handleFieldChange}
-        onClose={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
+        onSave={() => { handleFieldChange("nodeConfigured", true); }}
+        onClose={() => useWorkspaceStore.getState().deselectAll()}
       />
     );
   }
@@ -1809,6 +2001,41 @@ export function DynamicConfigSidebar() {
             onChange={(val) => handleFieldChange(field.name, val)}
           />
         );
+      case "filter-conditions":
+        return (
+          <FilterConditionsField
+            nodeId={selectedNodeId!}
+            field={field}
+            value={value as FilterConditionRow[] | undefined}
+            onChange={(val) => handleFieldChange(field.name, val)}
+          />
+        );
+      case "code-editor":
+        return (
+          <CodeEditorField
+            field={field}
+            value={value as { code: string; language: EditorLanguage } | undefined}
+            onChange={(val) => handleFieldChange(field.name, val)}
+          />
+        );
+      case "rules-table":
+        return (
+          <RulesTableField
+            nodeId={selectedNodeId!}
+            field={field}
+            value={value as RulesTableRow[] | undefined}
+            onChange={(val) => handleFieldChange(field.name, val)}
+          />
+        );
+      case "business-rules":
+        return (
+          <BusinessRulesField
+            nodeId={selectedNodeId!}
+            field={field}
+            value={value as BusinessRulesConfig | undefined}
+            onChange={(val) => handleFieldChange(field.name, val)}
+          />
+        );
       default:
         return (
           <p className="text-xs text-on-surface-variant/60">
@@ -1820,29 +2047,7 @@ export function DynamicConfigSidebar() {
 
   // ── Source-table nodes use the wizard ───────────────────────────────────────
   if (selectedNode.type === "source-table") {
-    // If wizard is completed, show a compact summary with an Edit button
-    if (currentConfig.wizardCompleted) {
-      const connectorName =
-        (currentConfig.connector as string) ?? "Unknown Connector";
-      const selectedTables = Array.isArray(currentConfig.selectedTables)
-        ? (currentConfig.selectedTables as string[])
-        : [];
-
-      return (
-        <BridgeNodeConfigSummary
-          nodeId={selectedNodeId}
-          nodeLabel={schema.label}
-          nodeType={selectedNode.type}
-          connectorName={connectorName}
-          selectedTablesCount={selectedTables.length}
-          currentConfig={currentConfig}
-          onFieldChange={handleFieldChange}
-          onClose={() => useWorkspaceStore.getState().deselectAll()}
-        />
-      );
-    }
-
-    // Show the wizard for source-table nodes that haven't completed config
+    // Show the wizard for source-table nodes (with saved data pre-filled)
     return (
       <SourceConfigWizard
         nodeId={selectedNodeId}
@@ -1857,18 +2062,6 @@ export function DynamicConfigSidebar() {
 
   // ── Create-table nodes use the wizard ───────────────────────────────────────
   if (selectedNode.type === "ddl" && selectedNode.config.subtype === "create-table") {
-    if (currentConfig.nodeConfigured) {
-      return (
-        <GenericNodeSummary
-          nodeId={selectedNodeId}
-          nodeLabel={schema?.label ?? "Create Table"}
-          nodeType="ddl"
-          currentConfig={currentConfig}
-          onFieldChange={handleFieldChange}
-          onClose={() => useWorkspaceStore.getState().deselectAll()}
-        />
-      );
-    }
     return (
       <CreateTableWizard
         nodeId={selectedNodeId}
@@ -1885,18 +2078,6 @@ export function DynamicConfigSidebar() {
     selectedNode.type === "custom" &&
     (selectedNode.config as Record<string, unknown>)?.action === "run-transformation"
   ) {
-    if (currentConfig.nodeConfigured) {
-      return (
-        <GenericNodeSummary
-          nodeId={selectedNodeId}
-          nodeLabel="Run Transformation"
-          nodeType="custom"
-          currentConfig={currentConfig}
-          onFieldChange={handleFieldChange}
-          onClose={() => useWorkspaceStore.getState().deselectAll()}
-        />
-      );
-    }
     return (
       <div className="flex h-full flex-col bg-transparent">
         {/* Header */}
@@ -1924,7 +2105,7 @@ export function DynamicConfigSidebar() {
         <div className="border-t border-outline/20 px-4 py-3">
           <button
             type="button"
-            onClick={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
+            onClick={() => { handleFieldChange("nodeConfigured", true); }}
             className="w-full rounded bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2"
           >
             Save
@@ -1935,19 +2116,6 @@ export function DynamicConfigSidebar() {
   }
 
   // ── Standard schema-driven form ────────────────────────────────────────────
-
-  if (currentConfig.nodeConfigured) {
-    return (
-      <GenericNodeSummary
-        nodeId={selectedNodeId}
-          nodeLabel={schema.label}
-        nodeType={selectedNode.type}
-        currentConfig={currentConfig}
-        onFieldChange={handleFieldChange}
-        onClose={() => useWorkspaceStore.getState().deselectAll()}
-      />
-    );
-  }
 
   return (
     <div className="flex h-full flex-col bg-transparent">
@@ -2037,7 +2205,7 @@ export function DynamicConfigSidebar() {
       <div className="border-t border-outline/20 px-4 py-3">
         <button
           type="button"
-          onClick={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
+          onClick={() => { handleFieldChange("nodeConfigured", true); }}
           className="w-full rounded bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2"
         >
           Save
@@ -2126,9 +2294,9 @@ function SidebarSaveBtn({ onClick }: { onClick: () => void }) {
 
 // ── TableInputConfig ──────────────────────────────────────────────────────────
 
-function TableInputConfig({ nodeId, label, currentConfig, onFieldChange, onClose }: {
+function TableInputConfig({ nodeId, label, currentConfig, onFieldChange, onSave, onClose }: {
   nodeId: string; label: string; currentConfig: Record<string, unknown>;
-  onFieldChange: (f: string, v: unknown) => void; onClose: () => void;
+  onFieldChange: (f: string, v: unknown) => void; onSave: () => void; onClose: () => void;
 }) {
   const schemaTree = useSchemaDiscoveryStore((s) => s.schemaTree);
   const fetchSchemaTree = useSchemaDiscoveryStore((s) => s.fetchSchemaTree);
@@ -2331,16 +2499,16 @@ function TableInputConfig({ nodeId, label, currentConfig, onFieldChange, onClose
           />
         </SidebarField>
       </div>
-      <SidebarSaveBtn onClick={onClose} />
+      <SidebarSaveBtn onClick={onSave} />
     </div>
   );
 }
 
 // ── MultiTableInputConfig ─────────────────────────────────────────────────────
 
-function MultiTableInputConfig({ nodeId, label, currentConfig, onFieldChange, onClose }: {
+function MultiTableInputConfig({ nodeId, label, currentConfig, onFieldChange, onSave, onClose }: {
   nodeId: string; label: string; currentConfig: Record<string, unknown>;
-  onFieldChange: (f: string, v: unknown) => void; onClose: () => void;
+  onFieldChange: (f: string, v: unknown) => void; onSave: () => void; onClose: () => void;
 }) {
   const schemaTree = useSchemaDiscoveryStore((s) => s.schemaTree);
   const fetchSchemaTree = useSchemaDiscoveryStore((s) => s.fetchSchemaTree);
@@ -2451,7 +2619,7 @@ function MultiTableInputConfig({ nodeId, label, currentConfig, onFieldChange, on
           />
         </SidebarField>
       </div>
-      <SidebarSaveBtn onClick={onClose} />
+      <SidebarSaveBtn onClick={onSave} />
     </div>
   );
 }

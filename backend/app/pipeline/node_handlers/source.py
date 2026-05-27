@@ -123,25 +123,28 @@ class SourceNodeHandler(BaseNodeHandler):
         if table_name and "." in table_name:
             schema_name, table_name = table_name.split(".", 1)
 
-        # ── Extraction SQL ────────────────────────────────────────────────────
-        def _pick(camel: str, snake: str, default: str = "") -> str:
-            v = cfg.get(camel) or cfg.get(snake) or default
-            return str(v).strip() if v is not None else default
+        # ── Extraction SQL (connector-driven) ────────────────────────────────
+        # Let the connector decide how to build extraction params from UI config.
+        # SQL connectors return {"custom_query": "SELECT ..."}.
+        # Non-SQL connectors (API, S3, MongoDB) return their own keys.
+        from app.services.connectors.factory import build_connector as _build_connector  # noqa: PLC0415
 
-        mode               = _pick("mode",            "mode",              "basic")
-        load_type          = _pick("loadType",         "load_type",         "full_load")
-        data_selection     = _pick("dataSelection",    "data_selection")
-        data_source_filter = _pick("dataSourceFilter", "data_source_filter")
-        row_limit          = _pick("rowLimit",         "row_limit")
-
-        if mode == "advanced":
-            custom_query = _pick("sqlQuery", "sql_query")
-        else:
-            select_cols  = data_selection or "*"
-            from_table   = f"{schema_name}.{table_name}" if schema_name and table_name else table_name
-            where_clause = f" WHERE {data_source_filter}" if data_source_filter else ""
-            limit_clause = f" LIMIT {row_limit}" if row_limit else ""
-            custom_query = f"SELECT {select_cols} FROM {from_table}{where_clause}{limit_clause}"
+        connector = _build_connector(connector_type)
+        extraction_ui_config = {
+            "mode": cfg.get("mode") or cfg.get("mode", "basic"),
+            "schema_name": schema_name,
+            "table_name": table_name,
+            "data_selection": cfg.get("dataSelection") or cfg.get("data_selection") or "",
+            "data_source_filter": cfg.get("dataSourceFilter") or cfg.get("data_source_filter") or "",
+            "row_limit": cfg.get("rowLimit") or cfg.get("row_limit") or "",
+            "sql_query": cfg.get("sqlQuery") or cfg.get("sql_query") or "",
+        }
+        extraction_config = connector.build_extraction_config(extraction_ui_config)
+        custom_query = extraction_config.get("custom_query", "")
+        data_selection = extraction_config.get("data_selection", "")
+        data_source_filter = extraction_config.get("data_source_filter", "")
+        row_limit = extraction_config.get("row_limit", "")
+        load_type = (cfg.get("loadType") or cfg.get("load_type") or "full_load").strip()
 
         # ── Dry-run: enforce row limit on every source query ──────────────────
         if context.is_dry_run:
@@ -153,8 +156,8 @@ class SourceNodeHandler(BaseNodeHandler):
             )
 
         logger.info(
-            "Source node %s: mode=%s filter=%r row_limit=%r",
-            str(node.get("id", ""))[:8], mode, data_source_filter, row_limit,
+            "Source node %s: connector=%s filter=%r row_limit=%r",
+            str(node.get("id", ""))[:8], connector_type, data_source_filter, row_limit,
         )
 
         node_name = svc._resolve_node_name(node, node.get("type", ""), component)

@@ -663,30 +663,17 @@ async def get_pipeline_run_preview(
             provider.create_session(runtime.config)
 
             # Get total row count
-            count_rows = provider._session.sql(count_sql).collect()
-            total_count = 0
-            if count_rows:
-                row_dict = count_rows[0].asDict() if hasattr(count_rows[0], "asDict") else count_rows[0].__dict__
-                total_count = list(row_dict.values())[0] or 0
+            total_count = provider.execute_scalar_query(count_sql) or 0
+            total_count = int(total_count)
 
-            rows_raw = provider._session.sql(preview_sql).collect()
+            rows_raw = provider.execute_query_to_rows(preview_sql)
 
             if rows_raw:
-                # Extract columns from first row
-                first_row = rows_raw[0]
-                if hasattr(first_row, "asDict"):
-                    columns = list(first_row.asDict().keys())
-                else:
-                    columns = list(first_row.__dict__.keys())
-
-                rows = []
-                for row in rows_raw:
-                    row_dict = row.asDict() if hasattr(row, "asDict") else row.__dict__
-                    rows.append(list(row_dict.values()))
-
-                result = {"columns": columns, "column_types": [], "rows": rows, "total_count": int(total_count)}
+                columns = list(rows_raw[0].keys())
+                rows = [list(row.values()) for row in rows_raw]
+                result = {"columns": columns, "column_types": [], "rows": rows, "total_count": total_count}
             else:
-                result = {"columns": [], "column_types": [], "rows": [], "total_count": int(total_count)}
+                result = {"columns": [], "column_types": [], "rows": [], "total_count": total_count}
         except Exception as e:
             raise HTTPException(
                 status_code=422,

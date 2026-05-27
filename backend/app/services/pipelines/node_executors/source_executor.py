@@ -383,11 +383,7 @@ class SourceNodeExecutor:
     def _ensure_stage(self, stage_name: str) -> None:
         """Create the internal stage if it doesn't exist."""
         try:
-            clean_name = stage_name.lstrip("@")
-            self.runtime.execute_query(
-                f"CREATE STAGE IF NOT EXISTS {clean_name} "
-                f"FILE_FORMAT = (TYPE = 'PARQUET')"
-            )
+            self.runtime.ensure_staging_area(stage_name)
         except Exception as e:
             logger.warning("Could not ensure stage %s: %s", stage_name, e)
 

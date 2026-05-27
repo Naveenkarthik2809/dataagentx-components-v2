@@ -1024,6 +1024,15 @@ class TemporalPipelineService:
         # Determine runtime type for generating runtime-appropriate write SQL
         bridge_runtime_type = (runtime.runtime_type if runtime else "snowflake").lower()
 
+        # Resolve runtime provider for write SQL generation (if available)
+        _bridge_runtime_provider = None
+        if runtime:
+            try:
+                from app.services.runtimes.factory import get_runtime_provider as _get_rp
+                _bridge_runtime_provider = _get_rp(runtime.runtime_type, runtime.config)
+            except Exception:
+                pass  # fall back to string-based branching
+
         def _bridge_write_sql(
             runtime_type: str,
             output_type: str,
@@ -1034,52 +1043,32 @@ class TemporalPipelineService:
         ) -> list[dict]:
             """
             Generate write statement(s) for the bridge output node.
-            Returns a list of {node_id, code} dicts (some modes need multiple statements).
-
-            Supported runtime_types: snowflake, bigquery, databricks,
-            postgresql, redshift, mysql, and any unknown (falls back to ANSI SQL).
+            Delegates to runtime_provider.build_table_write_sql() when available.
+            Falls back to base class default logic otherwise.
             """
-            order_clause = f" ORDER BY {order_by}" if order_by else ""
-
-            # ── rewrite-table: recreate the whole table ──────────────────────
-            if output_type == "rewrite-table":
-                if runtime_type in ("snowflake", "bigquery", "databricks"):
-                    sql = f"CREATE OR REPLACE TABLE {target} AS\n{select_sql}{order_clause};"
-                elif runtime_type in ("postgresql", "redshift"):
-                    sql = (
-                        f"DROP TABLE IF EXISTS {target};\n"
-                        f"CREATE TABLE {target} AS\n{select_sql}{order_clause};"
+            # Prefer provider method
+            if _bridge_runtime_provider is not None:
+                try:
+                    return _bridge_runtime_provider.build_table_write_sql(
+                        output_type=output_type,
+                        write_mode=write_mode,
+                        target_table=target,
+                        select_sql=select_sql,
+                        order_by=order_by,
                     )
-                else:
-                    # Generic ANSI: attempt CREATE OR REPLACE (widely supported)
-                    sql = f"CREATE OR REPLACE TABLE {target} AS\n{select_sql}{order_clause};"
-                return [{"id": "bridge::rewrite", "code": sql}]
+                except NotImplementedError:
+                    pass  # fall through to base default
 
-            # ── table-output / table-update: append or truncate+reload ───────
-            stmts = []
-            # Ensure target table exists (CTAS with no rows)
-            if runtime_type in ("snowflake", "bigquery", "databricks"):
-                stmts.append({
-                    "id": "bridge::create",
-                    "code": f"CREATE TABLE IF NOT EXISTS {target} AS\n{select_sql} WHERE 1=0;",
-                })
-            elif runtime_type in ("postgresql", "redshift"):
-                stmts.append({
-                    "id": "bridge::create",
-                    "code": f"CREATE TABLE IF NOT EXISTS {target} AS\n{select_sql} WHERE 1=0;",
-                })
-            else:
-                stmts.append({
-                    "id": "bridge::create",
-                    "code": f"CREATE TABLE IF NOT EXISTS {target} AS\n{select_sql} WHERE 1=0;",
-                })
-            if write_mode == "truncate":
-                stmts.append({"id": "bridge::truncate", "code": f"TRUNCATE TABLE {target};"})
-            stmts.append({
-                "id": "bridge::insert",
-                "code": f"INSERT INTO {target}\n{select_sql}{order_clause};",
-            })
-            return stmts
+            # Fallback: use base class default
+            from app.services.runtimes.base import RuntimeProviderBase
+            _base = RuntimeProviderBase.__new__(RuntimeProviderBase)
+            return _base.build_table_write_sql(
+                output_type=output_type,
+                write_mode=write_mode,
+                target_table=target,
+                select_sql=select_sql,
+                order_by=order_by,
+            )
 
         # ── Summary before bridge assembly ────────────────────────────────────
         logger.info(
@@ -1886,32 +1875,33 @@ class TemporalPipelineService:
                             return f"{base}{' ' + where if where else ''}"
 
                         if output_node_type == "rewrite-table":
-                            transformation_sql_nodes.append({
-                                "node_id": f"{node_id}::table-output",
-                                "node_name": node_name,
-                                "code": f"CREATE OR REPLACE TABLE {target_table_ref} AS\n{_make_select()};",
-                            })
-                        else:
-                            # Create empty table with correct schema derived from transform output
-                            transformation_sql_nodes.append({
-                                "node_id": f"{node_id}::table-output-create",
-                                "node_name": node_name,
-                                "code": (
-                                    f"CREATE TABLE IF NOT EXISTS {target_table_ref} AS\n"
-                                    f"{_make_select('WHERE 1=0')};"
-                                ),
-                            })
-                            if output_write_mode == "truncate":
+                            write_stmts = _bridge_write_sql(
+                                runtime_type=bridge_runtime_type,
+                                output_type="rewrite-table",
+                                write_mode="overwrite",
+                                target=target_table_ref,
+                                select_sql=_make_select(),
+                            )
+                            for ws in write_stmts:
                                 transformation_sql_nodes.append({
-                                    "node_id": f"{node_id}::table-output-truncate",
+                                    "node_id": f"{node_id}::table-output",
                                     "node_name": node_name,
-                                    "code": f"TRUNCATE TABLE {target_table_ref};",
+                                    "code": ws["code"],
                                 })
-                            transformation_sql_nodes.append({
-                                "node_id": f"{node_id}::table-output-insert",
-                                "node_name": node_name,
-                                "code": f"INSERT INTO {target_table_ref}\n{_make_select()};",
-                            })
+                        else:
+                            write_stmts = _bridge_write_sql(
+                                runtime_type=bridge_runtime_type,
+                                output_type="table-output",
+                                write_mode=output_write_mode,
+                                target=target_table_ref,
+                                select_sql=_make_select(),
+                            )
+                            for ws in write_stmts:
+                                transformation_sql_nodes.append({
+                                    "node_id": f"{node_id}::{ws['id']}",
+                                    "node_name": node_name,
+                                    "code": ws["code"],
+                                })
 
                     # ── 5. Append Python/Snowpark nodes AFTER the SQL write step ──
                     # Each Python node reads from target_table_ref (just written by the CTE)

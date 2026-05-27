@@ -91,7 +91,11 @@ export function SourceConfigWizard({
 
 
   // ── Local State ─────────────────────────────────────────────────────────
-  const [stage, setStage] = useState<1 | 2 | 3 | 4>(1);
+  const [stage, setStage] = useState<1 | 2 | 3 | 4>(() => {
+    // If wizard was already completed, start at stage 2 (table selection) so user sees saved config
+    if (currentConfig.wizardCompleted) return 2;
+    return 1;
+  });
   const [authConfig, setAuthConfig] = useState<Record<string, unknown>>(
     (currentConfig.authConfig as Record<string, unknown>) ?? {},
   );

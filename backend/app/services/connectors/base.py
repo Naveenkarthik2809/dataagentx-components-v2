@@ -204,6 +204,52 @@ class BaseConnector(ABC):
         """
         raise NotImplementedError
 
+    # ─── Extraction Config Builder (connector-driven query construction) ────────
+
+    def build_extraction_config(self, ui_config: dict[str, Any]) -> dict[str, Any]:
+        """
+        Transform UI config into extraction parameters this connector understands.
+
+        Default implementation: standard SQL construction (works for all relational DBs).
+        Non-SQL connectors (API, S3, MongoDB, Kafka) override this to return
+        connector-specific extraction parameters.
+
+        Args:
+            ui_config: Merged config from the UI (draft config + component config).
+                       Contains fields like schema_name, table_name, data_selection,
+                       data_source_filter, row_limit, mode, sql_query, etc.
+
+        Returns:
+            dict with extraction parameters. For SQL connectors:
+                {"custom_query": "SELECT ... FROM ...", "schema_name": ..., "table_name": ...}
+            Non-SQL connectors return their own keys which are passed through
+            to open_batch_cursor() and fetch_batch().
+        """
+        mode = (ui_config.get("mode") or "basic").strip()
+        schema_name = ui_config.get("schema_name") or ui_config.get("schemaName") or ""
+        table_name = ui_config.get("table_name") or ui_config.get("tableName") or ""
+        data_selection = (ui_config.get("data_selection") or ui_config.get("dataSelection") or "").strip()
+        data_source_filter = (ui_config.get("data_source_filter") or ui_config.get("dataSourceFilter") or "").strip()
+        row_limit = (ui_config.get("row_limit") or ui_config.get("rowLimit") or "").strip()
+
+        if mode == "advanced":
+            custom_query = (ui_config.get("sql_query") or ui_config.get("sqlQuery") or "").strip()
+        else:
+            select_cols = data_selection or "*"
+            from_table = f"{schema_name}.{table_name}" if schema_name and table_name else table_name
+            where_clause = f" WHERE {data_source_filter}" if data_source_filter else ""
+            limit_clause = f" LIMIT {row_limit}" if row_limit else ""
+            custom_query = f"SELECT {select_cols} FROM {from_table}{where_clause}{limit_clause}"
+
+        return {
+            "custom_query": custom_query,
+            "schema_name": schema_name,
+            "table_name": table_name,
+            "data_selection": data_selection,
+            "data_source_filter": data_source_filter,
+            "row_limit": row_limit,
+        }
+
     # ─── Batch Extraction Methods (non-abstract, opt-in) ──────────────────────
 
     def estimate_row_count(

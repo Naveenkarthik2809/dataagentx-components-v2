@@ -123,10 +123,13 @@ async def resolve_source_connection(params: dict[str, Any]) -> dict[str, Any]:
 @activity.defn
 async def ensure_stage(params: dict[str, Any]) -> dict[str, Any]:
     """
-    Create the Snowflake internal stage if it doesn't exist.
+    Ensure the staging area exists on the runtime.
+
+    Delegates to provider.ensure_staging_area() — each runtime handles
+    this differently (Snowflake: CREATE STAGE, Databricks: CREATE VOLUME, etc.)
 
     Input: {"stage_name": str, "runtime_type": str, "runtime_config": dict}
-    Output: {"status": "ok", "stage_name": str}
+    Output: {"status": "ok" | "warning", "stage_name": str}
     """
     from app.services.runtimes.factory import get_runtime_provider
 
@@ -134,20 +137,16 @@ async def ensure_stage(params: dict[str, Any]) -> dict[str, Any]:
     runtime_type = params["runtime_type"]
     runtime_config = params["runtime_config"]
 
-    activity.logger.info("Ensuring stage exists: @%s", stage_name)
+    activity.logger.info("Ensuring staging area exists: %s", stage_name)
 
     provider = get_runtime_provider(runtime_type, runtime_config)
     _create_session(provider, runtime_config)
 
     try:
-        clean_name = stage_name.lstrip("@")
-        provider.execute_query(
-            f"CREATE STAGE IF NOT EXISTS {clean_name} "
-            f"FILE_FORMAT = (TYPE = 'PARQUET')"
-        )
-        return {"status": "ok", "stage_name": stage_name}
+        result = provider.ensure_staging_area(stage_name)
+        return result
     except Exception as e:
-        activity.logger.warning("Could not ensure stage %s: %s", stage_name, e)
+        activity.logger.warning("Could not ensure staging area %s: %s", stage_name, e)
         return {"status": "warning", "stage_name": stage_name, "error": str(e)}
     finally:
         provider.close_session()
@@ -317,10 +316,10 @@ async def extract_and_stage_batch(params: dict[str, Any]) -> BatchResult:
 @activity.defn
 async def load_to_target(params: dict[str, Any]) -> LoadResult:
     """
-    Execute COPY INTO to load all staged files into the target table.
+    Load staged files into the target table via the runtime provider.
 
-    If column_mappings are provided, uses a SELECT with column aliases
-    to map source columns to target columns. Only mapped columns are loaded.
+    Delegates to provider.load_from_stage() which handles runtime-specific
+    bulk load logic (Snowflake COPY INTO, Databricks COPY INTO, etc.)
 
     Input: {"stage_name": str, "target_table": str, "file_format": str,
             "runtime_type": str, "runtime_config": dict, "total_rows": int,
@@ -335,187 +334,81 @@ async def load_to_target(params: dict[str, Any]) -> LoadResult:
     total_rows = params.get("total_rows", 0)
     column_mappings = params.get("column_mappings", [])
 
-    # Quote each part of the fully-qualified table name to preserve case
-    # e.g. "DATAAGENTX_DEV.RAW_LANDING.asas" → '"DATAAGENTX_DEV"."RAW_LANDING"."asas"'
-    def _quote_table_ref(table_ref: str) -> str:
-        parts = table_ref.split(".")
-        return ".".join(f'"{p}"' if not p.startswith('"') else p for p in parts)
-
-    quoted_target = _quote_table_ref(target_table)
-
     activity.logger.info(
         "Loading %d rows from @%s into %s (mappings: %d)",
         total_rows, stage_name, target_table, len(column_mappings),
     )
-    activity.heartbeat(f"COPY INTO {target_table}")
+    activity.heartbeat(f"Loading into {target_table}")
 
     provider = get_runtime_provider(params["runtime_type"], params["runtime_config"])
     _create_session(provider, params["runtime_config"])
 
     try:
-        # Filter to only mapped columns
-        active_mappings = [m for m in column_mappings if m.get("mapped", True)]
+        result = provider.load_from_stage(
+            stage_name=stage_name,
+            target_table=target_table,
+            file_format={"type": file_format},
+            options={
+                "column_mappings": column_mappings,
+                "on_error": "CONTINUE",
+            },
+        )
 
-        if active_mappings:
-            # Use INSERT INTO ... SELECT with column mapping from stage
-            # Parquet columns are accessed as $1:column_name in Snowflake
-            if not stage_name.startswith("@"):
-                stage_ref = f"@{stage_name}"
-            else:
-                stage_ref = stage_name
+        status = result.get("status", "failed")
+        rows_loaded = result.get("rows_loaded", 0)
+        error_msg = result.get("error", "")
+        failed_files = result.get("failed_files", [])
 
-            # Support both key naming conventions:
-            # - "destinationColumn" (from source node config / old format)
-            # - "targetColumn" (from mapping node config / new format)
-            def _get_target_col(m: dict) -> str:
-                return m.get("destinationColumn") or m.get("targetColumn") or ""
-
-            target_cols = ", ".join(
-                f'"{_get_target_col(m)}"' for m in active_mappings
-                if _get_target_col(m)
-            )
-            source_exprs = ", ".join(
-                f'$1:"{m["sourceColumn"]}"::VARCHAR' for m in active_mappings
-                if _get_target_col(m)
-            )
-
-            if target_cols and source_exprs:
-                sql = (
-                    f"COPY INTO {quoted_target} ({target_cols}) "
-                    f"FROM (SELECT {source_exprs} FROM {stage_ref}) "
-                    f"FILE_FORMAT=(TYPE='{file_format.upper()}') "
-                    f"ON_ERROR='CONTINUE'"
+        if status == "failed":
+            # Build error message from failed files if available
+            if failed_files:
+                error_details = "; ".join(
+                    f"[{f['file']}] {f['first_error']} "
+                    f"(parsed={f['rows_parsed']}, loaded={f['rows_loaded']}, errors={f['errors_seen']})"
+                    for f in failed_files
                 )
-            else:
-                # Fallback if no valid mappings
-                sql = (
-                    f"COPY INTO {quoted_target} FROM {stage_ref} "
-                    f"FILE_FORMAT=(TYPE='{file_format.upper()}') "
-                    f"MATCH_BY_COLUMN_NAME=CASE_INSENSITIVE "
-                    f"ON_ERROR='CONTINUE'"
+                error_msg = (
+                    f"LOAD_FAILED: 0 of {result.get('rows_parsed', 0)} rows loaded into {target_table}. "
+                    f"Errors: {error_details}"
                 )
-        else:
-            # No mappings — use MATCH_BY_COLUMN_NAME as fallback
-            if not stage_name.startswith("@"):
-                stage_ref = f"@{stage_name}"
-            else:
-                stage_ref = stage_name
-
-            sql = (
-                f"COPY INTO {quoted_target} FROM {stage_ref} "
-                f"FILE_FORMAT=(TYPE='{file_format.upper()}') "
-                f"MATCH_BY_COLUMN_NAME=CASE_INSENSITIVE "
-                f"ON_ERROR='CONTINUE'"
-            )
-
-        activity.logger.info("Executing: %s", sql)
-        result = provider._session.sql(sql).collect()
-
-        activity.logger.info("COPY INTO complete: %s", result)
-
-        # Parse COPY INTO result to get actual rows loaded and detect errors
-        actual_rows_loaded = 0
-        total_rows_parsed = 0
-        total_errors_seen = 0
-        failed_files: list[dict[str, Any]] = []
-
-        for row in result:
-            # Snowpark Row supports asDict(), dict-style access, and attribute access
-            try:
-                if hasattr(row, "asDict"):
-                    row_dict = row.asDict()
-                elif hasattr(row, "as_dict"):
-                    row_dict = row.as_dict()
-                else:
-                    row_dict = row.__dict__
-            except Exception:
-                # Fallback: try dict-style key access directly on the Row
-                row_dict = {
-                    "file": row["file"] if "file" in row else "unknown",
-                    "status": row["status"] if "status" in row else "",
-                    "rows_parsed": row["rows_parsed"] if "rows_parsed" in row else 0,
-                    "rows_loaded": row["rows_loaded"] if "rows_loaded" in row else 0,
-                    "errors_seen": row["errors_seen"] if "errors_seen" in row else 0,
-                    "first_error": row["first_error"] if "first_error" in row else None,
-                }
-
-            # Snowflake COPY INTO result columns (case-insensitive lookup)
-            row_lower = {k.lower(): v for k, v in row_dict.items()}
-
-            rows_loaded_val = row_lower.get("rows_loaded", 0) or 0
-            rows_parsed_val = row_lower.get("rows_parsed", 0) or 0
-            errors_seen_val = row_lower.get("errors_seen", 0) or 0
-            status_val = str(row_lower.get("status", "")).upper()
-            first_error = row_lower.get("first_error", None)
-            file_name = row_lower.get("file", "unknown")
-
-            actual_rows_loaded += int(rows_loaded_val)
-            total_rows_parsed += int(rows_parsed_val)
-            total_errors_seen += int(errors_seen_val)
-
-            if status_val == "LOAD_FAILED" or int(errors_seen_val) > 0:
-                failed_files.append({
-                    "file": file_name,
-                    "status": status_val,
-                    "rows_parsed": int(rows_parsed_val),
-                    "rows_loaded": int(rows_loaded_val),
-                    "errors_seen": int(errors_seen_val),
-                    "first_error": first_error,
-                })
-
-        # Determine overall load status
-        if actual_rows_loaded == 0 and total_rows > 0:
-            # Complete failure — no rows loaded at all
-            error_details = "; ".join(
-                f"[{f['file']}] {f['first_error']} "
-                f"(parsed={f['rows_parsed']}, loaded={f['rows_loaded']}, errors={f['errors_seen']})"
-                for f in failed_files
-            )
-            error_msg = (
-                f"LOAD_FAILED: 0 of {total_rows_parsed} rows loaded into {target_table}. "
-                f"Errors: {error_details}"
-            )
-            activity.logger.error(error_msg)
+            activity.logger.error(error_msg or f"Load into {target_table} failed")
             return LoadResult(
                 status="failed",
                 target_table=target_table,
                 rows_loaded=0,
                 error=error_msg,
-                details=str(result),
+                details=str(result.get("details", "")),
             )
-        elif total_errors_seen > 0:
-            # Partial failure — some rows loaded, some failed
+        elif status == "partial":
             error_details = "; ".join(
                 f"[{f['file']}] {f['first_error']} "
                 f"(parsed={f['rows_parsed']}, loaded={f['rows_loaded']}, errors={f['errors_seen']})"
                 for f in failed_files
             )
             error_msg = (
-                f"PARTIAL_LOAD: {actual_rows_loaded} of {total_rows_parsed} rows loaded into {target_table}. "
-                f"{total_errors_seen} errors. Details: {error_details}"
+                f"PARTIAL_LOAD: {rows_loaded} of {result.get('rows_parsed', 0)} rows loaded into {target_table}. "
+                f"{result.get('errors_seen', 0)} errors. Details: {error_details}"
             )
             activity.logger.warning(error_msg)
             return LoadResult(
                 status="partial",
                 target_table=target_table,
-                rows_loaded=actual_rows_loaded,
+                rows_loaded=rows_loaded,
                 error=error_msg,
-                details=str(result),
+                details=str(result.get("details", "")),
             )
         else:
-            # Full success
             activity.logger.info(
-                "COPY INTO successful: %d rows loaded into %s",
-                actual_rows_loaded, target_table,
+                "Load successful: %d rows loaded into %s", rows_loaded, target_table,
             )
             return LoadResult(
                 status="success",
                 target_table=target_table,
-                rows_loaded=actual_rows_loaded,
-                details=str(result),
+                rows_loaded=rows_loaded,
+                details=str(result.get("details", "")),
             )
     except Exception as e:
-        activity.logger.error("COPY INTO failed: %s", e)
+        activity.logger.error("Load into %s failed: %s", target_table, e)
         return LoadResult(
             status="failed",
             target_table=target_table,
@@ -563,6 +456,10 @@ async def execute_sql_node(params: dict[str, Any]) -> dict[str, Any]:
     """
     Execute a SQL node's code on the runtime.
 
+    Delegates to provider.execute_query() for the main SQL and
+    provider.execute_scalar_query() / execute_query_to_rows() for
+    post-processing variable capture. Fully runtime-agnostic.
+
     Input: {"node_id": str, "code": str, "runtime_type": str, "runtime_config": dict}
     Output: {"status": "success", "query_ids": dict} or {"status": "failed", "error": str}
     """
@@ -585,7 +482,7 @@ async def execute_sql_node(params: dict[str, Any]) -> dict[str, Any]:
         query_ids = result if isinstance(result, dict) else {}
         activity.logger.info("SQL node %s complete: %s", node_id, query_ids)
 
-        # ── Post-processing: update scalar and grid variables ──────────────
+        # ── Post-processing: capture scalar and grid variables ─────────────
         variable_results: dict = {}
         scalar_vars = post_proc.get("scalarVariables", []) or []
         grid_vars   = post_proc.get("gridVariables", []) or []
@@ -596,7 +493,6 @@ async def execute_sql_node(params: dict[str, Any]) -> dict[str, Any]:
             if not var_name or not expression:
                 continue
             try:
-                # Allow full SELECT or wrap a bare expression
                 sql_upper = expression.upper().lstrip()
                 if sql_upper.startswith("SELECT"):
                     scalar_sql = expression
@@ -605,10 +501,8 @@ async def execute_sql_node(params: dict[str, Any]) -> dict[str, Any]:
                 else:
                     scalar_sql = f"SELECT ({expression}) AS _val"
 
-                rows = provider._session.sql(scalar_sql).collect()
-                value = str(rows[0][0]) if rows else None
-                qid = provider._get_last_query_id()
-                variable_results[var_name] = {"type": "scalar", "value": value, "query_id": qid}
+                value = provider.execute_scalar_query(scalar_sql)
+                variable_results[var_name] = {"type": "scalar", "value": str(value) if value is not None else None}
                 activity.logger.info("Scalar var %r = %r", var_name, value)
             except Exception as ve:
                 activity.logger.warning("Scalar variable %r failed: %s", var_name, ve)
@@ -616,13 +510,13 @@ async def execute_sql_node(params: dict[str, Any]) -> dict[str, Any]:
 
         for gv in grid_vars:
             var_name  = (gv.get("variable") or "").strip()
-            col_defs  = gv.get("columns") or []   # new format: [{id, name}, ...]
-            data_rows = gv.get("dataRows") or []  # new format: [{id, cells: {colId: val}}, ...]
+            col_defs  = gv.get("columns") or []
+            data_rows = gv.get("dataRows") or []
             if not var_name:
                 continue
 
             # New table-editor format: convert columns + dataRows to [{colName: val, ...}, ...]
-            if isinstance(col_defs, list) and col_defs:
+            if isinstance(col_defs, list) and col_defs and not isinstance(col_defs[0], str):
                 row_data = []
                 for dr in data_rows:
                     cells = dr.get("cells") or {}
@@ -632,7 +526,7 @@ async def execute_sql_node(params: dict[str, Any]) -> dict[str, Any]:
                 activity.logger.info("Grid var %r: %d rows from table editor", var_name, len(row_data))
                 continue
 
-            # Legacy fallback: query from target table using comma-sep columns string
+            # Legacy fallback: query from target table
             columns  = (gv.get("columns") or "*") if isinstance(gv.get("columns"), str) else "*"
             rows_val = (gv.get("rows") or "").strip() if isinstance(gv.get("rows"), str) else ""
             if not target_table:
@@ -641,16 +535,7 @@ async def execute_sql_node(params: dict[str, Any]) -> dict[str, Any]:
             try:
                 limit_clause = f" LIMIT {int(rows_val)}" if rows_val and rows_val.isdigit() else ""
                 grid_sql = f"SELECT {columns} FROM {target_table}{limit_clause}"
-                sf_rows = provider._session.sql(grid_sql).collect()
-                row_data = []
-                for row in sf_rows:
-                    try:
-                        row_data.append(row.as_dict())
-                    except Exception:
-                        try:
-                            row_data.append(dict(zip(row.__fields__, row)))
-                        except Exception:
-                            row_data.append({str(i): v for i, v in enumerate(row)})
+                row_data = provider.execute_query_to_rows(grid_sql)
                 variable_results[var_name] = row_data
                 activity.logger.info("Grid var %r: %d rows captured from %s", var_name, len(row_data), target_table)
             except Exception as ve:
@@ -834,33 +719,24 @@ async def execute_python_snowpark(params: dict[str, Any]) -> dict[str, Any]:
     _create_session(provider, params["runtime_config"])
 
     try:
-        import snowflake.snowpark.functions as _spF  # noqa: PLC0415
+        # Get runtime-specific Python execution context (Snowpark, PySpark, etc.)
+        exec_context = provider.get_python_execution_context()
 
-        session = provider._session
-
-        # Build the execution globals — everything the user needs for Snowpark
+        # Build the execution globals
         exec_globals: dict[str, Any] = {
             "__builtins__": __builtins__,
-            "session":      session,
-            "F":            _spF,
-            # Common shortcuts so users don't need to prefix with F.
-            "lit":   _spF.lit,
-            "col":   _spF.col,
-            "when":  _spF.when,
-            "sum_":  _spF.sum,
-            "avg_":  _spF.avg,
-            "count": _spF.count,
-            "max_":  _spF.max,
-            "min_":  _spF.min,
+            **exec_context,
         }
 
         # Make upstream data available as `source_data` / `df`
         if source_table:
             try:
-                _src_df = session.table(source_table)
-                exec_globals["source_data"] = _src_df
-                exec_globals["df"]          = _src_df
-                activity.logger.info("Snowpark source_data = table(%r)", source_table)
+                session = exec_context.get("session") or exec_context.get("spark")
+                if session and hasattr(session, "table"):
+                    _src_df = session.table(source_table)
+                    exec_globals["source_data"] = _src_df
+                    exec_globals["df"]          = _src_df
+                    activity.logger.info("source_data = table(%r)", source_table)
             except Exception as _te:
                 activity.logger.warning("Could not load source table %r: %s", source_table, _te)
 
@@ -870,7 +746,7 @@ async def execute_python_snowpark(params: dict[str, Any]) -> dict[str, Any]:
             exec(code, exec_globals, exec_locals)  # noqa: S102
         except Exception as exec_err:
             raise RuntimeError(
-                f"Python/Snowpark node '{node_name}' runtime error: {exec_err}"
+                f"Python/DataFrame node '{node_name}' runtime error: {exec_err}"
             ) from exec_err
 
         # Resolve result DataFrame — prefer explicit `result`, fall back to `df`
@@ -883,13 +759,13 @@ async def execute_python_snowpark(params: dict[str, Any]) -> dict[str, Any]:
         rows_written = 0
         if result_df is not None and target_table:
             activity.logger.info("Writing result DataFrame to %r (mode=%s)", target_table, write_mode)
-            result_df.write.mode(write_mode).save_as_table(target_table)
-            rows_written = result_df.count()
-            activity.logger.info("Python/Snowpark node '%s': wrote %d rows to %s",
+            write_result = provider.write_dataframe_to_table(result_df, target_table, write_mode)
+            rows_written = write_result.get("rows_written", 0)
+            activity.logger.info("Python/DataFrame node '%s': wrote %d rows to %s",
                                   node_name, rows_written, target_table)
         elif result_df is None:
             activity.logger.warning(
-                "Python/Snowpark node '%s': code did not assign 'result' or 'df' — no data written",
+                "Python/DataFrame node '%s': code did not assign 'result' or 'df' — no data written",
                 node_name,
             )
 
@@ -902,7 +778,7 @@ async def execute_python_snowpark(params: dict[str, Any]) -> dict[str, Any]:
         }
 
     except Exception as e:
-        activity.logger.error("Python/Snowpark node '%s' failed: %s", node_name, e)
+        activity.logger.error("Python/DataFrame node '%s' failed: %s", node_name, e)
         raise
     finally:
         provider.close_session()
