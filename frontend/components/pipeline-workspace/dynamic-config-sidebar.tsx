@@ -24,6 +24,7 @@ import { NodeVariablePanel } from "@/components/pipeline-workspace/node-variable
 import { FilterConditionsModal, type FilterConditionRow } from "@/components/pipeline-workspace/filter-conditions-modal";
 import { CodeEditorModal } from "@/components/pipeline-workspace/code-editor-modal";
 import { RulesTableModal, type RulesTableRow, type RulesTableColumnDef } from "@/components/pipeline-workspace/rules-table-modal";
+import { BusinessRulesModal, type BusinessRulesConfig, defaultBusinessRulesConfig } from "@/components/pipeline-workspace/business-rules-modal";
 import type { EditorLanguage } from "@/components/ui/code-editor";
 import { Icon } from "@/components/ui/icon";
 
@@ -1297,6 +1298,77 @@ function RulesTableField({
   );
 }
 
+// ── Business Rules Field ─────────────────────────────────────────────────────
+
+function BusinessRulesField({
+  nodeId,
+  field,
+  value,
+  onChange,
+}: {
+  nodeId: string;
+  field: ConfigField;
+  value: BusinessRulesConfig | undefined;
+  onChange: (val: BusinessRulesConfig) => void;
+}) {
+  const [modalOpen, setModalOpen] = useState(false);
+  const nodes = useWorkspaceStore((s) => s.nodes);
+  const connections = useWorkspaceStore((s) => s.connections);
+
+  const upstreamColumns: Array<{ name: string; type?: string }> = useMemo(() => {
+    const cols = resolveUpstreamColumns(nodeId);
+    return cols.map((c) => ({ name: c.value, type: undefined }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nodeId, nodes, connections]);
+
+  const config = value ?? defaultBusinessRulesConfig();
+  const ruleCount = countRules(config.rules);
+  const summary = ruleCount > 0
+    ? `${ruleCount} rule${ruleCount !== 1 ? "s" : ""} configured`
+    : "";
+
+  return (
+    <>
+      <div className="relative">
+        <input
+          type="text"
+          value={summary}
+          readOnly
+          placeholder="Click to configure business rules"
+          className="w-full border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none cursor-pointer"
+          onClick={() => setModalOpen(true)}
+        />
+        <button
+          type="button"
+          onClick={() => setModalOpen(true)}
+          className="absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant/60 hover:text-primary transition-colors"
+          aria-label="Open business rules editor"
+        >
+          <Icon name="checklist_rtl" size={14} />
+        </button>
+      </div>
+      <BusinessRulesModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        value={config}
+        columns={upstreamColumns}
+        onSave={onChange}
+      />
+    </>
+  );
+}
+
+function countRules(rules: Array<{ type: string; children?: Array<{ type: string; children?: unknown[] }> }>): number {
+  let count = 0;
+  for (const r of rules) {
+    if (r.type === "rule") count++;
+    else if (r.type === "group" && Array.isArray(r.children)) {
+      count += countRules(r.children as Array<{ type: string; children?: Array<{ type: string; children?: unknown[] }> }>);
+    }
+  }
+  return count;
+}
+
 // ── Connection Auth Section (for source-table / destination nodes) ───────────
 
 function ConnectionAuthSection({
@@ -1952,6 +2024,15 @@ export function DynamicConfigSidebar() {
             nodeId={selectedNodeId!}
             field={field}
             value={value as RulesTableRow[] | undefined}
+            onChange={(val) => handleFieldChange(field.name, val)}
+          />
+        );
+      case "business-rules":
+        return (
+          <BusinessRulesField
+            nodeId={selectedNodeId!}
+            field={field}
+            value={value as BusinessRulesConfig | undefined}
             onChange={(val) => handleFieldChange(field.name, val)}
           />
         );
