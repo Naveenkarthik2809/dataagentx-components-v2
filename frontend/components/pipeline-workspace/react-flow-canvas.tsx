@@ -185,9 +185,13 @@ export function ReactFlowCanvas() {
   const onNodeContextMenu = useCallback(
     (event: MouseEvent, node: { id: string }) => {
       event.preventDefault();
-      // Open inspector on right-click instead of context menu
       selectNode(node.id);
-      useWorkspaceStore.getState().toggleInspector(node.id);
+      // Show context menu at cursor position
+      useWorkspaceStore.getState().openContextMenu(
+        { x: event.clientX, y: event.clientY },
+        "node",
+        node.id,
+      );
     },
     [selectNode]
   );

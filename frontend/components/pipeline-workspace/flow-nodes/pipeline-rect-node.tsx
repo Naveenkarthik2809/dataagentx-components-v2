@@ -58,11 +58,9 @@ function PipelineRectNodeComponent({
 
   const handleContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
-    e.stopPropagation();
-    // Open inspector instead of context menu
+    // Don't stopPropagation — let React Flow's onNodeContextMenu handle it
     const store = useWorkspaceStore.getState();
     store.selectNode(canvasNode.id);
-    store.toggleInspector(canvasNode.id);
   };
 
   const handleRun = (e: React.MouseEvent) => {

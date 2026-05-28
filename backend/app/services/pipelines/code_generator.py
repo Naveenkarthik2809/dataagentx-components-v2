@@ -729,14 +729,80 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
     ph["true_branch"] = "continue"
     ph["false_branch"] = "stop"
 
-    # Rules
+    # Rules / Business Rules
     rule_set = _str(tc.get("ruleSet"), "custom")
     fail_action = _str(tc.get("failAction"), "flag")
-    custom_expr = _str(tc.get("customExpression"), "amount > 1000")
-    ph["rules_case_sql"] = f"CASE WHEN {custom_expr} THEN '{fail_action}' ELSE 'pass' END AS rule_result"
-    ph["rules_body_py"] = f'df["rule_result"] = df.apply(lambda row: "{fail_action}" if {custom_expr} else "pass", axis=1)'
-    ph["rules_json"] = f'{{"name": "{rule_set}", "condition": "{custom_expr}", "fail_action": "{fail_action}"}}'
-    ph["rules_yaml"] = f'- name: {rule_set}\n          condition: "{custom_expr}"\n          fail_action: {fail_action}'
+    custom_expr = _str(tc.get("customExpression"), "")
+
+    # Support new businessRules config format from the Business Rules modal
+    business_rules = tc.get("businessRules")
+    if business_rules and isinstance(business_rules, dict) and business_rules.get("rules"):
+        on_failure = _str(tc.get("onFailure"), "Flag Row")
+        output_col = _str(tc.get("outputColumn"), "rule_result")
+        combinator = (business_rules.get("combinator") or "and").upper()
+
+        def _rules_to_sql(rules: list, comb: str) -> str:
+            parts = []
+            for rule in rules:
+                if not isinstance(rule, dict):
+                    continue
+                if rule.get("type") == "group":
+                    inner = _rules_to_sql(rule.get("children") or [], (rule.get("combinator") or "and").upper())
+                    if inner and inner != "1=1":
+                        parts.append(f"({inner})")
+                else:
+                    col = rule.get("column", "")
+                    op = rule.get("operator", "eq")
+                    val = _str(rule.get("value"), "")
+                    if not col:
+                        continue
+                    # Numeric detection for comparison operators
+                    def _sql_val(v: str, quote: bool = True) -> str:
+                        try:
+                            float(v)
+                            return v
+                        except ValueError:
+                            return f"'{v}'" if quote else v
+
+                    op_map = {
+                        "eq": f'"{col}" = {_sql_val(val)}',
+                        "neq": f'"{col}" != {_sql_val(val)}',
+                        "gt": f'"{col}" > {_sql_val(val)}',
+                        "lt": f'"{col}" < {_sql_val(val)}',
+                        "gte": f'"{col}" >= {_sql_val(val)}',
+                        "lte": f'"{col}" <= {_sql_val(val)}',
+                        "contains": f'"{col}" LIKE \'%{val}%\'',
+                        "not_contains": f'"{col}" NOT LIKE \'%{val}%\'',
+                        "starts_with": f'"{col}" LIKE \'{val}%\'',
+                        "ends_with": f'"{col}" LIKE \'%{val}\'',
+                        "in": f'"{col}" IN ({val})',
+                        "not_in": f'"{col}" NOT IN ({val})',
+                        "is_null": f'"{col}" IS NULL',
+                        "is_not_null": f'"{col}" IS NOT NULL',
+                        "between": f'"{col}" BETWEEN {val}',
+                        "regex": f'"{col}" RLIKE \'{val}\'',
+                    }
+                    expr = op_map.get(op, f'"{col}" = {_sql_val(val)}')
+                    parts.append(expr)
+            return f" {comb} ".join(parts) if parts else "1=1"
+
+        conditions = _rules_to_sql(business_rules["rules"], combinator)
+
+        if "reject" in on_failure.lower():
+            ph["rules_select_sql"] = f"SELECT *\nFROM source_data\nWHERE {conditions};"
+            ph["rules_case_sql"] = conditions
+        else:
+            ph["rules_select_sql"] = f'SELECT *,\n  CASE WHEN ({conditions}) THEN \'pass\' ELSE \'fail\' END AS "{output_col}"\nFROM source_data;'
+            ph["rules_case_sql"] = f'CASE WHEN ({conditions}) THEN \'pass\' ELSE \'fail\' END AS "{output_col}"'
+    elif custom_expr:
+        ph["rules_case_sql"] = f"CASE WHEN {custom_expr} THEN '{fail_action}' ELSE 'pass' END AS rule_result"
+        ph["rules_select_sql"] = f"SELECT *,\n  CASE WHEN {custom_expr} THEN '{fail_action}' ELSE 'pass' END AS rule_result\nFROM source_data;"
+    else:
+        ph["rules_case_sql"] = "CASE WHEN 1=1 THEN 'pass' ELSE 'fail' END AS rule_result"
+        ph["rules_select_sql"] = "SELECT *,\n  CASE WHEN 1=1 THEN 'pass' ELSE 'fail' END AS rule_result\nFROM source_data;"
+    ph["rules_body_py"] = f'df["rule_result"] = df.apply(lambda row: "{fail_action}" if {custom_expr or "True"} else "pass", axis=1)'
+    ph["rules_json"] = f'{{"name": "{rule_set}", "condition": "{custom_expr or "1=1"}", "fail_action": "{fail_action}"}}'
+    ph["rules_yaml"] = f'- name: {rule_set}\n          condition: "{custom_expr or "1=1"}"\n          fail_action: {fail_action}'
 
     # Import
     import_source = _str(tc.get("path") or tc.get("sourcePath"), "s3://bucket/data/")
