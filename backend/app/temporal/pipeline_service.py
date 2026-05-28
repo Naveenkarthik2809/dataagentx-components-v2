@@ -520,6 +520,12 @@ class TemporalPipelineService:
             is_run_transform = node_type_from_data in ("run-transformation", "transform-pipeline")
             _nd_cfg = {**node_def.get("config", {}), **node_data.get("config", {})}
             if not is_run_transform:
+                # Also detect "custom" nodes with action="run-transformation"
+                is_run_transform = (
+                    node_type_from_data == "custom"
+                    and _nd_cfg.get("action") == "run-transformation"
+                )
+            if not is_run_transform:
                 _comp_cfg = component.config if component else {}
                 is_run_transform = bool(
                     _nd_cfg.get("transformationPipelineId")
@@ -1203,8 +1209,8 @@ class TemporalPipelineService:
                 bo_schema = _quote(bo_cfg.get("schema", ""))
                 bo_table  = _quote(bo_cfg.get("table", ""))
                 # Fall back to runtime database if node config doesn't specify one
-                if not bo_db and runtime_config:
-                    bo_db = _quote(runtime_config.get("database", ""))
+                if not bo_db and runtime and runtime.config:
+                    bo_db = _quote(runtime.config.get("database", ""))
                 output_write_mode = bo_cfg.get("write_mode") or bo_cfg.get("writeMode") or "append"
                 output_order_by   = bo_cfg.get("order_by") or bo_cfg.get("orderBy") or ""
                 raw_pairs = bo_cfg.get("column_mapping_pairs") or bo_cfg.get("columnMappingPairs") or []
@@ -1534,7 +1540,10 @@ class TemporalPipelineService:
             if _removed:
                 sql_node_configs.clear()
                 sql_node_configs.extend(_kept)
-                bridge_inlined_run_transforms.clear()
+            # Always clear so the second handler (transformation_sql_nodes) can
+            # re-process these nodes properly, even if nothing was inlined.
+            bridge_inlined_run_transforms.clear()
+            if _removed:
                 logger.info(
                     "[non-bridge] Undid %d premature sub-pipeline inlines → "
                     "transformation_sql_nodes handler will run them properly.",
@@ -1603,10 +1612,26 @@ class TemporalPipelineService:
             is_run_transform = node_type_from_data in ("run-transformation", "transform-pipeline")
             _nd_cfg2 = {**node_def.get("config", {}), **node_data.get("config", {})}
             if not is_run_transform:
+                # Also detect "custom" nodes with action="run-transformation"
+                is_run_transform = (
+                    node_type_from_data == "custom"
+                    and _nd_cfg2.get("action") == "run-transformation"
+                )
+            if not is_run_transform:
                 _comp_cfg2 = component.config if component else {}
                 is_run_transform = bool(
                     _nd_cfg2.get("transformationPipelineId")
                     or (_comp_cfg2 or {}).get("transformationPipelineId")
+                )
+
+            # Log all non-start, non-bridge nodes for debugging
+            if node_type_from_data not in ("start", "table-input", "multi-table-input", "table-output", "rewrite-table", "table-update", "mapping", "s3-load"):
+                logger.info(
+                    "[transform-scan] node=%s type=%r is_run_transform=%s has_component=%s "
+                    "config_keys=%s bridge_inlined=%s",
+                    node_id[:8], node_type_from_data, is_run_transform,
+                    component is not None, list(_nd_cfg2.keys())[:10],
+                    node_id in bridge_inlined_run_transforms,
                 )
 
             if is_run_transform:
@@ -1732,8 +1757,8 @@ class TemporalPipelineService:
                             t_schema = _quote_transform_id(t_cfg.get("schema", ""))
                             t_table  = _quote_transform_id(t_cfg.get("table", ""))
                             # Fall back to runtime database if node config doesn't specify one
-                            if not t_db and runtime_config:
-                                t_db = _quote_transform_id(runtime_config.get("database", ""))
+                            if not t_db and runtime and runtime.config:
+                                t_db = _quote_transform_id(runtime.config.get("database", ""))
                             output_write_mode = t_cfg.get("write_mode") or t_cfg.get("writeMode") or "append"
                             output_order_by   = t_cfg.get("order_by")   or t_cfg.get("orderBy")   or ""
                             raw_pairs = t_cfg.get("column_mapping_pairs") or t_cfg.get("columnMappingPairs") or []
