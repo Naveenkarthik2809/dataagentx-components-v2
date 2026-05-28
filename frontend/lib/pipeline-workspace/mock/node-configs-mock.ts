@@ -1184,8 +1184,9 @@ const sqlScriptSchema: NodeConfigSchema = {
     },
     {
       name: "code",
-      type: "textarea",
+      type: "code-editor",
       label: "SQL Code",
+      description: "Click to open code editor and write SQL",
       validation: { required: true },
       order: 3,
     },
@@ -1726,25 +1727,12 @@ const customSchema: NodeConfigSchema = {
   label: "Custom",
   fields: [
     {
-      name: "language",
-      type: "select",
-      label: "Language",
-      description: "Code language for the custom node",
-      options: [
-        { label: "SQL", value: "sql" },
-        { label: "Python", value: "python" },
-      ],
-      defaultValue: "sql",
+      name: "code",
+      type: "code-editor",
+      label: "Code",
+      description: "Click to open code editor and write your script",
       validation: { required: true },
       order: 1,
-    },
-    {
-      name: "code",
-      type: "textarea",
-      label: "Code",
-      description: "Custom code to execute",
-      validation: { required: true, minLength: 1 },
-      order: 2,
     },
     {
       name: "description",
@@ -1752,7 +1740,7 @@ const customSchema: NodeConfigSchema = {
       label: "Description",
       description: "Brief description of what this custom node does",
       validation: { maxLength: 256 },
-      order: 3,
+      order: 2,
     },
   ],
 };
@@ -2883,7 +2871,7 @@ const sqlStatementSchema: NodeConfigSchema = {
   fields: [
     { name: "database", type: "select", label: "Database", options: SHARED_DATABASE_OPTIONS, validation: { required: true }, order: 1 },
     { name: "schema", type: "select", label: "Schema", options: SHARED_SCHEMA_OPTIONS, validation: { required: true }, order: 2 },
-    { name: "sqlCode", type: "textarea", label: "SQL Code", description: "SQL statement to execute", validation: { required: true }, order: 3 },
+    { name: "sqlCode", type: "code-editor", label: "SQL Code", description: "Click to open code editor and write SQL", validation: { required: true }, order: 3 },
     { name: "executionMode", type: "select", label: "Execution Mode", description: "How to execute the statement", options: [{ label: "Sequential", value: "sequential" }, { label: "Parallel", value: "parallel" }], defaultValue: "sequential", order: 4 },
   ],
 };
