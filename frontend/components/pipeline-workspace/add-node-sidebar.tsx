@@ -371,9 +371,9 @@ export function AddNodeSidebar() {
             {/* Cards Grid */}
             {expandedCategories.has(category.id) && (
               <div className="grid grid-cols-2 gap-2 px-1 pb-2">
-                {category.cards.map((card) => (
+                {category.cards.map((card, idx) => (
                   <button
-                    key={`${card.nodeType}-${card.label}`}
+                    key={`${card.nodeType}-${card.label}-${idx}`}
                     onClick={() => handleCardClick(card)}
                     className={`flex flex-col items-start p-3 rounded-lg border text-left transition-colors duration-150 ${
                       isCardHighlighted(card)

@@ -133,11 +133,22 @@ function PipelineWorkspacePage() {
   const pipelines = usePipelineBuilderStore((s) => s.pipelines);
   const currentPipeline = pipelines.find((p) => p.id === currentPipelineId);
 
-  useEffect(() => {
-    if (currentPipeline?.systemRuntimeId) {
-      fetchSchemaTree({ runtimeId: currentPipeline.systemRuntimeId });
+  const effectiveRuntimeId = useMemo(() => {
+    let runtimeId = currentPipeline?.systemRuntimeId;
+    if (!runtimeId && currentPipeline?.pipelineProjectId) {
+      const sibling = pipelines.find(
+        (p) => p.pipelineProjectId === currentPipeline.pipelineProjectId && p.systemRuntimeId
+      );
+      runtimeId = sibling?.systemRuntimeId;
     }
-  }, [currentPipeline?.systemRuntimeId, fetchSchemaTree]);
+    return runtimeId;
+  }, [currentPipeline?.systemRuntimeId, currentPipeline?.pipelineProjectId, pipelines]);
+
+  useEffect(() => {
+    if (effectiveRuntimeId) {
+      fetchSchemaTree({ runtimeId: effectiveRuntimeId });
+    }
+  }, [effectiveRuntimeId, fetchSchemaTree]);
 
   // Initialize file sync store when project/pipeline context changes.
   // Re-initializes the virtual file tree whenever the project switches.

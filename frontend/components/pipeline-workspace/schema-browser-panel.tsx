@@ -36,7 +36,23 @@ export function SchemaBrowserPanel() {
     if (systemRuntimeId) {
       return { runtimeId: systemRuntimeId };
     }
-    // No explicit runtime — backend will use PIPELINE_EXECUTION_MODE fallback
+    // Fallback: inherit from project's default runtime or sibling pipeline
+    if (currentPipeline?.pipelineProjectId) {
+      const { usePipelineProjectsStore } = require("@/stores/pipeline-projects-store");
+      const project = usePipelineProjectsStore.getState().data.find(
+        (p: { id: string }) => p.id === currentPipeline.pipelineProjectId
+      );
+      if (project?.default_runtime_id) {
+        return { runtimeId: project.default_runtime_id };
+      }
+      // Try sibling pipeline
+      const sibling = pipelines.find(
+        (p) => p.pipelineProjectId === currentPipeline.pipelineProjectId && p.systemRuntimeId
+      );
+      if (sibling?.systemRuntimeId) {
+        return { runtimeId: sibling.systemRuntimeId };
+      }
+    }
     return {};
   }, [pipelines, currentPipelineId]);
 

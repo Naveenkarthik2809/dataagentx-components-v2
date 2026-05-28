@@ -194,6 +194,30 @@ function PipelineRectNodeComponent({
           </button>
           <button
             type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              useWorkspaceStore.getState().navigateToFile(canvasNode.id);
+            }}
+            title="Go to file"
+            style={{
+              width: 26,
+              height: 26,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              border: "none",
+              background: "transparent",
+              borderRadius: 4,
+              cursor: "pointer",
+              color: "var(--color-on-surface-variant)",
+            }}
+            onMouseOver={(e) => (e.currentTarget.style.background = "var(--color-surface-container-high)")}
+            onMouseOut={(e) => (e.currentTarget.style.background = "transparent")}
+          >
+            <Icon name="file_open" size={16} />
+          </button>
+          <button
+            type="button"
             onClick={handleDelete}
             title="Delete"
             style={{

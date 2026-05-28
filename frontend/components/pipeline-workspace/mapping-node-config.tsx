@@ -270,7 +270,19 @@ export function MappingNodeConfig({ nodeId, config }: MappingNodeConfigProps) {
   // ── Pipeline runtime context (target) ────────────────────────────────────
   const discoveryContext = useMemo(() => {
     const pipeline = pipelines.find((p) => p.id === currentPipelineId);
-    return pipeline?.systemRuntimeId ? { runtimeId: pipeline.systemRuntimeId } : {};
+    if (pipeline?.systemRuntimeId) {
+      return { runtimeId: pipeline.systemRuntimeId };
+    }
+    // Fallback: inherit from project's default runtime or sibling pipeline
+    if (pipeline?.pipelineProjectId) {
+      const sibling = pipelines.find(
+        (p) => p.pipelineProjectId === pipeline.pipelineProjectId && p.systemRuntimeId
+      );
+      if (sibling?.systemRuntimeId) {
+        return { runtimeId: sibling.systemRuntimeId };
+      }
+    }
+    return {};
   }, [pipelines, currentPipelineId]);
 
   // Target: runtime schema discovery

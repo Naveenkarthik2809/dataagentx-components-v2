@@ -210,6 +210,11 @@ export function PipelineRunner() {
   const handleClose = () => {
     resetExecution();
     closeRunner();
+    // Deselect all nodes so the right-side config panel closes
+    useWorkspaceStore.setState({
+      configSidebarOpen: false,
+      selectedNodeIds: new Set(),
+    });
   };
 
   return (
