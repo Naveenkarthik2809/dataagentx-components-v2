@@ -27,7 +27,7 @@ const urlSchema = z.object({
   pageSize: z.coerce.number().int().positive().default(12),
   search: z.string().default(""),
   status: z.string().default(""),
-  sort: z.string().default("name"),
+  sort: z.string().default("created_at"),
 });
 
 const statusOptions = [
@@ -58,7 +58,7 @@ export default function PipelinesDashboardPage() {
       search: urlState.search || undefined,
       status: urlState.status || undefined,
       sort: urlState.sort || undefined,
-      order: "asc",
+      order: urlState.sort === "updated_at" || urlState.sort === "created_at" ? "desc" : "asc",
       page: urlState.page,
       pageSize: urlState.pageSize,
     });
@@ -145,7 +145,7 @@ export default function PipelinesDashboardPage() {
   );
 
   return (
-    <div className="p-[var(--content-padding)] max-w-[1600px] min-h-[calc(100vh-var(--topbar-height))] flex flex-col">
+    <div className="p-[var(--content-padding)] min-h-[calc(100vh-var(--topbar-height))] flex flex-col">
       {/* Page header */}
       <div className="mb-8">
         <h1 className="font-headline text-xl font-semibold text-on-surface tracking-tight">
@@ -173,7 +173,7 @@ export default function PipelinesDashboardPage() {
 
       {/* Loading skeleton */}
       {loading && projects.length === 0 && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
           {Array.from({ length: 8 }).map((_, i) => (
             <div key={i} className="bg-surface-container-lowest border border-outline-variant rounded-xl p-5 animate-pulse">
               <div className="h-4 bg-surface-container-high rounded w-3/4 mb-3" />
@@ -206,7 +206,7 @@ export default function PipelinesDashboardPage() {
       {/* Grid View */}
       {projects.length > 0 && view === "grid" && (
         <div className="flex flex-col flex-1">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 mb-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4 mb-4">
             {paginated.map((project) => (
               <PipelineProjectCard
                 key={project.id}

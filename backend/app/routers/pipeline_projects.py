@@ -4,9 +4,10 @@ Pipeline Projects router — CRUD for pipeline projects within a workspace.
 🔒 PROTECTED: All endpoints require Keycloak JWT authentication
 """
 
+from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
@@ -31,8 +32,21 @@ async def list_pipeline_projects(
     pagination: PaginationParams = Depends(get_pagination),
     db: Session = Depends(get_db),
     include_deleted: bool = False,
+    search: Optional[str] = Query(None, description="Search by project name or description"),
+    status: Optional[str] = Query(None, description="Filter by status (active, draft, archived)"),
+    sort: Optional[str] = Query(None, description="Sort field (name, environment, created_at, updated_at)"),
+    order: Optional[str] = Query("asc", description="Sort order (asc or desc)"),
 ):
-    items, meta = service.list(db, ctx.workspace_id, pagination, include_deleted=include_deleted)
+    items, meta = service.list(
+        db,
+        ctx.workspace_id,
+        pagination,
+        include_deleted=include_deleted,
+        search=search,
+        status=status,
+        sort=sort,
+        order=order,
+    )
     data = [PipelineProjectResponse.model_validate(item).model_dump(mode="json") for item in items]
     return success_response(data=data, meta=meta.to_dict())
 
