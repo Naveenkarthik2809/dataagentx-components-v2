@@ -111,6 +111,11 @@ function PipelineWorkspacePage() {
   const [saveIndicator, setSaveIndicator] = useState(false);
   const [cloudWizardOpen, setCloudWizardOpen] = useState(false);
 
+  // Ensure agent chat sidebar is open by default when entering the workspace
+  useEffect(() => {
+    useAgentChatStore.getState().openChat();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Right offset for floating action buttons — shifts left to avoid overlap with open right panels.
   // Config sidebar, variables panel, cloud wizard, and publish sidebar are all absolutely positioned
   // at right-3 (12px), so the buttons must clear their width.
