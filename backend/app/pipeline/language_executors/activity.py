@@ -75,8 +75,8 @@ async def execute_node_code(params: dict[str, Any]) -> dict[str, Any]:
     # Some executors (sandboxed python) don't need a runtime session
     needs_session = language not in ("python", "python_restricted")
     if needs_session:
-        from app.temporal.activities.extraction import _create_session
-        _create_session(provider, params["runtime_config"])
+        from app.temporal.activities._session import create_provider_session
+        create_provider_session(provider, params["runtime_config"])
 
     try:
         # Build execution context

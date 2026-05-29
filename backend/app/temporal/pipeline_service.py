@@ -2143,12 +2143,14 @@ class TemporalPipelineService:
                 for _tc in _transform_map[nid]:
                     # Preserve python_snowpark step_type if already set
                     _st = _tc.get("step_type", "sql")
-                    execution_plan.append({**_tc, "step_type": _st})
+                    _lang = self._step_type_to_language(_st, _tc)
+                    execution_plan.append({**_tc, "step_type": _st, "language": _lang})
                 _used_transform.add(nid)
 
             elif nid in _sql_map and nid not in _used_sql:
                 for _sc in _sql_map[nid]:
-                    execution_plan.append({"step_type": "sql", **_sc})
+                    _lang = self._step_type_to_language("sql", _sc)
+                    execution_plan.append({"step_type": "sql", "language": _lang, **_sc})
                 _used_sql.add(nid)
 
         # Append any configs not reachable via sorted_node_ids (synthetic IDs like
@@ -2158,13 +2160,15 @@ class TemporalPipelineService:
             _orig = _sc["node_id"].split("::")[0]
             if _orig not in _used_sql:
                 _st = _sc.get("step_type", "sql")
-                execution_plan.append({**_sc, "step_type": _st})
+                _lang = self._step_type_to_language(_st, _sc)
+                execution_plan.append({**_sc, "step_type": _st, "language": _lang})
                 _used_sql.add(_orig)
         for _tc in transformation_sql_nodes:
             _orig = _tc["node_id"].split("::")[0]
             if _orig not in _used_transform:
                 _st = _tc.get("step_type", "sql")  # preserve python_snowpark if set
-                execution_plan.append({**_tc, "step_type": _st})
+                _lang = self._step_type_to_language(_st, _tc)
+                execution_plan.append({**_tc, "step_type": _st, "language": _lang})
                 _used_transform.add(_orig)
         for _mc in mapping_node_configs:
             if _mc["node_id"] not in _used_mapping:
@@ -2371,6 +2375,36 @@ class TemporalPipelineService:
             label = _DEFAULT_NAMES.get(node_type, node_type or "Node")
 
         return str(label)[:128]
+
+    def _step_type_to_language(self, step_type: str, step_cfg: dict) -> str:
+        """
+        Resolve the execution language for an execution_plan step.
+
+        Uses explicit language field if present, otherwise maps step_type
+        to the appropriate language identifier for execute_node_code.
+
+        Args:
+            step_type: The step_type string (sql, python_snowpark, python, etc.)
+            step_cfg: The step configuration dict (may contain 'language' key).
+
+        Returns:
+            Language identifier string for the language executor registry.
+        """
+        # Explicit language field takes priority
+        explicit = step_cfg.get("language", "").strip()
+        if explicit:
+            return explicit
+
+        # Map step_type to language
+        _STEP_TYPE_LANGUAGE_MAP = {
+            "sql": "sql",
+            "python_snowpark": "python_snowpark",
+            "python": "python",
+            "java": "java",
+            "scala": "scala",
+            "code": "sql",  # generic code defaults to SQL
+        }
+        return _STEP_TYPE_LANGUAGE_MAP.get(step_type, "sql")
 
     def _resolve_target_from_upstream(
         self,

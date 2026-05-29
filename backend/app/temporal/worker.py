@@ -25,18 +25,8 @@ import app.services.connectors.kinds  # noqa: F401
 from app.temporal.client import TEMPORAL_HOST, TEMPORAL_NAMESPACE
 from app.temporal.task_queues import PIPELINE_EXTRACTION_QUEUE
 from app.temporal.workflows.pipeline_extraction import PipelineExtractionWorkflow
-from app.temporal.activities.extraction import (
-    resolve_source_connection,
-    ensure_stage,
-    estimate_row_count,
-    extract_and_stage_batch,
-    load_to_target,
-    cleanup_stage,
-    execute_sql_node,
-    update_transfer_run,
-    execute_python_node,
-    execute_python_snowpark,
-)
+from app.temporal.activities import ALL_ACTIVITIES
+
 # Import registry to trigger handler registration and collect handler activities
 from app.pipeline.node_handlers._registry import handler_activities  # noqa: F401
 
@@ -58,7 +48,7 @@ async def main():
     # Connect to Temporal server
     client = await Client.connect(TEMPORAL_HOST, namespace=TEMPORAL_NAMESPACE)
 
-    # Each activity (especially extract_and_stage_batch) runs synchronous blocking I/O
+    # Each activity (especially extract_batch_to_file) runs synchronous blocking I/O
     # (psycopg2, file writes). A dedicated thread pool isolates them from the asyncio
     # event loop so workflow task processing is never starved.
     activity_thread_pool = ThreadPoolExecutor(max_workers=20)
@@ -69,16 +59,7 @@ async def main():
         task_queue=PIPELINE_EXTRACTION_QUEUE,
         workflows=[PipelineExtractionWorkflow],
         activities=[
-            resolve_source_connection,
-            ensure_stage,
-            estimate_row_count,
-            extract_and_stage_batch,
-            load_to_target,
-            cleanup_stage,
-            execute_sql_node,
-            update_transfer_run,
-            execute_python_node,
-            execute_python_snowpark,
+            *ALL_ACTIVITIES,
             # Handler-based activities (auto-registered via NodeHandlerRegistry)
             *handler_activities,
         ],
@@ -90,6 +71,7 @@ async def main():
     )
 
     logger.info("✨ Worker ready. Listening for pipeline extraction jobs...")
+    logger.info("   Registered %d activities", len(ALL_ACTIVITIES) + len(handler_activities))
     await worker.run()
 
 
