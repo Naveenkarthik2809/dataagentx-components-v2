@@ -1,11 +1,15 @@
 """
-BatchFileWriter — writes row batches to Parquet files using Polars.
+BatchFileWriter — utility for batch file management during pipeline extraction.
 
-Uses Polars' Rust-native Parquet writer with Snappy compression for
-maximum throughput. Accepts raw tuples + column names directly from
-DB cursors — no intermediate Python dict creation.
+Primary extraction now uses connector.extract_to_parquet() (ConnectorX + Polars)
+which writes Parquet directly without this class. This writer is retained for:
+- File cleanup operations (cleanup_file, cleanup_all)
+- Legacy fallback path (write method for cursor-based extraction)
+- The streaming write_from_cursor method for non-ConnectorX connectors
 
-Performance: 10-50x faster than PyArrow from dicts for large batches.
+Performance notes:
+- Uses columnar transpose via zip(*rows) instead of row-by-row Python loop
+- Polars handles Parquet writing in Rust (zero-copy where possible)
 """
 
 from __future__ import annotations
@@ -20,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 
 class BatchFileWriter:
-    """Writes row batches to Parquet files for staging via Polars."""
+    """Utility for batch file management and legacy write operations."""
 
     def __init__(self, output_dir: str = "/tmp/dataagentx_batches"):
         """
@@ -41,8 +45,8 @@ class BatchFileWriter:
         """
         Write a batch of raw tuples to a Parquet file via Polars.
 
-        Converts tuples to columnar format in a single pass, then writes
-        using Polars' Rust Parquet engine with Snappy compression.
+        Legacy method — used by the fallback cursor-based extraction path.
+        Primary extraction uses connector.extract_to_parquet() instead.
 
         Args:
             raw_rows: List of tuples from cursor.fetchmany().
@@ -59,12 +63,9 @@ class BatchFileWriter:
         file_name = f"batch_{pipeline_id}_{batch_num:05d}.parquet"
         file_path = os.path.join(self.output_dir, file_name)
 
-        # Single-pass transpose: row tuples → column lists
-        num_cols = len(column_names)
-        col_data: dict[str, list] = {column_names[i]: [] for i in range(num_cols)}
-        for row in raw_rows:
-            for i in range(num_cols):
-                col_data[column_names[i]].append(row[i])
+        # Columnar transpose via zip — single C-level pass, no Python loop
+        columns = list(zip(*raw_rows))
+        col_data = {column_names[i]: list(columns[i]) for i in range(len(column_names))}
 
         # Polars DataFrame + Rust Parquet writer
         df = pl.DataFrame(col_data)
@@ -93,12 +94,15 @@ class BatchFileWriter:
             logger.warning("Failed to delete %s: %s", file_path, e)
 
     def cleanup_all(self, pipeline_id: str) -> None:
-        """Remove all batch files for a pipeline (safety cleanup)."""
+        """Remove all batch files for a pipeline (safety cleanup on failure/retry)."""
         try:
             prefix = f"batch_{pipeline_id}_"
+            removed = 0
             for fname in os.listdir(self.output_dir):
                 if fname.startswith(prefix):
                     os.remove(os.path.join(self.output_dir, fname))
-            logger.info("Cleaned all batch files for pipeline %s", pipeline_id)
+                    removed += 1
+            if removed:
+                logger.info("Cleaned %d batch files for pipeline %s", removed, pipeline_id)
         except OSError as e:
             logger.warning("Cleanup failed for pipeline %s: %s", pipeline_id, e)

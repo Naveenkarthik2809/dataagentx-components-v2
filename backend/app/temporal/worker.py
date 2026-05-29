@@ -63,9 +63,10 @@ async def main():
             # Handler-based activities (auto-registered via NodeHandlerRegistry)
             *handler_activities,
         ],
-        # Limit concurrent activities so the event loop is never fully consumed
-        # by blocking I/O, leaving capacity for workflow task processing.
-        max_concurrent_activities=10,
+        # Increased concurrency for parallel extraction + staging overlap.
+        # ConnectorX-based extraction is CPU-bound in Rust (not blocking Python),
+        # so higher concurrency is safe.
+        max_concurrent_activities=20,
         max_concurrent_workflow_tasks=20,
         activity_executor=activity_thread_pool,
     )

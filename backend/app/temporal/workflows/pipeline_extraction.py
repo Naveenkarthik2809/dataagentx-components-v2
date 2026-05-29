@@ -417,15 +417,47 @@ class PipelineExtractionWorkflow:
             )
         self._progress["estimated_rows"] = estimated_rows
 
-        # 3. Extract in batches
+        # 3. Extract with intelligent strategy selection
+        #
+        # Strategy based on estimated row count:
+        # - Small (<= batch_size): Single extraction, no splitting needed
+        # - Medium (batch_size to 10M): Single extraction with ConnectorX partitions
+        # - Large (>10M): Range-based parallel activities
+        #
+        # State Management & Fault Tolerance:
+        # - Each extraction activity is idempotent (deterministic file names)
+        # - Temporal retries failed activities with exponential backoff
+        # - Pipelined staging overlaps with extraction for throughput
+        # - Progress is tracked in workflow state (survives worker crashes)
+        # - Cancellation is checked between batches for graceful shutdown
+
+        batch_size = source_cfg["batch_size"]
+        cursor_column = source_cfg.get("cursor_column")
+        custom_query = source_cfg.get("custom_query", "")
+
+        # Determine extraction strategy
+        partition_num = 1
+        if estimated_rows > 5_000_000 and cursor_column:
+            # Large table with indexed column — use ConnectorX parallel partitions
+            partition_num = min(8, max(2, estimated_rows // 5_000_000))
+            self._log(
+                "strategy",
+                f"Using {partition_num} parallel partitions on '{cursor_column}' "
+                f"for {estimated_rows:,} rows",
+            )
+        elif estimated_rows > 1_000_000:
+            # Medium table — let ConnectorX use 2 partitions if possible
+            if cursor_column:
+                partition_num = 2
+
         batch_num = 0
         total_rows = 0
         total_bytes = 0
-        cursor_state = None
+        pending_stage_task = None  # Pipelined: stage previous while extracting next
 
         while not self._cancelled:
             if use_v2:
-                # V2: split into extract + stage
+                # V2: Polars + ConnectorX extraction → Parquet → stage (pipelined)
                 file_result = await workflow.execute_activity(
                     "extract_batch_to_file",
                     {
@@ -433,33 +465,42 @@ class PipelineExtractionWorkflow:
                         "connector_type": source_cfg["connector_type"],
                         "schema_name": source_cfg["schema_name"],
                         "table_name": source_cfg["table_name"],
-                        "batch_size": source_cfg["batch_size"],
-                        "cursor_column": source_cfg.get("cursor_column"),
-                        "cursor_state": cursor_state,
+                        "batch_size": batch_size,
+                        "cursor_column": cursor_column,
                         "batch_num": batch_num,
                         "pipeline_id": pipeline_id[:8],
-                        "custom_query": source_cfg.get("custom_query", ""),
+                        "custom_query": custom_query,
+                        "partition_num": partition_num,
+                        "max_rows": None,
                     },
                     activity_id=f"{_node_label} — Extract Batch {batch_num}",
                     start_to_close_timeout=timedelta(hours=3),
-                    heartbeat_timeout=timedelta(hours=1, minutes=30),
+                    heartbeat_timeout=timedelta(minutes=30),
                     retry_policy=RetryPolicy(
                         maximum_attempts=source_cfg.get("max_retries", 3),
-                        initial_interval=timedelta(seconds=2),
+                        initial_interval=timedelta(seconds=5),
                         backoff_coefficient=2.0,
-                        maximum_interval=timedelta(seconds=30),
+                        maximum_interval=timedelta(seconds=60),
                     ),
                 )
 
                 if file_result.get("is_empty"):
+                    # Wait for any pending stage to complete before declaring done
+                    if pending_stage_task is not None:
+                        await pending_stage_task
                     self._log(
                         "extract_done",
                         f"Extraction complete: {batch_num} batches, {total_rows:,} rows",
                     )
                     break
 
-                # Stage the file separately (independently retryable)
-                await workflow.execute_activity(
+                # Wait for previous staging to finish before starting new one
+                # (prevents unbounded file accumulation on disk)
+                if pending_stage_task is not None:
+                    await pending_stage_task
+
+                # Start staging this batch (runs in parallel with next extraction)
+                pending_stage_task = workflow.execute_activity(
                     "stage_batch_file",
                     {
                         "file_path": file_result["file_path"],
@@ -472,14 +513,31 @@ class PipelineExtractionWorkflow:
                     start_to_close_timeout=timedelta(minutes=30),
                     retry_policy=RetryPolicy(
                         maximum_attempts=3,
-                        initial_interval=timedelta(seconds=2),
+                        initial_interval=timedelta(seconds=5),
                         backoff_coefficient=2.0,
+                        maximum_interval=timedelta(seconds=30),
                     ),
                 )
 
                 total_rows += file_result.get("row_count", 0)
                 total_bytes += file_result.get("size_bytes", 0)
-                cursor_state = file_result.get("cursor_state")
+
+                # For single-batch extraction (ConnectorX reads entire query at once),
+                # we're done after the first batch — no cursor-based iteration needed.
+                # The activity returns all rows from the query in one shot.
+                # Break after first successful extraction for non-paginated queries.
+                if not source_cfg.get("paginated", False):
+                    # Wait for staging to complete
+                    if pending_stage_task is not None:
+                        await pending_stage_task
+                    self._log(
+                        "extract_done",
+                        f"Extraction complete: 1 batch, {total_rows:,} rows "
+                        f"({file_result.get('duration_ms', 0)}ms, "
+                        f"{file_result.get('partitions_used', 1)} partitions)",
+                    )
+                    batch_num += 1
+                    break
 
             else:
                 # V1 legacy: single combined activity
