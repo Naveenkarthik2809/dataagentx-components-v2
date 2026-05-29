@@ -1043,6 +1043,33 @@ class TemporalPipelineService:
             if "_masked" in node_sql_code and "* REPLACE" not in node_sql_code:
                 node_sql_code = ""
 
+            # Determine target language for this node based on runtime
+            _node_language = _resolve_node_language(node_cfg, comp_cfg)
+
+            # If target language is not SQL and we have config, re-compile from config
+            if _node_language != "sql" and (comp_cfg or node_cfg):
+                try:
+                    from app.services.pipelines.code_generator import generate_code_for_language
+                    _merged = {**comp_cfg, **node_cfg}
+                    _recompiled = generate_code_for_language(
+                        node_type=node_type,
+                        config=_merged,
+                        language=_node_language,
+                        db=db,
+                        node_label=node_def.get("label", "") or node_type,
+                    )
+                    if _recompiled and "No template" not in _recompiled:
+                        node_sql_code = _recompiled
+                        logger.info(
+                            "[sql-node] re-compiled for language=%s node=%s (len=%d)",
+                            _node_language, node_id[:8], len(node_sql_code),
+                        )
+                except Exception as _rc_err:
+                    logger.warning(
+                        "[sql-node] re-compilation failed for %s (lang=%s): %s",
+                        node_id[:8], _node_language, _rc_err,
+                    )
+
             if not node_sql_code or "{{" in node_sql_code:
                 try:
                     from app.services.pipelines.code_generator import generate_code as _gc

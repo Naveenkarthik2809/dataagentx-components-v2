@@ -17,6 +17,18 @@ from app.schemas.code_generation import CodeGenerationRequest
 
 LANGUAGES = ("sql", "python", "yaml", "json", "snowsql")
 
+# Execution languages — used at runtime for language-specific code generation.
+# Maps runtime language identifiers to template language keys.
+EXECUTION_LANGUAGE_MAP: dict[str, str] = {
+    "sql": "sql",
+    "snowsql": "snowsql",
+    "python_snowpark": "snowpark",
+    "python_pyspark": "python",
+    "python": "python",
+    "java": "sql",
+    "scala": "sql",
+}
+
 
 # ── Template Key Resolution ──────────────────────────────────────────────────
 
@@ -193,8 +205,21 @@ def _str(val: Any, default: str = "") -> str:
     return str(val) if val is not None else default
 
 
-def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) -> dict[str, str]:
-    """Build the full placeholder map from node config — port of buildPlaceholders()."""
+def build_placeholders(node_type: str, node_label: str, config: dict[str, Any], language: str = "sql") -> dict[str, str]:
+    """Build the full placeholder map from node config — port of buildPlaceholders().
+
+    Args:
+        node_type: The pipeline node type.
+        node_label: Human-readable node label.
+        config: The node's UI configuration dict.
+        language: Target language for expression generation
+                  (sql, python_snowpark, python_pyspark, python).
+                  Defaults to "sql" for backward compatibility.
+    """
+    from app.services.pipelines.condition_builder import ConditionBuilder
+
+    cb = ConditionBuilder(language)
+
     # For "transform" nodes sub-config is nested under transformConfig
     tc: dict[str, Any] = (
         config.get("transformConfig", {}) or {}
@@ -739,61 +764,24 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
     if business_rules and isinstance(business_rules, dict) and business_rules.get("rules"):
         on_failure = _str(tc.get("onFailure"), "Flag Row")
         output_col = _str(tc.get("outputColumn"), "rule_result")
-        combinator = (business_rules.get("combinator") or "and").upper()
+        combinator = (business_rules.get("combinator") or "and")
 
-        def _rules_to_sql(rules: list, comb: str) -> str:
-            parts = []
-            for rule in rules:
-                if not isinstance(rule, dict):
-                    continue
-                if rule.get("type") == "group":
-                    inner = _rules_to_sql(rule.get("children") or [], (rule.get("combinator") or "and").upper())
-                    if inner and inner != "1=1":
-                        parts.append(f"({inner})")
-                else:
-                    col = rule.get("column", "")
-                    op = rule.get("operator", "eq")
-                    val = _str(rule.get("value"), "")
-                    if not col:
-                        continue
-                    # Numeric detection for comparison operators
-                    def _sql_val(v: str, quote: bool = True) -> str:
-                        try:
-                            float(v)
-                            return v
-                        except ValueError:
-                            return f"'{v}'" if quote else v
-
-                    op_map = {
-                        "eq": f'"{col}" = {_sql_val(val)}',
-                        "neq": f'"{col}" != {_sql_val(val)}',
-                        "gt": f'"{col}" > {_sql_val(val)}',
-                        "lt": f'"{col}" < {_sql_val(val)}',
-                        "gte": f'"{col}" >= {_sql_val(val)}',
-                        "lte": f'"{col}" <= {_sql_val(val)}',
-                        "contains": f'"{col}" LIKE \'%{val}%\'',
-                        "not_contains": f'"{col}" NOT LIKE \'%{val}%\'',
-                        "starts_with": f'"{col}" LIKE \'{val}%\'',
-                        "ends_with": f'"{col}" LIKE \'%{val}\'',
-                        "in": f'"{col}" IN ({val})',
-                        "not_in": f'"{col}" NOT IN ({val})',
-                        "is_null": f'"{col}" IS NULL',
-                        "is_not_null": f'"{col}" IS NOT NULL',
-                        "between": f'"{col}" BETWEEN {val}',
-                        "regex": f'"{col}" RLIKE \'{val}\'',
-                    }
-                    expr = op_map.get(op, f'"{col}" = {_sql_val(val)}')
-                    parts.append(expr)
-            return f" {comb} ".join(parts) if parts else "1=1"
-
-        conditions = _rules_to_sql(business_rules["rules"], combinator)
+        # Use ConditionBuilder for language-aware condition generation
+        conditions = cb.build_condition(business_rules["rules"], combinator)
 
         if "reject" in on_failure.lower():
-            ph["rules_select_sql"] = f"SELECT *\nFROM source_data\nWHERE {conditions};"
+            if cb._is_sql:
+                ph["rules_select_sql"] = f"SELECT *\nFROM source_data\nWHERE {conditions};"
+            else:
+                ph["rules_select_sql"] = f"result = df.filter({conditions})"
             ph["rules_case_sql"] = conditions
         else:
-            ph["rules_select_sql"] = f'SELECT *,\n  CASE WHEN ({conditions}) THEN \'pass\' ELSE \'fail\' END AS "{output_col}"\nFROM source_data;'
-            ph["rules_case_sql"] = f'CASE WHEN ({conditions}) THEN \'pass\' ELSE \'fail\' END AS "{output_col}"'
+            case_expr = cb.case_when(conditions, "pass", "fail", output_col)
+            if cb._is_sql:
+                ph["rules_select_sql"] = f'SELECT *,\n  {case_expr}\nFROM source_data;'
+            else:
+                ph["rules_select_sql"] = f'result = df.with_column("{output_col}", {case_expr})'
+            ph["rules_case_sql"] = case_expr
     elif custom_expr:
         ph["rules_case_sql"] = f"CASE WHEN {custom_expr} THEN '{fail_action}' ELSE 'pass' END AS rule_result"
         ph["rules_select_sql"] = f"SELECT *,\n  CASE WHEN {custom_expr} THEN '{fail_action}' ELSE 'pass' END AS rule_result\nFROM source_data;"
@@ -1172,7 +1160,14 @@ def generate_code(request: CodeGenerationRequest, db: Session) -> dict[str, str]
         if row.language not in templates or row.template_key == template_key:
             templates[row.language] = row.template
 
-    placeholders = build_placeholders(request.node_type, request.node_label, request.config)
+    # Map template languages to ConditionBuilder languages for expression generation
+    _LANG_TO_BUILDER: dict[str, str] = {
+        "sql": "sql",
+        "snowsql": "snowsql",
+        "python": "python",
+        "yaml": "sql",   # YAML uses SQL-style expressions in its templates
+        "json": "sql",   # JSON uses SQL-style expressions in its templates
+    }
 
     result: dict[str, str] = {}
     for lang in LANGUAGES:
@@ -1181,6 +1176,12 @@ def generate_code(request: CodeGenerationRequest, db: Session) -> dict[str, str]
             default_comment = {"sql": f"-- No template for: {request.node_type}", "python": f"# No template for: {request.node_type}", "snowsql": f"-- No template for: {request.node_type}"}.get(lang, f"# No template for: {request.node_type}")
             result[lang] = default_comment
             continue
+
+        # Build language-specific placeholders
+        builder_lang = _LANG_TO_BUILDER.get(lang, "sql")
+        placeholders = build_placeholders(
+            request.node_type, request.node_label, request.config, language=builder_lang
+        )
 
         # For s3-load nodes, use fallthrough interpolation to preserve
         # credential placeholders ({{AWS_KEY_ID}}, {{AWS_SECRET_KEY}})
@@ -1194,3 +1195,79 @@ def generate_code(request: CodeGenerationRequest, db: Session) -> dict[str, str]
         result[lang] = code
 
     return result
+
+
+def generate_code_for_language(
+    node_type: str,
+    config: dict[str, Any],
+    language: str,
+    db: Any,
+    node_label: str = "",
+    pipeline_variables: dict[str, str] | None = None,
+) -> str:
+    """
+    Generate code for a single target language (used at execution time).
+
+    Unlike generate_code() which produces all 5 preview languages,
+    this function produces code for ONE specific runtime language.
+    Used when the runtime requires a different language than what was
+    saved at design time.
+
+    Args:
+        node_type: Pipeline node type (e.g., "transform", "rules", "filter").
+        config: The node's UI configuration dict.
+        language: Target language (sql, python_snowpark, python_pyspark, python).
+        db: SQLAlchemy session for template lookup.
+        node_label: Human-readable node label (for template key resolution).
+        pipeline_variables: Optional pipeline variables for second-pass interpolation.
+
+    Returns:
+        Generated code string for the target language.
+        Returns empty string if no template found.
+    """
+    from sqlalchemy import select
+    from app.models.data import CodeTemplate
+
+    template_key = get_template_key(node_type, node_label, config)
+    fallback_key = "custom"
+
+    # Map execution languages to template languages
+    _EXEC_TO_TEMPLATE_LANG: dict[str, str] = {
+        "sql": "sql",
+        "snowsql": "snowsql",
+        "python_snowpark": "snowpark",
+        "python_pyspark": "python",
+        "python": "python",
+        "java": "sql",
+        "scala": "sql",
+    }
+    template_lang = _EXEC_TO_TEMPLATE_LANG.get(language, "sql")
+
+    # Fetch template
+    keys_to_fetch = list({template_key, fallback_key})
+    rows = db.scalars(
+        select(CodeTemplate).where(
+            CodeTemplate.template_key.in_(keys_to_fetch),
+            CodeTemplate.language == template_lang,
+        )
+    ).all()
+
+    template = ""
+    for row in rows:
+        if row.template_key == template_key:
+            template = row.template
+            break
+        elif not template:
+            template = row.template
+
+    if not template:
+        return ""
+
+    # Build language-specific placeholders
+    placeholders = build_placeholders(node_type, node_label, config, language=language)
+
+    code = _interpolate(template, placeholders)
+    if pipeline_variables:
+        code = _interpolate_with_fallthrough(code, pipeline_variables)
+
+    return code

@@ -23,6 +23,7 @@ LANGUAGE_MAP = {
     "yaml-templates.json": "yaml",
     "json-templates.json": "json",
     "snowsql-templates.json": "snowsql",
+    "snowpark-templates.json": "snowpark",
 }
 
 # Category mapping for template keys
