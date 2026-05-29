@@ -32,8 +32,6 @@ from app.temporal.client import get_temporal_client
 from app.temporal.schemas import ExtractionParams, ExtractionResult
 from app.temporal.task_queues import PIPELINE_EXTRACTION_QUEUE
 from app.temporal.workflows.pipeline_extraction import PipelineExtractionWorkflow
-from app.pipeline.node_handlers._registry import NodeHandlerRegistry  # noqa: F401
-from app.pipeline.context import PipelineContext as NewPipelineContext
 
 logger = logging.getLogger(__name__)
 

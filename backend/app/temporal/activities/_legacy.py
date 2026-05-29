@@ -475,31 +475,12 @@ async def execute_sql_node(params: dict[str, Any]) -> dict[str, Any]:
     # Resolve S3 credentials if placeholders are present
     s3_credential_id = params.get("s3_credential_id", "")
     if s3_credential_id and "{{AWS_KEY_ID}}" in code:
-        try:
-            from app.models.cloud_credentials import CloudCredential
-            from app.services.encryption_service import EncryptionService
-            from uuid import UUID as _UUID
-            from app.database import SessionLocal
-
-            with SessionLocal() as db:
-                cred = (
-                    db.query(CloudCredential)
-                    .filter(
-                        CloudCredential.id == _UUID(s3_credential_id),
-                        CloudCredential.deleted_at.is_(None),
-                    )
-                    .first()
-                )
-                if cred:
-                    enc_svc = EncryptionService()
-                    secret_key = enc_svc.decrypt(cred.encrypted_aws_secret_access_key)
-                    code = code.replace("{{AWS_KEY_ID}}", cred.aws_access_key_id)
-                    code = code.replace("{{AWS_SECRET_KEY}}", secret_key)
-                    activity.logger.info("SQL node %s: S3 credentials resolved ✓", node_id)
-                else:
-                    activity.logger.warning("SQL node %s: credential %s not found", node_id, s3_credential_id)
-        except Exception as cred_err:
-            activity.logger.warning("SQL node %s: credential resolution failed: %s", node_id, cred_err)
+        from app.services.connectors.kinds.s3_connector import S3Connector
+        code = S3Connector.resolve_sql_placeholders(code, s3_credential_id)
+        if "{{AWS_KEY_ID}}" not in code:
+            activity.logger.info("SQL node %s: S3 credentials resolved ✓", node_id)
+        else:
+            activity.logger.warning("SQL node %s: S3 credential resolution failed — placeholders remain", node_id)
 
     activity.logger.info("SQL code for %s (len=%d):\n%s", node_id, len(code), code)
     activity.heartbeat(f"SQL node {node_id}: executing")
@@ -678,27 +659,70 @@ async def execute_python_node(params: dict[str, Any]) -> dict[str, Any]:
             "runtime_type": str, "runtime_config": dict}
     Output: {"status": "success", "node_id": str, "node_name": str, "output": dict}
     """
-    from app.pipeline.node_handlers.python_execution import PythonNodeHandler, PythonNodeConfig
+    import asyncio as _asyncio
+
+    from app.pipeline.schemas import NodeExecutionError
 
     node_id   = params["node_id"]
     node_name = params.get("node_name", node_id)
+    code      = params.get("code", "")
+    input_vars = params.get("input_vars", {})
+    output_var = params.get("output_var")
+    timeout_seconds = int(params.get("timeout_seconds", 60))
+    is_dry_run = params.get("is_dry_run", False)
+
     activity.logger.info("Executing Python node '%s'", node_name)
 
-    config = PythonNodeConfig(
-        node_id=node_id,
-        node_name=node_name,
-        node_type="python-execution",
-        is_dry_run=params.get("is_dry_run", False),
-        code=params.get("code", ""),
-        input_vars=params.get("input_vars", {}),
-        output_var=params.get("output_var"),
-        timeout_seconds=int(params.get("timeout_seconds", 60)),
-        runtime_type=params.get("runtime_type", ""),
-        runtime_config=params.get("runtime_config", {}),
+    try:
+        from RestrictedPython import compile_restricted, safe_globals
+    except ImportError:
+        raise NodeExecutionError(
+            "RestrictedPython is not installed. Add 'RestrictedPython>=7.0' to requirements.txt."
+        )
+
+    safe_locals: dict[str, Any] = {**input_vars, "IS_DRY_RUN": is_dry_run}
+
+    try:
+        byte_code = compile_restricted(code, filename="<pipeline_node>", mode="exec")
+    except SyntaxError as e:
+        raise NodeExecutionError(
+            f"Python node '{node_name}' syntax error: {e}"
+        ) from e
+
+    exec_globals = {**safe_globals, "__builtins__": safe_globals["__builtins__"]}
+
+    def _run() -> None:
+        exec(byte_code, exec_globals, safe_locals)  # noqa: S102
+
+    try:
+        loop = _asyncio.get_event_loop()
+        await _asyncio.wait_for(
+            loop.run_in_executor(None, _run),
+            timeout=timeout_seconds,
+        )
+    except _asyncio.TimeoutError:
+        raise NodeExecutionError(
+            f"Python node '{node_name}' timed out after {timeout_seconds}s"
+        )
+    except NodeExecutionError:
+        raise
+    except Exception as e:
+        raise NodeExecutionError(
+            f"Python node '{node_name}' runtime error: {e}"
+        ) from e
+
+    output_value = safe_locals.get(output_var) if output_var else None
+    activity.logger.info(
+        "Python node '%s' completed. output_var=%r value_type=%s",
+        node_name, output_var, type(output_value).__name__,
     )
 
-    handler = PythonNodeHandler()
-    return await handler.execute(config, None)
+    return {
+        "status": "success",
+        "node_id": node_id,
+        "node_name": node_name,
+        "output": {"result": output_value},
+    }
 
 
 # ─── Activity: Execute Python via Snowpark ───────────────────────────────────

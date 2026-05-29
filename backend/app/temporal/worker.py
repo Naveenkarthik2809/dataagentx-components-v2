@@ -27,9 +27,6 @@ from app.temporal.task_queues import PIPELINE_EXTRACTION_QUEUE
 from app.temporal.workflows.pipeline_extraction import PipelineExtractionWorkflow
 from app.temporal.activities import ALL_ACTIVITIES
 
-# Import registry to trigger handler registration and collect handler activities
-from app.pipeline.node_handlers._registry import handler_activities  # noqa: F401
-
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
@@ -58,11 +55,7 @@ async def main():
         client,
         task_queue=PIPELINE_EXTRACTION_QUEUE,
         workflows=[PipelineExtractionWorkflow],
-        activities=[
-            *ALL_ACTIVITIES,
-            # Handler-based activities (auto-registered via NodeHandlerRegistry)
-            *handler_activities,
-        ],
+        activities=ALL_ACTIVITIES,
         # Limit concurrent activities so the event loop is never fully consumed
         # by blocking I/O, leaving capacity for workflow task processing.
         max_concurrent_activities=10,
@@ -71,7 +64,7 @@ async def main():
     )
 
     logger.info("✨ Worker ready. Listening for pipeline extraction jobs...")
-    logger.info("   Registered %d activities", len(ALL_ACTIVITIES) + len(handler_activities))
+    logger.info("   Registered %d activities", len(ALL_ACTIVITIES))
     await worker.run()
 
 
