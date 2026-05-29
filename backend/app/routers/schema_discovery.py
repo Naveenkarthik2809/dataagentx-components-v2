@@ -303,9 +303,10 @@ def _normalize_provider_config(config: dict, runtime_type: str) -> dict:
 
 class SchemaDiscoveryRequest(BaseModel):
     """Base request for schema discovery operations."""
-    runtime_id: str = Field(
-        ...,
-        description="System runtime ID (UUID). Used to determine runtime_type dynamically.",
+    runtime_id: Optional[str] = Field(
+        default=None,
+        description="System runtime ID (UUID). Used to determine runtime_type dynamically. "
+                    "If omitted, falls back to the first active system runtime or PIPELINE_EXECUTION_MODE env.",
     )
 
 

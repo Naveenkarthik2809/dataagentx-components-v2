@@ -223,6 +223,8 @@ function RuleGroupEditor({
   onRulesChange: (rules: BusinessRule[]) => void;
   onCombinatorChange: (c: "and" | "or") => void;
 }) {
+  const [collapsed, setCollapsed] = useState(false);
+
   const addRule = () => onRulesChange([...rules, newRule()]);
   const addGroup = () => onRulesChange([...rules, newGroup()]);
 
@@ -246,78 +248,105 @@ function RuleGroupEditor({
   const borderColor = depth === 0 ? "border-primary/30" : depth === 1 ? "border-blue-300/50" : "border-purple-300/50";
   const bgColor = depth === 0 ? "bg-primary/5" : depth === 1 ? "bg-blue-50/50" : "bg-purple-50/30";
 
+  // Summary for collapsed state
+  const ruleCount = rules.length;
+  const groupCount = rules.filter((r) => r.type === "group").length;
+  const collapsedSummary = `${ruleCount} condition${ruleCount !== 1 ? "s" : ""}${groupCount > 0 ? ` (${groupCount} group${groupCount !== 1 ? "s" : ""})` : ""}`;
+
   return (
     <div className={`border ${borderColor} ${bgColor} rounded-lg p-3 space-y-2`}>
-      {/* Combinator toggle */}
+      {/* Combinator toggle + collapse control */}
       <div className="flex items-center gap-2 mb-2">
+        {/* Collapse toggle for nested groups (depth > 0) */}
+        {depth > 0 && (
+          <button
+            type="button"
+            onClick={() => setCollapsed((prev) => !prev)}
+            className="shrink-0 w-5 h-5 flex items-center justify-center text-on-surface-variant hover:text-primary transition-colors rounded"
+            aria-label={collapsed ? "Expand group" : "Collapse group"}
+          >
+            <Icon name={collapsed ? "chevron_right" : "expand_more"} size={16} />
+          </button>
+        )}
         <CombinatorToggle value={combinator} onChange={onCombinatorChange} />
         <span className="text-xs text-on-surface-variant">
           {combinator === "and" ? "All conditions must match" : "Any condition must match"}
         </span>
+        {/* Show summary when collapsed */}
+        {collapsed && depth > 0 && (
+          <span className="text-[10px] text-on-surface-variant/70 ml-auto font-mono">
+            {collapsedSummary}
+          </span>
+        )}
       </div>
 
-      {/* Rules */}
-      {rules.map((rule, idx) => (
-        <div key={rule.id}>
-          {idx > 0 && (
-            <div className="flex items-center gap-2 py-1">
-              <div className="flex-1 border-t border-outline-variant/30" />
-              <span className="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant/60">
-                {combinator}
-              </span>
-              <div className="flex-1 border-t border-outline-variant/30" />
-            </div>
-          )}
+      {/* Collapsible content */}
+      {!collapsed && (
+        <>
+          {/* Rules */}
+          {rules.map((rule, idx) => (
+            <div key={rule.id}>
+              {idx > 0 && (
+                <div className="flex items-center gap-2 py-1">
+                  <div className="flex-1 border-t border-outline-variant/30" />
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant/60">
+                    {combinator}
+                  </span>
+                  <div className="flex-1 border-t border-outline-variant/30" />
+                </div>
+              )}
 
-          {rule.type === "rule" ? (
-            <RuleRow
-              rule={rule}
-              columns={columns}
-              onUpdate={(patch) => updateItem(rule.id, patch)}
-              onRemove={() => removeItem(rule.id)}
-            />
-          ) : (
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => removeItem(rule.id)}
-                className="absolute -top-1 -right-1 z-10 w-5 h-5 flex items-center justify-center rounded-full bg-error/10 text-error hover:bg-error/20 transition-colors"
-                aria-label="Remove group"
-              >
-                <Icon name="close" size={12} />
-              </button>
-              <RuleGroupEditor
-                rules={rule.children ?? [newRule()]}
-                combinator={rule.combinator ?? "and"}
-                columns={columns}
-                depth={depth + 1}
-                onRulesChange={(children) => updateGroupChildren(rule.id, children)}
-                onCombinatorChange={(c) => updateGroupCombinator(rule.id, c)}
-              />
+              {rule.type === "rule" ? (
+                <RuleRow
+                  rule={rule}
+                  columns={columns}
+                  onUpdate={(patch) => updateItem(rule.id, patch)}
+                  onRemove={() => removeItem(rule.id)}
+                />
+              ) : (
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => removeItem(rule.id)}
+                    className="absolute -top-1 -right-1 z-10 w-5 h-5 flex items-center justify-center rounded-full bg-error/10 text-error hover:bg-error/20 transition-colors"
+                    aria-label="Remove group"
+                  >
+                    <Icon name="close" size={12} />
+                  </button>
+                  <RuleGroupEditor
+                    rules={rule.children ?? [newRule()]}
+                    combinator={rule.combinator ?? "and"}
+                    columns={columns}
+                    depth={depth + 1}
+                    onRulesChange={(children) => updateGroupChildren(rule.id, children)}
+                    onCombinatorChange={(c) => updateGroupCombinator(rule.id, c)}
+                  />
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      ))}
+          ))}
 
-      {/* Add buttons */}
-      <div className="flex items-center gap-2 pt-1">
-        <button
-          type="button"
-          onClick={addRule}
-          className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-primary hover:bg-primary/10 rounded transition-colors"
-        >
-          <Icon name="add" size={14} />
-          Add Rule
-        </button>
-        <button
-          type="button"
-          onClick={addGroup}
-          className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-on-surface-variant hover:bg-surface-container-high rounded transition-colors"
-        >
-          <Icon name="add_circle_outline" size={14} />
-          Add Group
-        </button>
-      </div>
+          {/* Add buttons */}
+          <div className="flex items-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={addRule}
+              className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-primary hover:bg-primary/10 rounded transition-colors"
+            >
+              <Icon name="add" size={14} />
+              Add Rule
+            </button>
+            <button
+              type="button"
+              onClick={addGroup}
+              className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-on-surface-variant hover:bg-surface-container-high rounded transition-colors"
+            >
+              <Icon name="add_circle_outline" size={14} />
+              Add Group
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

@@ -5,12 +5,16 @@
  * (node add, remove, label change, config update) to the file sync store.
  *
  * Uses withSyncLock to prevent reverse propagation (infinite loop prevention).
+ *
+ * Code generation strategy:
+ * - Forward sync uses the LOCAL engine only (no API calls).
+ * - The API is called lazily when the user opens the Code tab in the inspector.
+ * - On config change, generatedCode is cleared so the Code tab knows to re-fetch.
  */
 
 import { useWorkspaceStore } from "./workspace-store";
 import { useFileSyncStore } from "@/stores/file-sync-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
-import { generateCodeFromApi } from "@/lib/api/code-generation";
 import { generateAllLanguages } from "./config-code-engine";
 import type { CanvasNode, TemplateMode } from "./types";
 
@@ -122,8 +126,6 @@ export function initForwardSync(): () => void {
 
       if (serializeConfig(prevNode.config) !== serializeConfig(node.config)) {
         configChanges.push({ nodeId: node.id, content: serializeConfig(node.config) });
-        // All config changes in nodesToGenerate — ensure stale generatedCode doesn't block regeneration
-        // (generatedCode is persisted but should be refreshed when config changes)
       }
     }
 
@@ -135,70 +137,42 @@ export function initForwardSync(): () => void {
       configChanges.length > 0;
 
     if (hasChanges) {
-      // Generate code for nodes that need it, then apply sync in lock
-      // Nodes that already have persisted generatedCode (e.g., restored from draft) skip API call
-      const nodesToGenerate = [
-        ...addedNodes.filter((n) => n.type !== "start" && !n.config.generatedCode),
-        ...configChanges.map(({ nodeId }) => currentNodes.find((n) => n.id === nodeId)).filter(Boolean) as CanvasNode[],
-      ];
+      withSyncLock(() => {
+        const fileSyncState = useFileSyncStore.getState();
+        const workspaceState = useWorkspaceStore.getState();
+        const selectedCodeLanguage = workspaceState.selectedCodeLanguage;
 
-      // Kick off async code generation (API-first, local fallback on error OR empty response)
-      const generateForNodes = async () => {
-        const languageMaps = await Promise.all(
-          nodesToGenerate.map((node) =>
-            generateCodeFromApi(node)
-              .then((langs) => {
-                // If API returned empty code for all languages, fall back to local engine
-                const hasCode = langs.sql || langs.python || langs.yaml || langs.snowsql;
-                return hasCode ? langs : generateAllLanguages(node);
-              })
-              .catch(() => generateAllLanguages(node)),
-          ),
-        );
-        const langByNodeId = new Map<string, ReturnType<typeof generateAllLanguages>>();
-        nodesToGenerate.forEach((node, i) => {
-          langByNodeId.set(node.id, languageMaps[i]);
-        });
-
-        withSyncLock(() => {
-          const fileSyncState = useFileSyncStore.getState();
-          const workspaceState = useWorkspaceStore.getState();
-          const selectedCodeLanguage = workspaceState.selectedCodeLanguage;
-
-          for (const node of addedNodes) {
-            if (node.type === "start") continue;
-            // Use persisted generatedCode if available, otherwise use freshly generated
-            const languages = node.config.generatedCode
-              ?? langByNodeId.get(node.id)
-              ?? generateAllLanguages(node);
-            fileSyncState.addNodeFile(tabId, node.id, node.label, templateMode, node.type, node.config);
-            fileSyncState.updateNodeFileContent(tabId, node.id, languages[selectedCodeLanguage], languages);
-            // Persist generated code in node state so it survives navigation
-            if (!node.config.generatedCode) {
-              workspaceState.updateNodeConfig(node.id, { generatedCode: languages });
-            }
+        // Added nodes — use persisted generatedCode or local engine
+        for (const node of addedNodes) {
+          if (node.type === "start") continue;
+          const languages = node.config.generatedCode ?? generateAllLanguages(node);
+          fileSyncState.addNodeFile(tabId, node.id, node.label, templateMode, node.type, node.config);
+          fileSyncState.updateNodeFileContent(tabId, node.id, languages[selectedCodeLanguage], languages);
+          if (!node.config.generatedCode) {
+            workspaceState.updateNodeConfig(node.id, { generatedCode: languages });
           }
+        }
 
-          for (const nodeId of removedNodeIds) {
-            fileSyncState.removeNodeFile(tabId, nodeId);
-          }
+        // Removed nodes
+        for (const nodeId of removedNodeIds) {
+          fileSyncState.removeNodeFile(tabId, nodeId);
+        }
 
-          for (const { nodeId, newLabel } of labelChanges) {
-            fileSyncState.renameNodeFile(tabId, nodeId, newLabel, templateMode);
-          }
+        // Label changes
+        for (const { nodeId, newLabel } of labelChanges) {
+          fileSyncState.renameNodeFile(tabId, nodeId, newLabel, templateMode);
+        }
 
-          for (const { nodeId } of configChanges) {
-            const node = currentNodes.find((n) => n.id === nodeId);
-            if (!node) continue;
-            const languages = langByNodeId.get(nodeId) ?? generateAllLanguages(node);
-            fileSyncState.updateNodeFileContent(tabId, nodeId, languages[selectedCodeLanguage], languages);
-            // Persist generated code in node state so it survives navigation
-            workspaceState.updateNodeConfig(nodeId, { generatedCode: languages });
-          }
-        });
-      };
-
-      generateForNodes();
+        // Config changes — use local engine, clear cached generatedCode so Code tab re-fetches from API
+        for (const { nodeId } of configChanges) {
+          const node = currentNodes.find((n) => n.id === nodeId);
+          if (!node) continue;
+          const languages = generateAllLanguages(node);
+          fileSyncState.updateNodeFileContent(tabId, nodeId, languages[selectedCodeLanguage], languages);
+          // Clear generatedCode to mark as stale — API will be called when Code tab opens
+          workspaceState.updateNodeConfig(nodeId, { generatedCode: undefined });
+        }
+      });
     }
 
     // Update previous nodes reference for next comparison

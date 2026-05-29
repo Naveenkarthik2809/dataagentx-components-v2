@@ -37,7 +37,6 @@ import { Icon } from "@/components/ui/icon";
 import { CloudCredentialWizard } from "@/components/pipelines/cloud-credential-wizard";
 import { useFileSyncStore } from "@/stores/file-sync-store";
 import { initForwardSync } from "@/lib/pipeline-workspace/forward-sync";
-import { generateCodeFromApi } from "@/lib/api/code-generation";
 import { generateAllLanguages } from "@/lib/pipeline-workspace/config-code-engine";
 import { getAgentChatMockResponse } from "@/lib/pipeline-workspace/mock/mock-agent-chat";
 import { AGENT_CHAT_MIN_DELAY, AGENT_CHAT_MAX_DELAY } from "@/lib/pipeline-workspace/constants";
@@ -172,23 +171,16 @@ function PipelineWorkspacePage() {
         useFileSyncStore.getState().addNodeFile(activeTab.id, node.id, node.label, wsState.templateMode || "sql");
       }
 
-      // Generate code for all existing nodes asynchronously on load
-      // This ensures restored/loaded nodes always have code in the file view
+      // Generate code for all existing nodes using local engine on load.
+      // API code generation is deferred to when the user opens the Code tab.
       const nodesToCode = wsState.nodes.filter((n) => n.type !== "start");
       for (const node of nodesToCode) {
-        generateCodeFromApi(node)
-          .then((langs) => {
-            const hasCode = langs.sql || langs.python || langs.yaml || langs.snowsql;
-            return hasCode ? langs : generateAllLanguages(node);
-          })
-          .catch(() => generateAllLanguages(node))
-          .then((langs) => {
-            const selectedLang = useWorkspaceStore.getState().selectedCodeLanguage ?? "sql";
-            useFileSyncStore.getState().updateNodeFileContent(activeTab.id, node.id, langs[selectedLang], langs);
-            if (!node.config.generatedCode) {
-              useWorkspaceStore.getState().updateNodeConfig(node.id, { generatedCode: langs });
-            }
-          });
+        const langs = node.config.generatedCode ?? generateAllLanguages(node);
+        const selectedLang = useWorkspaceStore.getState().selectedCodeLanguage ?? "sql";
+        useFileSyncStore.getState().updateNodeFileContent(activeTab.id, node.id, langs[selectedLang], langs);
+        if (!node.config.generatedCode) {
+          useWorkspaceStore.getState().updateNodeConfig(node.id, { generatedCode: langs });
+        }
       }
     }
     useFileSyncStore.getState().updateReadme(tabs.map((t) => t.label));
