@@ -46,7 +46,7 @@ export function WorkspaceModal({
       />
 
       <div
-        className={`relative bg-surface-container-lowest border border-outline-variant/50 rounded-lg shadow-card w-full ${maxWidth} max-h-[80vh] flex flex-col`}
+        className={`relative bg-surface-container-lowest border border-outline-variant/50 rounded-lg shadow-card w-[90vw] h-[80vh] flex flex-col`}
       >
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant/50">
