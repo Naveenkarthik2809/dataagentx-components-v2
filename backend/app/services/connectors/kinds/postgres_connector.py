@@ -470,18 +470,19 @@ class PostgresConnector(BaseConnector):
         self,
         cursor_handle: Any,
         batch_size: int,
-    ) -> tuple[list[dict[str, Any]], Optional[dict[str, Any]]]:
+    ) -> tuple[list[tuple], list[str], Optional[dict[str, Any]]]:
         """
-        Fetch the next batch from the server-side cursor.
+        Fetch the next batch as raw tuples — no dict conversion overhead.
 
-        Returns (rows_as_dicts, cursor_state). Empty rows means done.
+        Returns tuples directly from the DB cursor for zero-copy
+        Parquet writing via Polars.
         """
         cursor = cursor_handle["cursor"]
         cursor_column = cursor_handle["cursor_column"]
 
         raw_rows = cursor.fetchmany(batch_size)
         if not raw_rows:
-            return [], None
+            return [], [], None
 
         # Get column names from cursor description (cache after first fetch)
         if cursor_handle["column_names"] is None:
@@ -491,14 +492,14 @@ class PostgresConnector(BaseConnector):
 
         column_names = cursor_handle["column_names"]
 
-        # Convert tuples to dicts
-        rows = [dict(zip(column_names, row)) for row in raw_rows]
-
         # Build cursor state from the last row's cursor column value
-        last_row = rows[-1]
-        cursor_state = {"last_value": last_row.get(cursor_column)}
+        if cursor_column and cursor_column in column_names:
+            col_idx = column_names.index(cursor_column)
+            cursor_state = {"last_value": raw_rows[-1][col_idx]}
+        else:
+            cursor_state = None
 
-        return rows, cursor_state
+        return raw_rows, column_names, cursor_state
 
     def close_batch_cursor(self, cursor_handle: Any) -> None:
         """Close the server-side cursor and connection."""

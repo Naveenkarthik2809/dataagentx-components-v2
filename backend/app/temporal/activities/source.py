@@ -137,22 +137,27 @@ async def extract_batch_to_file(params: dict[str, Any]) -> dict[str, Any]:
 
     try:
         activity.heartbeat(f"Batch {batch_num}: fetching rows")
-        rows, new_cursor_state = connector.fetch_batch(cursor_handle, batch_size)
 
-        if not rows:
+        # Fetch raw tuples directly from connector (no dict overhead)
+        raw_rows, column_names, new_cursor_state = connector.fetch_batch(
+            cursor_handle, batch_size
+        )
+
+        if not raw_rows:
             activity.logger.info(
                 "Batch %d: no rows returned (extraction complete)", batch_num
             )
             return {"is_empty": True}
 
-        row_count = len(rows)
+        row_count = len(raw_rows)
         activity.logger.info("Batch %d: fetched %d rows", batch_num, row_count)
         activity.heartbeat(f"Batch {batch_num}: writing {row_count} rows to Parquet")
 
-        # Write to Parquet
+        # Write to Parquet via Polars (raw tuples → columnar → Parquet)
         writer = BatchFileWriter()
         file_info = writer.write(
-            rows=rows,
+            raw_rows=raw_rows,
+            column_names=column_names,
             batch_num=batch_num,
             pipeline_id=pipeline_id,
         )

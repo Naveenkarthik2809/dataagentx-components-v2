@@ -318,19 +318,23 @@ class BaseConnector(ABC):
         self,
         cursor_handle: Any,
         batch_size: int,
-    ) -> tuple[list[dict[str, Any]], Optional[dict[str, Any]]]:
+    ) -> tuple[list[tuple], list[str], Optional[dict[str, Any]]]:
         """
-        Fetch the next batch of rows from an open cursor.
+        Fetch the next batch of rows from an open cursor as raw tuples.
+
+        Returns raw tuples + column names for direct columnar conversion
+        via Polars. No intermediate dict creation.
 
         Args:
             cursor_handle: The handle returned by open_batch_cursor()
             batch_size: Number of rows to fetch in this batch
 
         Returns:
-            A tuple of (rows, cursor_state):
-            - rows: List of row dicts. Empty list means extraction is complete.
+            A tuple of (raw_rows, column_names, cursor_state):
+            - raw_rows: List of tuples from the DB cursor. Empty = extraction complete.
+            - column_names: List of column name strings.
             - cursor_state: Serializable state for resume (e.g., {"last_value": ...}).
-              None if rows is empty (extraction done).
+              None if raw_rows is empty (extraction done).
         """
         raise NotImplementedError(
             f"{self.__class__.__name__} does not support batch extraction. "
