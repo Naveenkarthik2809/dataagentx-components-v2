@@ -164,7 +164,7 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
           nullable: true,
           isPii: false,
         }));
-        updateNodeConfig(nodeId, { columns: inferredCols, stageSchema: "PUBLIC", stageTable: stageName });
+        updateNodeConfig(nodeId, { columns: inferredCols });
       }
     } catch {
       // Non-critical — mapping will just not have source columns
