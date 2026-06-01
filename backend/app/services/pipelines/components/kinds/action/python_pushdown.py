@@ -39,14 +39,15 @@ class PythonPushdownComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "action", "type": "string", "required": True, "default": "python-pushdown", "label": "Action"},
-                {"name": "script", "type": "string", "required": False, "default": "", "label": "Python Script"},
-                {"name": "handler", "type": "string", "required": False, "default": "", "label": "Handler Function"},
+                {"name": "scriptCode", "type": "textarea", "label": "Script Code", "description": "Python script to execute", "validation": {"required": True}, "order": 1},
+                {"name": "pythonVersion", "type": "select", "label": "Python Version", "description": "Python runtime version", "options": [{"label": "3.8", "value": "3.8"}, {"label": "3.9", "value": "3.9"}, {"label": "3.10", "value": "3.10"}, {"label": "3.11", "value": "3.11"}], "defaultValue": "3.10", "validation": {"required": True}, "order": 2},
+                {"name": "packages", "type": "textarea", "label": "Packages", "description": "Required packages, one per line", "order": 3},
+                {"name": "timeout", "type": "number", "label": "Timeout (seconds)", "description": "Maximum execution time", "defaultValue": 300, "order": 4},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"action": "python-pushdown", "script": "", "handler": ""}
+        return {"action": "python-pushdown", "scriptCode": "", "pythonVersion": "3.10", "packages": "", "timeout": 300}
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(
@@ -59,13 +60,15 @@ class PythonPushdownComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "-- Python Pushdown: {{handler}}\nCALL SYSTEM$PYTHON_PUSHDOWN('{{script}}');",
+            "sql": "-- Python Pushdown (v{{pythonVersion}})\nCALL SYSTEM$PYTHON_PUSHDOWN('{{scriptCode}}');",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
         return {
-            "script": config.get("script", ""),
-            "handler": config.get("handler", "main"),
+            "scriptCode": config.get("scriptCode", ""),
+            "pythonVersion": config.get("pythonVersion", "3.10"),
+            "packages": config.get("packages", ""),
+            "timeout": str(config.get("timeout", 300)),
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -84,5 +87,5 @@ class PythonPushdownComponent(BasePipelineComponent):
         config: dict[str, Any] = {"action": "python-pushdown"}
         match = re.search(r"PYTHON_PUSHDOWN\('(.*)'\)", code)
         if match:
-            config["script"] = match.group(1)
+            config["scriptCode"] = match.group(1)
         return config

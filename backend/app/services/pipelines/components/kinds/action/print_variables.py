@@ -39,18 +39,16 @@ class PrintVariablesComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "action", "type": "string", "required": True, "default": "print-variables", "label": "Action"},
-                {"name": "variables", "type": "array", "required": True, "label": "Variables to Print",
-                 "items_type": "string"},
-                {"name": "prefix", "type": "string", "required": False, "default": "", "label": "Output Prefix"},
+                {"name": "variableNames", "type": "textarea", "label": "Variable Names", "description": "One variable name per line", "validation": {"required": True}, "order": 1},
+                {"name": "outputFormat", "type": "select", "label": "Output Format", "description": "Format for the output", "options": [{"label": "Plain", "value": "plain"}, {"label": "JSON", "value": "json"}, {"label": "Table", "value": "table"}], "defaultValue": "plain", "order": 2},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
         return {
             "action": "print-variables",
-            "variables": [],
-            "prefix": "",
+            "variableNames": [],
+            "outputFormat": "plain",
         }
 
     def get_capabilities(self) -> ComponentCapabilities:
@@ -64,22 +62,22 @@ class PrintVariablesComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "SELECT {{variable_selects}};",
+            "sql": "SELECT {{variableNames}};",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
-        variables = config.get("variables", [])
-        prefix = config.get("prefix", "")
+        variable_names = config.get("variableNames", [])
+        output_format = config.get("outputFormat", "plain")
 
-        if variables:
+        if variable_names:
             selects = ", ".join(
-                f"${{{v}}} AS \"{prefix}{v}\"" if prefix else f"${{{v}}} AS \"{v}\""
-                for v in variables
+                f"${{{v}}} AS \"{v}\""
+                for v in variable_names
             )
         else:
             selects = "'No variables specified' AS message"
 
-        return {"variable_selects": selects}
+        return {"variableNames": selects, "outputFormat": output_format}
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
         if language not in self.get_supported_languages():
@@ -98,5 +96,5 @@ class PrintVariablesComponent(BasePipelineComponent):
         # Extract variable names from ${var} patterns
         variables = re.findall(r"\$\{(\w+)\}", code)
         if variables:
-            config["variables"] = variables
+            config["variableNames"] = variables
         return config

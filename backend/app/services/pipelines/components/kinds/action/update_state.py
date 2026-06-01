@@ -39,15 +39,14 @@ class UpdateStateComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "action", "type": "string", "required": True, "default": "update-state", "label": "Action"},
-                {"name": "variable_name", "type": "string", "required": True, "default": "", "label": "Variable Name"},
-                {"name": "variable_value", "type": "string", "required": False, "default": "", "label": "Variable Value"},
-                {"name": "expression", "type": "string", "required": False, "default": "", "label": "Expression"},
+                {"name": "variableName", "type": "text", "label": "Variable Name", "description": "Name of the state variable to update", "validation": {"required": True}, "order": 1},
+                {"name": "newValueExpression", "type": "textarea", "label": "New Value Expression", "description": "Expression for the new value", "validation": {"required": True}, "order": 2},
+                {"name": "valueType", "type": "select", "label": "Value Type", "description": "Data type of the value", "options": [{"label": "String", "value": "string"}, {"label": "Number", "value": "number"}, {"label": "Boolean", "value": "boolean"}, {"label": "Expression", "value": "expression"}], "defaultValue": "string", "validation": {"required": True}, "order": 3},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"action": "update-state", "variable_name": "", "variable_value": "", "expression": ""}
+        return {"action": "update-state", "variableName": "", "newValueExpression": "", "valueType": "string"}
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(
@@ -60,15 +59,15 @@ class UpdateStateComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "-- Update State: {{variable_name}}\nSET {{variable_name}} = {{variable_value}};",
+            "sql": "-- Update State: {{variableName}}\nSET {{variableName}} = {{newValueExpression}};",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
-        value = config.get("variable_value", "")
-        expression = config.get("expression", "")
+        new_value = config.get("newValueExpression", "")
+        value_type = config.get("valueType", "string")
         return {
-            "variable_name": config.get("variable_name", ""),
-            "variable_value": expression if expression else f"'{value}'" if isinstance(value, str) and value else str(value),
+            "variableName": config.get("variableName", ""),
+            "newValueExpression": new_value if value_type == "expression" else f"'{new_value}'" if isinstance(new_value, str) and new_value else str(new_value),
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -87,6 +86,6 @@ class UpdateStateComponent(BasePipelineComponent):
         config: dict[str, Any] = {"action": "update-state"}
         match = re.search(r"SET\s+(\w+)\s*=\s*(.+);", code)
         if match:
-            config["variable_name"] = match.group(1)
-            config["variable_value"] = match.group(2).strip("'")
+            config["variableName"] = match.group(1)
+            config["newValueExpression"] = match.group(2).strip("'")
         return config

@@ -39,16 +39,16 @@ class SendEmailComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "action", "type": "string", "required": True, "default": "send-email", "label": "Action"},
-                {"name": "recipients", "type": "array", "required": True, "default": [], "label": "Recipients"},
-                {"name": "subject", "type": "string", "required": False, "default": "", "label": "Subject"},
-                {"name": "body", "type": "string", "required": False, "default": "", "label": "Body"},
-                {"name": "cc", "type": "array", "required": False, "default": [], "label": "CC"},
+                {"name": "recipients", "type": "textarea", "label": "Recipients", "description": "Email addresses, one per line", "validation": {"required": True}, "order": 1},
+                {"name": "subject", "type": "text", "label": "Subject", "description": "Email subject line", "validation": {"required": True}, "order": 2},
+                {"name": "body", "type": "textarea", "label": "Body", "description": "Email body content", "validation": {"required": True}, "order": 3},
+                {"name": "attachment", "type": "boolean", "label": "Include Attachment", "description": "Attach pipeline output data", "defaultValue": False, "order": 4},
+                {"name": "triggerCondition", "type": "select", "label": "Trigger Condition", "description": "When to send the email", "options": [{"label": "Always", "value": "always"}, {"label": "On Success", "value": "on-success"}, {"label": "On Failure", "value": "on-failure"}], "defaultValue": "always", "order": 5},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"action": "send-email", "recipients": [], "subject": "", "body": "", "cc": []}
+        return {"action": "send-email", "recipients": [], "subject": "", "body": "", "attachment": False, "triggerCondition": "always"}
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(
@@ -70,6 +70,8 @@ class SendEmailComponent(BasePipelineComponent):
             "recipients": ",".join(recipients) if isinstance(recipients, list) else str(recipients),
             "subject": config.get("subject", ""),
             "body": config.get("body", ""),
+            "attachment": str(config.get("attachment", False)),
+            "triggerCondition": config.get("triggerCondition", "always"),
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:

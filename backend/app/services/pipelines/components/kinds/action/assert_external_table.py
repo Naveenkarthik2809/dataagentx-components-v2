@@ -51,9 +51,8 @@ class AssertExternalTableComponent(BasePipelineComponent):
             "action": "assert-external-table",
             "database": "",
             "schema": "",
-            "table_name": "",
-            "location": "",
-            "file_format": "",
+            "tableName": "",
+            "expectedColumnCount": "",
         }
 
     def get_capabilities(self) -> ComponentCapabilities:
@@ -67,16 +66,15 @@ class AssertExternalTableComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "CREATE EXTERNAL TABLE IF NOT EXISTS {{database}}.{{schema}}.{{table_name}} WITH LOCATION = '{{location}}' FILE_FORMAT = (FORMAT_NAME = '{{file_format}}');",
+            "sql": "CREATE EXTERNAL TABLE IF NOT EXISTS {{database}}.{{schema}}.{{tableName}} WITH EXPECTED_COLUMNS = {{expectedColumnCount}};",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
         return {
             "database": config.get("database", ""),
             "schema": config.get("schema", ""),
-            "table_name": config.get("table_name", ""),
-            "location": config.get("location", ""),
-            "file_format": config.get("file_format", ""),
+            "tableName": config.get("tableName", ""),
+            "expectedColumnCount": str(config.get("expectedColumnCount", "")),
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -97,11 +95,8 @@ class AssertExternalTableComponent(BasePipelineComponent):
         if match:
             config["database"] = match.group(1)
             config["schema"] = match.group(2)
-            config["table_name"] = match.group(3)
-        location_match = re.search(r"LOCATION\s*=\s*'([^']*)'", code)
-        if location_match:
-            config["location"] = location_match.group(1)
-        format_match = re.search(r"FORMAT_NAME\s*=\s*'([^']*)'", code)
-        if format_match:
-            config["file_format"] = format_match.group(1)
+            config["tableName"] = match.group(3)
+        col_match = re.search(r"EXPECTED_COLUMNS\s*=\s*(\d+)", code)
+        if col_match:
+            config["expectedColumnCount"] = col_match.group(1)
         return config

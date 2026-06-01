@@ -49,11 +49,10 @@ class AzureQueueMessageComponent(BasePipelineComponent):
     def get_default_config(self) -> dict[str, Any]:
         return {
             "action": "azure-queue-message",
-            "queue_name": "",
-            "message_body": "",
-            "connection_string": "",
-            "visibility_timeout": 0,
-            "time_to_live": -1,
+            "queueName": "",
+            "messageBody": "",
+            "timeToLive": -1,
+            "visibilityTimeout": 0,
         }
 
     def get_capabilities(self) -> ComponentCapabilities:
@@ -67,13 +66,13 @@ class AzureQueueMessageComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "-- Azure Queue Message: Send to '{{queue_name}}'\n-- Message: {{message_body}}",
+            "sql": "-- Azure Queue Message: Send to '{{queueName}}'\n-- Message: {{messageBody}}",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
         return {
-            "queue_name": config.get("queue_name", ""),
-            "message_body": config.get("message_body", ""),
+            "queueName": config.get("queueName", ""),
+            "messageBody": config.get("messageBody", ""),
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -92,8 +91,8 @@ class AzureQueueMessageComponent(BasePipelineComponent):
         config: dict[str, Any] = {"action": "azure-queue-message"}
         queue_match = re.search(r"Send to '([^']*)'", code)
         if queue_match:
-            config["queue_name"] = queue_match.group(1)
+            config["queueName"] = queue_match.group(1)
         msg_match = re.search(r"Message: (.+)", code)
         if msg_match:
-            config["message_body"] = msg_match.group(1)
+            config["messageBody"] = msg_match.group(1)
         return config

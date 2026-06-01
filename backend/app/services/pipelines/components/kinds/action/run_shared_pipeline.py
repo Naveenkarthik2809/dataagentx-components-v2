@@ -39,16 +39,14 @@ class RunSharedPipelineComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "action", "type": "string", "required": True, "default": "run-shared-pipeline", "label": "Action"},
-                {"name": "pipeline_id", "type": "string", "required": True, "default": "", "label": "Pipeline ID"},
-                {"name": "pipeline_name", "type": "string", "required": False, "default": "", "label": "Pipeline Name"},
-                {"name": "project_id", "type": "string", "required": False, "default": "", "label": "Project ID"},
-                {"name": "wait_for_completion", "type": "boolean", "required": False, "default": True, "label": "Wait for Completion"},
+                {"name": "sharedPipelineName", "type": "select", "label": "Shared Pipeline Name", "description": "Shared pipeline to execute", "options": [], "validation": {"required": True}, "order": 1},
+                {"name": "parameters", "type": "textarea", "label": "Parameters", "description": "Pipeline parameters in JSON format", "order": 2},
+                {"name": "waitForCompletion", "type": "boolean", "label": "Wait For Completion", "description": "Wait for the pipeline to finish", "defaultValue": True, "order": 3},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"action": "run-shared-pipeline", "pipeline_id": "", "pipeline_name": "", "project_id": "", "wait_for_completion": True}
+        return {"action": "run-shared-pipeline", "sharedPipelineName": "", "parameters": "", "waitForCompletion": True}
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(
@@ -61,13 +59,14 @@ class RunSharedPipelineComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "-- Run Shared Pipeline: {{pipeline_name}}\nCALL run_pipeline('{{pipeline_id}}');",
+            "sql": "-- Run Shared Pipeline: {{sharedPipelineName}}\nCALL run_pipeline('{{sharedPipelineName}}');",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
         return {
-            "pipeline_id": config.get("pipeline_id", ""),
-            "pipeline_name": config.get("pipeline_name", ""),
+            "sharedPipelineName": config.get("sharedPipelineName", ""),
+            "parameters": config.get("parameters", ""),
+            "waitForCompletion": str(config.get("waitForCompletion", True)),
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -86,5 +85,5 @@ class RunSharedPipelineComponent(BasePipelineComponent):
         config: dict[str, Any] = {"action": "run-shared-pipeline"}
         match = re.search(r"run_pipeline\('(.*)'\)", code)
         if match:
-            config["pipeline_id"] = match.group(1)
+            config["sharedPipelineName"] = match.group(1)
         return config

@@ -49,9 +49,9 @@ class CloudPubsubComponent(BasePipelineComponent):
     def get_default_config(self) -> dict[str, Any]:
         return {
             "action": "cloud-pubsub",
-            "project_id": "",
-            "topic_name": "",
-            "message_body": "",
+            "projectId": "",
+            "topicName": "",
+            "messageBody": "",
             "attributes": {},
         }
 
@@ -66,14 +66,14 @@ class CloudPubsubComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "-- Cloud Pub/Sub: Publish to '{{project_id}}/{{topic_name}}'\n-- Message: {{message_body}}",
+            "sql": "-- Cloud Pub/Sub: Publish to '{{projectId}}/{{topicName}}'\n-- Message: {{messageBody}}",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
         return {
-            "project_id": config.get("project_id", ""),
-            "topic_name": config.get("topic_name", ""),
-            "message_body": config.get("message_body", ""),
+            "projectId": config.get("projectId", ""),
+            "topicName": config.get("topicName", ""),
+            "messageBody": config.get("messageBody", ""),
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -92,9 +92,9 @@ class CloudPubsubComponent(BasePipelineComponent):
         config: dict[str, Any] = {"action": "cloud-pubsub"}
         topic_match = re.search(r"Publish to '([^/]+)/([^']+)'", code)
         if topic_match:
-            config["project_id"] = topic_match.group(1)
-            config["topic_name"] = topic_match.group(2)
+            config["projectId"] = topic_match.group(1)
+            config["topicName"] = topic_match.group(2)
         msg_match = re.search(r"Message: (.+)", code)
         if msg_match:
-            config["message_body"] = msg_match.group(1)
+            config["messageBody"] = msg_match.group(1)
         return config

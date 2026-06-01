@@ -39,15 +39,14 @@ class RunOrchestrationComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "action", "type": "string", "required": True, "default": "run-orchestration", "label": "Action"},
-                {"name": "pipeline_id", "type": "string", "required": True, "default": "", "label": "Pipeline ID"},
-                {"name": "pipeline_name", "type": "string", "required": False, "default": "", "label": "Pipeline Name"},
-                {"name": "wait_for_completion", "type": "boolean", "required": False, "default": True, "label": "Wait for Completion"},
+                {"name": "pipelineName", "type": "select", "label": "Pipeline Name", "description": "Orchestration pipeline to run", "options": [], "validation": {"required": True}, "order": 1},
+                {"name": "waitForCompletion", "type": "boolean", "label": "Wait For Completion", "description": "Wait for the pipeline to finish before continuing", "defaultValue": True, "order": 2},
+                {"name": "timeout", "type": "number", "label": "Timeout (seconds)", "description": "Maximum time to wait for completion", "defaultValue": 3600, "order": 3},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"action": "run-orchestration", "pipeline_id": "", "pipeline_name": "", "wait_for_completion": True}
+        return {"action": "run-orchestration", "pipelineName": "", "waitForCompletion": True, "timeout": 3600}
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(
@@ -60,13 +59,14 @@ class RunOrchestrationComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "-- Run Orchestration: {{pipeline_name}}\nCALL run_pipeline('{{pipeline_id}}');",
+            "sql": "-- Run Orchestration: {{pipelineName}}\nCALL run_pipeline('{{pipelineName}}');",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
         return {
-            "pipeline_id": config.get("pipeline_id", ""),
-            "pipeline_name": config.get("pipeline_name", ""),
+            "pipelineName": config.get("pipelineName", ""),
+            "waitForCompletion": str(config.get("waitForCompletion", True)),
+            "timeout": str(config.get("timeout", 3600)),
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -85,5 +85,5 @@ class RunOrchestrationComponent(BasePipelineComponent):
         config: dict[str, Any] = {"action": "run-orchestration"}
         match = re.search(r"run_pipeline\('(.*)'\)", code)
         if match:
-            config["pipeline_id"] = match.group(1)
+            config["pipelineName"] = match.group(1)
         return config

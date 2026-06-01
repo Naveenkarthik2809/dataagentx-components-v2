@@ -49,8 +49,10 @@ class AssertStateVariablesComponent(BasePipelineComponent):
     def get_default_config(self) -> dict[str, Any]:
         return {
             "action": "assert-state-variables",
-            "variables": [],
-            "fail_on_error": True,
+            "variableName": "",
+            "expectedValue": "",
+            "comparisonOperator": "equals",
+            "failMessage": "",
         }
 
     def get_capabilities(self) -> ComponentCapabilities:
@@ -64,18 +66,15 @@ class AssertStateVariablesComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "-- Assert State Variables\n{{assertions}}",
+            "sql": "-- Assert State Variables\n-- ASSERT {{variableName}} {{comparisonOperator}} '{{expectedValue}}'",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
-        variables = config.get("variables", [])
-        assertions = []
-        for var in variables:
-            name = var.get("name", "")
-            expected = var.get("expected_value", "")
-            assertions.append(f"-- ASSERT {name} = '{expected}'")
         return {
-            "assertions": "\n".join(assertions) if assertions else "-- No assertions defined",
+            "variableName": config.get("variableName", ""),
+            "expectedValue": config.get("expectedValue", ""),
+            "comparisonOperator": config.get("comparisonOperator", "equals"),
+            "failMessage": config.get("failMessage", ""),
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -92,9 +91,9 @@ class AssertStateVariablesComponent(BasePipelineComponent):
         import re
 
         config: dict[str, Any] = {"action": "assert-state-variables"}
-        variables = []
-        for match in re.finditer(r"ASSERT (\S+)\s*=\s*'([^']*)'", code):
-            variables.append({"name": match.group(1), "expected_value": match.group(2)})
-        if variables:
-            config["variables"] = variables
+        match = re.search(r"ASSERT (\S+)\s*(\S+)\s*'([^']*)'", code)
+        if match:
+            config["variableName"] = match.group(1)
+            config["comparisonOperator"] = match.group(2)
+            config["expectedValue"] = match.group(3)
         return config

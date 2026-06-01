@@ -52,9 +52,9 @@ class AssertTableComponent(BasePipelineComponent):
             "action": "assert-table",
             "database": "",
             "schema": "",
-            "table_name": "",
-            "assert_type": "exists",
-            "expected_row_count": None,
+            "tableName": "",
+            "assertionType": "exists",
+            "expectedValue": "",
         }
 
     def get_capabilities(self) -> ComponentCapabilities:
@@ -68,14 +68,14 @@ class AssertTableComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "SELECT COUNT(*) AS row_count FROM {{database}}.{{schema}}.{{table_name}};",
+            "sql": "SELECT COUNT(*) AS row_count FROM {{database}}.{{schema}}.{{tableName}};",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
         return {
             "database": config.get("database", ""),
             "schema": config.get("schema", ""),
-            "table_name": config.get("table_name", ""),
+            "tableName": config.get("tableName", ""),
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -96,5 +96,5 @@ class AssertTableComponent(BasePipelineComponent):
         if match:
             config["database"] = match.group(1)
             config["schema"] = match.group(2)
-            config["table_name"] = match.group(3).rstrip(";")
+            config["tableName"] = match.group(3).rstrip(";")
         return config

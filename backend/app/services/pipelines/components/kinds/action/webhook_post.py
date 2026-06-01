@@ -39,15 +39,16 @@ class WebhookPostComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "action", "type": "string", "required": True, "default": "webhook-post", "label": "Action"},
-                {"name": "url", "type": "string", "required": True, "default": "", "label": "Webhook URL"},
-                {"name": "payload", "type": "string", "required": False, "default": "", "label": "Payload"},
-                {"name": "headers", "type": "object", "required": False, "default": {}, "label": "Headers"},
+                {"name": "url", "type": "text", "label": "URL", "description": "Webhook endpoint URL", "validation": {"required": True}, "order": 1},
+                {"name": "httpMethod", "type": "select", "label": "HTTP Method", "description": "HTTP method to use", "options": [{"label": "POST", "value": "POST"}, {"label": "PUT", "value": "PUT"}, {"label": "PATCH", "value": "PATCH"}], "defaultValue": "POST", "validation": {"required": True}, "order": 2},
+                {"name": "headers", "type": "textarea", "label": "Headers", "description": "Request headers in JSON format", "order": 3},
+                {"name": "body", "type": "textarea", "label": "Body", "description": "Request body content", "order": 4},
+                {"name": "timeout", "type": "number", "label": "Timeout (seconds)", "description": "Request timeout", "defaultValue": 30, "order": 5},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"action": "webhook-post", "url": "", "payload": "", "headers": {}}
+        return {"action": "webhook-post", "url": "", "httpMethod": "POST", "headers": {}, "body": "", "timeout": 30}
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(
@@ -60,13 +61,15 @@ class WebhookPostComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "-- Webhook POST: {{url}}\nCALL SYSTEM$HTTP_POST('{{url}}', '{{payload}}');",
+            "sql": "-- Webhook {{httpMethod}}: {{url}}\nCALL SYSTEM$HTTP_REQUEST('{{httpMethod}}', '{{url}}', '{{body}}');",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
         return {
             "url": config.get("url", ""),
-            "payload": config.get("payload", ""),
+            "httpMethod": config.get("httpMethod", "POST"),
+            "body": config.get("body", ""),
+            "timeout": str(config.get("timeout", 30)),
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -83,8 +86,9 @@ class WebhookPostComponent(BasePipelineComponent):
         import re
 
         config: dict[str, Any] = {"action": "webhook-post"}
-        match = re.search(r"HTTP_POST\('([^']*)',\s*'([^']*)'\)", code)
+        match = re.search(r"HTTP_REQUEST\('([^']*)',\s*'([^']*)',\s*'([^']*)'\)", code)
         if match:
-            config["url"] = match.group(1)
-            config["payload"] = match.group(2)
+            config["httpMethod"] = match.group(1)
+            config["url"] = match.group(2)
+            config["body"] = match.group(3)
         return config

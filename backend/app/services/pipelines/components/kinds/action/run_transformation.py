@@ -39,15 +39,13 @@ class RunTransformationComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "action", "type": "string", "required": True, "default": "run-transformation", "label": "Action"},
-                {"name": "pipeline_id", "type": "string", "required": True, "default": "", "label": "Pipeline ID"},
-                {"name": "pipeline_name", "type": "string", "required": False, "default": "", "label": "Pipeline Name"},
-                {"name": "wait_for_completion", "type": "boolean", "required": False, "default": True, "label": "Wait for Completion"},
+                {"name": "transformationPipeline", "type": "select", "label": "Transformation Pipeline", "description": "Transformation pipeline to execute", "options": [], "validation": {"required": True}, "order": 1},
+                {"name": "waitForCompletion", "type": "boolean", "label": "Wait For Completion", "description": "Wait for the transformation to finish", "defaultValue": True, "order": 2},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"action": "run-transformation", "pipeline_id": "", "pipeline_name": "", "wait_for_completion": True}
+        return {"action": "run-transformation", "transformationPipeline": "", "waitForCompletion": True}
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(
@@ -60,13 +58,13 @@ class RunTransformationComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "-- Run Transformation: {{pipeline_name}}\nCALL run_pipeline('{{pipeline_id}}');",
+            "sql": "-- Run Transformation: {{transformationPipeline}}\nCALL run_pipeline('{{transformationPipeline}}');",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
         return {
-            "pipeline_id": config.get("pipeline_id", ""),
-            "pipeline_name": config.get("pipeline_name", ""),
+            "transformationPipeline": config.get("transformationPipeline", ""),
+            "waitForCompletion": str(config.get("waitForCompletion", True)),
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -85,5 +83,5 @@ class RunTransformationComponent(BasePipelineComponent):
         config: dict[str, Any] = {"action": "run-transformation"}
         match = re.search(r"run_pipeline\('(.*)'\)", code)
         if match:
-            config["pipeline_id"] = match.group(1)
+            config["transformationPipeline"] = match.group(1)
         return config

@@ -39,24 +39,22 @@ class CreateFileFormatComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "action", "type": "string", "required": True, "default": "create-file-format", "label": "Action"},
-                {"name": "format_name", "type": "string", "required": True, "label": "Format Name"},
-                {"name": "format_type", "type": "string", "required": True, "label": "Format Type",
-                 "options": ["CSV", "JSON", "AVRO", "ORC", "PARQUET", "XML"]},
-                {"name": "database", "type": "string", "required": False, "label": "Database"},
-                {"name": "schema", "type": "string", "required": False, "label": "Schema"},
-                {"name": "options", "type": "object", "required": False, "label": "Format Options"},
+                {"name": "formatName", "type": "text", "label": "Format Name", "description": "Name for the file format", "validation": {"required": True}, "order": 1},
+                {"name": "formatType", "type": "select", "label": "Format Type", "description": "Type of file format", "options": [{"label": "CSV", "value": "csv"}, {"label": "JSON", "value": "json"}, {"label": "Parquet", "value": "parquet"}, {"label": "Avro", "value": "avro"}, {"label": "ORC", "value": "orc"}, {"label": "XML", "value": "xml"}], "validation": {"required": True}, "order": 2},
+                {"name": "compression", "type": "select", "label": "Compression", "description": "Compression algorithm", "options": [{"label": "None", "value": "none"}, {"label": "GZIP", "value": "gzip"}, {"label": "Snappy", "value": "snappy"}, {"label": "ZSTD", "value": "zstd"}, {"label": "LZO", "value": "lzo"}], "defaultValue": "none", "order": 3},
+                {"name": "fieldDelimiter", "type": "text", "label": "Field Delimiter", "description": "Delimiter between fields", "defaultValue": ",", "visibleWhen": {"field": "formatType", "operator": "eq", "value": "csv"}, "order": 4},
+                {"name": "recordDelimiter", "type": "text", "label": "Record Delimiter", "description": "Delimiter between records", "defaultValue": "\\n", "visibleWhen": {"field": "formatType", "operator": "eq", "value": "csv"}, "order": 5},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
         return {
             "action": "create-file-format",
-            "format_name": "",
-            "format_type": "CSV",
-            "database": "",
-            "schema": "",
-            "options": {},
+            "formatName": "",
+            "formatType": "CSV",
+            "compression": "none",
+            "fieldDelimiter": ",",
+            "recordDelimiter": "\\n",
         }
 
     def get_capabilities(self) -> ComponentCapabilities:
@@ -70,28 +68,16 @@ class CreateFileFormatComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "CREATE OR REPLACE FILE FORMAT {{full_format_name}}\n  TYPE = '{{format_type}}'{{format_options}};",
+            "sql": "CREATE OR REPLACE FILE FORMAT {{formatName}}\n  TYPE = '{{formatType}}'\n  COMPRESSION = '{{compression}}'\n  FIELD_DELIMITER = '{{fieldDelimiter}}'\n  RECORD_DELIMITER = '{{recordDelimiter}}';",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
-        database = config.get("database", "")
-        schema = config.get("schema", "")
-        format_name = config.get("format_name", "")
-        format_type = config.get("format_type", "CSV")
-        options = config.get("options", {})
-
-        parts = [p for p in (database, schema, format_name) if p]
-        full_format_name = ".".join(parts)
-
-        option_lines = ""
-        if options:
-            option_parts = [f"\n  {k.upper()} = {repr(v) if isinstance(v, str) else str(v)}" for k, v in options.items()]
-            option_lines = "".join(option_parts)
-
         return {
-            "full_format_name": full_format_name,
-            "format_type": format_type,
-            "format_options": option_lines,
+            "formatName": config.get("formatName", ""),
+            "formatType": config.get("formatType", "CSV"),
+            "compression": config.get("compression", "none"),
+            "fieldDelimiter": config.get("fieldDelimiter", ","),
+            "recordDelimiter": config.get("recordDelimiter", "\\n"),
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -110,17 +96,17 @@ class CreateFileFormatComponent(BasePipelineComponent):
         config: dict[str, Any] = {"action": "create-file-format"}
         match = re.search(r"FILE FORMAT\s+(\S+)", code, re.IGNORECASE)
         if match:
-            name_parts = match.group(1).split(".")
-            if len(name_parts) == 3:
-                config["database"] = name_parts[0]
-                config["schema"] = name_parts[1]
-                config["format_name"] = name_parts[2]
-            elif len(name_parts) == 2:
-                config["schema"] = name_parts[0]
-                config["format_name"] = name_parts[1]
-            else:
-                config["format_name"] = name_parts[0]
+            config["formatName"] = match.group(1)
         type_match = re.search(r"TYPE\s*=\s*'(\w+)'", code, re.IGNORECASE)
         if type_match:
-            config["format_type"] = type_match.group(1)
+            config["formatType"] = type_match.group(1)
+        compression_match = re.search(r"COMPRESSION\s*=\s*'(\w+)'", code, re.IGNORECASE)
+        if compression_match:
+            config["compression"] = compression_match.group(1)
+        field_delim_match = re.search(r"FIELD_DELIMITER\s*=\s*'([^']*)'", code, re.IGNORECASE)
+        if field_delim_match:
+            config["fieldDelimiter"] = field_delim_match.group(1)
+        record_delim_match = re.search(r"RECORD_DELIMITER\s*=\s*'([^']*)'", code, re.IGNORECASE)
+        if record_delim_match:
+            config["recordDelimiter"] = record_delim_match.group(1)
         return config

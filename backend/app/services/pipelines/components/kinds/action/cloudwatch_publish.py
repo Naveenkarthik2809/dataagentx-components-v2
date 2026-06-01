@@ -39,13 +39,11 @@ class CloudwatchPublishComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "action", "type": "string", "required": True, "default": "cloudwatch-publish", "label": "Action"},
-                {"name": "namespace", "type": "string", "required": True, "label": "Namespace"},
-                {"name": "metric_name", "type": "string", "required": True, "label": "Metric Name"},
-                {"name": "metric_value", "type": "string", "required": True, "label": "Metric Value"},
-                {"name": "dimensions", "type": "object", "required": False, "default": {}, "label": "Dimensions"},
-                {"name": "unit", "type": "string", "required": False, "default": "Count", "label": "Unit",
-                 "options": ["Count", "Seconds", "Bytes", "Percent", "None"]},
+                {"name": "namespace", "type": "text", "label": "Namespace", "description": "CloudWatch metric namespace", "validation": {"required": True}, "order": 1},
+                {"name": "metricName", "type": "text", "label": "Metric Name", "description": "Name of the metric", "validation": {"required": True}, "order": 2},
+                {"name": "metricValue", "type": "number", "label": "Metric Value", "description": "Value of the metric", "validation": {"required": True}, "order": 3},
+                {"name": "dimensions", "type": "textarea", "label": "Dimensions", "description": "Metric dimensions in JSON format", "order": 4},
+                {"name": "unit", "type": "select", "label": "Unit", "description": "Unit of the metric value", "options": [{"label": "Count", "value": "Count"}, {"label": "Seconds", "value": "Seconds"}, {"label": "Bytes", "value": "Bytes"}, {"label": "Percent", "value": "Percent"}, {"label": "None", "value": "None"}], "defaultValue": "Count", "order": 5},
             ]
         }
 
@@ -53,8 +51,8 @@ class CloudwatchPublishComponent(BasePipelineComponent):
         return {
             "action": "cloudwatch-publish",
             "namespace": "",
-            "metric_name": "",
-            "metric_value": "",
+            "metricName": "",
+            "metricValue": "",
             "dimensions": {},
             "unit": "Count",
         }
@@ -70,14 +68,14 @@ class CloudwatchPublishComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "-- CloudWatch Publish: {{namespace}}/{{metric_name}} = {{metric_value}} ({{unit}})",
+            "sql": "-- CloudWatch Publish: {{namespace}}/{{metricName}} = {{metricValue}} ({{unit}})",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
         return {
             "namespace": config.get("namespace", ""),
-            "metric_name": config.get("metric_name", ""),
-            "metric_value": str(config.get("metric_value", "")),
+            "metricName": config.get("metricName", ""),
+            "metricValue": str(config.get("metricValue", "")),
             "unit": config.get("unit", "Count"),
         }
 
@@ -98,7 +96,7 @@ class CloudwatchPublishComponent(BasePipelineComponent):
         match = re.search(r"CloudWatch Publish: ([^/]+)/(\S+)\s*=\s*(\S+)\s*\(([^)]+)\)", code)
         if match:
             config["namespace"] = match.group(1)
-            config["metric_name"] = match.group(2)
-            config["metric_value"] = match.group(3)
+            config["metricName"] = match.group(2)
+            config["metricValue"] = match.group(3)
             config["unit"] = match.group(4)
         return config

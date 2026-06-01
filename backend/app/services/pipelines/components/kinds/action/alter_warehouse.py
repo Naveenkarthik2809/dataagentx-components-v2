@@ -48,10 +48,9 @@ class AlterWarehouseComponent(BasePipelineComponent):
     def get_default_config(self) -> dict[str, Any]:
         return {
             "action": "alter-warehouse",
-            "warehouse_name": "",
-            "warehouse_size": "",
-            "auto_suspend": 300,
-            "auto_resume": True,
+            "warehouseName": "",
+            "operation": "resize",
+            "warehouseSize": "",
         }
 
     def get_capabilities(self) -> ComponentCapabilities:
@@ -65,15 +64,13 @@ class AlterWarehouseComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "ALTER WAREHOUSE {{warehouse_name}} SET WAREHOUSE_SIZE = '{{warehouse_size}}' AUTO_SUSPEND = {{auto_suspend}} AUTO_RESUME = {{auto_resume}};",
+            "sql": "ALTER WAREHOUSE {{warehouseName}} SET WAREHOUSE_SIZE = '{{warehouseSize}}';",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
         return {
-            "warehouse_name": config.get("warehouse_name", ""),
-            "warehouse_size": config.get("warehouse_size", ""),
-            "auto_suspend": str(config.get("auto_suspend", 300)),
-            "auto_resume": str(config.get("auto_resume", True)).upper(),
+            "warehouseName": config.get("warehouseName", ""),
+            "warehouseSize": config.get("warehouseSize", ""),
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -92,11 +89,8 @@ class AlterWarehouseComponent(BasePipelineComponent):
         config: dict[str, Any] = {"action": "alter-warehouse"}
         match = re.search(r"ALTER WAREHOUSE (\S+)", code)
         if match:
-            config["warehouse_name"] = match.group(1)
+            config["warehouseName"] = match.group(1)
         size_match = re.search(r"WAREHOUSE_SIZE\s*=\s*'([^']*)'", code)
         if size_match:
-            config["warehouse_size"] = size_match.group(1)
-        suspend_match = re.search(r"AUTO_SUSPEND\s*=\s*(\d+)", code)
-        if suspend_match:
-            config["auto_suspend"] = int(suspend_match.group(1))
+            config["warehouseSize"] = size_match.group(1)
         return config
