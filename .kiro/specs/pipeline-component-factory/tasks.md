@@ -6,15 +6,15 @@ Replace the current pipeline node execution system (NodeClassifier, config_resol
 
 ## Tasks
 
-- [ ] 1. Create component infrastructure (base class, factory, directory structure)
-  - [~] 1.1 Create directory structure and package init files
+- [x] 1. Create component infrastructure (base class, factory, directory structure)
+  - [x] 1.1 Create directory structure and package init files
     - Create `backend/app/services/pipelines/components/` directory
     - Create `backend/app/services/pipelines/components/__init__.py` with public API exports (BasePipelineComponent, build_component, register_component, get_node_palette, validate_coverage, get_components_by_category, get_all_registered_types)
     - Create `backend/app/services/pipelines/components/kinds/__init__.py` with wildcard imports for all category subfolders
     - Create empty `__init__.py` files in each category subfolder: `kinds/bridge/`, `kinds/transform/`, `kinds/prepare/`, `kinds/join_parse/`, `kinds/logic/`, `kinds/rules/`, `kinds/ddl_transaction/`, `kinds/action/`, `kinds/report/`, `kinds/semantic_models/`, `kinds/domain_models/`, `kinds/custom/`
     - _Requirements: 9.1, 9.2, 9.3, 9.4, 9.5_
 
-  - [~] 1.2 Implement BasePipelineComponent ABC in base.py
+  - [x] 1.2 Implement BasePipelineComponent ABC in base.py
     - Create `backend/app/services/pipelines/components/base.py`
     - Implement `ComponentCapabilities` dataclass with fields: can_generate_code, can_preview, supports_dry_run, is_executable, supported_pipeline_types, max_inputs, max_outputs
     - Implement `BasePipelineComponent` ABC with all abstract methods: get_component_type, get_execution_role, get_category, get_supported_languages, get_supported_pipeline_types, get_label, get_description, get_icon, get_config_schema, get_default_config, get_capabilities, get_templates, build_placeholders, config_to_code, code_to_config
@@ -23,7 +23,7 @@ Replace the current pipeline node execution system (NodeClassifier, config_resol
     - Implement private helpers: _to_snake
     - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 4.1, 4.2, 4.3, 4.5, 5.2, 5.5, 6.1, 6.2, 6.3, 6.4, 6.5, 25.1_
 
-  - [~] 1.3 Implement factory.py with registry, decorator, and builder
+  - [x] 1.3 Implement factory.py with registry, decorator, and builder
     - Create `backend/app/services/pipelines/components/factory.py`
     - Implement COMPONENT_REGISTRY dict and COMPONENT_ALIASES dict
     - Implement @register_component(node_type) decorator with duplicate detection (raises ValueError)
@@ -35,28 +35,28 @@ Replace the current pipeline node execution system (NodeClassifier, config_resol
     - Add wildcard import from kinds package at module bottom to trigger registrations
     - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 2.10, 24.1, 24.2, 24.3, 25.4_
 
-- [~] 2. Checkpoint - Ensure infrastructure compiles correctly
+- [ ] 2. Checkpoint - Ensure infrastructure compiles correctly
   - Ensure all files import without errors, ask the user if questions arise.
 
-- [ ] 3. Implement Bridge category components (35 node types)
-  - [~] 3.1 Implement source-table components (batch 1: mysql, postgresql, mssql, oracle, mongodb, snowflake, bigquery, redshift, synapse, hana)
+- [x] 3. Implement Bridge category components (35 node types)
+  - [x] 3.1 Implement source-table components (batch 1: mysql, postgresql, mssql, oracle, mongodb, snowflake, bigquery, redshift, synapse, hana)
     - Create one file per source-table component in `kinds/bridge/`
     - Each component: @register_component("source-table:<connector>"), get_category returns "bridge", get_execution_role returns "source"
     - Implement config_to_code generating SELECT statement or connector-specific read operation using connector, schema, and table from config
     - Implement get_default_config with "connector" key matching node-type-definitions
     - _Requirements: 10.1, 10.2, 10.3, 10.4, 21.1, 21.2_
 
-  - [~] 3.2 Implement source-table components (batch 2: databricks, s3, gcs, azure-blob, sftp, adls, onedrive, sharepoint, smartsheet, google-sheets)
+  - [x] 3.2 Implement source-table components (batch 2: databricks, s3, gcs, azure-blob, sftp, adls, onedrive, sharepoint, smartsheet, google-sheets)
     - Create one file per source-table component in `kinds/bridge/`
     - Each component follows same pattern as batch 1
     - _Requirements: 10.1, 10.2, 10.3, 10.4_
 
-  - [~] 3.3 Implement source-table components (batch 3: excel, kafka, kinesis, salesforce, google-analytics, hubspot, stripe, quickbooks, rest-api)
+  - [x] 3.3 Implement source-table components (batch 3: excel, kafka, kinesis, salesforce, google-analytics, hubspot, stripe, quickbooks, rest-api)
     - Create one file per source-table component in `kinds/bridge/`
     - Each component follows same pattern as batches 1 and 2
     - _Requirements: 10.1, 10.2, 10.3, 10.4_
 
-  - [~] 3.4 Implement bridge I/O components (table-input, multi-table-input, table-output, rewrite-table, table-update, s3-load)
+  - [x] 3.4 Implement bridge I/O components (table-input, multi-table-input, table-output, rewrite-table, table-update, s3-load)
     - Create `kinds/bridge/table_input.py` — generates SELECT using database, schema, table, columns from config
     - Create `kinds/bridge/multi_table_input.py` — generates multi-table SELECT
     - Create `kinds/bridge/table_output.py` — generates INSERT/MERGE with write_mode; default config includes warehouse, database, schema, table, write_mode
@@ -65,8 +65,8 @@ Replace the current pipeline node execution system (NodeClassifier, config_resol
     - Create `kinds/bridge/s3_load.py` — generates COPY INTO statement using database, schema, target table, stage name, file format, options; default config includes stageName, s3Prefix, pattern, fileType, compression, and all load options; handles credential placeholders (AWS_KEY_ID, AWS_SECRET_KEY) without exposing secrets
     - _Requirements: 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 21.7_
 
-- [ ] 4. Implement Transform category components (9 node types)
-  - [~] 4.1 Implement transform-pipeline components (deduplication, null-handling, pii-masking, aggregation, filter)
+- [x] 4. Implement Transform category components (9 node types)
+  - [x] 4.1 Implement transform-pipeline components (deduplication, null-handling, pii-masking, aggregation, filter)
     - Create `kinds/transform/deduplication.py` with SQL, Python (pandas), and Snowpark templates; build_placeholders resolves key_columns, keep_rule, dedup_order
     - Create `kinds/transform/null_handling.py` with multi-language templates
     - Create `kinds/transform/pii_masking.py` with multi-language templates
@@ -75,7 +75,7 @@ Replace the current pipeline node execution system (NodeClassifier, config_resol
     - All return category "transform", execution_role "transform"
     - _Requirements: 11.1, 11.2, 11.3, 11.4, 11.5, 11.6_
 
-  - [~] 4.2 Implement transform-pipeline components (rename-columns, type-cast, pivot, unpivot)
+  - [x] 4.2 Implement transform-pipeline components (rename-columns, type-cast, pivot, unpivot)
     - Create `kinds/transform/rename_columns.py` with multi-language templates
     - Create `kinds/transform/type_cast.py` with multi-language templates
     - Create `kinds/transform/pivot.py` with multi-language templates
@@ -83,20 +83,20 @@ Replace the current pipeline node execution system (NodeClassifier, config_resol
     - All return category "transform", support sql/python/snowpark
     - _Requirements: 11.1, 11.2, 11.3, 11.4, 11.5_
 
-- [ ] 5. Implement Prepare category components (12 node types)
-  - [~] 5.1 Implement prepare components (data-cleansing, data-masking, deduplicate, filter, find-duplicates, generate-rows)
+- [x] 5. Implement Prepare category components (12 node types)
+  - [x] 5.1 Implement prepare components (data-cleansing, data-masking, deduplicate, filter, find-duplicates, generate-rows)
     - Create one file per component in `kinds/prepare/`
     - All return category "prepare"
     - Filter component config_schema includes filterColumn, filterOperator, filterValue fields
     - _Requirements: 12.1, 12.2, 12.3, 12.4_
 
-  - [~] 5.2 Implement prepare components (limit, multi-column-edit, multi-column-rename, order-by, record-id, reformat)
+  - [x] 5.2 Implement prepare components (limit, multi-column-edit, multi-column-rename, order-by, record-id, reformat)
     - Create one file per component in `kinds/prepare/`
     - All return category "prepare"
     - _Requirements: 12.1, 12.2, 12.3_
 
-- [ ] 6. Implement Join-Parse category components (8 node types)
-  - [~] 6.1 Implement join and set operation components
+- [x] 6. Implement Join-Parse category components (8 node types)
+  - [x] 6.1 Implement join and set operation components
     - Create `kinds/join_parse/join.py` — uses joinType, leftKey, rightKey from config; default config {"joinType": "inner", "leftKey": "", "rightKey": ""}
     - Create `kinds/join_parse/except_op.py` for transform:except
     - Create `kinds/join_parse/intersect.py` for transform:intersect
@@ -108,8 +108,8 @@ Replace the current pipeline node execution system (NodeClassifier, config_resol
     - All return category "join-parse"
     - _Requirements: 13.1, 13.2, 13.3, 13.4, 13.5_
 
-- [ ] 7. Implement Logic category components (12 node types)
-  - [~] 7.1 Implement logic components
+- [x] 7. Implement Logic category components (12 node types)
+  - [x] 7.1 Implement logic components
     - Create `kinds/logic/and_gate.py` for logic:and
     - Create `kinds/logic/or_gate.py` for logic:or
     - Create `kinds/logic/if_condition.py` for logic:if — config_to_code generates conditional expression using logic_condition from config
@@ -126,7 +126,7 @@ Replace the current pipeline node execution system (NodeClassifier, config_resol
     - _Requirements: 14.1, 14.2, 14.3, 14.4, 14.5_
 
 - [ ] 8. Implement DDL-Transaction category components (11 node types)
-  - [~] 8.1 Implement DDL components (8 node types)
+  - [ ] 8.1 Implement DDL components (8 node types)
     - Create `kinds/ddl_transaction/create_table.py` — generates CREATE TABLE using schema, table name, column definitions, optional clauses
     - Create `kinds/ddl_transaction/alter_table.py`
     - Create `kinds/ddl_transaction/create_external_table.py`
@@ -138,7 +138,7 @@ Replace the current pipeline node execution system (NodeClassifier, config_resol
     - All return category "ddl-transaction", default config contains "subtype" key
     - _Requirements: 15.1, 15.2, 15.3, 15.4, 15.5_
 
-  - [~] 8.2 Implement Transaction components (3 node types)
+  - [ ] 8.2 Implement Transaction components (3 node types)
     - Create `kinds/ddl_transaction/begin.py` — generates BEGIN TRANSACTION with isolation level from config
     - Create `kinds/ddl_transaction/commit.py`
     - Create `kinds/ddl_transaction/rollback.py`
@@ -146,49 +146,49 @@ Replace the current pipeline node execution system (NodeClassifier, config_resol
     - _Requirements: 16.1, 16.2, 16.3, 16.4_
 
 - [ ] 9. Implement Action category components (18 node types)
-  - [~] 9.1 Implement action components (batch 1: alter-warehouse, assert-external-table, assert-state-variables, assert-table, azure-queue-message, cloud-pubsub, cloudwatch-publish, create-file-format, print-variables)
+  - [ ] 9.1 Implement action components (batch 1: alter-warehouse, assert-external-table, assert-state-variables, assert-table, azure-queue-message, cloud-pubsub, cloudwatch-publish, create-file-format, print-variables)
     - Create one file per component in `kinds/action/`
     - All return category "action", default config contains "action" key
     - _Requirements: 17.1, 17.2, 17.3_
 
-  - [~] 9.2 Implement action components (batch 2: python-pushdown, run-orchestration, run-shared-pipeline, run-transformation, send-email, sns-message, sqs-message, update-state, webhook-post)
+  - [ ] 9.2 Implement action components (batch 2: python-pushdown, run-orchestration, run-shared-pipeline, run-transformation, send-email, sns-message, sqs-message, update-state, webhook-post)
     - Create one file per component in `kinds/action/`
     - run-transformation generates pipeline invocation call using pipeline_id from config
     - All return category "action", default config contains "action" key
     - _Requirements: 17.1, 17.2, 17.3, 17.4_
 
 - [ ] 10. Implement remaining category components (Rules, Report, Semantic/Domain Models, Custom)
-  - [~] 10.1 Implement Rules components (6 node types)
+  - [ ] 10.1 Implement Rules components (6 node types)
     - Create `kinds/rules/validation_rule.py`, `business_rule.py`, `quality_check.py`, `compliance_rule.py`, `schema_validation.py`, `error_handler.py`
     - All return category "rules", default config contains "ruleSet" and "failAction" keys
     - config_to_code generates code that evaluates rule conditions from config
     - _Requirements: 20.1, 20.2, 20.3, 20.4_
 
-  - [~] 10.2 Implement Report components (4 node types)
+  - [ ] 10.2 Implement Report components (4 node types)
     - Create `kinds/report/email_report.py`, `powerbi_write.py`, `tableau_write.py`, `visualize.py`
     - All return category "report"
     - _Requirements: 18.1, 18.2_
 
-  - [~] 10.3 Implement Semantic Model components (5 node types)
+  - [ ] 10.3 Implement Semantic Model components (5 node types)
     - Create `kinds/semantic_models/core_patient_schema.py`, `global_invoice.py`, `inventory_ledger.py`, `customer_dimension.py`, `sales_fact.py`
     - All return category "semantic-models", default config contains "modelId" and "version" keys
     - _Requirements: 19.1, 19.2, 19.4_
 
-  - [~] 10.4 Implement Domain Model components (8 node types)
+  - [ ] 10.4 Implement Domain Model components (8 node types)
     - Create `kinds/domain_models/healthcare.py`, `insurance.py`, `manufacturing.py`, `retail.py`, `finance.py`, `logistics.py`, `energy.py`, `telecommunications.py`
     - All return category "domain-models", default config contains "industry" key
     - _Requirements: 19.1, 19.3, 19.5_
 
-  - [~] 10.5 Implement Custom utility components (10 node types)
+  - [ ] 10.5 Implement Custom utility components (10 node types)
     - Create `kinds/custom/condition.py`, `directory.py`, `dynamic_input.py`, `macro.py`, `pipeline.py`, `rest_api.py`, `run_stored_procedure.py`, `script.py`, `sql_statement.py`, `todo.py`
     - All return category "custom"
     - _Requirements: 32.1, 32.2_
 
-- [~] 11. Checkpoint - Ensure all 138 components are registered
+- [ ] 11. Checkpoint - Ensure all 138 components are registered
   - Ensure all component files import without errors and validate_coverage returns an empty list, ask the user if questions arise.
 
 - [ ] 12. Integrate component factory with Pipeline Orchestrator
-  - [~] 12.1 Refactor ExecutionOrchestrator to use component factory
+  - [ ] 12.1 Refactor ExecutionOrchestrator to use component factory
     - Import build_component from the new factory module
     - Replace NODE_EXECUTOR_MAP lookup with build_component(node_type) call
     - Replace NodeClassifier role resolution with component.get_execution_role()
@@ -200,14 +200,14 @@ Replace the current pipeline node execution system (NodeClassifier, config_resol
     - Remove imports of NODE_EXECUTOR_MAP, NodeClassifier, config_resolver, code_generator
     - _Requirements: 23.1, 23.2, 23.3, 23.4, 23.5, 23.6, 23.7, 23.8, 3.2, 3.3, 3.4, 31.1, 31.2, 31.3_
 
-  - [~] 12.2 Refactor dry run mode to use component factory
+  - [ ] 12.2 Refactor dry run mode to use component factory
     - Modify dry_run execution path to call build_component and config_to_code identically to run mode
     - Route generated code to runtime provider's validate_query() instead of execute_query()
     - Add component.validate_config(config) call to check for config errors before code generation
     - _Requirements: 26.1, 26.2, 26.3, 26.4, 26.5_
 
 - [ ] 13. Integrate component factory with Code Merger Service
-  - [~] 13.1 Refactor CodeMergerService to use component factory
+  - [ ] 13.1 Refactor CodeMergerService to use component factory
     - Import build_component from the new factory module
     - Replace reading code field from PipelineComponent records with build_component(node_type) + config_to_code(config, target_language)
     - Generate code for each node in topological order
@@ -217,7 +217,7 @@ Replace the current pipeline node execution system (NodeClassifier, config_resol
     - _Requirements: 30.1, 30.2, 30.3_
 
 - [ ] 14. Integrate component factory with Temporal Pipeline Service
-  - [~] 14.1 Refactor Temporal pipeline service to use component factory
+  - [ ] 14.1 Refactor Temporal pipeline service to use component factory
     - Import build_component from the new factory module
     - Replace NodeClassifier usage for source node resolution with build_component + get_execution_role()
     - Replace config_resolver and code_generator calls with component.merge_config() and component.config_to_code()
@@ -225,14 +225,14 @@ Replace the current pipeline node execution system (NodeClassifier, config_resol
     - _Requirements: 28.1, 28.2, 28.3, 28.4, 28.5_
 
 - [ ] 15. Integrate component factory with API endpoint and Sub-Pipeline Inliner
-  - [~] 15.1 Refactor code generation API endpoint to use component factory
+  - [ ] 15.1 Refactor code generation API endpoint to use component factory
     - Import build_component from the new factory module
     - Replace code_generator.generate_code call with build_component(node_type) + config_to_code(config, lang) for each supported language
     - Return LanguageMap response with code for all supported languages
     - Remove imports of code_generator module
     - _Requirements: 27.1, 27.2, 27.3, 27.4_
 
-  - [~] 15.2 Refactor sub-pipeline inliner to use component factory
+  - [ ] 15.2 Refactor sub-pipeline inliner to use component factory
     - Import build_component from the new factory module
     - Replace code_generator calls with build_component(node_type) + config_to_code(config, language) for each inlined node
     - Remove imports of code_generator module
