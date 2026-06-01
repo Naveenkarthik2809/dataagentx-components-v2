@@ -39,10 +39,10 @@ class AssertStateVariablesComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "action", "type": "string", "required": True, "default": "assert-state-variables", "label": "Action"},
-                {"name": "variables", "type": "array", "required": True, "label": "Variables to Assert",
-                 "items_type": "object"},
-                {"name": "fail_on_error", "type": "boolean", "required": False, "default": True, "label": "Fail on Error"},
+                {"name": "variableName", "type": "text", "label": "Variable Name", "description": "Name of the variable to assert", "validation": {"required": True}, "order": 1},
+                {"name": "expectedValue", "type": "text", "label": "Expected Value", "description": "Expected value of the variable", "validation": {"required": True}, "order": 2},
+                {"name": "comparisonOperator", "type": "select", "label": "Comparison Operator", "description": "How to compare the variable value", "options": [{"label": "Equals", "value": "equals"}, {"label": "Not Equals", "value": "not-equals"}, {"label": "Greater Than", "value": "greater-than"}, {"label": "Less Than", "value": "less-than"}, {"label": "Contains", "value": "contains"}], "defaultValue": "equals", "validation": {"required": True}, "order": 3},
+                {"name": "failMessage", "type": "text", "label": "Fail Message", "description": "Message to display when assertion fails", "order": 4},
             ]
         }
 

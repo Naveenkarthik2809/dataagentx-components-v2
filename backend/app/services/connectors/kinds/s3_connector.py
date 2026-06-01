@@ -29,14 +29,24 @@ class S3Connector(BaseConnector):
 
     def get_connection_definition(self) -> dict[str, Any]:
         return {
-            "fields": [
-                {"name": "bucket", "type": "string", "required": True, "label": "Bucket Name"},
-                {"name": "region", "type": "string", "required": True, "default": "us-east-1", "label": "AWS Region"},
-                {"name": "access_key_id", "type": "string", "required": True, "label": "Access Key ID"},
-                {"name": "secret_access_key", "type": "password", "required": True, "label": "Secret Access Key"},
-                {"name": "prefix", "type": "string", "required": False, "label": "Key Prefix"},
-                {"name": "file_format", "type": "select", "required": False, "default": "csv", "label": "File Format", "options": ["csv", "json", "parquet", "avro"]},
-            ]
+            "auth_methods": [
+                {
+                    "id": "s3-iam",
+                    "name": "IAM Credentials",
+                    "description": "Authenticate using AWS IAM access keys",
+                    "fields": [
+                        {"name": "bucket", "label": "Bucket", "type": "text", "required": True},
+                        {"name": "region", "label": "Region", "type": "select", "required": True, "options": ["us-east-1", "us-west-2", "eu-west-1", "ap-southeast-1"]},
+                        {"name": "accessKeyId", "label": "Access Key ID", "type": "text", "required": True},
+                        {"name": "secretAccessKey", "label": "Secret Access Key", "type": "password", "required": True},
+                        {"name": "prefix", "label": "Prefix", "type": "text", "required": False},
+                    ],
+                },
+            ],
+            "load_types": [
+                {"id": "full-sync", "name": "Full Sync", "description": "Synchronize all objects from the source on each run.", "icon": "download"},
+                {"id": "new-files-only", "name": "New Files Only", "description": "Process only files added since the last sync.", "icon": "file-plus"},
+            ],
         }
 
     def get_credential_fields(self) -> list[dict]:

@@ -39,12 +39,10 @@ class AssertExternalTableComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "action", "type": "string", "required": True, "default": "assert-external-table", "label": "Action"},
-                {"name": "database", "type": "string", "required": True, "label": "Database"},
-                {"name": "schema", "type": "string", "required": True, "label": "Schema"},
-                {"name": "table_name", "type": "string", "required": True, "label": "Table Name"},
-                {"name": "location", "type": "string", "required": False, "label": "External Location"},
-                {"name": "file_format", "type": "string", "required": False, "label": "File Format"},
+                {"name": "database", "type": "select", "label": "Database", "options": [], "validation": {"required": True}, "order": 1},
+                {"name": "schema", "type": "select", "label": "Schema", "options": [], "validation": {"required": True}, "order": 2},
+                {"name": "tableName", "type": "text", "label": "Table Name", "description": "Name of the external table to assert", "validation": {"required": True}, "order": 3},
+                {"name": "expectedColumnCount", "type": "number", "label": "Expected Column Count", "description": "Expected number of columns in the table", "validation": {"required": True}, "order": 4},
             ]
         }
 

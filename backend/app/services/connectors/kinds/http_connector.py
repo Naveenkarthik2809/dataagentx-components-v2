@@ -24,14 +24,34 @@ class HTTPConnector(BaseConnector):
 
     def get_connection_definition(self) -> dict[str, Any]:
         return {
-            "fields": [
-                {"name": "url", "type": "string", "required": True, "label": "URL"},
-                {"name": "method", "type": "select", "required": True, "default": "GET", "label": "HTTP Method", "options": ["GET", "POST", "PUT", "PATCH"]},
-                {"name": "headers", "type": "json", "required": False, "label": "Headers"},
-                {"name": "body", "type": "json", "required": False, "label": "Request Body"},
-                {"name": "auth_type", "type": "select", "required": False, "label": "Auth Type", "options": ["none", "bearer", "basic", "api_key"]},
-                {"name": "auth_value", "type": "password", "required": False, "label": "Auth Value"},
-            ]
+            "auth_methods": [
+                {
+                    "id": "http-bearer",
+                    "name": "Bearer Token",
+                    "description": "Authenticate using a Bearer token",
+                    "fields": [
+                        {"name": "url", "label": "URL", "type": "text", "required": True},
+                        {"name": "method", "label": "HTTP Method", "type": "select", "required": True, "options": ["GET", "POST", "PUT", "PATCH"], "defaultValue": "GET"},
+                        {"name": "token", "label": "Bearer Token", "type": "password", "required": True},
+                        {"name": "headers", "label": "Headers", "type": "text", "required": False},
+                    ],
+                },
+                {
+                    "id": "http-basic",
+                    "name": "Basic Auth",
+                    "description": "Authenticate using username and password",
+                    "fields": [
+                        {"name": "url", "label": "URL", "type": "text", "required": True},
+                        {"name": "method", "label": "HTTP Method", "type": "select", "required": True, "options": ["GET", "POST", "PUT", "PATCH"], "defaultValue": "GET"},
+                        {"name": "username", "label": "Username", "type": "text", "required": True},
+                        {"name": "password", "label": "Password", "type": "password", "required": True},
+                        {"name": "headers", "label": "Headers", "type": "text", "required": False},
+                    ],
+                },
+            ],
+            "load_types": [
+                {"id": "full-fetch", "name": "Full Fetch", "description": "Fetch all records from the endpoint on each run.", "icon": "download"},
+            ],
         }
 
     def connect(self, config: dict[str, Any]) -> Any:

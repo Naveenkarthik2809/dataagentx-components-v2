@@ -39,13 +39,11 @@ class AssertTableComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "action", "type": "string", "required": True, "default": "assert-table", "label": "Action"},
-                {"name": "database", "type": "string", "required": True, "label": "Database"},
-                {"name": "schema", "type": "string", "required": True, "label": "Schema"},
-                {"name": "table_name", "type": "string", "required": True, "label": "Table Name"},
-                {"name": "assert_type", "type": "string", "required": False, "default": "exists",
-                 "options": ["exists", "row_count", "schema_match"], "label": "Assert Type"},
-                {"name": "expected_row_count", "type": "integer", "required": False, "label": "Expected Row Count"},
+                {"name": "database", "type": "select", "label": "Database", "options": [], "validation": {"required": True}, "order": 1},
+                {"name": "schema", "type": "select", "label": "Schema", "options": [], "validation": {"required": True}, "order": 2},
+                {"name": "tableName", "type": "text", "label": "Table Name", "description": "Name of the table to assert", "validation": {"required": True}, "order": 3},
+                {"name": "assertionType", "type": "select", "label": "Assertion Type", "description": "Type of assertion to perform", "options": [{"label": "Exists", "value": "exists"}, {"label": "Row Count", "value": "row-count"}, {"label": "Column Exists", "value": "column-exists"}], "validation": {"required": True}, "order": 4},
+                {"name": "expectedValue", "type": "text", "label": "Expected Value", "description": "Expected value for the assertion", "order": 5},
             ]
         }
 

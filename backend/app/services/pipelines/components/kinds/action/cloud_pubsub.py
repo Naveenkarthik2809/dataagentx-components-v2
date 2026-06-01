@@ -39,11 +39,10 @@ class CloudPubsubComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "action", "type": "string", "required": True, "default": "cloud-pubsub", "label": "Action"},
-                {"name": "project_id", "type": "string", "required": True, "label": "Project ID"},
-                {"name": "topic_name", "type": "string", "required": True, "label": "Topic Name"},
-                {"name": "message_body", "type": "string", "required": True, "label": "Message Body"},
-                {"name": "attributes", "type": "object", "required": False, "default": {}, "label": "Message Attributes"},
+                {"name": "projectId", "type": "text", "label": "Project ID", "description": "Google Cloud project ID", "validation": {"required": True}, "order": 1},
+                {"name": "topicName", "type": "text", "label": "Topic Name", "description": "Pub/Sub topic name", "validation": {"required": True}, "order": 2},
+                {"name": "messageBody", "type": "textarea", "label": "Message Body", "description": "Content of the message", "validation": {"required": True}, "order": 3},
+                {"name": "attributes", "type": "textarea", "label": "Attributes", "description": "Message attributes in JSON format", "order": 4},
             ]
         }
 

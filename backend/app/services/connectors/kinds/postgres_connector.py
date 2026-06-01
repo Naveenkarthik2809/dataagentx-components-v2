@@ -41,15 +41,35 @@ class PostgresConnector(BaseConnector):
 
     def get_connection_definition(self) -> dict[str, Any]:
         return {
-            "fields": [
-                {"name": "host", "type": "string", "required": True, "label": "Host"},
-                {"name": "port", "type": "integer", "required": True, "default": 5432, "label": "Port"},
-                {"name": "database", "type": "string", "required": True, "label": "Database"},
-                {"name": "username", "type": "string", "required": True, "label": "Username"},
-                {"name": "password", "type": "password", "required": True, "label": "Password"},
-                {"name": "schema", "type": "string", "required": False, "default": "public", "label": "Schema"},
-                {"name": "ssl_mode", "type": "select", "required": False, "default": "prefer", "label": "SSL Mode", "options": ["disable", "prefer", "require", "verify-ca", "verify-full"]},
-            ]
+            "auth_methods": [
+                {
+                    "id": "pg-user-pass",
+                    "name": "Username & Password",
+                    "description": "Authenticate using a database username and password",
+                    "fields": [
+                        {"name": "host", "label": "Host", "type": "text", "required": True, "placeholder": "localhost"},
+                        {"name": "port", "label": "Port", "type": "text", "required": True, "placeholder": "5432", "defaultValue": "5432"},
+                        {"name": "database", "label": "Database", "type": "text", "required": True, "placeholder": "my_database"},
+                        {"name": "username", "label": "Username", "type": "text", "required": True, "placeholder": "postgres"},
+                        {"name": "password", "label": "Password", "type": "password", "required": True},
+                        {"name": "ssl", "label": "SSL", "type": "toggle", "required": False, "defaultValue": True},
+                    ],
+                },
+                {
+                    "id": "pg-connection-string",
+                    "name": "Connection String",
+                    "description": "Authenticate using a full connection URI",
+                    "fields": [
+                        {"name": "connectionString", "label": "Connection String", "type": "password", "required": True, "placeholder": "postgresql://user:pass@host:5432/db"},
+                        {"name": "ssl", "label": "SSL", "type": "toggle", "required": False, "defaultValue": True},
+                    ],
+                },
+            ],
+            "load_types": [
+                {"id": "full-load", "name": "Full Load", "description": "Extract all records from the source table on each run.", "icon": "download"},
+                {"id": "incremental-load", "name": "Incremental Load", "description": "Extract only new or changed records since the last run.", "icon": "refresh-cw"},
+                {"id": "cdc", "name": "CDC (Change Data Capture)", "description": "Capture row-level insert, update, and delete events in real time.", "icon": "activity"},
+            ],
         }
 
     def connect(self, config: dict[str, Any]) -> Any:

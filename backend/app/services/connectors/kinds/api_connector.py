@@ -24,16 +24,33 @@ class APIConnector(BaseConnector):
 
     def get_connection_definition(self) -> dict[str, Any]:
         return {
-            "fields": [
-                {"name": "base_url", "type": "string", "required": True, "label": "Base URL"},
-                {"name": "auth_type", "type": "select", "required": True, "label": "Auth Type", "options": ["none", "api_key", "bearer", "basic", "oauth2"]},
-                {"name": "api_key", "type": "password", "required": False, "label": "API Key"},
-                {"name": "api_key_header", "type": "string", "required": False, "default": "X-API-Key", "label": "API Key Header"},
-                {"name": "bearer_token", "type": "password", "required": False, "label": "Bearer Token"},
-                {"name": "username", "type": "string", "required": False, "label": "Username"},
-                {"name": "password", "type": "password", "required": False, "label": "Password"},
-                {"name": "headers", "type": "json", "required": False, "label": "Custom Headers"},
-            ]
+            "auth_methods": [
+                {
+                    "id": "rest-bearer",
+                    "name": "Bearer Token",
+                    "description": "Authenticate using a Bearer token in the Authorization header",
+                    "fields": [
+                        {"name": "baseUrl", "label": "Base URL", "type": "text", "required": True, "placeholder": "https://api.example.com/v1"},
+                        {"name": "token", "label": "Token", "type": "password", "required": True},
+                        {"name": "headers", "label": "Headers", "type": "text", "required": False},
+                    ],
+                },
+                {
+                    "id": "rest-api-key",
+                    "name": "API Key",
+                    "description": "Authenticate using an API key in header or query parameter",
+                    "fields": [
+                        {"name": "baseUrl", "label": "Base URL", "type": "text", "required": True},
+                        {"name": "apiKeyName", "label": "API Key Name", "type": "text", "required": True, "placeholder": "x-api-key"},
+                        {"name": "apiKeyValue", "label": "API Key Value", "type": "password", "required": True},
+                        {"name": "keyLocation", "label": "Key Location", "type": "select", "required": True, "options": ["header", "query"]},
+                    ],
+                },
+            ],
+            "load_types": [
+                {"id": "full-fetch", "name": "Full Fetch", "description": "Fetch all records from the API endpoint on each run.", "icon": "download"},
+                {"id": "paginated-fetch", "name": "Paginated Fetch", "description": "Fetch records page by page following API pagination.", "icon": "book-open"},
+            ],
         }
 
     def connect(self, config: dict[str, Any]) -> Any:

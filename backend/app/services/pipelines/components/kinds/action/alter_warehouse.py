@@ -39,12 +39,9 @@ class AlterWarehouseComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "action", "type": "string", "required": True, "default": "alter-warehouse", "label": "Action"},
-                {"name": "warehouse_name", "type": "string", "required": True, "label": "Warehouse Name"},
-                {"name": "warehouse_size", "type": "string", "required": False, "label": "Warehouse Size",
-                 "options": ["X-Small", "Small", "Medium", "Large", "X-Large"]},
-                {"name": "auto_suspend", "type": "integer", "required": False, "label": "Auto Suspend (seconds)"},
-                {"name": "auto_resume", "type": "boolean", "required": False, "default": True, "label": "Auto Resume"},
+                {"name": "warehouseName", "type": "text", "label": "Warehouse Name", "description": "Name of the warehouse to alter", "validation": {"required": True}, "order": 1},
+                {"name": "operation", "type": "select", "label": "Operation", "description": "Operation to perform on the warehouse", "options": [{"label": "Resize", "value": "resize"}, {"label": "Suspend", "value": "suspend"}, {"label": "Resume", "value": "resume"}, {"label": "Set Properties", "value": "set-properties"}], "validation": {"required": True}, "order": 2},
+                {"name": "warehouseSize", "type": "select", "label": "Warehouse Size", "description": "New size for the warehouse", "options": [{"label": "X-Small", "value": "xsmall"}, {"label": "Small", "value": "small"}, {"label": "Medium", "value": "medium"}, {"label": "Large", "value": "large"}, {"label": "X-Large", "value": "xlarge"}], "visibleWhen": {"field": "operation", "operator": "eq", "value": "resize"}, "order": 3},
             ]
         }
 

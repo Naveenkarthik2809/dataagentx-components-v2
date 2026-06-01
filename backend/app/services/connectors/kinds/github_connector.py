@@ -93,26 +93,23 @@ class GitHubConnector(BaseConnector):
         return {
             "auth_methods": [
                 {
-                    "method": "pat",
-                    "label": "Personal Access Token",
+                    "id": "github-pat",
+                    "name": "Personal Access Token",
+                    "description": "Authenticate using a GitHub personal access token",
                     "fields": [
-                        {"name": "name", "type": "string", "required": True,
-                         "label": "Connection Name"},
-                        {"name": "token", "type": "password", "required": True,
-                         "label": "Personal Access Token",
-                         "help": "Generate at GitHub → Settings → Developer settings → Personal access tokens"},
-                        {"name": "username", "type": "string", "required": False,
-                         "label": "Username"},
-                        {"name": "org", "type": "string", "required": False,
-                         "label": "Organization"},
+                        {"name": "token", "label": "Personal Access Token", "type": "password", "required": True, "placeholder": "ghp_..."},
+                        {"name": "username", "label": "Username", "type": "text", "required": False},
+                        {"name": "org", "label": "Organization", "type": "text", "required": False},
                     ],
                 },
                 {
-                    "method": "oauth",
-                    "label": "OAuth (GitHub App)",
-                    "fields": [],  # No manual fields — handled via OAuth flow
+                    "id": "github-oauth",
+                    "name": "OAuth (GitHub App)",
+                    "description": "Authenticate using GitHub OAuth flow",
+                    "fields": [],
                 },
             ],
+            "load_types": [],
         }
 
     def is_workspace_service(self) -> bool:

@@ -39,12 +39,10 @@ class AzureQueueMessageComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "action", "type": "string", "required": True, "default": "azure-queue-message", "label": "Action"},
-                {"name": "queue_name", "type": "string", "required": True, "label": "Queue Name"},
-                {"name": "message_body", "type": "string", "required": True, "label": "Message Body"},
-                {"name": "connection_string", "type": "string", "required": False, "label": "Connection String"},
-                {"name": "visibility_timeout", "type": "integer", "required": False, "default": 0, "label": "Visibility Timeout (seconds)"},
-                {"name": "time_to_live", "type": "integer", "required": False, "default": -1, "label": "Time to Live (seconds)"},
+                {"name": "queueName", "type": "text", "label": "Queue Name", "description": "Name of the Azure queue", "validation": {"required": True}, "order": 1},
+                {"name": "messageBody", "type": "textarea", "label": "Message Body", "description": "Content of the message", "validation": {"required": True}, "order": 2},
+                {"name": "timeToLive", "type": "number", "label": "Time To Live (seconds)", "description": "Message time-to-live in seconds", "defaultValue": 604800, "order": 3},
+                {"name": "visibilityTimeout", "type": "number", "label": "Visibility Timeout (seconds)", "description": "Initial visibility timeout in seconds", "defaultValue": 0, "order": 4},
             ]
         }
 

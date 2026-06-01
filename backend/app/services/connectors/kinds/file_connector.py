@@ -24,13 +24,23 @@ class FileConnector(BaseConnector):
 
     def get_connection_definition(self) -> dict[str, Any]:
         return {
-            "fields": [
-                {"name": "file_path", "type": "string", "required": True, "label": "File Path or URL"},
-                {"name": "file_format", "type": "select", "required": True, "label": "File Format", "options": ["csv", "json", "jsonl", "parquet", "excel", "avro"]},
-                {"name": "delimiter", "type": "string", "required": False, "default": ",", "label": "Delimiter (CSV)"},
-                {"name": "has_header", "type": "boolean", "required": False, "default": True, "label": "Has Header Row"},
-                {"name": "encoding", "type": "string", "required": False, "default": "utf-8", "label": "File Encoding"},
-            ]
+            "auth_methods": [
+                {
+                    "id": "file-local",
+                    "name": "Local / Remote File",
+                    "description": "Read from a local file path or remote URL",
+                    "fields": [
+                        {"name": "filePath", "label": "File Path or URL", "type": "text", "required": True},
+                        {"name": "fileFormat", "label": "File Format", "type": "select", "required": True, "options": ["csv", "json", "jsonl", "parquet", "excel", "avro"]},
+                        {"name": "delimiter", "label": "Delimiter (CSV)", "type": "text", "required": False, "defaultValue": ","},
+                        {"name": "hasHeader", "label": "Has Header Row", "type": "toggle", "required": False, "defaultValue": True},
+                        {"name": "encoding", "label": "File Encoding", "type": "text", "required": False, "defaultValue": "utf-8"},
+                    ],
+                },
+            ],
+            "load_types": [
+                {"id": "full-sync", "name": "Full Sync", "description": "Synchronize all objects from the source on each run.", "icon": "download"},
+            ],
         }
 
     def connect(self, config: dict[str, Any]) -> Any:
