@@ -701,18 +701,19 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   },
 
   removeNode: (id) =>
-    set((s) => ({
-      nodes: s.nodes.filter((n) => n.id !== id),
-      connections: s.connections.filter((c) => c.sourceNodeId !== id && c.targetNodeId !== id),
-      selectedNodeIds: (() => {
-        const next = new Set(s.selectedNodeIds);
-        next.delete(id);
-        return next;
-      })(),
-      inspectorNodeId: s.inspectorNodeId === id ? null : s.inspectorNodeId,
-      inspectorOpen: s.inspectorNodeId === id ? false : s.inspectorOpen,
-      isDraft: true,
-    })),
+    set((s) => {
+      const nextSelected = new Set(s.selectedNodeIds);
+      nextSelected.delete(id);
+      return {
+        nodes: s.nodes.filter((n) => n.id !== id),
+        connections: s.connections.filter((c) => c.sourceNodeId !== id && c.targetNodeId !== id),
+        selectedNodeIds: nextSelected,
+        configSidebarOpen: nextSelected.size > 0 ? s.configSidebarOpen : false,
+        inspectorNodeId: s.inspectorNodeId === id ? null : s.inspectorNodeId,
+        inspectorOpen: s.inspectorNodeId === id ? false : s.inspectorOpen,
+        isDraft: true,
+      };
+    }),
 
   updateNodePosition: (id, position) =>
     set((s) => ({

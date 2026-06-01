@@ -58,7 +58,7 @@ async def main():
         activities=ALL_ACTIVITIES,
         # Limit concurrent activities so the event loop is never fully consumed
         # by blocking I/O, leaving capacity for workflow task processing.
-        max_concurrent_activities=10,
+        max_concurrent_activities=20,
         max_concurrent_workflow_tasks=20,
         activity_executor=activity_thread_pool,
     )

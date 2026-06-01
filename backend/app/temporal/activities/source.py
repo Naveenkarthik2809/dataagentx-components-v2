@@ -62,47 +62,58 @@ async def estimate_row_count(params: dict[str, Any]) -> dict[str, Any]:
 @activity.defn(name="extract_batch_to_file")
 async def extract_batch_to_file(params: dict[str, Any]) -> dict[str, Any]:
     """
-    Fetch rows from source connector and write to a local Parquet file.
+    Extract data from source → Parquet file via Polars + ConnectorX.
 
-    This activity is connector-only — it does NOT interact with the runtime
-    provider or staging. The resulting file path is returned so a separate
-    staging activity can upload it.
+    Uses connector.extract_to_parquet() which picks the fastest native path:
+    - SQL DBs (Postgres, MySQL): ConnectorX Rust binary protocol → Arrow → Parquet
+    - File sources (S3): Direct download + Polars scan
+    - APIs/Others: Streaming pages → ParquetWriter
+    - Fallback: cursor + zip transpose → streaming ParquetWriter
+
+    Fault Tolerance & State Management:
+    - IDEMPOTENT: Output path is deterministic (pipeline_id + batch_num).
+      Re-running the same activity overwrites the file — safe for retries.
+    - HEARTBEAT: Reports progress so Temporal knows the activity is alive.
+      If heartbeat times out, Temporal will retry on another worker.
+    - CLEANUP ON FAILURE: Partial/corrupt files are removed before retry.
+    - CONNECTORX FALLBACK: If ConnectorX fails (unsupported data type,
+      connection issue), automatically falls back to cursor-based extraction.
+    - DETERMINISTIC NAMING: File names are based on pipeline_id + batch_num,
+      so retries produce the same file path (no orphaned files).
 
     Input:
         source_config: dict — connection credentials
         connector_type: str — connector identifier
         schema_name: str — schema containing the table
         table_name: str — source table name
-        batch_size: int — rows per batch
-        cursor_column: str|None — column for cursor-based pagination
-        cursor_state: dict|None — current cursor position
+        batch_size: int — row_group_size for Parquet
         batch_num: int — sequential batch number
         pipeline_id: str — pipeline identifier (for file naming)
         custom_query: str — pre-built extraction query (REQUIRED)
+        cursor_column: str|None — column for partitioned parallel reads
+        partition_num: int — number of parallel partitions (default 1)
+        max_rows: int|None — optional row limit for this batch
 
     Output:
         {
             "is_empty": bool,
             "row_count": int,
-            "file_path": str,       # local path to Parquet file
-            "file_name": str,       # filename only
+            "file_path": str,
+            "file_name": str,
             "size_bytes": int,
-            "cursor_state": dict|None,
+            "duration_ms": int,
+            "partitions_used": int,
         }
         or {"is_empty": True} if no rows returned.
-
-    Raises:
-        ApplicationError(non_retryable=True): If custom_query is missing.
     """
+    import os
     from app.services.connectors.factory import build_connector
-    from app.services.pipelines.file_writer import BatchFileWriter
 
     batch_num = params["batch_num"]
     pipeline_id = params["pipeline_id"]
-    batch_size = params["batch_size"]
+    batch_size = params.get("batch_size", 250_000)
     custom_query = (params.get("custom_query") or "").strip()
 
-    # custom_query must be pre-built by pipeline_service
     if not custom_query:
         raise ApplicationError(
             "extract_batch_to_file requires 'custom_query' in params. "
@@ -110,76 +121,78 @@ async def extract_batch_to_file(params: dict[str, Any]) -> dict[str, Any]:
             non_retryable=True,
         )
 
-    activity.logger.info("Batch %d: starting extraction", batch_num)
-    activity.heartbeat(f"Batch {batch_num}: connecting to source")
+    # Deterministic output path — ensures idempotent retries
+    output_dir = "/tmp/dataagentx_batches"
+    os.makedirs(output_dir, exist_ok=True)
+    output_path = os.path.join(output_dir, f"batch_{pipeline_id}_{batch_num:05d}.parquet")
+
+    # Cleanup any leftover from a previous failed attempt (idempotent retry)
+    if os.path.exists(output_path):
+        os.remove(output_path)
+
+    activity.logger.info(
+        "Batch %d: starting Polars extraction (pipeline=%s)", batch_num, pipeline_id
+    )
+    activity.heartbeat(f"Batch {batch_num}: initializing connector")
 
     # Build connector
     connector = build_connector(params["connector_type"])
 
-    # Resolve cursor state
-    cursor_column = params.get("cursor_column")
-    cursor_state = params.get("cursor_state")
+    # Extraction parameters
+    partition_column = params.get("cursor_column")
+    partition_num = params.get("partition_num", 1)
+    max_rows = params.get("max_rows")
 
-    # For stateless activities without cursor_column, use OFFSET
-    if not cursor_column and batch_num > 0:
-        cursor_state = {"offset": batch_num * batch_size}
-
-    # Open cursor
-    cursor_handle = connector.open_batch_cursor(
-        config=params["source_config"],
-        schema_name=params["schema_name"],
-        table_name=params["table_name"],
-        batch_size=batch_size,
-        cursor_column=cursor_column,
-        cursor_state=cursor_state,
-        custom_query=custom_query,
-    )
+    activity.heartbeat(f"Batch {batch_num}: extracting to Parquet via Polars")
 
     try:
-        activity.heartbeat(f"Batch {batch_num}: fetching rows")
-
-        # Fetch raw tuples directly from connector (no dict overhead)
-        raw_rows, column_names, new_cursor_state = connector.fetch_batch(
-            cursor_handle, batch_size
+        # Single call — connector picks its fastest path
+        result = connector.extract_to_parquet(
+            config=params["source_config"],
+            query=custom_query,
+            output_path=output_path,
+            row_group_size=batch_size,
+            max_rows=max_rows,
+            partition_column=partition_column,
+            partition_num=partition_num,
         )
+    except Exception as e:
+        # Cleanup partial file on failure before Temporal retries
+        if os.path.exists(output_path):
+            try:
+                os.remove(output_path)
+            except OSError:
+                pass
+        activity.logger.error("Batch %d: extraction failed: %s", batch_num, e)
+        raise  # Let Temporal retry with its retry policy
 
-        if not raw_rows:
-            activity.logger.info(
-                "Batch %d: no rows returned (extraction complete)", batch_num
-            )
-            return {"is_empty": True}
+    if result.row_count == 0:
+        activity.logger.info("Batch %d: no rows returned (extraction complete)", batch_num)
+        # Cleanup empty file
+        if os.path.exists(output_path):
+            try:
+                os.remove(output_path)
+            except OSError:
+                pass
+        return {"is_empty": True}
 
-        row_count = len(raw_rows)
-        activity.logger.info("Batch %d: fetched %d rows", batch_num, row_count)
-        activity.heartbeat(f"Batch {batch_num}: writing {row_count} rows to Parquet")
+    activity.logger.info(
+        "Batch %d: extracted %d rows (%d bytes, %dms, %d partitions) → %s",
+        batch_num,
+        result.row_count,
+        result.size_bytes,
+        result.duration_ms,
+        result.partitions_used,
+        os.path.basename(result.file_path),
+    )
 
-        # Write to Parquet via Polars (raw tuples → columnar → Parquet)
-        writer = BatchFileWriter()
-        file_info = writer.write(
-            raw_rows=raw_rows,
-            column_names=column_names,
-            batch_num=batch_num,
-            pipeline_id=pipeline_id,
-        )
-
-        activity.logger.info(
-            "Batch %d: wrote %d bytes to %s",
-            batch_num,
-            file_info["size_bytes"],
-            file_info["file_name"],
-        )
-
-        return {
-            "is_empty": False,
-            "row_count": row_count,
-            "file_path": file_info["path"],
-            "file_name": file_info["file_name"],
-            "size_bytes": file_info["size_bytes"],
-            "cursor_state": new_cursor_state,
-        }
-
-    finally:
-        try:
-            connector.close_batch_cursor(cursor_handle)
-        except Exception:
-            pass
+    return {
+        "is_empty": False,
+        "row_count": result.row_count,
+        "file_path": result.file_path,
+        "file_name": os.path.basename(result.file_path),
+        "size_bytes": result.size_bytes,
+        "duration_ms": result.duration_ms,
+        "partitions_used": result.partitions_used,
+        "cursor_state": None,  # Not needed — extraction is self-contained
+    }
