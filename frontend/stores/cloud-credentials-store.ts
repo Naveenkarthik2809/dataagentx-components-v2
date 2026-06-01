@@ -2,11 +2,8 @@
  * Cloud Credentials Store — Manages cloud credential CRUD operations
  * scoped to a pipeline project.
  *
- * The store intentionally excludes `aws_secret_access_key` and
- * `encrypted_aws_secret_access_key` from the CloudCredential interface
- * to ensure secrets never exist in frontend state.
- *
- * Validates: Requirements 9.1, 9.2, 9.3, 9.4, 9.5
+ * Credentials use a generic config object. Password fields are encrypted
+ * server-side and never returned in API responses.
  */
 
 import { create } from "zustand";
@@ -14,14 +11,13 @@ import { apiClient } from "@/lib/api/client";
 
 // ── Interfaces ──────────────────────────────────────────────────────────────
 
-/** Credential metadata returned by the API — never includes secret key fields. */
+/** Credential metadata returned by the API — password fields are redacted. */
 export interface CloudCredential {
   id: string;
   pipeline_project_id: string;
   provider: string;
   credential_name: string;
-  aws_access_key_id: string;
-  region: string | null;
+  config: Record<string, string>;
   created_at: string;
   updated_at: string;
 }
@@ -30,17 +26,13 @@ export interface CloudCredential {
 export interface CloudCredentialCreate {
   credential_name: string;
   provider: string;
-  aws_access_key_id: string;
-  aws_secret_access_key: string;
-  region?: string;
+  config: Record<string, string>;
 }
 
 /** Payload for updating an existing credential. */
 export interface CloudCredentialUpdate {
   credential_name?: string;
-  aws_access_key_id?: string;
-  aws_secret_access_key?: string;
-  region?: string;
+  config?: Record<string, string>;
 }
 
 interface CloudCredentialsState {

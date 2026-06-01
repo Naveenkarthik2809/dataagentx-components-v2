@@ -29,6 +29,7 @@ from app.core.database import get_db
 from app.core.workspace import WorkspaceContext, get_workspace_context
 from app.models.system_runtimes import SystemRuntime
 from app.models.cloud_credentials import CloudCredential
+from app.services.pipelines.credential_resolver import resolve_cloud_credential
 from app.models.workspace_service_configs import WorkspaceServiceConfig
 from app.services.encryption_service import EncryptionService
 from app.services.runtimes.credential_encryptor import CredentialEncryptor
@@ -1046,21 +1047,10 @@ async def create_stage(
 
         if body.credential_id and not (aws_key_id and aws_secret_key):
             try:
-                credential = (
-                    db.query(CloudCredential)
-                    .filter(
-                        CloudCredential.id == UUID(body.credential_id),
-                        CloudCredential.workspace_id == ctx.workspace_id,
-                        CloudCredential.deleted_at.is_(None),
-                    )
-                    .first()
-                )
-                if credential:
-                    encryption_service = EncryptionService()
-                    aws_key_id = credential.aws_access_key_id
-                    aws_secret_key = encryption_service.decrypt(
-                        credential.encrypted_aws_secret_access_key
-                    )
+                creds = resolve_cloud_credential(db, body.credential_id)
+                if creds:
+                    aws_key_id = creds.get("access_key_id", "")
+                    aws_secret_key = creds.get("secret_access_key", "")
             except Exception as e:
                 logger.warning("Failed to resolve credential %s: %s", body.credential_id, e)
 

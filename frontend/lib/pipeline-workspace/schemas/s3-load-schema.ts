@@ -58,15 +58,15 @@ export type S3LoadConfig = z.infer<typeof s3LoadConfigSchema>;
 
 export const cloudCredentialCreateSchema = z.object({
   credential_name: z.string().min(1, "Credential name is required").max(255),
-  provider: z.literal("aws"),
-  aws_access_key_id: z
-    .string()
-    .min(16, "Access Key ID must be at least 16 characters")
-    .max(128),
-  aws_secret_access_key: z
-    .string()
-    .min(1, "Secret Access Key is required"),
-  region: z.string().max(64).optional(),
+  provider: z.literal("s3"),
+  config: z.object({
+    access_key_id: z
+      .string()
+      .min(16, "Access Key ID must be at least 16 characters")
+      .max(128),
+    secret_access_key: z.string().min(1, "Secret Access Key is required"),
+    region: z.string().max(64).optional(),
+  }),
 });
 
 export type CloudCredentialCreateInput = z.infer<

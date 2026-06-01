@@ -84,6 +84,22 @@ class BaseConnector(ABC):
         """
         raise NotImplementedError
 
+    def get_credential_fields(self) -> list[dict]:
+        """
+        Return field definitions for CloudCredential.config.
+
+        Each entry is a dict with keys:
+          name:        field name stored in CloudCredential.config
+          type:        "string" | "password"
+                       password fields are encrypted at rest
+          label:       human-readable label
+          placeholder: (optional) the {{PLACEHOLDER}} token used in SQL templates
+
+        Override in each connector that supports cloud credentials.
+        Default returns empty list (connector has no cloud credentials).
+        """
+        return []
+
     @abstractmethod
     def connect(self, config: dict[str, Any]) -> Any:
         """Establish a connection using the provided configuration."""

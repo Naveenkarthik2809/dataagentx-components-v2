@@ -22,8 +22,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.models.cloud_credentials import CloudCredential
-from app.services.encryption_service import EncryptionService
+from app.services.pipelines.credential_resolver import inject_credentials, resolve_cloud_credential
 
 logger = logging.getLogger(__name__)
 
@@ -120,20 +119,12 @@ class S3LoadExecutor:
                 "S3 Load node requires a credentialId for execution"
             )
 
-        credential = self._resolve_credential(credential_id)
-
-        # Decrypt the secret key
-        encryption_service = EncryptionService()
-        secret_key = encryption_service.decrypt(
-            credential.encrypted_aws_secret_access_key
-        )
-
-        # Inject credentials into SQL
-        final_sql = sql.replace(
-            "{{AWS_KEY_ID}}", credential.aws_access_key_id
-        ).replace(
-            "{{AWS_SECRET_KEY}}", secret_key
-        )
+        _creds = resolve_cloud_credential(self.db, credential_id)
+        if not _creds:
+            raise RuntimeError(
+                f"Cloud credential '{credential_id}' not found or could not be resolved"
+            )
+        final_sql = inject_credentials(sql, _creds)
 
         # Execute against Snowflake runtime
         result = self.runtime.execute_query(final_sql)
@@ -154,38 +145,6 @@ class S3LoadExecutor:
             "rows_loaded": rows_loaded,
             "files_processed": files_processed,
         }
-
-    def _resolve_credential(self, credential_id: str) -> CloudCredential:
-        """Fetch and validate the referenced cloud credential.
-
-        Args:
-            credential_id: UUID string of the credential to resolve.
-
-        Returns:
-            The CloudCredential model instance.
-
-        Raises:
-            RuntimeError: If db session is unavailable, credential not found,
-                          or credential has been soft-deleted.
-        """
-        if not self.db:
-            raise RuntimeError(
-                "Database session required for credential resolution"
-            )
-
-        credential = (
-            self.db.query(CloudCredential)
-            .filter(
-                CloudCredential.id == UUID(credential_id),
-                CloudCredential.deleted_at.is_(None),
-            )
-            .first()
-        )
-        if credential is None:
-            raise RuntimeError(
-                f"Cloud credential '{credential_id}' not found or has been deleted"
-            )
-        return credential
 
     def _generate_copy_into_sql(self, config: dict[str, Any]) -> str:
         """Generate COPY INTO SQL from node configuration.

@@ -178,7 +178,7 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
   const num  = (k: string) => config[k] as number | undefined;
 
   const credentialOptions = credentials.map((c) => ({
-    label: `${c.credential_name} (${c.aws_access_key_id.slice(0, 8)}...)`,
+    label: `${c.credential_name} (${(c.config?.access_key_id ?? "").slice(0, 8)}...)`,
     value: c.id,
   }));
 
