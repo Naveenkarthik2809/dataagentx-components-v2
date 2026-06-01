@@ -745,6 +745,7 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
             copy_sql += f" PATTERN='{options['pattern']}'"
 
         try:
+            logger.info("COPY INTO SQL:\n%s", copy_sql)
             result = self._session.sql(copy_sql).collect()
             logger.info("COPY INTO %s from %s executed", target_table, stage_name)
 

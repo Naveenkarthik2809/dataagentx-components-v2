@@ -38,7 +38,7 @@ from app.services.runtimes.base import RuntimeProviderBase
 logger = logging.getLogger(__name__)
 
 # Default configuration
-DEFAULT_BATCH_SIZE = 1_000_000
+DEFAULT_BATCH_SIZE = 250_000
 DEFAULT_MAX_RETRIES = 3
 DEFAULT_RETRY_BASE_DELAY = 2.0  # seconds
 DEFAULT_STAGE_NAME_TEMPLATE = "pipeline_{pipeline_id}_extract"

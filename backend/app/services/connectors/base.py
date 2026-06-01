@@ -14,6 +14,18 @@ from sqlalchemy.orm import Session
 
 
 @dataclass
+class ExtractResult:
+    """Result of an extract_to_parquet operation."""
+
+    row_count: int
+    file_path: str
+    size_bytes: int
+    duration_ms: int = 0
+    partitions_used: int = 1
+    error: str | None = None
+
+
+@dataclass
 class TriggerCapabilities:
     """Defines what trigger mechanisms a connector supports."""
 
@@ -71,6 +83,22 @@ class BaseConnector(ABC):
         }
         """
         raise NotImplementedError
+
+    def get_credential_fields(self) -> list[dict]:
+        """
+        Return field definitions for CloudCredential.config.
+
+        Each entry is a dict with keys:
+          name:        field name stored in CloudCredential.config
+          type:        "string" | "password"
+                       password fields are encrypted at rest
+          label:       human-readable label
+          placeholder: (optional) the {{PLACEHOLDER}} token used in SQL templates
+
+        Override in each connector that supports cloud credentials.
+        Default returns empty list (connector has no cloud credentials).
+        """
+        return []
 
     @abstractmethod
     def connect(self, config: dict[str, Any]) -> Any:
@@ -318,19 +346,23 @@ class BaseConnector(ABC):
         self,
         cursor_handle: Any,
         batch_size: int,
-    ) -> tuple[list[dict[str, Any]], Optional[dict[str, Any]]]:
+    ) -> tuple[list[tuple], list[str], Optional[dict[str, Any]]]:
         """
-        Fetch the next batch of rows from an open cursor.
+        Fetch the next batch of rows from an open cursor as raw tuples.
+
+        Returns raw tuples + column names for direct columnar conversion
+        via Polars. No intermediate dict creation.
 
         Args:
             cursor_handle: The handle returned by open_batch_cursor()
             batch_size: Number of rows to fetch in this batch
 
         Returns:
-            A tuple of (rows, cursor_state):
-            - rows: List of row dicts. Empty list means extraction is complete.
+            A tuple of (raw_rows, column_names, cursor_state):
+            - raw_rows: List of tuples from the DB cursor. Empty = extraction complete.
+            - column_names: List of column name strings.
             - cursor_state: Serializable state for resume (e.g., {"last_value": ...}).
-              None if rows is empty (extraction done).
+              None if raw_rows is empty (extraction done).
         """
         raise NotImplementedError(
             f"{self.__class__.__name__} does not support batch extraction. "
@@ -350,6 +382,130 @@ class BaseConnector(ABC):
         raise NotImplementedError(
             f"{self.__class__.__name__} does not support batch extraction. "
             "Implement close_batch_cursor() to enable it."
+        )
+
+    # ─── Direct Parquet Extraction (high-performance, opt-in) ─────────────────
+
+    def extract_to_parquet(
+        self,
+        config: dict[str, Any],
+        query: str,
+        output_path: str,
+        *,
+        row_group_size: int = 250_000,
+        max_rows: int | None = None,
+        partition_column: str | None = None,
+        partition_num: int = 1,
+    ) -> ExtractResult:
+        """
+        Extract query results directly to a Parquet file using the fastest native path.
+
+        Each connector can override this with its optimal strategy:
+        - SQL DBs: ConnectorX (Rust binary protocol → Arrow → Parquet)
+        - File sources: Direct download + Polars scan
+        - APIs: Streaming pages → ParquetWriter
+
+        Default implementation uses the generic fallback (cursor-based with
+        streaming ParquetWriter for bounded memory usage).
+
+        Args:
+            config: Connection configuration.
+            query: SQL query or resource identifier to extract.
+            output_path: Local file path for the output Parquet file.
+            row_group_size: Number of rows per Parquet row group.
+            max_rows: Optional limit on total rows extracted.
+            partition_column: Column to partition reads on (for parallel extraction).
+            partition_num: Number of parallel partitions (requires partition_column).
+
+        Returns:
+            ExtractResult with row_count, file_path, size_bytes, duration_ms.
+        """
+        return self._fallback_extract_to_parquet(
+            config, query, output_path,
+            row_group_size=row_group_size,
+            max_rows=max_rows,
+        )
+
+    def _fallback_extract_to_parquet(
+        self,
+        config: dict[str, Any],
+        query: str,
+        output_path: str,
+        *,
+        row_group_size: int = 250_000,
+        max_rows: int | None = None,
+    ) -> ExtractResult:
+        """
+        Generic fallback: cursor → zip transpose → Polars streaming ParquetWriter.
+
+        Streams data in row_group_size chunks. Peak memory = 1 chunk.
+        Works for ANY connector that implements open_batch_cursor/fetch_batch.
+
+        Fault tolerance:
+        - Each chunk is written as a row group immediately (no accumulation).
+        - If the process crashes mid-extraction, the partial Parquet file is
+          invalid and will be cleaned up on retry.
+        - The activity is idempotent: re-running overwrites the output file.
+        """
+        import os
+        import time
+        import polars as pl
+
+        start = time.perf_counter()
+
+        cursor_handle = self.open_batch_cursor(
+            config=config,
+            schema_name="",
+            table_name="",
+            batch_size=row_group_size,
+            custom_query=query,
+        )
+
+        writer: Any = None  # pl.ParquetWriter
+        total_rows = 0
+
+        try:
+            while True:
+                if max_rows and total_rows >= max_rows:
+                    break
+
+                fetch_size = row_group_size
+                if max_rows:
+                    fetch_size = min(row_group_size, max_rows - total_rows)
+
+                raw_rows, column_names, _ = self.fetch_batch(cursor_handle, fetch_size)
+                if not raw_rows:
+                    break
+
+                # zip transpose (C-level) → Polars DataFrame
+                columns = list(zip(*raw_rows))
+                data = {column_names[i]: list(columns[i]) for i in range(len(column_names))}
+                chunk_df = pl.DataFrame(data)
+
+                # Streaming write: each chunk becomes a Parquet row group
+                if writer is None:
+                    writer = pl.ParquetWriter(
+                        output_path, chunk_df.schema, compression="snappy"
+                    )
+                writer.write(chunk_df)
+                total_rows += len(raw_rows)
+
+        finally:
+            if writer:
+                writer.close()
+            try:
+                self.close_batch_cursor(cursor_handle)
+            except Exception:
+                pass
+
+        duration_ms = int((time.perf_counter() - start) * 1000)
+        size_bytes = os.path.getsize(output_path) if os.path.exists(output_path) else 0
+
+        return ExtractResult(
+            row_count=total_rows,
+            file_path=output_path,
+            size_bytes=size_bytes,
+            duration_ms=duration_ms,
         )
 
     # ─── OAuth Support (opt-in, non-abstract) ─────────────────────────────────

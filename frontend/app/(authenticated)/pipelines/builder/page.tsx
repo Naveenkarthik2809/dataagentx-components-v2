@@ -37,7 +37,6 @@ import { Icon } from "@/components/ui/icon";
 import { CloudCredentialWizard } from "@/components/pipelines/cloud-credential-wizard";
 import { useFileSyncStore } from "@/stores/file-sync-store";
 import { initForwardSync } from "@/lib/pipeline-workspace/forward-sync";
-import { generateCodeFromApi } from "@/lib/api/code-generation";
 import { generateAllLanguages } from "@/lib/pipeline-workspace/config-code-engine";
 import { getAgentChatMockResponse } from "@/lib/pipeline-workspace/mock/mock-agent-chat";
 import { AGENT_CHAT_MIN_DELAY, AGENT_CHAT_MAX_DELAY } from "@/lib/pipeline-workspace/constants";
@@ -112,6 +111,11 @@ function PipelineWorkspacePage() {
   const [saveIndicator, setSaveIndicator] = useState(false);
   const [cloudWizardOpen, setCloudWizardOpen] = useState(false);
 
+  // Ensure agent chat sidebar is open by default when entering the workspace
+  useEffect(() => {
+    useAgentChatStore.getState().openChat();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Right offset for floating action buttons — shifts left to avoid overlap with open right panels.
   // Config sidebar, variables panel, cloud wizard, and publish sidebar are all absolutely positioned
   // at right-3 (12px), so the buttons must clear their width.
@@ -133,11 +137,22 @@ function PipelineWorkspacePage() {
   const pipelines = usePipelineBuilderStore((s) => s.pipelines);
   const currentPipeline = pipelines.find((p) => p.id === currentPipelineId);
 
-  useEffect(() => {
-    if (currentPipeline?.systemRuntimeId) {
-      fetchSchemaTree({ runtimeId: currentPipeline.systemRuntimeId });
+  const effectiveRuntimeId = useMemo(() => {
+    let runtimeId = currentPipeline?.systemRuntimeId;
+    if (!runtimeId && currentPipeline?.pipelineProjectId) {
+      const sibling = pipelines.find(
+        (p) => p.pipelineProjectId === currentPipeline.pipelineProjectId && p.systemRuntimeId
+      );
+      runtimeId = sibling?.systemRuntimeId;
     }
-  }, [currentPipeline?.systemRuntimeId, fetchSchemaTree]);
+    return runtimeId;
+  }, [currentPipeline?.systemRuntimeId, currentPipeline?.pipelineProjectId, pipelines]);
+
+  useEffect(() => {
+    if (effectiveRuntimeId) {
+      fetchSchemaTree({ runtimeId: effectiveRuntimeId });
+    }
+  }, [effectiveRuntimeId, fetchSchemaTree]);
 
   // Initialize file sync store when project/pipeline context changes.
   // Re-initializes the virtual file tree whenever the project switches.
@@ -161,23 +176,16 @@ function PipelineWorkspacePage() {
         useFileSyncStore.getState().addNodeFile(activeTab.id, node.id, node.label, wsState.templateMode || "sql");
       }
 
-      // Generate code for all existing nodes asynchronously on load
-      // This ensures restored/loaded nodes always have code in the file view
+      // Generate code for all existing nodes using local engine on load.
+      // API code generation is deferred to when the user opens the Code tab.
       const nodesToCode = wsState.nodes.filter((n) => n.type !== "start");
       for (const node of nodesToCode) {
-        generateCodeFromApi(node)
-          .then((langs) => {
-            const hasCode = langs.sql || langs.python || langs.yaml || langs.snowsql;
-            return hasCode ? langs : generateAllLanguages(node);
-          })
-          .catch(() => generateAllLanguages(node))
-          .then((langs) => {
-            const selectedLang = useWorkspaceStore.getState().selectedCodeLanguage ?? "sql";
-            useFileSyncStore.getState().updateNodeFileContent(activeTab.id, node.id, langs[selectedLang], langs);
-            if (!node.config.generatedCode) {
-              useWorkspaceStore.getState().updateNodeConfig(node.id, { generatedCode: langs });
-            }
-          });
+        const langs = node.config.generatedCode ?? generateAllLanguages(node);
+        const selectedLang = useWorkspaceStore.getState().selectedCodeLanguage ?? "sql";
+        useFileSyncStore.getState().updateNodeFileContent(activeTab.id, node.id, langs[selectedLang], langs);
+        if (!node.config.generatedCode) {
+          useWorkspaceStore.getState().updateNodeConfig(node.id, { generatedCode: langs });
+        }
       }
     }
     useFileSyncStore.getState().updateReadme(tabs.map((t) => t.label));

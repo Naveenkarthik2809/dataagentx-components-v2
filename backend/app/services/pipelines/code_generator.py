@@ -17,6 +17,18 @@ from app.schemas.code_generation import CodeGenerationRequest
 
 LANGUAGES = ("sql", "python", "yaml", "json", "snowsql")
 
+# Execution languages — used at runtime for language-specific code generation.
+# Maps runtime language identifiers to template language keys.
+EXECUTION_LANGUAGE_MAP: dict[str, str] = {
+    "sql": "sql",
+    "snowsql": "snowsql",
+    "python_snowpark": "snowpark",
+    "python_pyspark": "python",
+    "python": "python",
+    "java": "sql",
+    "scala": "sql",
+}
+
 
 # ── Template Key Resolution ──────────────────────────────────────────────────
 
@@ -193,8 +205,21 @@ def _str(val: Any, default: str = "") -> str:
     return str(val) if val is not None else default
 
 
-def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) -> dict[str, str]:
-    """Build the full placeholder map from node config — port of buildPlaceholders()."""
+def build_placeholders(node_type: str, node_label: str, config: dict[str, Any], language: str = "sql") -> dict[str, str]:
+    """Build the full placeholder map from node config — port of buildPlaceholders().
+
+    Args:
+        node_type: The pipeline node type.
+        node_label: Human-readable node label.
+        config: The node's UI configuration dict.
+        language: Target language for expression generation
+                  (sql, python_snowpark, python_pyspark, python).
+                  Defaults to "sql" for backward compatibility.
+    """
+    from app.services.pipelines.condition_builder import ConditionBuilder
+
+    cb = ConditionBuilder(language)
+
     # For "transform" nodes sub-config is nested under transformConfig
     tc: dict[str, Any] = (
         config.get("transformConfig", {}) or {}
@@ -229,21 +254,39 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
     ph["api_endpoint"] = _str(tc.get("endpoint") or tc.get("url"), "https://api.example.com/data")
 
     # All columns
-    columns: list[dict] = config.get("columns") or []
-    all_col_names = ", ".join(c["name"] for c in columns) if columns else "*"
+    columns: list = config.get("columns") or []
+    # Handle both formats: list of dicts [{"name": "col"}] and list of strings ["col"]
+    if columns and isinstance(columns[0], dict):
+        all_col_names = ", ".join(c["name"] for c in columns) if columns else "*"
+    elif columns and isinstance(columns[0], str):
+        all_col_names = ", ".join(columns)
+    else:
+        all_col_names = "*"
     ph["all_columns_sql"] = all_col_names
 
-    # Dedup — frontend sends keyColumns (list), keepStrategy, orderByColumn
+    # Dedup — frontend sends deduplicationRules (array) or legacy keyColumns/keepStrategy/orderByColumn
+    dedup_rules = tc.get("deduplicationRules") or []
     key_cols_raw = tc.get("keyColumns") or []
-    if isinstance(key_cols_raw, list) and key_cols_raw:
-        key_col_single = str(key_cols_raw[0])
-        # Always quote column names to preserve case (handles double-quoted Snowflake columns)
-        key_col = ", ".join(f'"{c}"' for c in key_cols_raw)
+    if dedup_rules and isinstance(dedup_rules, list) and len(dedup_rules) > 0 and isinstance(dedup_rules[0], dict):
+        # New format: [{keyColumn, keepStrategy, orderByColumn}, ...]
+        key_cols_raw = [r.get("keyColumn", "") for r in dedup_rules if r.get("keyColumn")]
+        keep_rule = _str(dedup_rules[0].get("keepStrategy"), "first")
+        order_by = _str(dedup_rules[0].get("orderByColumn"), key_cols_raw[0] if key_cols_raw else "id")
+    elif isinstance(key_cols_raw, list) and key_cols_raw:
+        keep_rule = _str(tc.get("keepStrategy"), "first")
+        order_by = _str(tc.get("orderByColumn") or tc.get("orderBy"), str(key_cols_raw[0]))
     else:
         key_col_single = _str(tc.get("column"), "id")
-        key_col = f'"{key_col_single}"'
-    keep_rule = _str(tc.get("keepStrategy"), "first")
-    order_by = _str(tc.get("orderByColumn") or tc.get("orderBy"), key_col_single)
+        key_cols_raw = [key_col_single]
+        keep_rule = _str(tc.get("keepStrategy"), "first")
+        order_by = _str(tc.get("orderByColumn") or tc.get("orderBy"), key_col_single)
+
+    if key_cols_raw:
+        key_col_single = str(key_cols_raw[0])
+        key_col = ", ".join(f'"{c}"' for c in key_cols_raw)
+    else:
+        key_col_single = "id"
+        key_col = '"id"'
     ph["key_columns_sql"] = key_col
     ph["key_columns_py"] = f'"{key_col_single}"'
     ph["key_columns_json"] = f'"{key_col_single}"'
@@ -262,23 +305,60 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
     ph["typecast_rules_json"] = f'{{"column": "{cast_col}", "type": "{to_type}"}}'
     ph["typecast_rules_yaml"] = f"- column: {cast_col}\n          type: {to_type}"
 
-    # Null handling — frontend sends nullColumns (list), nullStrategy, staticValue
+    # Null handling — frontend sends nullHandlingRules (array) or legacy nullColumns/nullStrategy/staticValue
+    null_rules = tc.get("nullHandlingRules") or []
     null_cols_raw = tc.get("nullColumns") or []
-    if isinstance(null_cols_raw, list) and null_cols_raw:
+    if null_rules and isinstance(null_rules, list) and len(null_rules) > 0 and isinstance(null_rules[0], dict):
+        # New format: [{column, strategy, fillValue}, ...]
+        _null_target_cols = [r.get("column", "") for r in null_rules if r.get("column")]
+        null_col = _null_target_cols[0] if _null_target_cols else "value"
+        # Use the first rule's strategy as the primary strategy
+        _null_strategy_raw = _str(null_rules[0].get("strategy"), "static_value")
+        static_value = _str(null_rules[0].get("fillValue"), "0") or "0"
+    elif isinstance(null_cols_raw, list) and null_cols_raw:
         null_col = str(null_cols_raw[0])
+        _null_target_cols = null_cols_raw
+        _null_strategy_raw = _str(tc.get("nullStrategy") or tc.get("strategy"), "static")
+        static_value = _str(tc.get("staticValue"), "0") or "0"
     else:
         null_col = _str(tc.get("column"), "value")
-    _null_strategy_raw = _str(tc.get("nullStrategy") or tc.get("strategy"), "static")
+        _null_target_cols = [null_col]
+        _null_strategy_raw = _str(tc.get("nullStrategy") or tc.get("strategy"), "static")
+        static_value = _str(tc.get("staticValue"), "0") or "0"
+
     _null_label_map = {
         "drop row": "drop", "drop rows": "drop", "droprow": "drop", "drop_row": "drop",
         "fill": "static", "fill value": "static", "static value": "static", "static_value": "static",
         "forward fill": "forward_fill", "forwardfill": "forward_fill",
         "backward fill": "backward_fill", "backwardfill": "backward_fill",
+        "mean": "mean", "median": "median",
     }
     null_strategy = _null_label_map.get(_null_strategy_raw.lower(), _null_strategy_raw)
-    static_value = _str(tc.get("staticValue"), "0") or "0"
-    _null_target_cols = null_cols_raw if null_cols_raw else [null_col]
-    if null_strategy == "drop":
+
+    if not _null_target_cols:
+        _null_target_cols = [null_col]
+
+    # For multi-rule null handling, build per-column expressions
+    if null_rules and isinstance(null_rules, list) and len(null_rules) > 0 and isinstance(null_rules[0], dict):
+        drop_cols = [r.get("column", "") for r in null_rules if _null_label_map.get(r.get("strategy", "").lower(), r.get("strategy", "")) == "drop"]
+        fill_rules = [(r.get("column", ""), _str(r.get("fillValue"), "0") or "0") for r in null_rules if _null_label_map.get(r.get("strategy", "").lower(), r.get("strategy", "")) != "drop" and r.get("column")]
+
+        if drop_cols and not fill_rules:
+            ph["null_select_sql"] = "*"
+            ph["null_select_snowsql"] = "*"
+            ph["null_where_sql"] = " AND ".join(f'"{c}" IS NOT NULL' for c in drop_cols)
+        elif fill_rules:
+            ph["null_select_sql"] = ", ".join(f'COALESCE("{c}", {v}) AS "{c}"' for c, v in fill_rules) + ", *"
+            ph["null_select_snowsql"] = ", ".join(f'IFF("{c}" IS NULL, {v}, "{c}") AS "{c}"' for c, v in fill_rules) + ", *"
+            if drop_cols:
+                ph["null_where_sql"] = " AND ".join(f'"{c}" IS NOT NULL' for c in drop_cols)
+            else:
+                ph["null_where_sql"] = "1=1"
+        else:
+            ph["null_select_sql"] = "*"
+            ph["null_select_snowsql"] = "*"
+            ph["null_where_sql"] = "1=1"
+    elif null_strategy == "drop":
         ph["null_select_sql"] = "*"
         ph["null_select_snowsql"] = "*"
         ph["null_where_sql"] = " AND ".join(f'"{c}" IS NOT NULL' for c in _null_target_cols)
@@ -308,68 +388,177 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
     ph["standardize_rules_yaml"] = f"- column: {std_col}\n          method: {std_method}"
 
     # PII masking
-    # Support both legacy singular field (column/strategy) and new multi-select fields (columns/maskingStrategy)
+    # Support: maskingRules (array from UI), legacy columns+maskingStrategy, or singular column/strategy
+    masking_rules = tc.get("maskingRules") or []
     pii_columns: list[str] = tc.get("columns") or []
-    pii_col = pii_columns[0] if pii_columns else _str(tc.get("column"), "ssn")
-    pii_strategy = _str(tc.get("maskingStrategy") or tc.get("strategy"), "full_mask")
 
-    # Build multi-column PII select expressions
-    pii_target_cols = pii_columns if pii_columns else [pii_col]
-    pii_select_parts = []
-    pii_select_snow_parts = []
-    for col in pii_target_cols:
-        if pii_strategy == "hash":
-            pii_select_parts.append(f"MD5({col}) AS {col}_masked")
-            pii_select_snow_parts.append(f"SHA2({col}, 256) AS {col}_masked")
-        elif pii_strategy == "partial_mask":
-            pii_select_parts.append(f"CONCAT(LEFT({col}, 1), REPEAT('*', LENGTH({col}) - 2), RIGHT({col}, 1)) AS {col}_masked")
-            pii_select_snow_parts.append(f"CONCAT(LEFT({col}, 1), REPEAT('*', LENGTH({col}) - 2), RIGHT({col}, 1)) AS {col}_masked")
-        else:
-            pii_select_parts.append(f"REPEAT('*', LENGTH({col})) AS {col}_masked")
-            pii_select_snow_parts.append(f"REPEAT('*', LENGTH({col})) AS {col}_masked")
+    if masking_rules and isinstance(masking_rules, list) and len(masking_rules) > 0 and isinstance(masking_rules[0], dict):
+        # New format: [{column, strategy, maskChar}, ...]
+        pii_target_cols = [r.get("column", "") for r in masking_rules if r.get("column")]
+        pii_col = pii_target_cols[0] if pii_target_cols else "ssn"
+        # Build per-column expressions with individual strategies
+        pii_select_parts = []
+        pii_select_snow_parts = []
+        for rule in masking_rules:
+            col = rule.get("column", "")
+            if not col:
+                continue
+            strategy = _str(rule.get("strategy"), "full_mask")
+            if strategy == "hash":
+                pii_select_parts.append(f'MD5("{col}") AS "{col}"')
+                pii_select_snow_parts.append(f'SHA2("{col}", 256) AS "{col}"')
+            elif strategy == "partial_mask":
+                pii_select_parts.append(f'CONCAT(LEFT("{col}", 1), REPEAT(\'*\', LENGTH("{col}") - 2), RIGHT("{col}", 1)) AS "{col}"')
+                pii_select_snow_parts.append(f'CONCAT(LEFT("{col}", 1), REPEAT(\'*\', LENGTH("{col}") - 2), RIGHT("{col}", 1)) AS "{col}"')
+            elif strategy == "tokenize":
+                pii_select_parts.append(f'MD5("{col}") AS "{col}"')
+                pii_select_snow_parts.append(f'SHA2("{col}", 256) AS "{col}"')
+            else:  # full_mask
+                pii_select_parts.append(f'REPEAT(\'*\', LENGTH("{col}")) AS "{col}"')
+                pii_select_snow_parts.append(f'REPEAT(\'*\', LENGTH("{col}")) AS "{col}"')
+        pii_strategy = _str(masking_rules[0].get("strategy"), "full_mask")
+    else:
+        # Legacy format: columns list + single maskingStrategy
+        pii_col = pii_columns[0] if pii_columns else _str(tc.get("column"), "ssn")
+        pii_strategy = _str(tc.get("maskingStrategy") or tc.get("strategy"), "full_mask")
+        pii_target_cols = pii_columns if pii_columns else [pii_col]
+        pii_select_parts = []
+        pii_select_snow_parts = []
+        for col in pii_target_cols:
+            if pii_strategy == "hash":
+                pii_select_parts.append(f'MD5("{col}") AS "{col}"')
+                pii_select_snow_parts.append(f'SHA2("{col}", 256) AS "{col}"')
+            elif pii_strategy == "partial_mask":
+                pii_select_parts.append(f'CONCAT(LEFT("{col}", 1), REPEAT(\'*\', LENGTH("{col}") - 2), RIGHT("{col}", 1)) AS "{col}"')
+                pii_select_snow_parts.append(f'CONCAT(LEFT("{col}", 1), REPEAT(\'*\', LENGTH("{col}") - 2), RIGHT("{col}", 1)) AS "{col}"')
+            else:
+                pii_select_parts.append(f'REPEAT(\'*\', LENGTH("{col}")) AS "{col}"')
+                pii_select_snow_parts.append(f'REPEAT(\'*\', LENGTH("{col}")) AS "{col}"')
 
-    ph["pii_select_sql"] = f'{",\\n  ".join(pii_select_parts)}, *' if pii_select_parts else f"REPEAT('*', LENGTH({pii_col})) AS {pii_col}_masked, *"
-    ph["pii_select_snowsql"] = f'{",\\n  ".join(pii_select_snow_parts)}, *' if pii_select_snow_parts else f"REPEAT('*', LENGTH({pii_col})) AS {pii_col}_masked, *"
+    # Build the final pii_select_sql using Snowflake's * REPLACE() to avoid duplicate columns
+    if pii_select_parts:
+        # Use * REPLACE(expr AS col, ...) syntax — replaces columns in-place without duplicates
+        replace_parts = []
+        for rule in (masking_rules if masking_rules and isinstance(masking_rules, list) and len(masking_rules) > 0 and isinstance(masking_rules[0], dict) else []):
+            col = rule.get("column", "")
+            if not col:
+                continue
+            strategy = _str(rule.get("strategy"), "full_mask")
+            if strategy == "hash":
+                replace_parts.append(f'MD5("{col}") AS "{col}"')
+            elif strategy == "partial_mask":
+                replace_parts.append(f'CONCAT(LEFT("{col}", 1), REPEAT(\'*\', LENGTH("{col}") - 2), RIGHT("{col}", 1)) AS "{col}"')
+            elif strategy == "tokenize":
+                replace_parts.append(f'MD5("{col}") AS "{col}"')
+            else:
+                replace_parts.append(f'REPEAT(\'*\', LENGTH("{col}")) AS "{col}"')
+
+        if not replace_parts:
+            # Legacy format fallback
+            for col in pii_target_cols:
+                if pii_strategy == "hash":
+                    replace_parts.append(f'MD5("{col}") AS "{col}"')
+                elif pii_strategy == "partial_mask":
+                    replace_parts.append(f'CONCAT(LEFT("{col}", 1), REPEAT(\'*\', LENGTH("{col}") - 2), RIGHT("{col}", 1)) AS "{col}"')
+                else:
+                    replace_parts.append(f'REPEAT(\'*\', LENGTH("{col}")) AS "{col}"')
+
+        ph["pii_select_sql"] = "* REPLACE(\n  " + ",\n  ".join(replace_parts) + "\n)"
+        ph["pii_select_snowsql"] = ph["pii_select_sql"]
+    else:
+        ph["pii_select_sql"] = f"* REPLACE(REPEAT('*', LENGTH(\"ssn\")) AS \"ssn\")"
+        ph["pii_select_snowsql"] = ph["pii_select_sql"]
     ph["pii_rules_py"] = ", ".join(f'("{col}", "{pii_strategy}")' for col in pii_target_cols)
     ph["pii_rules_json"] = ", ".join(f'{{"column": "{col}", "method": "{pii_strategy}"}}' for col in pii_target_cols)
     ph["pii_rules_yaml"] = "\n        ".join(f"- column: {col}\n          method: {pii_strategy}" for col in pii_target_cols)
 
-    # Filter — frontend sends filterColumn, filterOperator, filterValue
-    filter_col_raw = _str(tc.get("filterColumn") or tc.get("column"), "status")
-    # Strip any existing quotes then re-quote to ensure consistent quoting
-    filter_col = filter_col_raw.strip('"')
-    filter_op_raw = _str(tc.get("filterOperator") or tc.get("operator"), "eq")
-    filter_val = _str(tc.get("filterValue") or tc.get("value"), "active")
-    # Normalise human-readable operator labels to internal codes
-    op_label_map = {
-        "equal": "eq", "equals": "eq", "equal to": "eq",
-        "not equal": "neq", "not equal to": "neq",
-        "greater than": "gt",
-        "less than": "lt",
-        "greater than or equal": "gte", "greater than or equal to": "gte",
-        "less than or equal": "lte", "less than or equal to": "lte",
-        "contains": "contains",
-        "in": "in",
-    }
-    filter_op = op_label_map.get(filter_op_raw.lower(), filter_op_raw)
-    op_map = {"eq": "=", "neq": "!=", "gt": ">", "lt": "<", "gte": ">=", "lte": "<=", "contains": "LIKE", "in": "IN"}
-    sql_op = op_map.get(filter_op, "=")
-    if filter_op == "contains":
-        sql_val = f"'%{filter_val}%'"
-    elif filter_op == "in":
-        sql_val = f"({filter_val})"
+    # Filter — frontend sends filterConditions (array) or filterColumn/filterOperator/filterValue (single)
+    filter_conditions = tc.get("filterConditions") or []
+    combine_condition = _str(tc.get("combineCondition"), "AND")
+    if filter_conditions and isinstance(filter_conditions, list) and isinstance(filter_conditions[0], dict):
+        # Array format: [{column, qualifier, comparator, value}, ...]
+        comparator_map = {
+            # Human-readable labels
+            "equal": "=", "equals": "=", "equal to": "=", "is": "=",
+            "not equal": "!=", "not equal to": "!=", "is not": "!=",
+            "greater than": ">", "less than": "<",
+            "greater than or equal": ">=", "greater than or equal to": ">=",
+            "less than or equal": "<=", "less than or equal to": "<=",
+            "contains": "LIKE", "in": "IN",
+            "starts with": "LIKE", "ends with": "LIKE",
+            # Internal codes
+            "eq": "=", "neq": "!=", "gt": ">", "lt": "<", "gte": ">=", "lte": "<=",
+        }
+        where_parts = []
+        for cond in filter_conditions:
+            col = _str(cond.get("column"), "").strip('"')
+            qualifier = _str(cond.get("qualifier"), "Is").lower()
+            comparator = _str(cond.get("comparator"), "equal").lower()
+            val = _str(cond.get("value"), "")
+            sql_op = comparator_map.get(comparator, "=")
+            # Negate if qualifier is "Not" or "Is Not"
+            negate = qualifier in ("not", "is not")
+            # Build value expression
+            if comparator == "contains":
+                sql_val = f"'%{val}%'"
+            elif comparator == "starts with":
+                sql_val = f"'{val}%'"
+            elif comparator == "ends with":
+                sql_val = f"'%{val}'"
+            elif comparator == "in":
+                sql_val = f"({val})"
+            else:
+                try:
+                    float(val)
+                    sql_val = val
+                except ValueError:
+                    sql_val = f"'{val}'"
+            expr = f'"{col}" {sql_op} {sql_val}'
+            if negate:
+                expr = f"NOT ({expr})"
+            where_parts.append(expr)
+        filter_where = f" {combine_condition} ".join(where_parts) if where_parts else "1=1"
+        # Set single-value fields for other placeholders
+        filter_col = filter_conditions[0].get("column", "status") if filter_conditions else "status"
+        filter_op = filter_conditions[0].get("comparator", "eq") if filter_conditions else "eq"
+        filter_val = filter_conditions[0].get("value", "active") if filter_conditions else "active"
     else:
-        try:
-            float(filter_val)
-            sql_val = filter_val
-        except ValueError:
-            sql_val = f"'{filter_val}'"
-    ph["filter_column"] = filter_col
-    ph["filter_operator"] = filter_op
+        # Single-value format: filterColumn, filterOperator, filterValue
+        filter_col_raw = _str(tc.get("filterColumn") or tc.get("column"), "status")
+        filter_col = filter_col_raw.strip('"')
+        filter_op_raw = _str(tc.get("filterOperator") or tc.get("operator"), "eq")
+        filter_val = _str(tc.get("filterValue") or tc.get("value"), "active")
+        # Normalise human-readable operator labels to internal codes
+        op_label_map = {
+            "equal": "eq", "equals": "eq", "equal to": "eq",
+            "not equal": "neq", "not equal to": "neq",
+            "greater than": "gt",
+            "less than": "lt",
+            "greater than or equal": "gte", "greater than or equal to": "gte",
+            "less than or equal": "lte", "less than or equal to": "lte",
+            "contains": "contains",
+            "in": "in",
+        }
+        filter_op = op_label_map.get(filter_op_raw.lower(), filter_op_raw)
+        op_map = {"eq": "=", "neq": "!=", "gt": ">", "lt": "<", "gte": ">=", "lte": "<=", "contains": "LIKE", "in": "IN"}
+        sql_op = op_map.get(filter_op, "=")
+        if filter_op == "contains":
+            sql_val = f"'%{filter_val}%'"
+        elif filter_op == "in":
+            sql_val = f"({filter_val})"
+        else:
+            try:
+                float(filter_val)
+                sql_val = filter_val
+            except ValueError:
+                sql_val = f"'{filter_val}'"
+        filter_where = f'"{filter_col}" {sql_op} {sql_val}'
+    ph["filter_column"] = filter_col if isinstance(filter_col, str) else str(filter_col)
+    ph["filter_operator"] = filter_op if isinstance(filter_op, str) else str(filter_op)
     ph["filter_value"] = filter_val
     ph["filter_value_py"] = f'"{filter_val}"'
     ph["filter_value_json"] = f'"{filter_val}"'
-    ph["filter_where_sql"] = f'"{filter_col}" {sql_op} {sql_val}'
+    ph["filter_where_sql"] = filter_where
 
     # Join
     join_type = _str(tc.get("joinType"), "inner")
@@ -565,14 +754,43 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
     ph["true_branch"] = "continue"
     ph["false_branch"] = "stop"
 
-    # Rules
+    # Rules / Business Rules
     rule_set = _str(tc.get("ruleSet"), "custom")
     fail_action = _str(tc.get("failAction"), "flag")
-    custom_expr = _str(tc.get("customExpression"), "amount > 1000")
-    ph["rules_case_sql"] = f"CASE WHEN {custom_expr} THEN '{fail_action}' ELSE 'pass' END AS rule_result"
-    ph["rules_body_py"] = f'df["rule_result"] = df.apply(lambda row: "{fail_action}" if {custom_expr} else "pass", axis=1)'
-    ph["rules_json"] = f'{{"name": "{rule_set}", "condition": "{custom_expr}", "fail_action": "{fail_action}"}}'
-    ph["rules_yaml"] = f'- name: {rule_set}\n          condition: "{custom_expr}"\n          fail_action: {fail_action}'
+    custom_expr = _str(tc.get("customExpression"), "")
+
+    # Support new businessRules config format from the Business Rules modal
+    business_rules = tc.get("businessRules")
+    if business_rules and isinstance(business_rules, dict) and business_rules.get("rules"):
+        on_failure = _str(tc.get("onFailure"), "Flag Row")
+        output_col = _str(tc.get("outputColumn"), "rule_result")
+        combinator = (business_rules.get("combinator") or "and")
+
+        # Use ConditionBuilder for language-aware condition generation
+        conditions = cb.build_condition(business_rules["rules"], combinator)
+
+        if "reject" in on_failure.lower():
+            if cb._is_sql:
+                ph["rules_select_sql"] = f"SELECT *\nFROM source_data\nWHERE {conditions};"
+            else:
+                ph["rules_select_sql"] = f"result = df.filter({conditions})"
+            ph["rules_case_sql"] = conditions
+        else:
+            case_expr = cb.case_when(conditions, "pass", "fail", output_col)
+            if cb._is_sql:
+                ph["rules_select_sql"] = f'SELECT *,\n  {case_expr}\nFROM source_data;'
+            else:
+                ph["rules_select_sql"] = f'result = df.with_column("{output_col}", {case_expr})'
+            ph["rules_case_sql"] = case_expr
+    elif custom_expr:
+        ph["rules_case_sql"] = f"CASE WHEN {custom_expr} THEN '{fail_action}' ELSE 'pass' END AS rule_result"
+        ph["rules_select_sql"] = f"SELECT *,\n  CASE WHEN {custom_expr} THEN '{fail_action}' ELSE 'pass' END AS rule_result\nFROM source_data;"
+    else:
+        ph["rules_case_sql"] = "CASE WHEN 1=1 THEN 'pass' ELSE 'fail' END AS rule_result"
+        ph["rules_select_sql"] = "SELECT *,\n  CASE WHEN 1=1 THEN 'pass' ELSE 'fail' END AS rule_result\nFROM source_data;"
+    ph["rules_body_py"] = f'df["rule_result"] = df.apply(lambda row: "{fail_action}" if {custom_expr or "True"} else "pass", axis=1)'
+    ph["rules_json"] = f'{{"name": "{rule_set}", "condition": "{custom_expr or "1=1"}", "fail_action": "{fail_action}"}}'
+    ph["rules_yaml"] = f'- name: {rule_set}\n          condition: "{custom_expr or "1=1"}"\n          fail_action: {fail_action}'
 
     # Import
     import_source = _str(tc.get("path") or tc.get("sourcePath"), "s3://bucket/data/")
@@ -776,9 +994,13 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
 
     # S3 Load placeholders
     if node_type == "s3-load":
-        s3_database = _str(config.get("database"), "MY_DB")
-        s3_schema = _str(config.get("schema"), "PUBLIC")
+        # Target table identifiers (where data is loaded INTO)
+        s3_database = _str(config.get("targetDatabase") or config.get("database"), "MY_DB")
+        s3_schema = _str(config.get("targetSchema") or config.get("schema"), "PUBLIC")
         s3_target_table = _str(config.get("targetTable"), "MY_TABLE")
+        # Stage identifiers (where data is loaded FROM) — may differ from target
+        s3_stage_database = _str(config.get("stageDatabase") or config.get("database") or s3_database, s3_database)
+        s3_stage_schema = _str(config.get("stageSchema") or config.get("schema") or "STAGE", "STAGE")
         s3_stage_name = _str(config.get("stageName"), "my_stage")
         s3_prefix = _str(config.get("s3Prefix"), "")
         s3_pattern = _str(config.get("pattern"), "")
@@ -810,9 +1032,16 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
         ph["s3_database"] = s3_database
         ph["s3_schema"] = s3_schema
         ph["s3_target_table"] = s3_target_table
+        ph["s3_stage_database"] = s3_stage_database
+        ph["s3_stage_schema"] = s3_stage_schema
         ph["s3_stage_name"] = s3_stage_name
         ph["s3_prefix_clause"] = f"/{s3_prefix}" if s3_prefix else ""
         ph["s3_load_columns_clause"] = f" ({s3_load_columns})" if s3_load_columns else ""
+
+        # Determine format family for option filtering
+        _ft = s3_file_type.upper()
+        _is_csv = _ft in ("CSV", "")
+        _is_csv_or_json = _is_csv or _ft == "JSON"
 
         # Build FILE_FORMAT clause
         format_parts: list[str] = []
@@ -820,40 +1049,46 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
             format_parts.append(f"TYPE = '{s3_file_type}'")
         if s3_compression:
             format_parts.append(f"COMPRESSION = '{s3_compression}'")
-        if s3_record_delimiter:
+        # CSV-only FILE_FORMAT options
+        if _is_csv and s3_record_delimiter:
             format_parts.append(f"RECORD_DELIMITER = '{s3_record_delimiter}'")
-        if s3_field_delimiter:
+        if _is_csv and s3_field_delimiter:
             format_parts.append(f"FIELD_DELIMITER = '{s3_field_delimiter}'")
-        if s3_skip_header is not None:
+        if _is_csv and s3_skip_header is not None:
             format_parts.append(f"SKIP_HEADER = {s3_skip_header}")
-        if s3_skip_blank_lines is not None:
+        if _is_csv and s3_skip_blank_lines is not None:
             format_parts.append(f"SKIP_BLANK_LINES = {str(s3_skip_blank_lines).upper()}")
-        if s3_date_format:
-            format_parts.append(f"DATE_FORMAT = '{s3_date_format}'")
-        if s3_time_format:
-            format_parts.append(f"TIME_FORMAT = '{s3_time_format}'")
-        if s3_timestamp_format:
-            format_parts.append(f"TIMESTAMP_FORMAT = '{s3_timestamp_format}'")
-        if s3_escape:
+        if _is_csv and s3_escape:
             format_parts.append(f"ESCAPE = '{s3_escape}'")
-        if s3_escape_unenclosed:
+        if _is_csv and s3_escape_unenclosed:
             format_parts.append(f"ESCAPE_UNENCLOSED_FIELD = '{s3_escape_unenclosed}'")
-        if s3_trim_space is not None:
+        if _is_csv and s3_trim_space is not None:
             format_parts.append(f"TRIM_SPACE = {str(s3_trim_space).upper()}")
-        if s3_field_optionally_enclosed:
+        if _is_csv and s3_field_optionally_enclosed:
             format_parts.append(f"FIELD_OPTIONALLY_ENCLOSED_BY = '{s3_field_optionally_enclosed}'")
-        if s3_null_if:
+        if _is_csv and s3_null_if:
             format_parts.append(f"NULL_IF = '{s3_null_if}'")
+        # CSV + JSON FILE_FORMAT options (not valid for PARQUET/AVRO/ORC)
+        if _is_csv_or_json and s3_date_format:
+            format_parts.append(f"DATE_FORMAT = '{s3_date_format}'")
+        if _is_csv_or_json and s3_time_format:
+            format_parts.append(f"TIME_FORMAT = '{s3_time_format}'")
+        if _is_csv_or_json and s3_timestamp_format:
+            format_parts.append(f"TIMESTAMP_FORMAT = '{s3_timestamp_format}'")
+        # REPLACE_INVALID_CHARACTERS: FILE_FORMAT param for PARQUET/AVRO/ORC/JSON
+        if not _is_csv and s3_replace_invalid_chars is not None:
+            format_parts.append(f"REPLACE_INVALID_CHARACTERS = {str(s3_replace_invalid_chars).upper()}")
         ph["s3_file_format_clause"] = f"FILE_FORMAT = ({', '.join(format_parts)})\n" if format_parts else ""
 
         # Pattern clause
         ph["s3_pattern_clause"] = f"PATTERN = '{s3_pattern}'\n" if s3_pattern else ""
 
-        # Options clause
+        # Options clause (top-level COPY options)
         option_parts: list[str] = []
         if s3_on_error:
             option_parts.append(f"ON_ERROR = '{s3_on_error}'")
-        if s3_size_limit is not None:
+        # SIZE_LIMIT must be a positive integer; skip 0 (Snowflake rejects it)
+        if s3_size_limit is not None and s3_size_limit > 0:
             option_parts.append(f"SIZE_LIMIT = {s3_size_limit}")
         if s3_purge is not None:
             option_parts.append(f"PURGE = {str(s3_purge).upper()}")
@@ -861,16 +1096,22 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any]) 
             option_parts.append(f"TRUNCATECOLUMNS = {str(s3_truncate_columns).upper()}")
         if s3_force is not None:
             option_parts.append(f"FORCE = {str(s3_force).upper()}")
-        if s3_error_on_column_count is not None:
+        # CSV-only copy options
+        if _is_csv and s3_error_on_column_count is not None:
             option_parts.append(f"ERROR_ON_COLUMN_COUNT_MISMATCH = {str(s3_error_on_column_count).upper()}")
-        if s3_empty_field_as_null is not None:
+        if _is_csv and s3_empty_field_as_null is not None:
             option_parts.append(f"EMPTY_FIELD_AS_NULL = {str(s3_empty_field_as_null).upper()}")
-        if s3_replace_invalid_chars is not None:
+        # REPLACE_INVALID_CHARACTERS goes in FILE_FORMAT for non-CSV; omit here
+        if _is_csv and s3_replace_invalid_chars is not None:
             option_parts.append(f"REPLACE_INVALID_CHARACTERS = {str(s3_replace_invalid_chars).upper()}")
-        if s3_encoding_type:
-            option_parts.append(f"ENCODING_TYPE = '{s3_encoding_type}'")
+        # ENCODING is a FILE_FORMAT param for CSV only, not a COPY-level option
+        if _is_csv and s3_encoding_type:
+            option_parts.append(f"ENCODING = '{s3_encoding_type}'")
         # MATCH_BY_COLUMN_NAME for auto-mapping Parquet columns to table columns
+        # Default to True for Parquet/AVRO/ORC since multi-column loads require it
         s3_match_by_column = config.get("matchByColumnName")
+        if s3_match_by_column is None and _ft in ("PARQUET", "AVRO", "ORC"):
+            s3_match_by_column = True
         if s3_match_by_column:
             option_parts.append("MATCH_BY_COLUMN_NAME = 'CASE_INSENSITIVE'")
         ph["s3_options_clause"] = "\n".join(option_parts) + "\n" if option_parts else ""
@@ -919,7 +1160,14 @@ def generate_code(request: CodeGenerationRequest, db: Session) -> dict[str, str]
         if row.language not in templates or row.template_key == template_key:
             templates[row.language] = row.template
 
-    placeholders = build_placeholders(request.node_type, request.node_label, request.config)
+    # Map template languages to ConditionBuilder languages for expression generation
+    _LANG_TO_BUILDER: dict[str, str] = {
+        "sql": "sql",
+        "snowsql": "snowsql",
+        "python": "python",
+        "yaml": "sql",   # YAML uses SQL-style expressions in its templates
+        "json": "sql",   # JSON uses SQL-style expressions in its templates
+    }
 
     result: dict[str, str] = {}
     for lang in LANGUAGES:
@@ -929,9 +1177,97 @@ def generate_code(request: CodeGenerationRequest, db: Session) -> dict[str, str]
             result[lang] = default_comment
             continue
 
-        code = _interpolate(raw, placeholders)
+        # Build language-specific placeholders
+        builder_lang = _LANG_TO_BUILDER.get(lang, "sql")
+        placeholders = build_placeholders(
+            request.node_type, request.node_label, request.config, language=builder_lang
+        )
+
+        # For s3-load nodes, use fallthrough interpolation to preserve
+        # credential placeholders ({{AWS_KEY_ID}}, {{AWS_SECRET_KEY}})
+        # which are resolved later at execution time by pipeline_service.
+        if request.node_type == "s3-load":
+            code = _interpolate_with_fallthrough(raw, placeholders)
+        else:
+            code = _interpolate(raw, placeholders)
         if request.pipeline_variables:
             code = _interpolate_with_fallthrough(code, request.pipeline_variables)
         result[lang] = code
 
     return result
+
+
+def generate_code_for_language(
+    node_type: str,
+    config: dict[str, Any],
+    language: str,
+    db: Any,
+    node_label: str = "",
+    pipeline_variables: dict[str, str] | None = None,
+) -> str:
+    """
+    Generate code for a single target language (used at execution time).
+
+    Unlike generate_code() which produces all 5 preview languages,
+    this function produces code for ONE specific runtime language.
+    Used when the runtime requires a different language than what was
+    saved at design time.
+
+    Args:
+        node_type: Pipeline node type (e.g., "transform", "rules", "filter").
+        config: The node's UI configuration dict.
+        language: Target language (sql, python_snowpark, python_pyspark, python).
+        db: SQLAlchemy session for template lookup.
+        node_label: Human-readable node label (for template key resolution).
+        pipeline_variables: Optional pipeline variables for second-pass interpolation.
+
+    Returns:
+        Generated code string for the target language.
+        Returns empty string if no template found.
+    """
+    from sqlalchemy import select
+    from app.models.data import CodeTemplate
+
+    template_key = get_template_key(node_type, node_label, config)
+    fallback_key = "custom"
+
+    # Map execution languages to template languages
+    _EXEC_TO_TEMPLATE_LANG: dict[str, str] = {
+        "sql": "sql",
+        "snowsql": "snowsql",
+        "python_snowpark": "snowpark",
+        "python_pyspark": "python",
+        "python": "python",
+        "java": "sql",
+        "scala": "sql",
+    }
+    template_lang = _EXEC_TO_TEMPLATE_LANG.get(language, "sql")
+
+    # Fetch template
+    keys_to_fetch = list({template_key, fallback_key})
+    rows = db.scalars(
+        select(CodeTemplate).where(
+            CodeTemplate.template_key.in_(keys_to_fetch),
+            CodeTemplate.language == template_lang,
+        )
+    ).all()
+
+    template = ""
+    for row in rows:
+        if row.template_key == template_key:
+            template = row.template
+            break
+        elif not template:
+            template = row.template
+
+    if not template:
+        return ""
+
+    # Build language-specific placeholders
+    placeholders = build_placeholders(node_type, node_label, config, language=language)
+
+    code = _interpolate(template, placeholders)
+    if pipeline_variables:
+        code = _interpolate_with_fallthrough(code, pipeline_variables)
+
+    return code

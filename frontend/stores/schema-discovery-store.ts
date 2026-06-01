@@ -178,7 +178,8 @@ function buildRequestBody(
   extra: Record<string, unknown> = {},
 ): Record<string, unknown> {
   const body: Record<string, unknown> = { ...extra };
-  if (ctx.runtimeId) body.runtime_id = ctx.runtimeId;
+  // Always send runtime_id — required by backend for runtime resolution
+  body.runtime_id = ctx.runtimeId ?? null;
   return body;
 }
 

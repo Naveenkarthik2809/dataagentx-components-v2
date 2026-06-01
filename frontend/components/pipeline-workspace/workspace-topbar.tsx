@@ -39,6 +39,9 @@ export function WorkspaceTopBar() {
   // Pipeline execution store — for triggering real executions
   const executePipeline = usePipelineExecutionStore((s) => s.executePipeline);
 
+  // Local loading state: true while saving + waiting for runner to open
+  const [isStartingRun, setIsStartingRun] = useState(false);
+
   // Handler to start execution via pipeline-execution-store
   const handleStartExecution = useCallback(
     async (mode: "run" | "dry-run") => {
@@ -51,12 +54,27 @@ export function WorkspaceTopBar() {
         return;
       }
 
-      // Save pipeline project and components before execution
-      await usePipelineBuilderStore.getState().saveAllProgress();
-      // Open the runner panel in workspace store
-      useWorkspaceStore.getState().openRunner(mode);
-      // Trigger real execution via the execution store
-      await executePipeline(currentPipelineId, { dry_run: mode === "dry-run" });
+      setIsStartingRun(true);
+      try {
+        // Reset stale execution state from a previous run
+        usePipelineExecutionStore.getState().reset();
+
+        // Close the node config sidebar so the runner panel has full focus
+        useWorkspaceStore.setState({
+          configSidebarOpen: false,
+          selectedNodeIds: new Set(),
+          nodes: useWorkspaceStore.getState().nodes.map((n) => ({ ...n, selected: false })),
+        });
+
+        // Save pipeline project and components before execution
+        await usePipelineBuilderStore.getState().saveAllProgress();
+        // Open the runner panel in workspace store
+        useWorkspaceStore.getState().openRunner(mode);
+        // Trigger real execution via the execution store
+        await executePipeline(currentPipelineId, { dry_run: mode === "dry-run" });
+      } finally {
+        setIsStartingRun(false);
+      }
     },
     [currentPipelineId, executePipeline],
   );
@@ -150,6 +168,36 @@ export function WorkspaceTopBar() {
         <button
           type="button"
           onClick={() => {
+            // Close all sidebars and modals before navigating away
+            useWorkspaceStore.setState({
+              configSidebarOpen: false,
+              sidebarOpen: false,
+              sidebarTab: null,
+              inspectorOpen: false,
+              inspectorNodeId: null,
+              runnerOpen: false,
+              runnerMode: null,
+              publishSidebarOpen: false,
+              addNodeSidebarOpen: false,
+              nodeRunDrawerOpen: false,
+              variablesPanelOpen: false,
+              filterBuilderOpen: false,
+              columnMapperOpen: false,
+              sourceModalOpen: false,
+              targetModalOpen: false,
+              transformModalOpen: false,
+              destinationModalOpen: false,
+              selectedNodeIds: new Set(),
+              nodes: useWorkspaceStore.getState().nodes.map((n) => ({ ...n, selected: false })),
+            });
+            usePipelineValidationStore.setState({
+              validationSidebarOpen: false,
+              validationModalOpen: false,
+              dryRunSidebarOpen: false,
+              dryRunModalOpen: false,
+              nodePopoverOpen: false,
+            });
+            usePipelineExecutionStore.getState().reset();
             usePipelineBuilderStore.getState().saveAllProgress();
             router.push("/pipelines/dashboard");
             usePipelineBuilderStore.getState().closePipeline();
@@ -283,9 +331,17 @@ export function WorkspaceTopBar() {
         <button
           type="button"
           onClick={() => handleStartExecution("run")}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 bg-primary text-on-primary font-medium text-xs rounded-lg transition-colors hover:opacity-90"
+          disabled={isStartingRun}
+          className="flex items-center gap-1.5 px-2.5 py-1.5 bg-primary text-on-primary font-medium text-xs rounded-lg transition-colors hover:opacity-90 disabled:opacity-70 disabled:cursor-not-allowed"
         >
-          <Icon name="play_arrow" size={13} />
+          {isStartingRun ? (
+            <svg className="animate-spin" width="13" height="13" viewBox="0 0 24 24" fill="none">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+            </svg>
+          ) : (
+            <Icon name="play_arrow" size={13} />
+          )}
           Run{selectedCount > 0 ? ` (${selectedCount})` : ""}
         </button>
 

@@ -1,0 +1,20 @@
+{
+  "dedup": "from snowflake.snowpark.window import Window\n\n# Dedup: {{label}}\nw = Window.partition_by({{key_columns_sql}}).order_by({{dedup_order_sql}})\nresult = df.with_column(\"_rn\", row_number().over(w)).filter(col(\"_rn\") == 1).drop(\"_rn\")",
+  "typecast": "# Type Cast: {{label}}\nresult = df.with_column(\"{{typecast_column}}\", {{typecast_expr_snowpark}})",
+  "null": "# Null Handling: {{label}}\nresult = df.na.fill({{null_fill_map_snowpark}})",
+  "validate": "# Data Validation: {{label}}\nresult = df.filter({{validate_condition_snowpark}})",
+  "standardize": "# Standardize: {{label}}\nresult = df.with_column(\"{{standardize_column}}\", {{standardize_expr_snowpark}})",
+  "pii": "# PII Masking: {{label}}\nresult = df.with_column(\"{{pii_column}}\", {{pii_expr_snowpark}})",
+  "filter": "# Filter: {{label}}\nresult = df.filter({{filter_condition_snowpark}})",
+  "aggregate": "# Aggregate: {{label}}\nresult = df.group_by({{aggregate_group_cols_snowpark}}).agg(\n  {{aggregate_agg_exprs_snowpark}}\n)",
+  "rules": "# Business Rules: {{label}}\nresult = df.with_column(\"{{output_column}}\", {{rules_case_sql}})",
+  "join": "# Join: {{label}}\nresult = df_left.join(df_right, {{join_condition_snowpark}}, \"{{join_how_py}}\")",
+  "custom": "{{custom_python}}",
+  "prepare_cleansing": "# Data Cleansing: {{label}}\nfrom snowflake.snowpark.functions import trim\nresult = df\nfor c in df.columns:\n    result = result.with_column(c, trim(col(c)))",
+  "prepare_deduplicate": "# Deduplicate: {{label}}\nfrom snowflake.snowpark.window import Window\nw = Window.partition_by({{key_columns_sql}}).order_by(col(\"1\"))\nresult = df.with_column(\"_rn\", row_number().over(w)).filter(col(\"_rn\") == 1).drop(\"_rn\")",
+  "prepare_filter": "# Filter: {{label}}\nresult = df.filter({{filter_condition_snowpark}})",
+  "prepare_limit": "# Limit: {{label}}\nresult = df.limit({{limit_count}})",
+  "prepare_order_by": "# Order By: {{label}}\nresult = df.sort({{order_by_columns_snowpark}})",
+  "tp_pivot": "# Pivot: {{label}}\nresult = df.pivot(\"{{pivot_column}}\", [{{pivot_values_snowpark}}]).agg({{pivot_agg_snowpark}})",
+  "tp_unpivot": "# Unpivot: {{label}}\nresult = df.unpivot(\"{{unpivot_value_column}}\", \"{{unpivot_name_column}}\", [{{unpivot_columns_snowpark}}])"
+}

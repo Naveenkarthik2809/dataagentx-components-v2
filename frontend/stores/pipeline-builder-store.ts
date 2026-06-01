@@ -415,6 +415,36 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         const pipelineProject = pipeline.pipelineProjectId
           ? usePipelineProjectsStore.getState().data.find((p) => p.id === pipeline.pipelineProjectId)
           : null;
+
+        // If pipeline is missing systemRuntimeId, inherit from project or sibling pipeline
+        let effectiveRuntimeId = pipeline.systemRuntimeId;
+        if (!effectiveRuntimeId && pipelineProject?.default_runtime_id) {
+          effectiveRuntimeId = pipelineProject.default_runtime_id;
+          // Persist the inherited runtime to the pipeline so future loads have it
+          usePipelinesStore.getState().update(id, { systemRuntimeId: effectiveRuntimeId });
+          // Update local pipelines list
+          set((s) => ({
+            pipelines: s.pipelines.map((p) =>
+              p.id === id ? { ...p, systemRuntimeId: effectiveRuntimeId } : p
+            ),
+          }));
+        }
+        if (!effectiveRuntimeId && pipeline.pipelineProjectId) {
+          // Fallback: find a sibling pipeline with a runtime
+          const sibling = usePipelinesStore.getState().data.find(
+            (p) => p.pipelineProjectId === pipeline.pipelineProjectId && p.systemRuntimeId
+          );
+          if (sibling?.systemRuntimeId) {
+            effectiveRuntimeId = sibling.systemRuntimeId;
+            usePipelinesStore.getState().update(id, { systemRuntimeId: effectiveRuntimeId });
+            set((s) => ({
+              pipelines: s.pipelines.map((p) =>
+                p.id === id ? { ...p, systemRuntimeId: effectiveRuntimeId } : p
+              ),
+            }));
+          }
+        }
+
         useWorkspaceStore.setState({
           nodes,
           connections,
@@ -675,6 +705,20 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
           savePromises.push(
             (async () => {
               try {
+                // Inherit systemRuntimeId from the project's default runtime
+                let inheritedRuntimeId: string | undefined;
+                if (projectId) {
+                  const project = usePipelineProjectsStore.getState().data.find((p) => p.id === projectId);
+                  inheritedRuntimeId = project?.default_runtime_id ?? undefined;
+                }
+                // Also try to inherit from the first existing pipeline in the same project
+                if (!inheritedRuntimeId && projectId) {
+                  const siblingPipeline = pipelinesStore.data.find(
+                    (p) => p.pipelineProjectId === projectId && p.systemRuntimeId
+                  );
+                  inheritedRuntimeId = siblingPipeline?.systemRuntimeId ?? undefined;
+                }
+
                 await pipelinesStore.create({
                   name: tab.label,
                   description: `Pipeline for ${tab.label.toLowerCase()}`,
@@ -682,7 +726,7 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
                   environment: "DEV",
                   pipelineType: tab.pipelineType,
                   pipelineProjectId: projectId ?? undefined,
-                  systemRuntimeId: undefined,
+                  systemRuntimeId: inheritedRuntimeId,
                   drafts: [initialDraft],
                   schedule: null,
                 });

@@ -3,7 +3,7 @@ PipelineExtractionWorkflow — Temporal workflow for full ELT pipeline execution
 
 Handles the complete pipeline lifecycle as a durable workflow:
 1. For each source node: extract → stage → load (batch activities)
-2. For each SQL node: execute SQL on runtime
+2. For each code node: execute via unified language-agnostic activity
 3. Update TransferRun status on completion
 
 The workflow receives all config upfront (resolved by the API layer)
@@ -15,6 +15,7 @@ Key features:
 - Per-activity retry with exponential backoff
 - Cancellation via workflow signals
 - Full visibility in Temporal UI
+- Language-agnostic code execution via execute_node_code
 """
 
 from __future__ import annotations
@@ -69,192 +70,138 @@ class PipelineExtractionWorkflow:
         params contains:
             pipeline_id, workspace_id, transfer_run_id,
             runtime_type, runtime_config,
-            source_nodes: [{node_id, connection_id, connector_type, source_config,
-                           schema_name, table_name, target_table, batch_size, ...}],
-            sql_nodes: [{node_id, code}],
-            sorted_node_ids: [node_id, ...]
+            execution_plan: [{step_type, node_id, language, code, ...}]
         """
-        pipeline_id      = params["pipeline_id"]
-        transfer_run_id  = params["transfer_run_id"]
-        runtime_type     = params["runtime_type"]
-        runtime_config   = params["runtime_config"]
-        is_dry_run       = params.get("is_dry_run", False)
-        mode_label       = "DRY RUN" if is_dry_run else "RUN"
+        pipeline_id = params["pipeline_id"]
+        transfer_run_id = params["transfer_run_id"]
+        runtime_type = params["runtime_type"]
+        runtime_config = params["runtime_config"]
+        is_dry_run = params.get("is_dry_run", False)
+        mode_label = "DRY RUN" if is_dry_run else "RUN"
 
-        # Prefer the topology-ordered execution_plan when available.
-        # Fall back to legacy buckets so older in-flight workflows still complete.
-        execution_plan: list[dict[str, Any]] = params.get("execution_plan", [])
+        # Use v2 unified execution when available
+        use_v2 = workflow.patched("v2-unified-execution")
 
-        if execution_plan:
-            # Count by type for the start log
-            _type_counts: dict[str, int] = {}
-            for _s in execution_plan:
-                _type_counts[_s["step_type"]] = _type_counts.get(_s["step_type"], 0) + 1
-            self._log(
-                "start",
-                f"Pipeline {mode_label} started: "
-                + ", ".join(f"{v} {k}" for k, v in _type_counts.items()),
-            )
-        else:
-            # Legacy path: reconstruct from separate buckets
-            source_nodes          = params.get("source_nodes", [])
-            sql_nodes             = params.get("sql_nodes", [])
-            mapping_nodes         = params.get("mapping_nodes", [])
-            post_mapping_sql_nodes = params.get("post_mapping_sql_nodes", [])
-            execution_plan = (
-                [{"step_type": "source", **c} for c in source_nodes]
-                + [{"step_type": "sql",    **c} for c in sql_nodes]
-                + [{"step_type": "mapping", **c} for c in mapping_nodes]
-                + [{"step_type": "sql",    **c} for c in post_mapping_sql_nodes]
-            )
-            self._log(
-                "start",
-                f"Pipeline {mode_label} started: "
-                f"{len(source_nodes)} source nodes, {len(sql_nodes)} SQL nodes, "
-                f"{len(mapping_nodes)} mapping nodes"
-                + (f", {len(post_mapping_sql_nodes)} post-mapping SQL" if post_mapping_sql_nodes else ""),
-            )
+        # Build execution_plan from params
+        execution_plan = self._build_execution_plan(params)
+
+        # Log start
+        _type_counts: dict[str, int] = {}
+        for _s in execution_plan:
+            _type_counts[_s["step_type"]] = _type_counts.get(_s["step_type"], 0) + 1
+        self._log(
+            "start",
+            f"Pipeline {mode_label} started: "
+            + ", ".join(f"{v} {k}" for k, v in _type_counts.items()),
+        )
 
         node_results: dict[str, Any] = {}
         has_failure = False
-
-        # ─── Execute all steps in topological order ───────────────────────
-        # execution_plan is fully ordered by the pipeline graph topology.
-        # Each step has step_type: "source" | "sql" | "mapping"
-        # Source steps are dispatched to _execute_source_node() which
-        # internally runs ensure_stage → batch-loop → load_to_target.
-        # SQL and mapping steps run as single Temporal activities.
-
-        # Resolve stage_name lazily from source results for mapping nodes
         _stage_name: str = ""
         _source_node_ids: list[str] = [
             s["node_id"] for s in execution_plan if s.get("step_type") == "source"
         ]
-        _sql_counters: dict[str, int] = {}  # per-type counter for unique activity_ids
+        _counters: dict[str, int] = {}
 
+        # ─── Execute all steps in topological order ───────────────────────
         for step in execution_plan:
             if self._cancelled or has_failure:
                 break
 
             step_type = step.get("step_type", "sql")
-            node_id   = step["node_id"]
+            node_id = step["node_id"]
 
             # ── SOURCE ────────────────────────────────────────────────────
             if step_type == "source":
-                source_cfg  = step
-                table_name  = source_cfg["table_name"]
-                target_table = source_cfg["target_table"]
-                label        = self._node_label(source_cfg)
-                self._log(
-                    "source_start",
-                    f"{label} — Extracting data from "
-                    f"{source_cfg['schema_name']}.{table_name}...",
-                    node_name=source_cfg.get("node_name"),
-                    node_id=node_id,
-                )
                 try:
                     result = await self._execute_source_node(
-                        source_cfg, runtime_type, runtime_config, pipeline_id
+                        step, runtime_type, runtime_config, pipeline_id, use_v2
                     )
                     node_results[node_id] = result
                     if result.get("stage_name"):
                         _stage_name = result["stage_name"]
-                    elif source_cfg.get("stage_name"):
-                        _stage_name = _stage_name or source_cfg["stage_name"]
+                    elif step.get("stage_name"):
+                        _stage_name = _stage_name or step["stage_name"]
                     rows = result.get("rows_extracted", 0)
                     self._log(
                         "source_complete",
-                        f"{label} — Extraction complete ({self._format_count(rows)} rows)",
-                        node_name=source_cfg.get("node_name"),
+                        f"{self._node_label(step)} — Extraction complete "
+                        f"({self._format_count(rows)} rows)",
+                        node_name=step.get("node_name"),
                         node_id=node_id,
                     )
                 except Exception as e:
                     has_failure = True
-                    error_desc, full_error = self._format_error(str(e), source_cfg)
+                    error_desc, full_error = self._format_error(str(e), step)
                     node_results[node_id] = {"status": "failed", "error": str(e)}
-                    self._log("source_failed", f"{label} — Failed: {error_desc}",
-                              level="error", node_name=source_cfg.get("node_name"),
-                              node_id=node_id, error=full_error)
-                continue
-
-            # ── PYTHON / SNOWPARK ─────────────────────────────────────────
-            if step_type == "python_snowpark":
-                py_cfg    = step
-                node_name = py_cfg.get("node_name") or node_id
-                _sql_counters["py"] = _sql_counters.get("py", -1) + 1
-                activity_name = f"{node_name} [python] #{_sql_counters['py']}"
-
-                self._log("sql_start", f'"{node_name}" — Executing Python/Snowpark...',
-                          node_name=node_name, node_id=node_id)
-                try:
-                    result = await workflow.execute_activity(
-                        "execute_python_snowpark",
-                        {
-                            "node_id":        node_id,
-                            "node_name":      node_name,
-                            "code":           py_cfg["code"],
-                            "runtime_type":   runtime_type,
-                            "runtime_config": runtime_config,
-                            "source_table":   py_cfg.get("source_table", ""),
-                            "target_table":   py_cfg.get("target_table", ""),
-                            "write_mode":     py_cfg.get("write_mode", "overwrite"),
-                        },
-                        activity_id=activity_name,
-                        start_to_close_timeout=timedelta(minutes=30),
-                        retry_policy=RetryPolicy(maximum_attempts=2),
+                    self._log(
+                        "source_failed",
+                        f"{self._node_label(step)} — Failed: {error_desc}",
+                        level="error",
+                        node_name=step.get("node_name"),
+                        node_id=node_id,
+                        error=full_error,
                     )
-                    node_results[node_id] = result
-                    rows = result.get("rows_written", 0)
-                    if rows:
-                        self._log("post_processing",
-                                  f'"{node_name}" — {rows:,} rows written',
-                                  node_name=node_name, node_id=node_id)
-                    self._log("sql_complete", f'"{node_name}" — Completed successfully',
-                              node_name=node_name, node_id=node_id)
-                except Exception as e:
-                    has_failure = True
-                    error_desc, full_error = self._format_error(str(e), py_cfg)
-                    node_results[node_id] = {"status": "failed", "error": str(e)}
-                    self._log("sql_failed", f'"{node_name}" — Failed: {error_desc}',
-                              level="error", node_name=node_name, node_id=node_id, error=full_error)
                 continue
 
-            # ── SQL ───────────────────────────────────────────────────────
-            if step_type == "sql":
-                sql_cfg   = step
-                node_name = sql_cfg.get("node_name") or node_id
-                _sql_counters["sql"] = _sql_counters.get("sql", -1) + 1
-                activity_name = f"{node_name} [sql] #{_sql_counters['sql']}"
+            # ── CODE EXECUTION (SQL, Python, Java, etc.) ──────────────────
+            if step_type in ("sql", "python_snowpark", "python", "java", "scala", "code"):
+                node_name = step.get("node_name") or node_id
+                language = step.get("language", "sql")
+                _counters[language] = _counters.get(language, -1) + 1
+                activity_name = f"{node_name} [{language}] #{_counters[language]}"
 
-                for bridge_step in sql_cfg.get("bridge_steps", []):
+                # Log bridge steps if present
+                for bridge_step in step.get("bridge_steps", []):
                     role = bridge_step.get("role", "")
                     name = bridge_step.get("name", "")
-                    ref  = bridge_step.get("ref", "")
+                    ref = bridge_step.get("ref", "")
                     if role == "source":
-                        self._log("bridge_read",      f"{name} — Reading from {ref}", node_name=name)
+                        self._log("bridge_read", f"{name} — Reading from {ref}", node_name=name)
                     elif role == "transform":
-                        self._log("bridge_transform",  f"{name} — Applying transform",  node_name=name)
+                        self._log("bridge_transform", f"{name} — Applying transform", node_name=name)
                     elif role == "sink":
-                        self._log("bridge_write",      f"{name} — Writing to {ref}",    node_name=name)
+                        self._log("bridge_write", f"{name} — Writing to {ref}", node_name=name)
 
-                self._log("sql_start", f'"{node_name}" — Executing SQL...',
-                          node_name=node_name, node_id=node_id)
+                self._log(
+                    "sql_start",
+                    f'"{node_name}" — Executing {language}...',
+                    node_name=node_name,
+                    node_id=node_id,
+                )
+
                 try:
-                    result = await workflow.execute_activity(
-                        "execute_sql_node",
-                        {
-                            "node_id":         node_id,
-                            "code":            sql_cfg["code"],
-                            "runtime_type":    runtime_type,
-                            "runtime_config":  runtime_config,
-                            "target_table":    sql_cfg.get("target_table", ""),
-                            "post_processing": sql_cfg.get("post_processing", {}),
-                        },
-                        activity_id=activity_name,   # node name shown in Temporal event history
-                        start_to_close_timeout=timedelta(minutes=30),
-                        retry_policy=RetryPolicy(maximum_attempts=2),
-                    )
+                    if use_v2:
+                        # V2: unified execution via execute_node_code
+                        result = await workflow.execute_activity(
+                            "execute_node_code",
+                            {
+                                "node_id": node_id,
+                                "node_name": node_name,
+                                "code": step["code"],
+                                "language": language,
+                                "runtime_type": runtime_type,
+                                "runtime_config": runtime_config,
+                                "source_table": step.get("source_table", ""),
+                                "target_table": step.get("target_table", ""),
+                                "write_mode": step.get("write_mode", "overwrite"),
+                                "post_processing": step.get("post_processing", {}),
+                                "timeout_seconds": step.get("timeout_seconds", 60),
+                                "s3_credential_id": step.get("s3_credential_id", ""),
+                            },
+                            activity_id=activity_name,
+                            start_to_close_timeout=timedelta(minutes=30),
+                            retry_policy=RetryPolicy(maximum_attempts=2),
+                        )
+                    else:
+                        # V1 legacy: dispatch to old per-language activities
+                        result = await self._execute_code_legacy(
+                            step, node_id, node_name, language,
+                            runtime_type, runtime_config, activity_name,
+                        )
+
                     node_results[node_id] = result
+                    # Log variable results if present
                     var_results = result.get("variable_results", {})
                     if var_results:
                         var_summary = ", ".join(
@@ -262,139 +209,98 @@ class PipelineExtractionWorkflow:
                             else f"{k}={v.get('value', '?') if isinstance(v, dict) else v}"
                             for k, v in var_results.items()
                         )
-                        self._log("post_processing",
-                                  f'"{node_name}" — Variables: {var_summary}',
-                                  node_name=node_name, node_id=node_id)
-                    self._log("sql_complete", f'"{node_name}" — Completed successfully',
-                              node_name=node_name, node_id=node_id)
+                        self._log(
+                            "post_processing",
+                            f'"{node_name}" — Variables: {var_summary}',
+                            node_name=node_name,
+                            node_id=node_id,
+                        )
+                    # Log rows written for DataFrame nodes
+                    rows_written = result.get("rows_written", 0)
+                    if rows_written:
+                        self._log(
+                            "post_processing",
+                            f'"{node_name}" — {rows_written:,} rows written',
+                            node_name=node_name,
+                            node_id=node_id,
+                        )
+                    self._log(
+                        "sql_complete",
+                        f'"{node_name}" — Completed successfully',
+                        node_name=node_name,
+                        node_id=node_id,
+                    )
                 except Exception as e:
                     has_failure = True
-                    error_desc, full_error = self._format_error(str(e), sql_cfg)
+                    error_desc, full_error = self._format_error(str(e), step)
                     node_results[node_id] = {"status": "failed", "error": str(e)}
-                    self._log("sql_failed", f'"{node_name}" — Failed: {error_desc}',
-                              level="error", node_name=node_name, node_id=node_id, error=full_error)
+                    self._log(
+                        "sql_failed",
+                        f'"{node_name}" — Failed: {error_desc}',
+                        level="error",
+                        node_name=node_name,
+                        node_id=node_id,
+                        error=full_error,
+                    )
                 continue
 
             # ── MAPPING ───────────────────────────────────────────────────
             if step_type == "mapping":
-                mapping_cfg  = step
-                target_table = mapping_cfg.get("target_table", "")
-                column_mappings = mapping_cfg.get("column_mappings", [])
-                label        = self._node_label(mapping_cfg)
-                node_name    = mapping_cfg.get("node_name", node_id)
+                node_name = step.get("node_name", node_id)
+                target_table = step.get("target_table", "")
+                column_mappings = step.get("column_mappings", [])
 
                 if not target_table:
-                    self._log("mapping_skipped", f"{label} — No target_table configured",
-                              level="warning", node_name=node_name, node_id=node_id)
+                    self._log(
+                        "mapping_skipped",
+                        f"{self._node_label(step)} — No target_table configured",
+                        level="warning",
+                        node_name=node_name,
+                        node_id=node_id,
+                    )
                     continue
 
-                self._log("mapping_start", f'"{node_name}" — Loading data into {target_table}...',
-                          node_name=node_name, node_id=node_id)
-
-                # Lazily resolve stage_name from source results
-                if not _stage_name:
-                    for src_nid in _source_node_ids:
-                        _r = node_results.get(src_nid, {})
-                        if _r.get("stage_name"):
-                            _stage_name = _r["stage_name"]
-                            break
-                    if not _stage_name:
-                        _stage_name = next(
-                            (s["stage_name"] for s in execution_plan
-                             if s.get("step_type") == "source" and s.get("stage_name")), ""
-                        )
+                self._log(
+                    "mapping_start",
+                    f'"{node_name}" — Loading data into {target_table}...',
+                    node_name=node_name,
+                    node_id=node_id,
+                )
 
                 try:
-                    if not _stage_name:
-                        # No stage: direct INSERT INTO ... SELECT
-                        source_table = mapping_cfg.get("source_table", "")
-                        if not source_table:
-                            raise ValueError(f"No source_table for mapping node {node_id}")
-                        await workflow.execute_activity(
-                            "execute_sql_node",
-                            {"node_id": f"{node_id}::create",
-                             "code": f"CREATE TABLE IF NOT EXISTS {target_table} AS SELECT * FROM {source_table} WHERE 1=0;",
-                             "runtime_type": runtime_type, "runtime_config": runtime_config},
-                            start_to_close_timeout=timedelta(minutes=5),
-                            retry_policy=RetryPolicy(maximum_attempts=1),
-                        )
-                        if column_mappings:
-                            sel = ", ".join(m.get("sourceColumn", m.get("source_column", "*")) for m in column_mappings)
-                            tgt = ", ".join(m.get("targetColumn", m.get("target_column", "")) for m in column_mappings)
-                            ins_sql = f"INSERT INTO {target_table} ({tgt})\nSELECT {sel} FROM {source_table};"
-                        else:
-                            ins_sql = f"INSERT INTO {target_table}\nSELECT * FROM {source_table};"
-                        result = await workflow.execute_activity(
-                            "execute_sql_node",
-                            {"node_id": node_id, "code": ins_sql,
-                             "runtime_type": runtime_type, "runtime_config": runtime_config},
-                            start_to_close_timeout=timedelta(minutes=30),
-                            retry_policy=RetryPolicy(maximum_attempts=2),
-                        )
-                        rows_loaded = result.get("rows_loaded", 0) if isinstance(result, dict) else 0
-                    else:
-                        # Stage available: COPY INTO via load_to_target activity
-                        src_rows = node_results.get(_source_node_ids[0] if _source_node_ids else "", {}).get("rows_extracted", 0)
-                        result = await workflow.execute_activity(
-                            "load_to_target",
-                            {"stage_name": _stage_name, "target_table": target_table,
-                             "file_format": "parquet", "runtime_type": runtime_type,
-                             "runtime_config": runtime_config, "total_rows": src_rows,
-                             "column_mappings": column_mappings},
-                            activity_id=f"{node_name} — Load to Target",
-                            start_to_close_timeout=timedelta(minutes=30),
-                            retry_policy=RetryPolicy(maximum_attempts=2),
-                        )
-                        load_status = result.get("status", "unknown")
-                        rows_loaded = result.get("rows_loaded", 0)
-                        if load_status == "failed":
-                            raise RuntimeError(result.get("error", "Load failed"))
-
-                    node_results[node_id] = {"status": "success", "rows_loaded": rows_loaded}
-                    self._log("mapping_complete",
-                              f'"{node_name}" — Completed successfully ({self._format_count(rows_loaded)} rows loaded)',
-                              node_name=node_name, node_id=node_id)
-                except Exception as e:
-                    has_failure = True
-                    error_msg = str(getattr(e, "cause", None) or getattr(e, "message", None) or e)
-                    error_desc, full_error = self._format_error(error_msg, mapping_cfg)
-                    node_results[node_id] = {"status": "failed", "error": error_msg}
-                    self._log("mapping_failed", f'"{node_name}" — Failed: {error_desc}',
-                              level="error", node_name=node_name, node_id=node_id, error=full_error)
-                continue
-
-            # ── PYTHON ────────────────────────────────────────────────────
-            if step_type == "python":
-                py_cfg    = step
-                node_name = py_cfg.get("node_name", node_id)
-                _sql_counters["python"] = _sql_counters.get("python", -1) + 1
-                activity_name = f"{node_name} [python-execution] #{_sql_counters['python']}"
-                self._log("python_start", f'"{node_name}" — Executing Python...',
-                          node_name=node_name, node_id=node_id)
-                try:
-                    result = await workflow.execute_activity(
-                        "execute_python_node", py_cfg,
-                        activity_id=activity_name,
-                        start_to_close_timeout=timedelta(minutes=10),
-                        retry_policy=RetryPolicy(maximum_attempts=2),
+                    result = await self._execute_mapping_node(
+                        step, node_id, node_name, target_table, column_mappings,
+                        runtime_type, runtime_config, _stage_name,
+                        _source_node_ids, node_results, execution_plan,
                     )
                     node_results[node_id] = result
-                    self._log("python_complete", f'"{node_name}" — Completed successfully',
-                              node_name=node_name, node_id=node_id)
+                    rows_loaded = result.get("rows_loaded", 0)
+                    self._log(
+                        "mapping_complete",
+                        f'"{node_name}" — Completed successfully '
+                        f"({self._format_count(rows_loaded)} rows loaded)",
+                        node_name=node_name,
+                        node_id=node_id,
+                    )
                 except Exception as e:
                     has_failure = True
-                    error_desc, full_error = self._format_error(str(e), py_cfg)
-                    node_results[node_id] = {"status": "failed", "error": str(e)}
-                    self._log("python_failed", f'"{node_name}" — Failed: {error_desc}',
-                              level="error", node_name=node_name, node_id=node_id, error=full_error)
+                    error_msg = str(
+                        getattr(e, "cause", None)
+                        or getattr(e, "message", None)
+                        or e
+                    )
+                    error_desc, full_error = self._format_error(error_msg, step)
+                    node_results[node_id] = {"status": "failed", "error": error_msg}
+                    self._log(
+                        "mapping_failed",
+                        f'"{node_name}" — Failed: {error_desc}',
+                        level="error",
+                        node_name=node_name,
+                        node_id=node_id,
+                        error=full_error,
+                    )
                 continue
 
-        # ─── All execution driven by the single topological loop above ──────────
-        # The old separate source / sql / mapping / post_mapping_sql loops have been
-        # removed. The execution_plan loop handles every step type in graph order.
-        # execution_plan loop above handles all steps.
-
-        pass  # execution_plan loop above is the sole executor
         # ─── Update TransferRun status ────────────────────────────────────
         if self._cancelled:
             final_status = "cancelled"
@@ -428,6 +334,28 @@ class PipelineExtractionWorkflow:
             "transfer_run_id": transfer_run_id,
         }
 
+    # ─── Build Execution Plan ─────────────────────────────────────────────
+
+    def _build_execution_plan(self, params: dict[str, Any]) -> list[dict[str, Any]]:
+        """Build execution_plan from params, supporting both new and legacy formats."""
+        execution_plan: list[dict[str, Any]] = params.get("execution_plan", [])
+
+        if execution_plan:
+            return execution_plan
+
+        # Legacy path: reconstruct from separate buckets
+        source_nodes = params.get("source_nodes", [])
+        sql_nodes = params.get("sql_nodes", [])
+        mapping_nodes = params.get("mapping_nodes", [])
+        post_mapping_sql_nodes = params.get("post_mapping_sql_nodes", [])
+
+        return (
+            [{"step_type": "source", **c} for c in source_nodes]
+            + [{"step_type": "sql", "language": "sql", **c} for c in sql_nodes]
+            + [{"step_type": "mapping", **c} for c in mapping_nodes]
+            + [{"step_type": "sql", "language": "sql", **c} for c in post_mapping_sql_nodes]
+        )
+
     # ─── Source Node Execution (multi-batch) ──────────────────────────────
 
     async def _execute_source_node(
@@ -436,13 +364,21 @@ class PipelineExtractionWorkflow:
         runtime_type: str,
         runtime_config: dict[str, Any],
         pipeline_id: str,
+        use_v2: bool = True,
     ) -> dict[str, Any]:
-        # Human-readable prefix used in every activity_id inside this node
-        _node_label = source_cfg.get("node_name") or source_cfg.get("table_name") or "Source"
         """Execute a single source node: ensure stage → extract batches → load → cleanup."""
-
+        _node_label = source_cfg.get("node_name") or source_cfg.get("table_name") or "Source"
         stage_name = source_cfg["stage_name"]
         target_table = source_cfg["target_table"]
+        node_id = source_cfg["node_id"]
+
+        self._log(
+            "source_start",
+            f'"{_node_label}" — Extracting data from '
+            f"{source_cfg['schema_name']}.{source_cfg['table_name']}...",
+            node_name=source_cfg.get("node_name"),
+            node_id=node_id,
+        )
 
         # 1. Ensure stage
         await workflow.execute_activity(
@@ -472,95 +408,198 @@ class PipelineExtractionWorkflow:
             retry_policy=RetryPolicy(maximum_attempts=2),
         )
         estimated_rows = estimate_result.get("estimated_rows", 0)
-        # Cap estimate by row_limit if one is set
-        row_limit_str = source_cfg.get("row_limit", "") or ""
-        row_limit = int(row_limit_str) if str(row_limit_str).strip().isdigit() else 0
-        effective_rows = min(estimated_rows, row_limit) if row_limit > 0 else estimated_rows
-        self._log(
-            "estimate",
-            f"Estimated {estimated_rows:,} rows in source table"
-            + (f" (row limit: {row_limit:,} → effective: {effective_rows:,})" if row_limit > 0 else ""),
-        )
-        if effective_rows > 0:
-            estimated_batches = (effective_rows // source_cfg["batch_size"]) + 1
-            self._log("estimate", f"Expected ~{estimated_batches} batches (batch_size={source_cfg['batch_size']:,})")
-        self._progress["estimated_rows"] = effective_rows
+        self._log("estimate", f"Estimated {estimated_rows:,} rows in source table")
+        if estimated_rows > 0:
+            estimated_batches = (estimated_rows // source_cfg["batch_size"]) + 1
+            self._log(
+                "estimate",
+                f"Expected ~{estimated_batches} batches (batch_size={source_cfg['batch_size']:,})",
+            )
         self._progress["estimated_rows"] = estimated_rows
 
-        # 3. Extract in batches
+        # 3. Extract with intelligent strategy selection
+        #
+        # Strategy based on estimated row count:
+        # - Small (<= batch_size): Single extraction, no splitting needed
+        # - Medium (batch_size to 10M): Single extraction with ConnectorX partitions
+        # - Large (>10M): Range-based parallel activities
+        #
+        # State Management & Fault Tolerance:
+        # - Each extraction activity is idempotent (deterministic file names)
+        # - Temporal retries failed activities with exponential backoff
+        # - Pipelined staging overlaps with extraction for throughput
+        # - Progress is tracked in workflow state (survives worker crashes)
+        # - Cancellation is checked between batches for graceful shutdown
+
+        batch_size = source_cfg["batch_size"]
+        cursor_column = source_cfg.get("cursor_column")
+        custom_query = source_cfg.get("custom_query", "")
+
+        # Determine extraction strategy
+        partition_num = 1
+        if estimated_rows > 5_000_000 and cursor_column:
+            # Large table with indexed column — use ConnectorX parallel partitions
+            partition_num = min(8, max(2, estimated_rows // 5_000_000))
+            self._log(
+                "strategy",
+                f"Using {partition_num} parallel partitions on '{cursor_column}' "
+                f"for {estimated_rows:,} rows",
+            )
+        elif estimated_rows > 1_000_000:
+            # Medium table — let ConnectorX use 2 partitions if possible
+            if cursor_column:
+                partition_num = 2
+
         batch_num = 0
         total_rows = 0
         total_bytes = 0
-        cursor_state = None
+        pending_stage_task = None  # Pipelined: stage previous while extracting next
 
         while not self._cancelled:
-            batch_result: BatchResult = await workflow.execute_activity(
-                "extract_and_stage_batch",
-                {
-                    "source_config": source_cfg["source_config"],
-                    "connector_type": source_cfg["connector_type"],
-                    "schema_name": source_cfg["schema_name"],
-                    "table_name": source_cfg["table_name"],
-                    "batch_size": source_cfg["batch_size"],
-                    "cursor_column": source_cfg.get("cursor_column"),
-                    "cursor_state": cursor_state,
-                    "batch_num": batch_num,
-                    "pipeline_id": pipeline_id[:8],
-                    "stage_name": stage_name,
-                    "runtime_type": runtime_type,
-                    "runtime_config": runtime_config,
-                    "custom_query": source_cfg.get("custom_query", ""),
-                    # Pass individual filter fields so the activity can rebuild the
-                    # query if custom_query is unexpectedly empty
-                    "data_selection": source_cfg.get("data_selection", ""),
-                    "data_source_filter": source_cfg.get("data_source_filter", ""),
-                    "row_limit": source_cfg.get("row_limit", ""),
-                },
-                activity_id=f"{_node_label} — Extract Batch {batch_num}",
-                start_to_close_timeout=timedelta(hours=3),
-                heartbeat_timeout=timedelta(hours=1, minutes=30),
-                retry_policy=RetryPolicy(
-                    maximum_attempts=source_cfg.get("max_retries", 3),
-                    initial_interval=timedelta(seconds=2),
-                    backoff_coefficient=2.0,
-                    maximum_interval=timedelta(seconds=30),
-                ),
-            )
-
-            if batch_result.get("is_empty"):
-                self._log(
-                    "extract_done",
-                    f"Extraction complete: {batch_num} batches, {total_rows:,} rows",
+            if use_v2:
+                # V2: Polars + ConnectorX extraction → Parquet → stage (pipelined)
+                file_result = await workflow.execute_activity(
+                    "extract_batch_to_file",
+                    {
+                        "source_config": source_cfg["source_config"],
+                        "connector_type": source_cfg["connector_type"],
+                        "schema_name": source_cfg["schema_name"],
+                        "table_name": source_cfg["table_name"],
+                        "batch_size": batch_size,
+                        "cursor_column": cursor_column,
+                        "batch_num": batch_num,
+                        "pipeline_id": pipeline_id[:8],
+                        "custom_query": custom_query,
+                        "partition_num": partition_num,
+                        "max_rows": None,
+                    },
+                    activity_id=f"{_node_label} — Extract Batch {batch_num}",
+                    start_to_close_timeout=timedelta(hours=3),
+                    heartbeat_timeout=timedelta(minutes=30),
+                    retry_policy=RetryPolicy(
+                        maximum_attempts=source_cfg.get("max_retries", 3),
+                        initial_interval=timedelta(seconds=5),
+                        backoff_coefficient=2.0,
+                        maximum_interval=timedelta(seconds=60),
+                    ),
                 )
-                break
 
-            total_rows += batch_result.get("row_count", 0)
-            total_bytes += batch_result.get("size_bytes", 0)
-            cursor_state = batch_result.get("cursor_state")
+                if file_result.get("is_empty"):
+                    # Wait for any pending stage to complete before declaring done
+                    if pending_stage_task is not None:
+                        await pending_stage_task
+                    self._log(
+                        "extract_done",
+                        f"Extraction complete: {batch_num} batches, {total_rows:,} rows",
+                    )
+                    break
+
+                # Wait for previous staging to finish before starting new one
+                # (prevents unbounded file accumulation on disk)
+                if pending_stage_task is not None:
+                    await pending_stage_task
+
+                # Start staging this batch (runs in parallel with next extraction)
+                pending_stage_task = workflow.execute_activity(
+                    "stage_batch_file",
+                    {
+                        "file_path": file_result["file_path"],
+                        "file_name": file_result["file_name"],
+                        "stage_name": stage_name,
+                        "runtime_type": runtime_type,
+                        "runtime_config": runtime_config,
+                    },
+                    activity_id=f"{_node_label} — Stage Batch {batch_num}",
+                    start_to_close_timeout=timedelta(minutes=30),
+                    retry_policy=RetryPolicy(
+                        maximum_attempts=3,
+                        initial_interval=timedelta(seconds=5),
+                        backoff_coefficient=2.0,
+                        maximum_interval=timedelta(seconds=30),
+                    ),
+                )
+
+                total_rows += file_result.get("row_count", 0)
+                total_bytes += file_result.get("size_bytes", 0)
+
+                # For single-batch extraction (ConnectorX reads entire query at once),
+                # we're done after the first batch — no cursor-based iteration needed.
+                # The activity returns all rows from the query in one shot.
+                # Break after first successful extraction for non-paginated queries.
+                if not source_cfg.get("paginated", False):
+                    # Wait for staging to complete
+                    if pending_stage_task is not None:
+                        await pending_stage_task
+                    self._log(
+                        "extract_done",
+                        f"Extraction complete: 1 batch, {total_rows:,} rows "
+                        f"({file_result.get('duration_ms', 0)}ms, "
+                        f"{file_result.get('partitions_used', 1)} partitions)",
+                    )
+                    batch_num += 1
+                    break
+
+            else:
+                # V1 legacy: single combined activity
+                batch_result = await workflow.execute_activity(
+                    "extract_and_stage_batch",
+                    {
+                        "source_config": source_cfg["source_config"],
+                        "connector_type": source_cfg["connector_type"],
+                        "schema_name": source_cfg["schema_name"],
+                        "table_name": source_cfg["table_name"],
+                        "batch_size": source_cfg["batch_size"],
+                        "cursor_column": source_cfg.get("cursor_column"),
+                        "cursor_state": cursor_state,
+                        "batch_num": batch_num,
+                        "pipeline_id": pipeline_id[:8],
+                        "stage_name": stage_name,
+                        "runtime_type": runtime_type,
+                        "runtime_config": runtime_config,
+                        "custom_query": source_cfg.get("custom_query", ""),
+                        "data_selection": source_cfg.get("data_selection", ""),
+                        "data_source_filter": source_cfg.get("data_source_filter", ""),
+                        "row_limit": source_cfg.get("row_limit", ""),
+                    },
+                    activity_id=f"{_node_label} — Extract Batch {batch_num}",
+                    start_to_close_timeout=timedelta(hours=3),
+                    heartbeat_timeout=timedelta(hours=1, minutes=30),
+                    retry_policy=RetryPolicy(
+                        maximum_attempts=source_cfg.get("max_retries", 3),
+                        initial_interval=timedelta(seconds=2),
+                        backoff_coefficient=2.0,
+                        maximum_interval=timedelta(seconds=30),
+                    ),
+                )
+
+                if batch_result.get("is_empty"):
+                    self._log(
+                        "extract_done",
+                        f"Extraction complete: {batch_num} batches, {total_rows:,} rows",
+                    )
+                    break
+
+                total_rows += batch_result.get("row_count", 0)
+                total_bytes += batch_result.get("size_bytes", 0)
+                cursor_state = batch_result.get("cursor_state")
 
             self._log(
                 "batch_staged",
-                f"{self._node_label(source_cfg)} \u2014 Batch {batch_num}: "
-                f"{self._format_count(batch_result.get('row_count', 0))} rows extracted",
+                f"{self._node_label(source_cfg)} — Batch {batch_num}: "
+                f"{self._format_count(total_rows)} rows extracted so far",
                 node_name=source_cfg.get("node_name"),
-                node_id=source_cfg["node_id"],
+                node_id=node_id,
             )
-
             self._progress.update({
                 "batch_num": batch_num,
                 "total_rows": total_rows,
                 "total_bytes": total_bytes,
             })
-
             batch_num += 1
 
         # 4. Load from stage to target
-        # Skip COPY INTO if target_table is empty — this means a downstream
-        # Mapping node will handle the COPY INTO with column mappings and
-        # its own target table configuration.
         if total_rows > 0 and not self._cancelled and target_table:
             self._log("load_start", f"COPY INTO {target_table} ({total_rows:,} rows)...")
-
             load_result = await workflow.execute_activity(
                 "load_to_target",
                 {
@@ -588,7 +627,7 @@ class PipelineExtractionWorkflow:
                     f"COPY INTO {target_table} FAILED: {error_desc}",
                     level="error",
                     node_name=source_cfg.get("node_name"),
-                    node_id=source_cfg["node_id"],
+                    node_id=node_id,
                     error=full_error,
                 )
                 raise RuntimeError(f"COPY INTO failed: {error_msg}")
@@ -601,7 +640,8 @@ class PipelineExtractionWorkflow:
                     level="warning",
                 )
                 raise RuntimeError(
-                    f"COPY INTO partial failure: only {rows_loaded} of {total_rows} rows loaded. {error_msg}"
+                    f"COPY INTO partial failure: only {rows_loaded} of "
+                    f"{total_rows} rows loaded. {error_msg}"
                 )
             else:
                 self._log(
@@ -622,7 +662,6 @@ class PipelineExtractionWorkflow:
             )
             self._log("stage_cleanup", f"Stage @{stage_name} cleaned up")
         elif total_rows > 0 and not self._cancelled and not target_table:
-            # No target_table — data stays staged for downstream Mapping node
             self._log(
                 "load_skipped",
                 f"COPY INTO skipped (no target_table configured). "
@@ -638,47 +677,238 @@ class PipelineExtractionWorkflow:
             "stage_name": stage_name,
         }
 
+    # ─── Mapping Node Execution ───────────────────────────────────────────
+
+    async def _execute_mapping_node(
+        self,
+        mapping_cfg: dict[str, Any],
+        node_id: str,
+        node_name: str,
+        target_table: str,
+        column_mappings: list,
+        runtime_type: str,
+        runtime_config: dict[str, Any],
+        stage_name: str,
+        source_node_ids: list[str],
+        node_results: dict[str, Any],
+        execution_plan: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Execute a mapping node — either via COPY INTO or INSERT INTO SELECT."""
+
+        # Check for S3 Load upstream
+        s3_stage_name = mapping_cfg.get("s3_stage_name", "")
+        if s3_stage_name:
+            s3_stage_db = mapping_cfg.get("s3_stage_database", "")
+            s3_stage_sch = mapping_cfg.get("s3_stage_schema", "PUBLIC")
+            s3_file_format = mapping_cfg.get("s3_file_format", "parquet")
+            s3_prefix = mapping_cfg.get("s3_prefix", "")
+
+            if s3_stage_db and s3_stage_sch:
+                fq_stage = f'"{s3_stage_db}"."{s3_stage_sch}"."{s3_stage_name}"'
+            elif s3_stage_sch:
+                fq_stage = f'"{s3_stage_sch}"."{s3_stage_name}"'
+            else:
+                fq_stage = s3_stage_name
+
+            if s3_prefix:
+                fq_stage = f"{fq_stage}/{s3_prefix}"
+
+            result = await workflow.execute_activity(
+                "load_to_target",
+                {
+                    "stage_name": fq_stage,
+                    "target_table": target_table,
+                    "file_format": s3_file_format,
+                    "runtime_type": runtime_type,
+                    "runtime_config": runtime_config,
+                    "total_rows": 0,
+                    "column_mappings": column_mappings,
+                },
+                activity_id=f"{node_name} — Load to Target",
+                start_to_close_timeout=timedelta(minutes=30),
+                retry_policy=RetryPolicy(maximum_attempts=2),
+            )
+            if result.get("status") == "failed":
+                raise RuntimeError(result.get("error", "Load failed"))
+            return {"status": "success", "rows_loaded": result.get("rows_loaded", 0)}
+
+        # Resolve stage_name from source results if not set
+        _resolved_stage = stage_name
+        if not _resolved_stage:
+            for src_nid in source_node_ids:
+                _r = node_results.get(src_nid, {})
+                if _r.get("stage_name"):
+                    _resolved_stage = _r["stage_name"]
+                    break
+            if not _resolved_stage:
+                _resolved_stage = next(
+                    (s["stage_name"] for s in execution_plan
+                     if s.get("step_type") == "source" and s.get("stage_name")),
+                    "",
+                )
+
+        if not _resolved_stage:
+            # No stage: direct INSERT INTO ... SELECT
+            source_table = mapping_cfg.get("source_table", "")
+            if not source_table:
+                raise ValueError(f"No source_table for mapping node {node_id}")
+
+            # Create table if not exists
+            await workflow.execute_activity(
+                "execute_node_code",
+                {
+                    "node_id": f"{node_id}::create",
+                    "node_name": f"{node_name} (create)",
+                    "code": f"CREATE TABLE IF NOT EXISTS {target_table} AS "
+                            f"SELECT * FROM {source_table} WHERE 1=0;",
+                    "language": "sql",
+                    "runtime_type": runtime_type,
+                    "runtime_config": runtime_config,
+                },
+                start_to_close_timeout=timedelta(minutes=5),
+                retry_policy=RetryPolicy(maximum_attempts=1),
+            )
+
+            # Build INSERT SQL
+            if column_mappings:
+                sel = ", ".join(
+                    m.get("sourceColumn", m.get("source_column", "*"))
+                    for m in column_mappings
+                )
+                tgt = ", ".join(
+                    m.get("targetColumn", m.get("target_column", ""))
+                    for m in column_mappings
+                )
+                ins_sql = f"INSERT INTO {target_table} ({tgt})\nSELECT {sel} FROM {source_table};"
+            else:
+                ins_sql = f"INSERT INTO {target_table}\nSELECT * FROM {source_table};"
+
+            result = await workflow.execute_activity(
+                "execute_node_code",
+                {
+                    "node_id": node_id,
+                    "node_name": node_name,
+                    "code": ins_sql,
+                    "language": "sql",
+                    "runtime_type": runtime_type,
+                    "runtime_config": runtime_config,
+                },
+                start_to_close_timeout=timedelta(minutes=30),
+                retry_policy=RetryPolicy(maximum_attempts=2),
+            )
+            return {"status": "success", "rows_loaded": result.get("rows_loaded", 0)}
+        else:
+            # Stage available: COPY INTO via load_to_target
+            src_rows = node_results.get(
+                source_node_ids[0] if source_node_ids else "", {}
+            ).get("rows_extracted", 0)
+
+            result = await workflow.execute_activity(
+                "load_to_target",
+                {
+                    "stage_name": _resolved_stage,
+                    "target_table": target_table,
+                    "file_format": "parquet",
+                    "runtime_type": runtime_type,
+                    "runtime_config": runtime_config,
+                    "total_rows": src_rows,
+                    "column_mappings": column_mappings,
+                },
+                activity_id=f"{node_name} — Load to Target",
+                start_to_close_timeout=timedelta(minutes=30),
+                retry_policy=RetryPolicy(maximum_attempts=2),
+            )
+            if result.get("status") == "failed":
+                raise RuntimeError(result.get("error", "Load failed"))
+            return {"status": "success", "rows_loaded": result.get("rows_loaded", 0)}
+
+    # ─── Legacy Code Execution (V1 fallback) ──────────────────────────────
+
+    async def _execute_code_legacy(
+        self,
+        step: dict[str, Any],
+        node_id: str,
+        node_name: str,
+        language: str,
+        runtime_type: str,
+        runtime_config: dict[str, Any],
+        activity_name: str,
+    ) -> dict[str, Any]:
+        """Dispatch to old per-language activities (for in-flight workflow compat)."""
+        if language in ("python_snowpark", "python_pyspark", "python_dataframe"):
+            return await workflow.execute_activity(
+                "execute_python_snowpark",
+                {
+                    "node_id": node_id,
+                    "node_name": node_name,
+                    "code": step["code"],
+                    "runtime_type": runtime_type,
+                    "runtime_config": runtime_config,
+                    "source_table": step.get("source_table", ""),
+                    "target_table": step.get("target_table", ""),
+                    "write_mode": step.get("write_mode", "overwrite"),
+                },
+                activity_id=activity_name,
+                start_to_close_timeout=timedelta(minutes=30),
+                retry_policy=RetryPolicy(maximum_attempts=2),
+            )
+        elif language in ("python", "python_restricted"):
+            return await workflow.execute_activity(
+                "execute_python_node",
+                step,
+                activity_id=activity_name,
+                start_to_close_timeout=timedelta(minutes=10),
+                retry_policy=RetryPolicy(maximum_attempts=2),
+            )
+        else:
+            # Default: SQL execution via legacy activity
+            return await workflow.execute_activity(
+                "execute_sql_node",
+                {
+                    "node_id": node_id,
+                    "code": step["code"],
+                    "runtime_type": runtime_type,
+                    "runtime_config": runtime_config,
+                    "target_table": step.get("target_table", ""),
+                    "post_processing": step.get("post_processing", {}),
+                    "s3_credential_id": step.get("s3_credential_id", ""),
+                },
+                activity_id=activity_name,
+                start_to_close_timeout=timedelta(minutes=30),
+                retry_policy=RetryPolicy(maximum_attempts=2),
+            )
+
     # ─── Internal Helpers ─────────────────────────────────────────────────
 
-    def _format_error(self, error: str | None, node_cfg: dict[str, Any]) -> tuple[str, str]:
-        """Format an error for use in log messages and log entry error field.
-
-        Returns a tuple of (message_error_desc, full_error_field):
-        - message_error_desc: truncated to 1024 chars for the log message
-        - full_error_field: truncated to 2048 chars for the log entry error field
-
-        For mapping node missing column errors, includes column name and source table.
-        If error is empty or None, uses "Unknown error".
-        """
+    def _format_error(
+        self, error: str | None, node_cfg: dict[str, Any]
+    ) -> tuple[str, str]:
+        """Format an error for log messages. Returns (short_desc, full_error)."""
         if not error or not error.strip():
             error_desc = "Unknown error"
         else:
             error_desc = error.strip()
 
-        # For mapping node missing column errors, enrich with column name and source table
-        # Detect patterns like "column X not found", "Column 'X' not found",
-        # "invalid identifier 'X'", etc.
-        missing_col_patterns = [
-            r"column\s+['\"]?(\w+)['\"]?\s+not\s+found",
-            r"invalid\s+identifier\s+['\"]?(\w+)['\"]?",
-            r"unknown\s+column\s+['\"]?(\w+)['\"]?",
-        ]
+        # Enrich missing column errors with source table context
         source_table = node_cfg.get("source_table", "")
         if source_table:
+            missing_col_patterns = [
+                r"column\s+['\"]?(\w+)['\"]?\s+not\s+found",
+                r"invalid\s+identifier\s+['\"]?(\w+)['\"]?",
+                r"unknown\s+column\s+['\"]?(\w+)['\"]?",
+            ]
             for pattern in missing_col_patterns:
                 match = re.search(pattern, error_desc, re.IGNORECASE)
                 if match:
                     col_name = match.group(1)
-                    # Only enrich if the info isn't already in the error message
                     if source_table not in error_desc:
-                        error_desc = f"{error_desc} (column: {col_name}, source table: {source_table})"
+                        error_desc = (
+                            f"{error_desc} (column: {col_name}, "
+                            f"source table: {source_table})"
+                        )
                     break
 
-        # Truncate for message (1024 chars) and full error field (2048 chars)
-        message_error_desc = error_desc[:1024]
-        full_error_field = error_desc[:2048]
-
-        return message_error_desc, full_error_field
+        return error_desc[:1024], error_desc[:2048]
 
     def _log(
         self,
@@ -706,21 +936,13 @@ class PipelineExtractionWorkflow:
         workflow.logger.info("[%s] %s", stage, message)
 
     def _node_label(self, node_cfg: dict[str, Any]) -> str:
-        """Return a formatted label for use in log messages.
-
-        Uses the friendly node_name when available, otherwise falls back
-        to the truncated node_id format for backward compatibility.
-        """
+        """Return a formatted label for log messages."""
         if node_cfg.get("node_name"):
             return f'"{node_cfg["node_name"]}"'
         return f'[{node_cfg["node_id"][:8]}]'
 
     def _format_count(self, value: int) -> str:
-        """Format an integer for display in log messages.
-
-        Uses comma thousand separators for values >= 1000,
-        plain string otherwise.
-        """
+        """Format an integer with comma separators for values >= 1000."""
         if value >= 1000:
             return f"{value:,}"
         return str(value)

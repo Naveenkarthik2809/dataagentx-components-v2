@@ -164,7 +164,7 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
           nullable: true,
           isPii: false,
         }));
-        updateNodeConfig(nodeId, { columns: inferredCols, schema: "STAGE", table: stageName });
+        updateNodeConfig(nodeId, { columns: inferredCols });
       }
     } catch {
       // Non-critical — mapping will just not have source columns
@@ -178,7 +178,7 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
   const num  = (k: string) => config[k] as number | undefined;
 
   const credentialOptions = credentials.map((c) => ({
-    label: `${c.credential_name} (${c.aws_access_key_id.slice(0, 8)}...)`,
+    label: `${c.credential_name} (${(c.config?.access_key_id ?? "").slice(0, 8)}...)`,
     value: c.id,
   }));
 
@@ -270,15 +270,6 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
             placeholder="e.g. .*\\.csv" />
         </SidebarField>
 
-        {/* Inferred Columns — shows discovered schema from Parquet/CSV files */}
-        <InferredColumnsSection
-          columns={(config.columns as Array<{ name: string; type: string }>) ?? []}
-          stageName={str("stageName")}
-          s3Prefix={str("s3Prefix")}
-          fileType={str("fileType")}
-          onInfer={inferStageColumns}
-        />
-
         <SectionGroup title="Format" icon="description" />
 
         <SidebarField label="File Type">
@@ -292,6 +283,15 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
           <SidebarTextInput value={str("compression")} onChange={(v) => handleFieldChange("compression", v)}
             placeholder="e.g. GZIP, BROTLI" />
         </SidebarField>
+
+        {/* Inferred Columns — shows discovered schema from Parquet/CSV files */}
+        <InferredColumnsSection
+          columns={(config.columns as Array<{ name: string; type: string }>) ?? []}
+          stageName={str("stageName")}
+          s3Prefix={str("s3Prefix")}
+          fileType={str("fileType")}
+          onInfer={inferStageColumns}
+        />
 
         <SidebarField label="Field Delimiter" optional>
           <SidebarTextInput value={str("fieldDelimiter")} onChange={(v) => handleFieldChange("fieldDelimiter", v)}
@@ -374,15 +374,22 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
           const credId = (cfg.credentialId as string) || "";
           const stageDb = (cfg.stageDatabase as string) || "DATAAGENTX";
           const stageSch = (cfg.stageSchema as string) || "PUBLIC";
+          const targetDb = (cfg.targetDatabase as string) || "";
+          const targetSch = (cfg.targetSchema as string) || "";
+          const targetTbl = (cfg.targetTable as string) || "";
 
           if (stage) {
             // When used with a downstream Mapping node, the S3 Load node
             // acts as a pass-through — the Mapping node handles the COPY INTO.
             // The backend pipeline_service.py will regenerate proper COPY INTO
             // SQL at execution time using the s3-load template + credential resolution.
+            const targetLine = targetDb && targetSch && targetTbl
+              ? `-- Target: "${targetDb}"."${targetSch}"."${targetTbl}"`
+              : `-- Target: resolved from downstream Mapping node`;
             const sql = [
               `-- S3 Load: ${selectedNode.label || "S3 Load"}`,
               `-- Stage: @"${stageDb}"."${stageSch}"."${stage}"${prefix ? `/${prefix}` : ""}`,
+              targetLine,
               `-- File Format: ${fileType}`,
               `-- Code is generated at execution time by the pipeline service.`,
               `SELECT 1;`,
@@ -399,6 +406,9 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
                 stageName: stage,
                 s3Prefix: prefix,
                 fileType: fileType,
+                targetDatabase: targetDb,
+                targetSchema: targetSch,
+                targetTable: targetTbl,
               },
             }, currentPipelineId);
           }
@@ -850,7 +860,17 @@ function StageSelector({ value, onChange, onStageCreated, error, credentialId }:
         <div className="flex gap-1.5">
           <select
             value={value}
-            onChange={(e) => onChange(e.target.value)}
+            onChange={(e) => {
+              const selectedName = e.target.value;
+              onChange(selectedName);
+              // Persist the stage's actual database and schema from the fetched metadata
+              if (selectedName && onStageCreated) {
+                const selectedStage = stages.find((s) => s.name === selectedName);
+                if (selectedStage) {
+                  onStageCreated(selectedName, selectedStage.database_name, selectedStage.schema_name, selectedStage.url);
+                }
+              }
+            }}
             className="flex-1 rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 truncate focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
             title={value || "Select a stage"}
           >

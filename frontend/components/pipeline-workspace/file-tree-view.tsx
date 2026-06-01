@@ -254,6 +254,30 @@ export function FileTreeView() {
     }
   }, [fileTree.name, fileTree.id]);
 
+  // Auto-expand active pipeline folder and collapse sibling pipeline folders
+  useEffect(() => {
+    if (!fileTree.id || !fileTree.children) return;
+    const { tabs } = usePipelineBuilderStore.getState();
+    const activeTab = tabs.find((t) => t.isActive);
+    if (!activeTab) return;
+
+    setExpandedFolders((prev) => {
+      const next = new Set(prev);
+      // Keep root expanded
+      next.add(`vfs:${fileTree.id}`);
+      for (const child of fileTree.children ?? []) {
+        if (child.type !== "folder") continue;
+        const key = `vfs:${child.id}`;
+        if (child.tabId === activeTab.id) {
+          next.add(key);
+        } else {
+          next.delete(key);
+        }
+      }
+      return next;
+    });
+  }, [fileTree]);
+
   // ── Virtual file tree helpers ──────────────────────────────────────────────
 
   /** Build the full path for a virtual file node by traversing the tree */
@@ -411,12 +435,50 @@ export function FileTreeView() {
     setRenameValue("");
   }, []);
 
-  // Auto-select file when navigating from inspector "Take to File"
+  // Auto-select file when a node's "Go to file" button is clicked
+  // pendingFileNavigation carries the canvas nodeId to locate the matching VirtualFileNode
   useEffect(() => {
     if (!pendingFileNavigation) return;
-    // Clear the pending navigation
     useWorkspaceStore.setState({ pendingFileNavigation: null });
-  }, [pendingFileNavigation]);
+
+    // Find VirtualFileNode whose nodeId matches, and accumulate its full path + parent folder id
+    function findByNodeId(
+      node: VirtualFileNode,
+      nodeId: string,
+      currentPath: string,
+    ): { node: VirtualFileNode; path: string; parentFolderId: string | null } | null {
+      const nodePath = currentPath ? `${currentPath}/${node.name}` : node.name;
+      if (node.type === "file" && node.nodeId === nodeId) {
+        return { node, path: nodePath, parentFolderId: null };
+      }
+      if (node.children) {
+        for (const child of node.children) {
+          const found = findByNodeId(child, nodeId, nodePath);
+          if (found) {
+            // If we found it directly under this node, record this node as the parent
+            if (found.parentFolderId === null && node.type === "folder") {
+              return { ...found, parentFolderId: node.id };
+            }
+            return found;
+          }
+        }
+      }
+      return null;
+    }
+
+    const result = findByNodeId(fileTree, pendingFileNavigation, "");
+    if (!result) return;
+
+    // Expand root + the parent pipeline folder that contains the file
+    setExpandedFolders((prev) => {
+      const next = new Set(prev);
+      next.add(`vfs:${fileTree.id}`);
+      if (result.parentFolderId) next.add(`vfs:${result.parentFolderId}`);
+      return next;
+    });
+
+    setSelectedVirtualFile({ node: result.node, path: result.path });
+  }, [pendingFileNavigation, fileTree]);
 
   // Keep selected virtual file content in sync with file tree updates
   useEffect(() => {

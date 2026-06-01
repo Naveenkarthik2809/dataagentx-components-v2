@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, DragEvent, MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, DragEvent, MouseEvent } from "react";
 import { useTheme } from "next-themes";
 import {
   ReactFlow,
@@ -8,6 +8,8 @@ import {
   Background,
   BackgroundVariant,
   useReactFlow,
+  applyNodeChanges,
+  type Node,
   type NodeTypes,
   type EdgeTypes,
   type OnNodesChange,
@@ -21,7 +23,6 @@ import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import {
   canvasNodesToFlowNodes,
   canvasConnectionsToFlowEdges,
-  flowNodeChangesToCanvasUpdates,
   flowEdgeChangesToCanvasUpdates,
 } from "@/lib/pipeline-workspace/react-flow-adapter";
 import type { NodeType } from "@/lib/pipeline-workspace/types";
@@ -83,43 +84,64 @@ export function ReactFlowCanvas() {
   const deselectAll = useWorkspaceStore((s) => s.deselectAll);
 
   // Convert store state to React Flow format
-  const flowNodes = useMemo(() => canvasNodesToFlowNodes(nodes), [nodes]);
+  const storeFlowNodes = useMemo(() => canvasNodesToFlowNodes(nodes), [nodes]);
   const flowEdges = useMemo(
     () => canvasConnectionsToFlowEdges(connections),
     [connections]
   );
 
-  // ── onNodesChange: sync position/selection changes back to store ─────────
+  // Local state for smooth dragging — React Flow manages positions during drag,
+  // and we only sync back to the Zustand store when the drag ends.
+  const [flowNodes, setFlowNodes] = useState<Node[]>(storeFlowNodes);
+
+  // Sync store → local state when store changes (e.g. node added/removed, external updates)
+  useEffect(() => {
+    setFlowNodes(storeFlowNodes);
+  }, [storeFlowNodes]);
+
+  // ── onNodesChange: handle drag locally, sync to store on drag end ────────
 
   const onNodesChange: OnNodesChange = useCallback(
     (changes) => {
-      const updates = flowNodeChangesToCanvasUpdates(changes);
+      // Apply all changes locally for smooth rendering during drag
+      setFlowNodes((nds) => applyNodeChanges(changes, nds) as Node[]);
 
-      for (const update of updates) {
-        if (update.removed) {
-          removeNode(update.id);
-        } else if (update.position) {
-          updateNodePosition(update.id, update.position);
-        } else if (update.selected !== undefined) {
-          // React Flow handles multi-select internally via shift-click/box selection.
-          // We sync selection state back to the store.
-          const currentNode = nodes.find((n) => n.id === update.id);
-          if (currentNode && currentNode.selected !== update.selected) {
-            if (update.selected) {
-              selectNode(update.id, true);
-            } else {
-              // Deselect: update store directly
-              useWorkspaceStore.setState((s) => {
-                const next = new Set(s.selectedNodeIds);
-                next.delete(update.id);
-                return {
-                  selectedNodeIds: next,
-                  nodes: s.nodes.map((n) =>
-                    n.id === update.id ? { ...n, selected: false } : n
-                  ),
-                };
+      // Process non-position changes and drag-end events
+      for (const change of changes) {
+        switch (change.type) {
+          case "position": {
+            // Only sync to store when drag ends (dragging === false with a position)
+            if (change.dragging === false && change.position) {
+              updateNodePosition(change.id, {
+                x: change.position.x,
+                y: change.position.y,
               });
             }
+            break;
+          }
+          case "select": {
+            const currentNode = nodes.find((n) => n.id === change.id);
+            if (currentNode && currentNode.selected !== change.selected) {
+              if (change.selected) {
+                selectNode(change.id, true);
+              } else {
+                useWorkspaceStore.setState((s) => {
+                  const next = new Set(s.selectedNodeIds);
+                  next.delete(change.id);
+                  return {
+                    selectedNodeIds: next,
+                    nodes: s.nodes.map((n) =>
+                      n.id === change.id ? { ...n, selected: false } : n
+                    ),
+                  };
+                });
+              }
+            }
+            break;
+          }
+          case "remove": {
+            removeNode(change.id);
+            break;
           }
         }
       }
@@ -185,9 +207,13 @@ export function ReactFlowCanvas() {
   const onNodeContextMenu = useCallback(
     (event: MouseEvent, node: { id: string }) => {
       event.preventDefault();
-      // Open inspector on right-click instead of context menu
       selectNode(node.id);
-      useWorkspaceStore.getState().toggleInspector(node.id);
+      // Show context menu at cursor position
+      useWorkspaceStore.getState().openContextMenu(
+        { x: event.clientX, y: event.clientY },
+        "node",
+        node.id,
+      );
     },
     [selectNode]
   );

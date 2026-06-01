@@ -5,7 +5,7 @@
     "label": "MySQL",
     "description": "Connect to a MySQL database",
     "icon": "storage",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "mysql"
     },
@@ -22,7 +22,7 @@
     "label": "PostgreSQL",
     "description": "Connect to a PostgreSQL database",
     "icon": "database",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "postgresql"
     },
@@ -39,7 +39,7 @@
     "label": "MSSQL",
     "description": "Connect to Microsoft SQL Server",
     "icon": "storage",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "mssql"
     },
@@ -56,7 +56,7 @@
     "label": "Oracle",
     "description": "Connect to Oracle Database",
     "icon": "dns",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "oracle"
     },
@@ -73,7 +73,7 @@
     "label": "MongoDB",
     "description": "Connect to MongoDB",
     "icon": "leaf",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "mongodb"
     },
@@ -90,7 +90,7 @@
     "label": "Snowflake",
     "description": "Connect to Snowflake data warehouse",
     "icon": "ac_unit",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "snowflake"
     },
@@ -107,7 +107,7 @@
     "label": "BigQuery",
     "description": "Connect to Google BigQuery",
     "icon": "cloud_circle",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "bigquery"
     },
@@ -124,7 +124,7 @@
     "label": "Redshift",
     "description": "Connect to Amazon Redshift",
     "icon": "rocket_launch",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "redshift"
     },
@@ -141,7 +141,7 @@
     "label": "Synapse",
     "description": "Connect to Azure Synapse Analytics",
     "icon": "neurology",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "synapse"
     },
@@ -158,7 +158,7 @@
     "label": "Hana",
     "description": "Connect to SAP HANA",
     "icon": "storage",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "hana"
     },
@@ -175,7 +175,7 @@
     "label": "Databricks",
     "description": "Connect to Databricks lakehouse",
     "icon": "settings_suggest",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "databricks"
     },
@@ -192,7 +192,7 @@
     "label": "S3",
     "description": "Read from Amazon S3 bucket",
     "icon": "inventory_2",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "amazon s3"
     },
@@ -209,7 +209,7 @@
     "label": "GCS",
     "description": "Read from Google Cloud Storage",
     "icon": "cloud_circle",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "gcs"
     },
@@ -226,7 +226,7 @@
     "label": "Azure Blob",
     "description": "Read from Azure Blob Storage",
     "icon": "cloud_upload",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "azure blob"
     },
@@ -243,7 +243,7 @@
     "label": "SFTP",
     "description": "Read from SFTP server",
     "icon": "swap_vert",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "sftp"
     },
@@ -260,7 +260,7 @@
     "label": "ADLS",
     "description": "Read from Azure Data Lake Storage",
     "icon": "cloud_upload",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "azure blob"
     },
@@ -277,7 +277,7 @@
     "label": "OneDrive",
     "description": "Read from Microsoft OneDrive",
     "icon": "cloud",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "onedrive"
     },
@@ -294,7 +294,7 @@
     "label": "Sharepoint",
     "description": "Read from Microsoft SharePoint",
     "icon": "share",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "sharepoint"
     },
@@ -311,7 +311,7 @@
     "label": "Smartsheet",
     "description": "Read from Smartsheet",
     "icon": "grid_on",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "smartsheet"
     },
@@ -328,7 +328,7 @@
     "label": "Google Sheets",
     "description": "Read from Google Sheets",
     "icon": "grid_on",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "google-sheets"
     },
@@ -345,7 +345,7 @@
     "label": "Excel",
     "description": "Read from Microsoft Excel files",
     "icon": "table_chart",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "excel"
     },
@@ -362,7 +362,7 @@
     "label": "Kafka",
     "description": "Stream from Apache Kafka",
     "icon": "stream",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "apache kafka"
     },
@@ -379,7 +379,7 @@
     "label": "Kinesis",
     "description": "Stream from Amazon Kinesis",
     "icon": "dynamic_feed",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "kinesis"
     },
@@ -396,7 +396,7 @@
     "label": "Salesforce",
     "description": "Connect to Salesforce CRM",
     "icon": "cloud",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "salesforce"
     },
@@ -413,7 +413,7 @@
     "label": "Google Analytics",
     "description": "Read from Google Analytics",
     "icon": "analytics",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "google-analytics"
     },
@@ -430,7 +430,7 @@
     "label": "HubSpot",
     "description": "Connect to HubSpot",
     "icon": "hub",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "hubspot"
     },
@@ -447,7 +447,7 @@
     "label": "Stripe",
     "description": "Connect to Stripe payments",
     "icon": "payments",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "stripe"
     },
@@ -464,7 +464,7 @@
     "label": "QuickBooks",
     "description": "Connect to QuickBooks",
     "icon": "receipt_long",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "quickbooks"
     },
@@ -481,7 +481,7 @@
     "label": "REST API",
     "description": "Connect to any REST API",
     "icon": "api",
-    "category": "source-target",
+    "category": "source",
     "default_config": {
       "connector": "rest api"
     },
@@ -651,7 +651,7 @@
     "label": "DataCleansing",
     "description": "Clean and standardize data values",
     "icon": "cleaning_services",
-    "category": "prepare",
+    "category": "transform",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -666,7 +666,7 @@
     "label": "DataMasking",
     "description": "Mask sensitive data fields",
     "icon": "shield",
-    "category": "prepare",
+    "category": "transform",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -681,7 +681,7 @@
     "label": "Deduplicate",
     "description": "Remove duplicate rows",
     "icon": "filter_list",
-    "category": "prepare",
+    "category": "transform",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -696,7 +696,7 @@
     "label": "Filter",
     "description": "Filter rows by condition",
     "icon": "filter_alt",
-    "category": "prepare",
+    "category": "transform",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -711,7 +711,7 @@
     "label": "FindDuplicates",
     "description": "Identify duplicate records",
     "icon": "find_replace",
-    "category": "prepare",
+    "category": "transform",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -726,7 +726,7 @@
     "label": "GenerateRows",
     "description": "Generate synthetic rows",
     "icon": "add_box",
-    "category": "prepare",
+    "category": "transform",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -741,7 +741,7 @@
     "label": "Limit",
     "description": "Limit output row count",
     "icon": "vertical_align_bottom",
-    "category": "prepare",
+    "category": "transform",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -756,7 +756,7 @@
     "label": "MultiColumnEdit",
     "description": "Edit multiple columns at once",
     "icon": "edit_note",
-    "category": "prepare",
+    "category": "transform",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -771,7 +771,7 @@
     "label": "MultiColumnRename",
     "description": "Rename multiple columns",
     "icon": "drive_file_rename_outline",
-    "category": "prepare",
+    "category": "transform",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -786,7 +786,7 @@
     "label": "OrderBy",
     "description": "Sort rows by column",
     "icon": "sort",
-    "category": "prepare",
+    "category": "transform",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -801,7 +801,7 @@
     "label": "RecordID",
     "description": "Add a unique record identifier",
     "icon": "tag",
-    "category": "prepare",
+    "category": "transform",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -816,7 +816,7 @@
     "label": "Reformat",
     "description": "Reformat column values",
     "icon": "code",
-    "category": "prepare",
+    "category": "transform",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -831,7 +831,7 @@
     "label": "Except",
     "description": "Rows in first but not second",
     "icon": "remove",
-    "category": "join-parse",
+    "category": "transform",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -846,7 +846,7 @@
     "label": "Intersect",
     "description": "Rows common to both sets",
     "icon": "filter_none",
-    "category": "join-parse",
+    "category": "transform",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -861,7 +861,7 @@
     "label": "Join",
     "description": "Join two datasets on a key",
     "icon": "merge_type",
-    "category": "join-parse",
+    "category": "transform",
     "default_config": {
       "joinType": "inner",
       "leftKey": "",
@@ -880,7 +880,7 @@
     "label": "Union",
     "description": "Combine rows from two sets",
     "icon": "add",
-    "category": "join-parse",
+    "category": "transform",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -895,7 +895,7 @@
     "label": "UnionByName",
     "description": "Union matching column names",
     "icon": "playlist_add",
-    "category": "join-parse",
+    "category": "transform",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -910,7 +910,7 @@
     "label": "Regex",
     "description": "Extract values with regex",
     "icon": "content_cut",
-    "category": "join-parse",
+    "category": "transform",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -925,7 +925,7 @@
     "label": "TextToColumns",
     "description": "Split text into columns",
     "icon": "view_column",
-    "category": "join-parse",
+    "category": "transform",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -1119,7 +1119,7 @@
     "label": "ValidationRule",
     "description": "Validate data against rules",
     "icon": "rule",
-    "category": "rules",
+    "category": "sql",
     "default_config": {
       "ruleSet": "data-quality",
       "failAction": "flag"
@@ -1137,7 +1137,7 @@
     "label": "BusinessRule",
     "description": "Apply business logic rules",
     "icon": "checklist_rtl",
-    "category": "rules",
+    "category": "sql",
     "default_config": {
       "ruleSet": "business-validation",
       "failAction": "flag"
@@ -1155,7 +1155,7 @@
     "label": "QualityCheck",
     "description": "Run data quality checks",
     "icon": "filter_alt",
-    "category": "rules",
+    "category": "sql",
     "default_config": {
       "ruleSet": "data-quality",
       "failAction": "flag"
@@ -1173,7 +1173,7 @@
     "label": "ComplianceRule",
     "description": "Enforce compliance policies",
     "icon": "gavel",
-    "category": "rules",
+    "category": "sql",
     "default_config": {
       "ruleSet": "compliance",
       "failAction": "halt"
@@ -1191,7 +1191,7 @@
     "label": "SchemaValidation",
     "description": "Validate against a schema",
     "icon": "schema",
-    "category": "rules",
+    "category": "sql",
     "default_config": {
       "ruleSet": "custom",
       "failAction": "reject"
@@ -1209,7 +1209,7 @@
     "label": "ErrorHandler",
     "description": "Handle rule violations",
     "icon": "error_outline",
-    "category": "rules",
+    "category": "sql",
     "default_config": {
       "ruleSet": "custom",
       "failAction": "flag"
@@ -1227,7 +1227,7 @@
     "label": "Alter Table",
     "description": "Modify an existing table structure",
     "icon": "table_chart",
-    "category": "ddl-transaction",
+    "category": "ddl",
     "default_config": {
       "subtype": "alter-table"
     },
@@ -1243,7 +1243,7 @@
     "label": "Create External Table",
     "description": "Create a table that references external data",
     "icon": "table_chart",
-    "category": "ddl-transaction",
+    "category": "ddl",
     "default_config": {
       "subtype": "create-external-table"
     },
@@ -1259,7 +1259,7 @@
     "label": "Create Stream",
     "description": "Create a new Snowflake Stream",
     "icon": "table_chart",
-    "category": "ddl-transaction",
+    "category": "ddl",
     "default_config": {
       "subtype": "create-stream"
     },
@@ -1275,7 +1275,7 @@
     "label": "Create Table",
     "description": "Create or replace a table",
     "icon": "table_chart",
-    "category": "ddl-transaction",
+    "category": "ddl",
     "default_config": {
       "subtype": "create-table"
     },
@@ -1291,7 +1291,7 @@
     "label": "Delete Tables",
     "description": "Delete a list of tables",
     "icon": "table_chart",
-    "category": "ddl-transaction",
+    "category": "ddl",
     "default_config": {
       "subtype": "delete-tables"
     },
@@ -1307,7 +1307,7 @@
     "label": "Refresh External Table",
     "description": "Refresh an external table, re-sync metadata",
     "icon": "table_chart",
-    "category": "ddl-transaction",
+    "category": "ddl",
     "default_config": {
       "subtype": "refresh-external-table"
     },
@@ -1323,7 +1323,7 @@
     "label": "SQL Script",
     "description": "Execute one or more SQL statements",
     "icon": "code",
-    "category": "ddl-transaction",
+    "category": "ddl",
     "default_config": {
       "subtype": "sql-script"
     },
@@ -1339,7 +1339,7 @@
     "label": "Truncate Table",
     "description": "Remove all rows from a table, keep structure",
     "icon": "table_chart",
-    "category": "ddl-transaction",
+    "category": "ddl",
     "default_config": {
       "subtype": "truncate-table"
     },
@@ -1355,7 +1355,7 @@
     "label": "Begin Transaction",
     "description": "Start a new database transaction",
     "icon": "play_circle",
-    "category": "ddl-transaction",
+    "category": "ddl",
     "default_config": {
       "subtype": "begin"
     },
@@ -1371,7 +1371,7 @@
     "label": "Commit",
     "description": "Commit the current transaction",
     "icon": "check_circle",
-    "category": "ddl-transaction",
+    "category": "ddl",
     "default_config": {
       "subtype": "commit"
     },
@@ -1387,7 +1387,7 @@
     "label": "Rollback",
     "description": "Rollback the current transaction",
     "icon": "undo",
-    "category": "ddl-transaction",
+    "category": "ddl",
     "default_config": {
       "subtype": "rollback"
     },
@@ -1403,7 +1403,7 @@
     "label": "Alter Warehouse",
     "description": "Edit the warehouse using Snowflake's Alter Warehouse function",
     "icon": "settings_suggest",
-    "category": "action",
+    "category": "sql",
     "default_config": {
       "action": "alter-warehouse"
     },
@@ -1419,7 +1419,7 @@
     "label": "Assert External Table",
     "description": "Confirm that an external table has been correctly created",
     "icon": "verified",
-    "category": "action",
+    "category": "sql",
     "default_config": {
       "action": "assert-external-table"
     },
@@ -1435,7 +1435,7 @@
     "label": "Assert State Variables",
     "description": "Verify that a state variable value is as expected",
     "icon": "attach_money",
-    "category": "action",
+    "category": "sql",
     "default_config": {
       "action": "assert-state-variables"
     },
@@ -1451,7 +1451,7 @@
     "label": "Assert Table",
     "description": "Confirm that a target table has been correctly created",
     "icon": "checklist",
-    "category": "action",
+    "category": "sql",
     "default_config": {
       "action": "assert-table"
     },
@@ -1467,7 +1467,7 @@
     "label": "Azure Queue Storage Message",
     "description": "Post a message to an Azure Queue Storage queue",
     "icon": "inbox",
-    "category": "action",
+    "category": "sql",
     "default_config": {
       "action": "azure-queue-message"
     },
@@ -1483,7 +1483,7 @@
     "label": "Cloud Pub/Sub",
     "description": "Post a message to a Google Cloud Pub/Sub topic",
     "icon": "cloud_queue",
-    "category": "action",
+    "category": "sql",
     "default_config": {
       "action": "cloud-pubsub"
     },
@@ -1499,7 +1499,7 @@
     "label": "CloudWatch Publish",
     "description": "Publish metrics to CloudWatch",
     "icon": "monitoring",
-    "category": "action",
+    "category": "sql",
     "default_config": {
       "action": "cloudwatch-publish"
     },
@@ -1515,7 +1515,7 @@
     "label": "Create File Format",
     "description": "Create a file format for bulk loading/unloading of Snowflake data",
     "icon": "print",
-    "category": "action",
+    "category": "sql",
     "default_config": {
       "action": "create-file-format"
     },
@@ -1531,7 +1531,7 @@
     "label": "Print Variables",
     "description": "Write the values of variables into the task message",
     "icon": "data_object",
-    "category": "action",
+    "category": "sql",
     "default_config": {
       "action": "print-variables"
     },
@@ -1547,7 +1547,7 @@
     "label": "Python Pushdown",
     "description": "Execute a script and write output into the task message",
     "icon": "code",
-    "category": "action",
+    "category": "sql",
     "default_config": {
       "action": "python-pushdown"
     },
@@ -1563,7 +1563,7 @@
     "label": "Run Orchestration",
     "description": "Run an orchestration pipeline to completion",
     "icon": "settings",
-    "category": "action",
+    "category": "sub_pipeline",
     "default_config": {
       "action": "run-orchestration"
     },
@@ -1579,7 +1579,7 @@
     "label": "Run Shared Pipeline",
     "description": "Run a shared pipeline to completion",
     "icon": "device_hub",
-    "category": "action",
+    "category": "sub_pipeline",
     "default_config": {
       "action": "run-shared-pipeline"
     },
@@ -1595,7 +1595,7 @@
     "label": "Run Transformation",
     "description": "Run a transformation pipeline to completion",
     "icon": "settings",
-    "category": "action",
+    "category": "sub_pipeline",
     "default_config": {
       "action": "run-transformation"
     },
@@ -1611,7 +1611,7 @@
     "label": "Send Email",
     "description": "Send emails upon any pipeline failure or success",
     "icon": "email",
-    "category": "action",
+    "category": "sql",
     "default_config": {
       "action": "send-email"
     },
@@ -1627,7 +1627,7 @@
     "label": "SNS Message",
     "description": "Send a simple message to an SNS topic",
     "icon": "campaign",
-    "category": "action",
+    "category": "sql",
     "default_config": {
       "action": "sns-message"
     },
@@ -1643,7 +1643,7 @@
     "label": "SQS Message",
     "description": "Post a message to an Amazon Simple Queue Service queue",
     "icon": "inbox",
-    "category": "action",
+    "category": "sql",
     "default_config": {
       "action": "sqs-message"
     },
@@ -1659,7 +1659,7 @@
     "label": "Update State",
     "description": "Update the values of state variables",
     "icon": "sync",
-    "category": "action",
+    "category": "sql",
     "default_config": {
       "action": "update-state"
     },
@@ -1675,7 +1675,7 @@
     "label": "Webhook Post",
     "description": "Send a payload or message to a unique URL",
     "icon": "webhook",
-    "category": "action",
+    "category": "sql",
     "default_config": {
       "action": "webhook-post"
     },
@@ -1691,7 +1691,7 @@
     "label": "Email",
     "description": "Send data via email",
     "icon": "email",
-    "category": "report",
+    "category": "skip",
     "default_config": {
       "action": "email"
     },
@@ -1708,7 +1708,7 @@
     "label": "PowerBI Write",
     "description": "Write to Power BI dataset",
     "icon": "bar_chart",
-    "category": "report",
+    "category": "skip",
     "default_config": {
       "action": "powerbi-write"
     },
@@ -1725,7 +1725,7 @@
     "label": "Tableau Write",
     "description": "Write to Tableau server",
     "icon": "auto_graph",
-    "category": "report",
+    "category": "skip",
     "default_config": {
       "action": "tableau-write"
     },
@@ -1742,7 +1742,7 @@
     "label": "Visualize",
     "description": "Create inline visualizations",
     "icon": "monitoring",
-    "category": "report",
+    "category": "skip",
     "default_config": {
       "action": "visualize"
     },
@@ -1759,7 +1759,7 @@
     "label": "Core Patient Schema",
     "description": "Healthcare patient data model",
     "icon": "schema",
-    "category": "semantic-models",
+    "category": "skip",
     "default_config": {
       "modelId": "core-patient-schema",
       "version": "latest"
@@ -1777,7 +1777,7 @@
     "label": "Global Invoice",
     "description": "Invoice and billing data model",
     "icon": "schema",
-    "category": "semantic-models",
+    "category": "skip",
     "default_config": {
       "modelId": "global-invoice",
       "version": "latest"
@@ -1795,7 +1795,7 @@
     "label": "Inventory Ledger",
     "description": "Inventory tracking data model",
     "icon": "schema",
-    "category": "semantic-models",
+    "category": "skip",
     "default_config": {
       "modelId": "inventory-ledger",
       "version": "latest"
@@ -1813,7 +1813,7 @@
     "label": "Customer Dimension",
     "description": "Customer dimension data model",
     "icon": "schema",
-    "category": "semantic-models",
+    "category": "skip",
     "default_config": {
       "modelId": "customer-dimension",
       "version": "latest"
@@ -1831,7 +1831,7 @@
     "label": "Sales Fact",
     "description": "Sales fact table data model",
     "icon": "schema",
-    "category": "semantic-models",
+    "category": "skip",
     "default_config": {
       "modelId": "sales-fact",
       "version": "latest"
@@ -1849,7 +1849,7 @@
     "label": "Healthcare",
     "description": "Healthcare industry domain models",
     "icon": "local_hospital",
-    "category": "domain-models",
+    "category": "skip",
     "default_config": {
       "industry": "healthcare"
     },
@@ -1866,7 +1866,7 @@
     "label": "Insurance",
     "description": "Insurance industry domain models",
     "icon": "shield",
-    "category": "domain-models",
+    "category": "skip",
     "default_config": {
       "industry": "insurance"
     },
@@ -1883,7 +1883,7 @@
     "label": "Manufacturing",
     "description": "Manufacturing industry domain models",
     "icon": "precision_manufacturing",
-    "category": "domain-models",
+    "category": "skip",
     "default_config": {
       "industry": "manufacturing"
     },
@@ -1900,7 +1900,7 @@
     "label": "Retail",
     "description": "Retail industry domain models",
     "icon": "storefront",
-    "category": "domain-models",
+    "category": "skip",
     "default_config": {
       "industry": "retail"
     },
@@ -1917,7 +1917,7 @@
     "label": "Finance",
     "description": "Finance industry domain models",
     "icon": "account_balance",
-    "category": "domain-models",
+    "category": "skip",
     "default_config": {
       "industry": "finance"
     },
@@ -1934,7 +1934,7 @@
     "label": "Logistics",
     "description": "Logistics industry domain models",
     "icon": "local_shipping",
-    "category": "domain-models",
+    "category": "skip",
     "default_config": {
       "industry": "logistics"
     },
@@ -1951,7 +1951,7 @@
     "label": "Energy",
     "description": "Energy industry domain models",
     "icon": "bolt",
-    "category": "domain-models",
+    "category": "skip",
     "default_config": {
       "industry": "energy"
     },
@@ -1968,7 +1968,7 @@
     "label": "Telecommunications",
     "description": "Telecom industry domain models",
     "icon": "cell_tower",
-    "category": "domain-models",
+    "category": "skip",
     "default_config": {
       "industry": "telecommunications"
     },
@@ -1985,7 +1985,7 @@
     "label": "Condition",
     "description": "Branch flow by condition",
     "icon": "call_split",
-    "category": "custom",
+    "category": "sql",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -2000,7 +2000,7 @@
     "label": "Directory",
     "description": "Read from a directory",
     "icon": "folder_open",
-    "category": "custom",
+    "category": "sql",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -2015,7 +2015,7 @@
     "label": "DynamicInput",
     "description": "Dynamic input source",
     "icon": "dynamic_feed",
-    "category": "custom",
+    "category": "sql",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -2030,7 +2030,7 @@
     "label": "Macro",
     "description": "Reusable macro logic",
     "icon": "memory",
-    "category": "custom",
+    "category": "sql",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -2045,7 +2045,7 @@
     "label": "Pipeline",
     "description": "Embed a sub-pipeline",
     "icon": "device_hub",
-    "category": "custom",
+    "category": "sql",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -2060,7 +2060,7 @@
     "label": "RestAPI",
     "description": "Call an external REST API",
     "icon": "api",
-    "category": "custom",
+    "category": "sql",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -2075,7 +2075,7 @@
     "label": "RunStoredProcedure",
     "description": "Execute a stored procedure",
     "icon": "storage",
-    "category": "custom",
+    "category": "sql",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -2090,7 +2090,7 @@
     "label": "Script",
     "description": "Run a custom script",
     "icon": "terminal",
-    "category": "custom",
+    "category": "sql",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -2105,7 +2105,7 @@
     "label": "SQLStatement",
     "description": "Execute raw SQL",
     "icon": "data_object",
-    "category": "custom",
+    "category": "sql",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -2120,7 +2120,7 @@
     "label": "ToDo",
     "description": "Add a task placeholder",
     "icon": "checklist",
-    "category": "custom",
+    "category": "sql",
     "default_config": {},
     "supported_pipeline_types": [
       "orchestration",
@@ -2135,7 +2135,7 @@
     "label": "Mapping",
     "description": "1-to-1 column mapping between source and target schemas",
     "icon": "swap_horiz",
-    "category": "join-parse",
+    "category": "mapping",
     "default_config": {
       "transformType": "mapping",
       "nodeMode": "input-output",
@@ -2145,7 +2145,10 @@
         "mappings": []
       }
     },
-    "supported_pipeline_types": ["orchestration", "transformation"],
+    "supported_pipeline_types": [
+      "orchestration",
+      "transformation"
+    ],
     "is_active": true,
     "sort_order": 132
   },
@@ -2155,7 +2158,7 @@
     "label": "Table Input",
     "description": "Load data from a single runtime table",
     "icon": "table_view",
-    "category": "input-output",
+    "category": "bridge_input",
     "default_config": {
       "preview_sql": false,
       "database": "",
@@ -2164,7 +2167,9 @@
       "columns": "",
       "time_offset": ""
     },
-    "supported_pipeline_types": ["transformation"],
+    "supported_pipeline_types": [
+      "transformation"
+    ],
     "is_active": true,
     "sort_order": 133
   },
@@ -2174,7 +2179,7 @@
     "label": "Multi Table Input",
     "description": "Load and union data from pattern-matched tables",
     "icon": "table_chart",
-    "category": "input-output",
+    "category": "bridge_input",
     "default_config": {
       "preview_sql": false,
       "database": "",
@@ -2185,7 +2190,9 @@
       "add_source_table": false,
       "columns": ""
     },
-    "supported_pipeline_types": ["transformation"],
+    "supported_pipeline_types": [
+      "transformation"
+    ],
     "is_active": true,
     "sort_order": 134
   },
@@ -2195,7 +2202,7 @@
     "label": "Table Output",
     "description": "Write data into an existing table (append or truncate+insert)",
     "icon": "output",
-    "category": "input-output",
+    "category": "bridge_output",
     "default_config": {
       "preview_sql": false,
       "warehouse": "",
@@ -2207,7 +2214,9 @@
       "order_by": "",
       "write_mode": "append"
     },
-    "supported_pipeline_types": ["transformation"],
+    "supported_pipeline_types": [
+      "transformation"
+    ],
     "is_active": true,
     "sort_order": 135
   },
@@ -2217,7 +2226,7 @@
     "label": "Rewrite Table",
     "description": "Replace table with fresh data via CREATE OR REPLACE TABLE AS SELECT",
     "icon": "table_rows",
-    "category": "input-output",
+    "category": "bridge_output",
     "default_config": {
       "preview_sql": false,
       "warehouse": "",
@@ -2226,7 +2235,9 @@
       "table": "",
       "order_by": ""
     },
-    "supported_pipeline_types": ["transformation"],
+    "supported_pipeline_types": [
+      "transformation"
+    ],
     "is_active": true,
     "sort_order": 136
   },
@@ -2236,7 +2247,7 @@
     "label": "Table Update",
     "description": "Modify existing rows using MERGE INTO",
     "icon": "edit_note",
-    "category": "input-output",
+    "category": "bridge_output",
     "default_config": {
       "preview_sql": false,
       "warehouse": "",
@@ -2250,7 +2261,9 @@
       "update_mapping": "",
       "include_not_matched": "no"
     },
-    "supported_pipeline_types": ["transformation"],
+    "supported_pipeline_types": [
+      "transformation"
+    ],
     "is_active": true,
     "sort_order": 137
   },
@@ -2260,7 +2273,7 @@
     "label": "S3 Load",
     "description": "Load data from S3 into Snowflake via COPY INTO",
     "icon": "cloud_download",
-    "category": "load",
+    "category": "s3_load",
     "default_config": {
       "stageName": "",
       "s3Prefix": "",
@@ -2297,7 +2310,10 @@
       "truncateColumns": false,
       "force": false
     },
-    "supported_pipeline_types": ["orchestration", "transformation"],
+    "supported_pipeline_types": [
+      "orchestration",
+      "transformation"
+    ],
     "is_active": true,
     "sort_order": 138
   }

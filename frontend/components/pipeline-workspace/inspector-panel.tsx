@@ -503,19 +503,36 @@ function CodeTab({ node, templateMode, setTemplateMode }: {
   templateMode: TemplateMode;
   setTemplateMode: (mode: TemplateMode) => void;
 }) {
-  const { setViewMode, navigateToFile, runtimeEnvironment } = useWorkspaceStore();
+  const { setViewMode, navigateToFile, runtimeEnvironment, updateNodeConfig } = useWorkspaceStore();
 
-  // Fetch generated code from backend API; fall back to local engine while loading
+  // Fetch generated code from backend API only when Code tab opens and no cached code exists.
+  // Result is persisted in node.config.generatedCode (Zustand) so subsequent opens are instant.
   const [apiLanguages, setApiLanguages] = useState<LanguageMap | null>(null);
   const [codeLoading, setCodeLoading] = useState(false);
 
   useEffect(() => {
+    // If we already have cached generatedCode for this node, use it directly — no API call
+    if (node.config.generatedCode) {
+      setApiLanguages(node.config.generatedCode as LanguageMap);
+      setCodeLoading(false);
+      return;
+    }
+
+    // No cached code — fetch from API once when Code tab opens
     let cancelled = false;
     setCodeLoading(true);
     setApiLanguages(null);
+
     generateCodeFromApi(node)
       .then((langs) => {
-        if (!cancelled) setApiLanguages(langs);
+        if (cancelled) return;
+        const hasCode = langs.sql || langs.python || langs.yaml || langs.snowsql;
+        const finalLangs = hasCode ? langs : null;
+        setApiLanguages(finalLangs);
+        // Persist in Zustand so we don't re-fetch until config changes
+        if (finalLangs) {
+          updateNodeConfig(node.id, { generatedCode: finalLangs });
+        }
       })
       .catch(() => {
         // silently fall through to local engine
@@ -523,9 +540,12 @@ function CodeTab({ node, templateMode, setTemplateMode }: {
       .finally(() => {
         if (!cancelled) setCodeLoading(false);
       });
+
     return () => { cancelled = true; };
+  // Only re-fetch when node identity changes (not on every config keystroke).
+  // Config changes clear generatedCode in forward-sync, which triggers this effect.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [node.id, node.type, JSON.stringify(node.config)]);
+  }, [node.id, node.config.generatedCode]);
 
   const localResult = generateCode(node, templateMode);
   const langKey = (templateMode === "hybrid" ? "sql" : templateMode) as keyof LanguageMap;

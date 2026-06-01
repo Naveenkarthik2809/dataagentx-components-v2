@@ -5,6 +5,7 @@ import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import { useSystemRuntimesStore } from "@/stores/system-runtimes-store";
+import { usePipelineProjectsStore } from "@/stores/pipeline-projects-store";
 import {
   useSchemaDiscoveryStore,
   type SchemaDatabaseNode,
@@ -28,17 +29,44 @@ export function SchemaBrowserPanel() {
   const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
   const pipelines = usePipelineBuilderStore((s) => s.pipelines);
   const runtimes = useSystemRuntimesStore((s) => s.runtimes);
+  const projects = usePipelineProjectsStore((s) => s.data);
 
   // Build the discovery context from the pipeline's locked runtime
+  // Every pipeline project must have a runtime — resolve it reliably.
   const discoveryContext: SchemaDiscoveryContext = useMemo(() => {
     const currentPipeline = pipelines.find((p) => p.id === currentPipelineId);
-    const systemRuntimeId = currentPipeline?.systemRuntimeId;
-    if (systemRuntimeId) {
-      return { runtimeId: systemRuntimeId };
+
+    // 1. Pipeline's own systemRuntimeId (most common after first load)
+    if (currentPipeline?.systemRuntimeId) {
+      return { runtimeId: currentPipeline.systemRuntimeId };
     }
-    // No explicit runtime — backend will use PIPELINE_EXECUTION_MODE fallback
+
+    // 2. Project's default_runtime_id (always set for pipeline projects)
+    if (currentPipeline?.pipelineProjectId) {
+      const project = projects.find(
+        (p) => p.id === currentPipeline.pipelineProjectId
+      );
+      if (project?.default_runtime_id) {
+        return { runtimeId: project.default_runtime_id };
+      }
+
+      // 3. Sibling pipeline's systemRuntimeId (last resort)
+      const sibling = pipelines.find(
+        (p) => p.pipelineProjectId === currentPipeline.pipelineProjectId && p.systemRuntimeId
+      );
+      if (sibling?.systemRuntimeId) {
+        return { runtimeId: sibling.systemRuntimeId };
+      }
+    }
+
+    // 4. First active system runtime as absolute fallback
+    const activeRuntime = runtimes.find((r) => r.status === "active");
+    if (activeRuntime) {
+      return { runtimeId: activeRuntime.id };
+    }
+
     return {};
-  }, [pipelines, currentPipelineId]);
+  }, [pipelines, currentPipelineId, projects, runtimes]);
 
   // Resolve runtime label for display
   const runtimeLabel = useMemo(() => {
@@ -104,17 +132,21 @@ export function SchemaBrowserPanel() {
 
   const toggleTable = useCallback((dbName: string, schemaName: string, tableName: string) => {
     const key = `${dbName}.${schemaName}.${tableName}`;
+    let shouldFetch = false;
     setExpandedTables((prev) => {
       const next = new Set(prev);
       if (next.has(key)) {
         next.delete(key);
       } else {
         next.add(key);
-        // Fetch columns from store when expanding a table
-        fetchTableColumns(dbName, schemaName, tableName, discoveryContext);
+        shouldFetch = true;
       }
       return next;
     });
+    // Fetch columns outside the state updater to avoid setState-during-render
+    if (shouldFetch) {
+      fetchTableColumns(dbName, schemaName, tableName, discoveryContext);
+    }
   }, [fetchTableColumns, discoveryContext]);
 
   const refetchSchemaTree = useSchemaDiscoveryStore((s) => s.refetchSchemaTree);

@@ -84,7 +84,7 @@
   "transaction_commit": "COMMIT;{{commit_comment_sql}}",
   "transaction_rollback": "ROLLBACK{{savepoint_sql}};{{rollback_reason_sql}}",
   "merge": "MERGE INTO {{target_table_sql}} AS target\nUSING {{source_table_sql}} AS source\n  ON {{merge_condition_sql}}\nWHEN MATCHED THEN\n  UPDATE SET {{merge_update_sql}}\nWHEN NOT MATCHED THEN\n  INSERT ({{merge_insert_cols_sql}})\n  VALUES ({{merge_insert_vals_sql}});",
-  "rules": "-- Business Rules: {{label}}\nSELECT *,\n  {{rules_case_sql}}\nFROM source_data;",
+  "rules": "-- Business Rules: {{label}}\n{{rules_select_sql}}",
   "import": "-- Import: {{label}}\nCOPY INTO {{schema_sql}}.{{table_name_sql}}\nFROM {{import_source_sql}}\nFILE_FORMAT = (TYPE = '{{file_format_sql}}');",
   "destination": "-- Destination: {{label}}\nINSERT INTO {{schema_sql}}.{{table_name_sql}}\nSELECT {{all_columns_sql}}\nFROM source_data;",
   "virtual_object": "-- Virtual Object: {{label}}\nCREATE OR REPLACE VIEW {{label_snake_sql}} AS\nSELECT\n  {{vo_select_sql}}\nFROM {{vo_from_sql}}\n{{vo_joins_sql}};",
@@ -123,5 +123,5 @@
 
   "model": "-- Model: {{label}}\n{{ config(\n    materialized='table',\n    schema='{{schema_sql}}'\n) }}\n\nSELECT *\nFROM {{ ref('{{source_table}}') }}",
 
-  "s3_load": "-- S3 Load: {{label}}\nCOPY INTO \"{{s3_database}}\".\"{{s3_schema}}\".\"{{s3_target_table}}\"{{s3_load_columns_clause}}\nFROM '@\"{{s3_database}}\".\"{{s3_schema}}\".\"{{s3_stage_name}}\"{{s3_prefix_clause}}'\nCREDENTIALS = (AWS_KEY_ID = '{{AWS_KEY_ID}}' AWS_SECRET_KEY = '{{AWS_SECRET_KEY}}')\n{{s3_file_format_clause}}{{s3_pattern_clause}}{{s3_options_clause}}"
+  "s3_load": "-- S3 Load: {{label}}\nCOPY INTO \"{{s3_database}}\".\"{{s3_schema}}\".\"{{s3_target_table}}\"{{s3_load_columns_clause}}\nFROM '@\"{{s3_stage_database}}\".\"{{s3_stage_schema}}\".\"{{s3_stage_name}}\"{{s3_prefix_clause}}'\nCREDENTIALS = (AWS_KEY_ID = '{{AWS_KEY_ID}}' AWS_SECRET_KEY = '{{AWS_SECRET_KEY}}')\n{{s3_file_format_clause}}{{s3_pattern_clause}}{{s3_options_clause}}"
 }

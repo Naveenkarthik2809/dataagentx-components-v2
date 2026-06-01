@@ -47,8 +47,8 @@ type Provider = "aws" | "azure" | "gcp";
 
 interface FieldErrors {
   credential_name?: string;
-  aws_access_key_id?: string;
-  aws_secret_access_key?: string;
+  access_key_id?: string;
+  secret_access_key?: string;
   region?: string;
 }
 
@@ -73,8 +73,8 @@ export function CloudCredentialWizard({
   const [step3Open, setStep3Open] = useState(false);
   const [provider, setProvider] = useState<Provider>("aws");
   const [credentialName, setCredentialName] = useState("");
-  const [awsAccessKeyId, setAwsAccessKeyId] = useState("");
-  const [awsSecretAccessKey, setAwsSecretAccessKey] = useState("");
+  const [accessKeyId, setAccessKeyId] = useState("");
+  const [secretAccessKey, setSecretAccessKey] = useState("");
   const [region, setRegion] = useState("");
   const [description, setDescription] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -95,8 +95,8 @@ export function CloudCredentialWizard({
       setStep3Open(false);
       setProvider("aws");
       setCredentialName("");
-      setAwsAccessKeyId("");
-      setAwsSecretAccessKey("");
+      setAccessKeyId("");
+      setSecretAccessKey("");
       setRegion("");
       setDescription("");
       setFieldErrors({});
@@ -132,10 +132,12 @@ export function CloudCredentialWizard({
   const validateAndCompleteStep2 = useCallback((): boolean => {
     const data: CloudCredentialCreateInput = {
       credential_name: credentialName,
-      provider: "aws",
-      aws_access_key_id: awsAccessKeyId,
-      aws_secret_access_key: awsSecretAccessKey,
-      region: region || undefined,
+      provider: "s3",
+      config: {
+        access_key_id: accessKeyId,
+        secret_access_key: secretAccessKey,
+        region: region || undefined,
+      },
     };
 
     const result = cloudCredentialCreateSchema.safeParse(data);
@@ -143,7 +145,8 @@ export function CloudCredentialWizard({
     if (!result.success) {
       const errors: FieldErrors = {};
       for (const issue of result.error.issues) {
-        const field = issue.path[0] as keyof FieldErrors;
+        // path is ["config", "access_key_id"] for nested fields
+        const field = (issue.path[issue.path.length - 1] ?? issue.path[0]) as keyof FieldErrors;
         if (field && !errors[field]) {
           errors[field] = issue.message;
         }
@@ -157,7 +160,7 @@ export function CloudCredentialWizard({
     setStep2Open(false);
     setStep3Open(true);
     return true;
-  }, [credentialName, awsAccessKeyId, awsSecretAccessKey, region]);
+  }, [credentialName, accessKeyId, secretAccessKey, region]);
 
   // ── Submit ──────────────────────────────────────────────────────────────
 
@@ -172,10 +175,12 @@ export function CloudCredentialWizard({
 
     const result = await createCredential(projectId, {
       credential_name: credentialName,
-      provider: "aws",
-      aws_access_key_id: awsAccessKeyId,
-      aws_secret_access_key: awsSecretAccessKey,
-      region: region || undefined,
+      provider: "s3",
+      config: {
+        access_key_id: accessKeyId,
+        secret_access_key: secretAccessKey,
+        ...(region ? { region } : {}),
+      },
     });
 
     setSubmitting(false);
@@ -190,8 +195,8 @@ export function CloudCredentialWizard({
   }, [
     projectId,
     credentialName,
-    awsAccessKeyId,
-    awsSecretAccessKey,
+    accessKeyId,
+    secretAccessKey,
     region,
     createCredential,
     onClose,
@@ -200,10 +205,10 @@ export function CloudCredentialWizard({
   // ── Mask secret ─────────────────────────────────────────────────────────
 
   const maskedSecret =
-    awsSecretAccessKey.length > 4
-      ? "•".repeat(awsSecretAccessKey.length - 4) +
-        awsSecretAccessKey.slice(-4)
-      : "•".repeat(awsSecretAccessKey.length);
+    secretAccessKey.length > 4
+      ? "•".repeat(secretAccessKey.length - 4) +
+        secretAccessKey.slice(-4)
+      : "•".repeat(secretAccessKey.length);
 
   // ── Render ──────────────────────────────────────────────────────────────
 
@@ -310,21 +315,21 @@ export function CloudCredentialWizard({
               />
             </SidebarField>
 
-            <SidebarField label="Access Key ID" required error={fieldErrors.aws_access_key_id}>
+            <SidebarField label="Access Key ID" required error={fieldErrors.access_key_id}>
               <input
                 type="text"
-                value={awsAccessKeyId}
-                onChange={(e) => setAwsAccessKeyId(e.target.value)}
+                value={accessKeyId}
+                onChange={(e) => setAccessKeyId(e.target.value)}
                 placeholder="AKIAIOSFODNN7EXAMPLE"
                 className="w-full rounded-lg border border-outline/30 bg-surface-container-lowest px-3 py-2 text-sm font-mono text-on-surface placeholder-on-surface-variant/50 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
               />
             </SidebarField>
 
-            <SidebarField label="Secret Access Key" required error={fieldErrors.aws_secret_access_key}>
+            <SidebarField label="Secret Access Key" required error={fieldErrors.secret_access_key}>
               <input
                 type="password"
-                value={awsSecretAccessKey}
-                onChange={(e) => setAwsSecretAccessKey(e.target.value)}
+                value={secretAccessKey}
+                onChange={(e) => setSecretAccessKey(e.target.value)}
                 placeholder="••••••••••••••••"
                 className="w-full rounded-lg border border-outline/30 bg-surface-container-lowest px-3 py-2 text-sm font-mono text-on-surface placeholder-on-surface-variant/50 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
               />
@@ -364,7 +369,7 @@ export function CloudCredentialWizard({
             <ReviewRow label="Name" value={credentialName} />
             <ReviewRow label="Provider" value="AWS" />
             {description && <ReviewRow label="Description" value={description} />}
-            <ReviewRow label="Access Key ID" value={awsAccessKeyId} mono />
+            <ReviewRow label="Access Key ID" value={accessKeyId} mono />
             <ReviewRow label="Secret Key" value={maskedSecret} mono />
             {region && <ReviewRow label="Region" value={region} />}
           </div>

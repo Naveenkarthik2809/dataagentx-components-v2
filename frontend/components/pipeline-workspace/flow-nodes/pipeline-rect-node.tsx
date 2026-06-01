@@ -58,11 +58,9 @@ function PipelineRectNodeComponent({
 
   const handleContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
-    e.stopPropagation();
-    // Open inspector instead of context menu
+    // Don't stopPropagation — let React Flow's onNodeContextMenu handle it
     const store = useWorkspaceStore.getState();
     store.selectNode(canvasNode.id);
-    store.toggleInspector(canvasNode.id);
   };
 
   const handleRun = (e: React.MouseEvent) => {
@@ -191,6 +189,30 @@ function PipelineRectNodeComponent({
             onMouseOut={(e) => (e.currentTarget.style.background = "transparent")}
           >
             <Icon name="link_off" size={16} />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              useWorkspaceStore.getState().navigateToFile(canvasNode.id);
+            }}
+            title="Go to file"
+            style={{
+              width: 26,
+              height: 26,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              border: "none",
+              background: "transparent",
+              borderRadius: 4,
+              cursor: "pointer",
+              color: "var(--color-on-surface-variant)",
+            }}
+            onMouseOver={(e) => (e.currentTarget.style.background = "var(--color-surface-container-high)")}
+            onMouseOut={(e) => (e.currentTarget.style.background = "transparent")}
+          >
+            <Icon name="file_open" size={16} />
           </button>
           <button
             type="button"

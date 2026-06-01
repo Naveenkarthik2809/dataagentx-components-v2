@@ -546,13 +546,77 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.false_branch = "stop";
 
   // Rules placeholders
+  // Rules / Business Rules placeholders
   const ruleSet = (tc.ruleSet as string) || "custom";
   const failAction = (tc.failAction as string) || "flag";
-  const customExpr = (tc.customExpression as string) || "amount > 1000";
-  placeholders.rules_case_sql = `CASE WHEN ${customExpr} THEN '${failAction}' ELSE 'pass' END AS rule_result`;
-  placeholders.rules_body_py = `df["rule_result"] = df.apply(lambda row: "${failAction}" if ${customExpr.replace(/(\w+)/g, 'row["$1"]').replace(/row\["(\d+)"\]/g, '$1')} else "pass", axis=1)`;
-  placeholders.rules_json = `{"name": "${ruleSet}", "condition": "${customExpr}", "fail_action": "${failAction}"}`;
-  placeholders.rules_yaml = `- name: ${ruleSet}\n          condition: "${customExpr}"\n          fail_action: ${failAction}`;
+  const customExpr = (tc.customExpression as string) || "";
+
+  // Support new businessRules config format from the Business Rules modal
+  const businessRules = tc.businessRules as { rules?: Array<Record<string, unknown>>; combinator?: string } | undefined;
+  if (businessRules && Array.isArray(businessRules.rules) && businessRules.rules.length > 0) {
+    const onFailure = (tc.onFailure as string) || "Flag Row";
+    const outputCol = (tc.outputColumn as string) || "rule_result";
+    const combinator = (businessRules.combinator || "and").toUpperCase();
+
+    // Recursively convert rules to SQL
+    function rulesToSQLExpr(rules: Array<Record<string, unknown>>, comb: string): string {
+      const parts: string[] = [];
+      for (const rule of rules) {
+        if (rule.type === "group") {
+          const children = (rule.children as Array<Record<string, unknown>>) || [];
+          const innerComb = ((rule.combinator as string) || "and").toUpperCase();
+          const inner = rulesToSQLExpr(children, innerComb);
+          if (inner && inner !== "1=1") parts.push(`(${inner})`);
+        } else {
+          const col = (rule.column as string) || "";
+          const op = (rule.operator as string) || "eq";
+          const val = (rule.value as string) || "";
+          if (!col) continue;
+          const opMap: Record<string, string> = {
+            eq: `"${col}" = '${val}'`,
+            neq: `"${col}" != '${val}'`,
+            gt: `"${col}" > ${isNaN(Number(val)) ? `'${val}'` : val}`,
+            lt: `"${col}" < ${isNaN(Number(val)) ? `'${val}'` : val}`,
+            gte: `"${col}" >= ${isNaN(Number(val)) ? `'${val}'` : val}`,
+            lte: `"${col}" <= ${isNaN(Number(val)) ? `'${val}'` : val}`,
+            contains: `"${col}" LIKE '%${val}%'`,
+            not_contains: `"${col}" NOT LIKE '%${val}%'`,
+            starts_with: `"${col}" LIKE '${val}%'`,
+            ends_with: `"${col}" LIKE '%${val}'`,
+            in: `"${col}" IN (${val})`,
+            not_in: `"${col}" NOT IN (${val})`,
+            is_null: `"${col}" IS NULL`,
+            is_not_null: `"${col}" IS NOT NULL`,
+            between: `"${col}" BETWEEN ${val}`,
+            regex: `"${col}" RLIKE '${val}'`,
+          };
+          parts.push(opMap[op] || `"${col}" = '${val}'`);
+        }
+      }
+      return parts.length > 0 ? parts.join(` ${comb} `) : "1=1";
+    }
+
+    const conditions = rulesToSQLExpr(businessRules.rules, combinator);
+
+    if (onFailure.toLowerCase().includes("reject")) {
+      // Reject mode: filter out failing rows
+      placeholders.rules_select_sql = `SELECT *\nFROM source_data\nWHERE ${conditions};`;
+      placeholders.rules_case_sql = conditions;
+    } else {
+      // Flag mode: add a result column
+      placeholders.rules_select_sql = `SELECT *,\n  CASE WHEN (${conditions}) THEN 'pass' ELSE 'fail' END AS "${outputCol}"\nFROM source_data;`;
+      placeholders.rules_case_sql = `CASE WHEN (${conditions}) THEN 'pass' ELSE 'fail' END AS "${outputCol}"`;
+    }
+  } else if (customExpr) {
+    placeholders.rules_case_sql = `CASE WHEN ${customExpr} THEN '${failAction}' ELSE 'pass' END AS rule_result`;
+    placeholders.rules_select_sql = `SELECT *,\n  CASE WHEN ${customExpr} THEN '${failAction}' ELSE 'pass' END AS rule_result\nFROM source_data;`;
+  } else {
+    placeholders.rules_case_sql = `CASE WHEN 1=1 THEN 'pass' ELSE 'fail' END AS rule_result`;
+    placeholders.rules_select_sql = `SELECT *,\n  CASE WHEN 1=1 THEN 'pass' ELSE 'fail' END AS rule_result\nFROM source_data;`;
+  }
+  placeholders.rules_body_py = `df["rule_result"] = df.apply(lambda row: "${failAction}" if ${(customExpr || "True").replace(/(\w+)/g, 'row["$1"]').replace(/row\["(\d+)"\]/g, '$1')} else "pass", axis=1)`;
+  placeholders.rules_json = `{"name": "${ruleSet}", "condition": "${customExpr || '1=1'}", "fail_action": "${failAction}"}`;
+  placeholders.rules_yaml = `- name: ${ruleSet}\n          condition: "${customExpr || '1=1'}"\n          fail_action: ${failAction}`;
 
   // Import placeholders
   const importSource = (tc.path as string) || (tc.sourcePath as string) || "s3://bucket/data/";
@@ -746,8 +810,10 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   if (type === "s3-load") {
     const cfg = config as Record<string, unknown>;
     const s3Database = (cfg.targetDatabase as string) || (cfg.database as string) || (cfg.stageDatabase as string) || "MY_DB";
-    const s3Schema = (cfg.targetSchema as string) || (cfg.schema as string) || (cfg.stageSchema as string) || "PUBLIC";
+    const s3Schema = (cfg.targetSchema as string) || (cfg.schema as string) || "PUBLIC";
     const s3TargetTable = (cfg.targetTable as string) || "MY_TABLE";
+    const s3StageDatabase = (cfg.stageDatabase as string) || (cfg.database as string) || s3Database;
+    const s3StageSchema = (cfg.stageSchema as string) || (cfg.schema as string) || "STAGE";
     const s3StageName = (cfg.stageName as string) || "my_stage";
     const s3Prefix = (cfg.s3Prefix as string) || "";
     const s3Pattern = (cfg.pattern as string) || "";
@@ -780,6 +846,8 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
     placeholders.s3_database = s3Database;
     placeholders.s3_schema = s3Schema;
     placeholders.s3_target_table = s3TargetTable;
+    placeholders.s3_stage_database = s3StageDatabase;
+    placeholders.s3_stage_schema = s3StageSchema;
     placeholders.s3_stage_name = s3StageName;
     placeholders.s3_prefix_clause = s3Prefix ? `/${s3Prefix}` : "";
     placeholders.s3_load_columns_clause = s3LoadColumns ? ` (${s3LoadColumns})` : "";
@@ -816,7 +884,9 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
     if (s3EmptyFieldAsNull !== undefined && s3EmptyFieldAsNull !== null) optionParts.push(`EMPTY_FIELD_AS_NULL = ${String(s3EmptyFieldAsNull).toUpperCase()}`);
     if (s3ReplaceInvalidChars !== undefined && s3ReplaceInvalidChars !== null) optionParts.push(`REPLACE_INVALID_CHARACTERS = ${String(s3ReplaceInvalidChars).toUpperCase()}`);
     if (s3EncodingType) optionParts.push(`ENCODING_TYPE = '${s3EncodingType}'`);
-    if (s3MatchByColumnName) optionParts.push(`MATCH_BY_COLUMN_NAME = 'CASE_INSENSITIVE'`);
+    // Default MATCH_BY_COLUMN_NAME to true for Parquet/AVRO/ORC (required for multi-column loads)
+    const effectiveMatchByColumn = s3MatchByColumnName ?? ["PARQUET", "AVRO", "ORC"].includes(s3FileType.toUpperCase());
+    if (effectiveMatchByColumn) optionParts.push(`MATCH_BY_COLUMN_NAME = 'CASE_INSENSITIVE'`);
     placeholders.s3_options_clause = optionParts.length > 0 ? optionParts.join("\n") + "\n" : "";
   }
 
