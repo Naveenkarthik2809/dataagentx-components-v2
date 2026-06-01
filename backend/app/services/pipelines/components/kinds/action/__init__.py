@@ -1,5 +1,14 @@
 # Action category components (custom:run-*, custom:send-email, etc.)
 
+from . import alter_warehouse  # noqa: F401
+from . import assert_external_table  # noqa: F401
+from . import assert_state_variables  # noqa: F401
+from . import assert_table  # noqa: F401
+from . import azure_queue_message  # noqa: F401
+from . import cloud_pubsub  # noqa: F401
+from . import cloudwatch_publish  # noqa: F401
+from . import create_file_format  # noqa: F401
+from . import print_variables  # noqa: F401
 from . import python_pushdown  # noqa: F401
 from . import run_orchestration  # noqa: F401
 from . import run_shared_pipeline  # noqa: F401

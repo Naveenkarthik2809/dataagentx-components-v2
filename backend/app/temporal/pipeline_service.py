@@ -25,6 +25,7 @@ from app.models.pipelines import Pipeline
 from app.services.pipelines import config_resolver
 from app.services.pipelines.classifier import NodeClassifier
 from app.services.pipelines.code_merger import CodeMergerService
+from app.services.pipelines.components import build_component
 from app.services.pipelines.credential_resolver import inject_credentials, resolve_cloud_credential, resolve_source
 from app.services.pipelines.cte_assembler import build_cte_chain
 from app.services.pipelines.graph import PipelineGraph

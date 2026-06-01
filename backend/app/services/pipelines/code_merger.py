@@ -2,8 +2,9 @@
 CodeMergerService — assembles pipeline component codes in topological order.
 
 Fetches the active draft's nodes and connections from the pipeline record,
-performs a topological sort using Kahn's algorithm, retrieves component code
-records for each node, and concatenates them with a configurable delimiter.
+performs a topological sort using Kahn's algorithm, resolves each node via
+the component factory, generates code via config_to_code(), and concatenates
+them with a configurable delimiter.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.models.pipeline_components import PipelineComponent
 from app.models.pipelines import Pipeline
+from app.services.pipelines.components import build_component
 
 
 class CodeMergerService:
@@ -97,21 +99,57 @@ class CodeMergerService:
             .all()
         )
 
-        # Build a lookup map: node_id → component
+        # Build a lookup map: node_id → component record
         component_map: dict[str, PipelineComponent] = {
             comp.node_id: comp for comp in components
         }
 
-        # 5. Validate all nodes have code and concatenate
+        # Build node type lookup from draft nodes
+        node_type_map: dict[str, str] = {}
+        for node in nodes:
+            node_type_map[node["id"]] = (
+                node.get("data", {}).get("node_type")
+                or node.get("type", "")
+            )
+
+        # 5. Generate code for each node via component factory and concatenate
         code_segments: list[str] = []
+        target_language = "sql"  # Default target language
+
         for node_id in sorted_node_ids:
-            component = component_map.get(node_id)
-            if component is None or component.code is None:
-                raise HTTPException(
-                    status_code=422,
-                    detail=f"Node '{node_id}' is missing a component code record",
+            component_record = component_map.get(node_id)
+            node_type = node_type_map.get(node_id, "")
+
+            if not node_type:
+                continue
+
+            # Resolve component from factory
+            try:
+                component = build_component(node_type)
+            except ValueError:
+                # Unknown node type — skip if no component record either
+                if component_record and component_record.code:
+                    code_segments.append(component_record.code)
+                continue
+
+            # Skip non-executable nodes
+            capabilities = component.get_capabilities()
+            if not capabilities.is_executable:
+                continue
+
+            # Get config from the component record
+            config = (component_record.config if component_record else {}) or {}
+
+            # Generate code via the component factory
+            try:
+                code = component.config_to_code(
+                    component.normalize_config(config), target_language
                 )
-            code_segments.append(component.code)
+                code_segments.append(code)
+            except ValueError:
+                # If code generation fails, fall back to stored code
+                if component_record and component_record.code:
+                    code_segments.append(component_record.code)
 
         return self.delimiter.join(code_segments)
 

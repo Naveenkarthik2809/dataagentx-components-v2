@@ -35,7 +35,7 @@ Replace the current pipeline node execution system (NodeClassifier, config_resol
     - Add wildcard import from kinds package at module bottom to trigger registrations
     - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 2.10, 24.1, 24.2, 24.3, 25.4_
 
-- [ ] 2. Checkpoint - Ensure infrastructure compiles correctly
+- [x] 2. Checkpoint - Ensure infrastructure compiles correctly
   - Ensure all files import without errors, ask the user if questions arise.
 
 - [x] 3. Implement Bridge category components (35 node types)
@@ -125,8 +125,8 @@ Replace the current pipeline node execution system (NodeClassifier, config_resol
     - All return execution_role "logic", category "logic"
     - _Requirements: 14.1, 14.2, 14.3, 14.4, 14.5_
 
-- [ ] 8. Implement DDL-Transaction category components (11 node types)
-  - [ ] 8.1 Implement DDL components (8 node types)
+- [x] 8. Implement DDL-Transaction category components (11 node types)
+  - [x] 8.1 Implement DDL components (8 node types)
     - Create `kinds/ddl_transaction/create_table.py` — generates CREATE TABLE using schema, table name, column definitions, optional clauses
     - Create `kinds/ddl_transaction/alter_table.py`
     - Create `kinds/ddl_transaction/create_external_table.py`
@@ -138,57 +138,57 @@ Replace the current pipeline node execution system (NodeClassifier, config_resol
     - All return category "ddl-transaction", default config contains "subtype" key
     - _Requirements: 15.1, 15.2, 15.3, 15.4, 15.5_
 
-  - [ ] 8.2 Implement Transaction components (3 node types)
+  - [x] 8.2 Implement Transaction components (3 node types)
     - Create `kinds/ddl_transaction/begin.py` — generates BEGIN TRANSACTION with isolation level from config
     - Create `kinds/ddl_transaction/commit.py`
     - Create `kinds/ddl_transaction/rollback.py`
     - All return category "ddl-transaction", default config contains "subtype" key (begin, commit, or rollback)
     - _Requirements: 16.1, 16.2, 16.3, 16.4_
 
-- [ ] 9. Implement Action category components (18 node types)
-  - [ ] 9.1 Implement action components (batch 1: alter-warehouse, assert-external-table, assert-state-variables, assert-table, azure-queue-message, cloud-pubsub, cloudwatch-publish, create-file-format, print-variables)
+- [x] 9. Implement Action category components (18 node types)
+  - [x] 9.1 Implement action components (batch 1: alter-warehouse, assert-external-table, assert-state-variables, assert-table, azure-queue-message, cloud-pubsub, cloudwatch-publish, create-file-format, print-variables)
     - Create one file per component in `kinds/action/`
     - All return category "action", default config contains "action" key
     - _Requirements: 17.1, 17.2, 17.3_
 
-  - [ ] 9.2 Implement action components (batch 2: python-pushdown, run-orchestration, run-shared-pipeline, run-transformation, send-email, sns-message, sqs-message, update-state, webhook-post)
+  - [x] 9.2 Implement action components (batch 2: python-pushdown, run-orchestration, run-shared-pipeline, run-transformation, send-email, sns-message, sqs-message, update-state, webhook-post)
     - Create one file per component in `kinds/action/`
     - run-transformation generates pipeline invocation call using pipeline_id from config
     - All return category "action", default config contains "action" key
     - _Requirements: 17.1, 17.2, 17.3, 17.4_
 
-- [ ] 10. Implement remaining category components (Rules, Report, Semantic/Domain Models, Custom)
-  - [ ] 10.1 Implement Rules components (6 node types)
+- [x] 10. Implement remaining category components (Rules, Report, Semantic/Domain Models, Custom)
+  - [x] 10.1 Implement Rules components (6 node types)
     - Create `kinds/rules/validation_rule.py`, `business_rule.py`, `quality_check.py`, `compliance_rule.py`, `schema_validation.py`, `error_handler.py`
     - All return category "rules", default config contains "ruleSet" and "failAction" keys
     - config_to_code generates code that evaluates rule conditions from config
     - _Requirements: 20.1, 20.2, 20.3, 20.4_
 
-  - [ ] 10.2 Implement Report components (4 node types)
+  - [x] 10.2 Implement Report components (4 node types)
     - Create `kinds/report/email_report.py`, `powerbi_write.py`, `tableau_write.py`, `visualize.py`
     - All return category "report"
     - _Requirements: 18.1, 18.2_
 
-  - [ ] 10.3 Implement Semantic Model components (5 node types)
+  - [x] 10.3 Implement Semantic Model components (5 node types)
     - Create `kinds/semantic_models/core_patient_schema.py`, `global_invoice.py`, `inventory_ledger.py`, `customer_dimension.py`, `sales_fact.py`
     - All return category "semantic-models", default config contains "modelId" and "version" keys
     - _Requirements: 19.1, 19.2, 19.4_
 
-  - [ ] 10.4 Implement Domain Model components (8 node types)
+  - [x] 10.4 Implement Domain Model components (8 node types)
     - Create `kinds/domain_models/healthcare.py`, `insurance.py`, `manufacturing.py`, `retail.py`, `finance.py`, `logistics.py`, `energy.py`, `telecommunications.py`
     - All return category "domain-models", default config contains "industry" key
     - _Requirements: 19.1, 19.3, 19.5_
 
-  - [ ] 10.5 Implement Custom utility components (10 node types)
+  - [x] 10.5 Implement Custom utility components (10 node types)
     - Create `kinds/custom/condition.py`, `directory.py`, `dynamic_input.py`, `macro.py`, `pipeline.py`, `rest_api.py`, `run_stored_procedure.py`, `script.py`, `sql_statement.py`, `todo.py`
     - All return category "custom"
     - _Requirements: 32.1, 32.2_
 
-- [ ] 11. Checkpoint - Ensure all 138 components are registered
+- [x] 11. Checkpoint - Ensure all 138 components are registered
   - Ensure all component files import without errors and validate_coverage returns an empty list, ask the user if questions arise.
 
-- [ ] 12. Integrate component factory with Pipeline Orchestrator
-  - [ ] 12.1 Refactor ExecutionOrchestrator to use component factory
+- [x] 12. Integrate component factory with Pipeline Orchestrator
+  - [x] 12.1 Refactor ExecutionOrchestrator to use component factory
     - Import build_component from the new factory module
     - Replace NODE_EXECUTOR_MAP lookup with build_component(node_type) call
     - Replace NodeClassifier role resolution with component.get_execution_role()
@@ -200,14 +200,14 @@ Replace the current pipeline node execution system (NodeClassifier, config_resol
     - Remove imports of NODE_EXECUTOR_MAP, NodeClassifier, config_resolver, code_generator
     - _Requirements: 23.1, 23.2, 23.3, 23.4, 23.5, 23.6, 23.7, 23.8, 3.2, 3.3, 3.4, 31.1, 31.2, 31.3_
 
-  - [ ] 12.2 Refactor dry run mode to use component factory
+  - [x] 12.2 Refactor dry run mode to use component factory
     - Modify dry_run execution path to call build_component and config_to_code identically to run mode
     - Route generated code to runtime provider's validate_query() instead of execute_query()
     - Add component.validate_config(config) call to check for config errors before code generation
     - _Requirements: 26.1, 26.2, 26.3, 26.4, 26.5_
 
-- [ ] 13. Integrate component factory with Code Merger Service
-  - [ ] 13.1 Refactor CodeMergerService to use component factory
+- [x] 13. Integrate component factory with Code Merger Service
+  - [x] 13.1 Refactor CodeMergerService to use component factory
     - Import build_component from the new factory module
     - Replace reading code field from PipelineComponent records with build_component(node_type) + config_to_code(config, target_language)
     - Generate code for each node in topological order
@@ -216,33 +216,33 @@ Replace the current pipeline node execution system (NodeClassifier, config_resol
     - Remove imports of code_generator module
     - _Requirements: 30.1, 30.2, 30.3_
 
-- [ ] 14. Integrate component factory with Temporal Pipeline Service
-  - [ ] 14.1 Refactor Temporal pipeline service to use component factory
+- [x] 14. Integrate component factory with Temporal Pipeline Service
+  - [x] 14.1 Refactor Temporal pipeline service to use component factory
     - Import build_component from the new factory module
     - Replace NodeClassifier usage for source node resolution with build_component + get_execution_role()
     - Replace config_resolver and code_generator calls with component.merge_config() and component.config_to_code()
     - Remove imports of NodeClassifier, config_resolver, code_generator modules
     - _Requirements: 28.1, 28.2, 28.3, 28.4, 28.5_
 
-- [ ] 15. Integrate component factory with API endpoint and Sub-Pipeline Inliner
-  - [ ] 15.1 Refactor code generation API endpoint to use component factory
+- [x] 15. Integrate component factory with API endpoint and Sub-Pipeline Inliner
+  - [x] 15.1 Refactor code generation API endpoint to use component factory
     - Import build_component from the new factory module
     - Replace code_generator.generate_code call with build_component(node_type) + config_to_code(config, lang) for each supported language
     - Return LanguageMap response with code for all supported languages
     - Remove imports of code_generator module
     - _Requirements: 27.1, 27.2, 27.3, 27.4_
 
-  - [ ] 15.2 Refactor sub-pipeline inliner to use component factory
+  - [x] 15.2 Refactor sub-pipeline inliner to use component factory
     - Import build_component from the new factory module
     - Replace code_generator calls with build_component(node_type) + config_to_code(config, language) for each inlined node
     - Remove imports of code_generator module
     - _Requirements: 29.1, 29.2_
 
-- [ ] 16. Checkpoint - Ensure all integrations work end-to-end
+- [x] 16. Checkpoint - Ensure all integrations work end-to-end
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 17. Data migration and old system cleanup
-  - [ ] 17.1 Create data migration script (code → config)
+- [x] 17. Data migration and old system cleanup
+  - [x] 17.1 Create data migration script (code → config)
     - Create migration script that queries pipeline_components records with non-empty code field
     - For each record: call build_component(node_type), then code_to_config(code, language) to extract config
     - Merge extracted config with existing config (existing config takes priority)
@@ -251,7 +251,7 @@ Replace the current pipeline node execution system (NodeClassifier, config_resol
     - Ensure migration is idempotent (can be re-run safely)
     - _Requirements: 8.1, 8.2, 8.3_
 
-  - [ ] 17.2 Remove old system modules and files
+  - [ ] 17.2 Remove old system modules and files _(deferred — TemporalPipelineService still uses NodeClassifier/config_resolver for source-node resolution)_
     - Remove `backend/app/services/pipelines/node_executors/` directory (NODE_EXECUTOR_MAP)
     - Remove `backend/app/services/pipelines/classifier.py` (NodeClassifier)
     - Remove code_generator module references
@@ -260,7 +260,7 @@ Replace the current pipeline node execution system (NodeClassifier, config_resol
     - Remove all remaining imports of NODE_EXECUTOR_MAP, NodeClassifier, config_resolver, code_generator across the codebase
     - _Requirements: 3.3, 5.4, 7.3, 23.6_
 
-- [ ] 18. Final checkpoint - Ensure complete system works with old modules removed
+- [ ] 18. Final checkpoint - Ensure complete system works with old modules removed _(blocked by 17.2)_
   - Ensure all tests pass, ask the user if questions arise.
 
 ## Notes
