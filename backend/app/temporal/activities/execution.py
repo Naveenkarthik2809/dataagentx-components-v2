@@ -32,45 +32,28 @@ def _resolve_credentials(code: str, params: dict[str, Any]) -> str:
     """
     Resolve credential placeholders in code (e.g., S3 {{AWS_KEY_ID}}).
 
-    This is a pre-processing step before code execution. If credential
-    resolution fails, the original code is returned unchanged with a warning.
-
-    Args:
-        code: The code string potentially containing placeholders.
-        params: Activity params that may contain credential references.
-
-    Returns:
-        Code with placeholders replaced, or original code on failure.
+    Uses credential_resolver which reads connector field definitions dynamically.
+    If resolution fails, the original code is returned unchanged with a warning.
     """
     s3_credential_id = params.get("s3_credential_id", "")
-    if not s3_credential_id or "{{AWS_KEY_ID}}" not in code:
+    if not s3_credential_id or "{{" not in code:
         return code
 
     try:
-        from uuid import UUID as _UUID
-
         from app.core.database import SessionLocal
-        from app.models.cloud_credentials import CloudCredential
-        from app.services.encryption_service import EncryptionService
+        from app.services.pipelines.credential_resolver import (
+            inject_credentials,
+            resolve_cloud_credential,
+        )
 
         db = SessionLocal()
         try:
-            cred = (
-                db.query(CloudCredential)
-                .filter(
-                    CloudCredential.id == _UUID(s3_credential_id),
-                    CloudCredential.deleted_at.is_(None),
-                )
-                .first()
-            )
-            if cred:
-                enc_svc = EncryptionService()
-                secret_key = enc_svc.decrypt(cred.encrypted_aws_secret_access_key)
-                code = code.replace("{{AWS_KEY_ID}}", cred.aws_access_key_id)
-                code = code.replace("{{AWS_SECRET_KEY}}", secret_key)
-                logger.info("Credentials resolved for S3 credential %s", s3_credential_id)
+            creds = resolve_cloud_credential(db, s3_credential_id)
+            if creds:
+                code = inject_credentials(code, creds)
+                logger.info("Credentials resolved for credential %s", s3_credential_id)
             else:
-                logger.warning("Credential %s not found", s3_credential_id)
+                logger.warning("Credential %s not found or empty", s3_credential_id)
         finally:
             db.close()
     except Exception as cred_err:

@@ -4,7 +4,7 @@ PipelineContext — carries all resolved node configs through the execution pipe
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
-from app.pipeline.node_handlers import (
+from app.pipeline.types import (
     SourceNodeConfig, SqlNodeConfig, MappingNodeConfig, PythonNodeConfig, NodeConfigUnion
 )
 
@@ -30,6 +30,8 @@ class PipelineContext:
     component_map: dict = field(default_factory=dict)
     nodes: list = field(default_factory=list)
     connections: list = field(default_factory=list)
+    sorted_node_ids: list = field(default_factory=list)
+    runtime: Any = None
     db: Any = None
 
     def route(self, config: NodeConfigUnion) -> None:
