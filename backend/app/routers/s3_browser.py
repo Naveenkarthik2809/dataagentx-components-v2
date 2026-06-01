@@ -20,7 +20,7 @@ from app.core.database import get_db
 from app.core.response import success_response
 from app.core.workspace import WorkspaceContext, get_workspace_context
 from app.models.cloud_credentials import CloudCredential
-from app.services.encryption_service import EncryptionService
+from app.services.pipelines.credential_resolver import resolve_cloud_credential
 
 logger = logging.getLogger(__name__)
 
@@ -65,17 +65,15 @@ class S3BrowseResponse(BaseModel):
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 
-def _get_s3_client(credential: CloudCredential, region: str | None = None):
-    """Create a boto3 S3 client using decrypted credentials."""
-    encryption_service = EncryptionService()
-    secret_key = encryption_service.decrypt(credential.encrypted_aws_secret_access_key)
-
+def _get_s3_client(creds: dict, region: str | None = None):
+    """Create a boto3 S3 client from resolved credential dict."""
     session_kwargs = {
-        "aws_access_key_id": credential.aws_access_key_id,
-        "aws_secret_access_key": secret_key,
+        "aws_access_key_id": creds.get("access_key_id", ""),
+        "aws_secret_access_key": creds.get("secret_access_key", ""),
     }
-    if region or credential.region:
-        session_kwargs["region_name"] = region or credential.region
+    effective_region = region or creds.get("region")
+    if effective_region:
+        session_kwargs["region_name"] = effective_region
 
     session = boto3.Session(**session_kwargs)
     return session.client("s3")
@@ -112,8 +110,12 @@ async def browse_s3(
     if credential is None:
         raise HTTPException(status_code=404, detail="Credential not found")
 
+    creds = resolve_cloud_credential(db, credential_id)
+    if not creds:
+        raise HTTPException(status_code=400, detail="Credential could not be resolved")
+
     try:
-        s3_client = _get_s3_client(credential)
+        s3_client = _get_s3_client(creds)
     except Exception as e:
         logger.error("Failed to create S3 client: %s", e)
         raise HTTPException(status_code=500, detail=f"Failed to connect to AWS: {str(e)}")

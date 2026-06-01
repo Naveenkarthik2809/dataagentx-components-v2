@@ -12,30 +12,36 @@ Like the ref-project's CDCService:
 from __future__ import annotations
 
 import logging
-import time
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
-from sqlalchemy.orm.attributes import flag_modified
 from temporalio.client import WorkflowExecutionStatus
 
-from app.models.data import TransferRun
 from app.models.pipeline_components import PipelineComponent
 from app.models.pipelines import Pipeline
+from app.services.pipelines import config_resolver
+from app.services.pipelines.classifier import NodeClassifier
 from app.services.pipelines.code_merger import CodeMergerService
-from app.services.pipelines.concurrency import ConcurrencyController
-from app.services.runtimes.factory import get_runtime_provider
+from app.services.pipelines.credential_resolver import inject_credentials, resolve_cloud_credential, resolve_source
+from app.services.pipelines.cte_assembler import build_cte_chain
+from app.services.pipelines.graph import PipelineGraph
+from app.services.pipelines.run_lifecycle import RunLifecycle
+from app.services.pipelines.sub_pipeline_inliner import inline_sub_pipeline
 from app.temporal.client import get_temporal_client
-from app.temporal.schemas import ExtractionParams, ExtractionResult
 from app.temporal.task_queues import PIPELINE_EXTRACTION_QUEUE
 from app.temporal.workflows.pipeline_extraction import PipelineExtractionWorkflow
 
 logger = logging.getLogger(__name__)
 
 STAGE_NAME_TEMPLATE = "pipeline_{pipeline_id}_extract"
+
+# ── Bridge node type constants ────────────────────────────────────────────────
+BRIDGE_INPUT_TYPES = ("table-input", "multi-table-input")
+BRIDGE_OUTPUT_TYPES = ("table-output", "rewrite-table", "table-update")
+BRIDGE_TYPES = BRIDGE_INPUT_TYPES + BRIDGE_OUTPUT_TYPES
 
 # ── SQL stub patterns that must never be executed ─────────────────────────────
 _SQL_STUB_MARKERS = frozenset({
@@ -148,6 +154,60 @@ def _is_python_node(node_def: dict, component: Any) -> bool:
     return False
 
 
+def _quote(name: str) -> str:
+    """Quote a SQL identifier to preserve case and handle reserved words."""
+    if not name:
+        return name
+    if name.startswith('"') and name.endswith('"'):
+        return name
+    return f'"{name}"'
+
+
+def _is_mapping_node(node_def: dict, component_map: dict) -> bool:
+    """Return True if node_def represents a mapping node (by type or config)."""
+    if node_def.get("type") == "mapping":
+        return True
+    comp = component_map.get(node_def.get("id", ""))
+    return bool(comp and comp.config and comp.config.get("mappingConfig"))
+
+
+def _build_write_sql(
+    runtime_provider,
+    output_type: str,
+    write_mode: str,
+    target: str,
+    select_sql: str,
+    order_by: str = "",
+) -> list[dict]:
+    """
+    Generate write statement(s) for a bridge output node.
+
+    Delegates to runtime_provider.build_table_write_sql() when available.
+    Falls back to RuntimeProviderBase default logic otherwise.
+    """
+    if runtime_provider is not None:
+        try:
+            return runtime_provider.build_table_write_sql(
+                output_type=output_type,
+                write_mode=write_mode,
+                target_table=target,
+                select_sql=select_sql,
+                order_by=order_by,
+            )
+        except NotImplementedError:
+            pass
+
+    from app.services.runtimes.base import RuntimeProviderBase
+    _base = RuntimeProviderBase.__new__(RuntimeProviderBase)
+    return _base.build_table_write_sql(
+        output_type=output_type,
+        write_mode=write_mode,
+        target_table=target,
+        select_sql=select_sql,
+        order_by=order_by,
+    )
+
+
 class TemporalPipelineService:
     """Service for managing pipeline execution via Temporal workflows."""
 
@@ -169,60 +229,10 @@ class TemporalPipelineService:
 
         The workflow handles everything else asynchronously.
         """
-        # ─── 1. Concurrency check (auto-cleans stale runs) ─────────────────
-        # First, verify any "running" TransferRun actually has a live Temporal workflow.
-        # If the workflow was terminated externally, clean up the DB record.
-        stale_run = (
-            db.query(TransferRun)
-            .filter(
-                TransferRun.runner_type == "pipeline",
-                TransferRun.runner_id == pipeline_id,
-                TransferRun.workspace_id == workspace_id,
-                TransferRun.status == "running",
-                TransferRun.deleted_at.is_(None),
-            )
-            .first()
+        # ─── 1. Concurrency check + TransferRun creation ────────────────────
+        transfer_run = await RunLifecycle().prepare(
+            db, pipeline_id, workspace_id, self.get_workflow_status
         )
-        if stale_run:
-            wf_id = (stale_run.metrics or {}).get("workflow_id")
-            if wf_id:
-                try:
-                    status_info = await self.get_workflow_status(wf_id)
-                    if not status_info.get("is_running", True):
-                        # Workflow is no longer running — mark DB record as failed
-                        stale_run.status = "failed"
-                        stale_run.error = f"Workflow terminated externally ({status_info.get('status', 'UNKNOWN')})"
-                        stale_run.completed_at = datetime.now(timezone.utc)
-                        db.flush()
-                        logger.info(
-                            "Cleaned up stale TransferRun %s (workflow %s is %s)",
-                            stale_run.id, wf_id, status_info.get("status"),
-                        )
-                except Exception as e:
-                    logger.warning("Failed to verify workflow %s status: %s", wf_id, e)
-
-        concurrency = ConcurrencyController()
-        concurrency.check_can_execute(
-            db=db,
-            pipeline_id=pipeline_id,
-            workspace_id=workspace_id,
-            force=False,  # Prevent duplicate runs — reject if already running
-        )
-
-        # ─── 2. Create TransferRun ───────────────────────────────────────
-        transfer_run = TransferRun(
-            workspace_id=workspace_id,
-            runner_type="pipeline",
-            runner_id=pipeline_id,
-            status="running",
-            mode="run",
-            triggered_by="manual",
-            started_at=datetime.now(timezone.utc),
-            metrics={},
-            tasks=[],
-        )
-        db.add(transfer_run)
-        db.flush()
 
         is_dry_run = (transfer_run.mode == "dry_run")
         dry_run_row_limit = 1
@@ -244,11 +254,12 @@ class TemporalPipelineService:
         from app.services.pipelines.execution_orchestrator import ExecutionOrchestrator
         from app.services.pipelines.code_merger import CodeMergerService
         from app.services.runtimes.session_pool import SessionPoolManager
+        from app.services.pipelines.concurrency import ConcurrencyController
 
         orchestrator = ExecutionOrchestrator(
             code_merger=CodeMergerService(),
             session_pool=SessionPoolManager(),
-            concurrency_controller=concurrency,
+            concurrency_controller=ConcurrencyController(),
         )
         runtime = orchestrator._resolve_runtime(db, pipeline_id, workspace_id)
 
@@ -257,10 +268,13 @@ class TemporalPipelineService:
         nodes = active_draft.get("nodes", [])
         connections = active_draft.get("connections", [])
 
-        print(f"[EXEC DEBUG] Pipeline {str(pipeline_id)[:8]}: drafts count={len(pipeline.drafts or [])}, nodes={len(nodes)}, node_types={[(n.get('id','?')[:8], n.get('type','?')) for n in nodes]}")
+        logger.debug(
+            "Pipeline %s: drafts=%d, nodes=%d, types=%s",
+            str(pipeline_id)[:8], len(pipeline.drafts or []), len(nodes),
+            [(n.get("id", "?")[:8], n.get("type", "?")) for n in nodes],
+        )
 
         # Fetch ALL components for this pipeline (source of truth for execution)
-        all_node_ids = [n["id"] for n in nodes if n.get("type") != "start"]
         components = (
             db.query(PipelineComponent)
             .filter(
@@ -272,37 +286,52 @@ class TemporalPipelineService:
         )
         component_map = {comp.node_id: comp for comp in components}
 
-        print(f"[EXEC DEBUG] Pipeline {str(pipeline_id)[:8]}: components={len(components)}, comp_node_ids={[c.node_id for c in components]}")
+        logger.debug(
+            "Pipeline %s: %d components, node_ids=%s",
+            str(pipeline_id)[:8], len(components), [c.node_id for c in components],
+        )
 
-        # Find source nodes: a node is a source if its component has connection_id
-        # This is more reliable than checking draft node type (which may be stale)
+        # ─── Build pipeline graph + classifier ────────────────────────────
+        graph = PipelineGraph(nodes, connections)
+        classifier = NodeClassifier(db)
+
+        # Find source nodes: use classifier + config_resolver (no if/else on type strings)
         source_nodes = []
         sql_nodes = []
-
-        # First: check components directly (most reliable)
         source_node_ids = set()
-        for comp in components:
-            if comp.config and (comp.config.get("connection_id") or comp.config.get("connectionId")):
-                source_node_ids.add(comp.node_id)
 
         for node in nodes:
-            node_type = node.get("type", "")
-            if node_type == "start":
-                continue
             node_id = node.get("id", "")
-            if node_id in source_node_ids:
-                source_nodes.append(node)
-            elif node_type in ("source", "source-table") or node.get("base_type", "").startswith("source-table"):
+            node_type = node.get("type", "")
+            component = component_map.get(node_id)
+            comp_cfg = (component.config or {}) if component else {}
+
+            classification = classifier.classify(
+                node_type=node_type,
+                component_language=component.language if component else "sql",
+                graph_role=graph.graph_role(node_id),
+                component_config=comp_cfg,
+            )
+
+            if classification.is_skip:
+                continue
+
+            # Source detection: classifier says it's a source, OR component has connection_id
+            is_source = classification.is_source
+            if not is_source:
+                # Fallback: check component config for connection_id (most reliable)
+                has_conn = bool(config_resolver.get(comp_cfg, "connection_id"))
+                if not has_conn:
+                    # Also check draft node config
+                    node_cfg = node.get("config", {})
+                    has_conn = bool(config_resolver.get(node_cfg, "connection_id"))
+                is_source = has_conn
+
+            if is_source:
                 source_nodes.append(node)
                 source_node_ids.add(node_id)
             else:
-                # Check draft node config as fallback
-                node_config = node.get("config", {})
-                if node_config.get("connectionId") or node_config.get("connection_id") or node_config.get("connector"):
-                    source_nodes.append(node)
-                    source_node_ids.add(node_id)
-                else:
-                    sql_nodes.append(node)
+                sql_nodes.append(node)
 
         # If draft has no nodes but components exist, create synthetic nodes from components
         if not source_nodes and source_node_ids:
@@ -310,7 +339,10 @@ class TemporalPipelineService:
                 if comp.node_id in source_node_ids:
                     source_nodes.append({"id": comp.node_id, "type": "source-table", "config": comp.config or {}})
 
-        print(f"[EXEC DEBUG] Pipeline {str(pipeline_id)[:8]}: FINAL source_nodes={len(source_nodes)}, sql_nodes={len(sql_nodes)}, source_ids={list(source_node_ids)}")
+        logger.debug(
+            "Pipeline %s: source_nodes=%d, sql_nodes=%d, source_ids=%s",
+            str(pipeline_id)[:8], len(source_nodes), len(sql_nodes), list(source_node_ids),
+        )
 
         # ─── 4. Build workflow params ─────────────────────────────────────
         # Resolve source connections for source nodes
@@ -322,13 +354,13 @@ class TemporalPipelineService:
             # over the persisted component config
             draft_node_cfg = node.get("config") or {}
             component_cfg = component.config if (component and component.config) else {}
-            cfg = {**component_cfg, **draft_node_cfg}
+            cfg = config_resolver.merge(component_cfg, draft_node_cfg)
 
             if not cfg:
                 continue
 
-            # Support both camelCase (frontend) and snake_case keys
-            connection_id = cfg.get("connection_id") or cfg.get("connectionId")
+            # Use config_resolver for case-insensitive key access
+            connection_id = config_resolver.get(cfg, "connection_id")
             if not connection_id:
                 continue
 
@@ -337,67 +369,73 @@ class TemporalPipelineService:
                 db, UUID(connection_id), workspace_id
             )
 
-            stage_name = cfg.get(
-                "stage_name",
-                STAGE_NAME_TEMPLATE.format(pipeline_id=str(pipeline_id)[:8]),
-            )
+            stage_name = config_resolver.get(cfg, "stage_name") or STAGE_NAME_TEMPLATE.format(pipeline_id=str(pipeline_id)[:8])
 
-            # Resolve target table: prefer explicit target_table, fall back to
-            # building from targetDatabase.targetSchema.targetTable (frontend format)
-            target_table = cfg.get("target_table") or cfg.get("targetTable", "")
-            target_database = cfg.get("target_database") or cfg.get("targetDatabase", "")
-            target_schema = cfg.get("target_schema") or cfg.get("targetSchema", "")
+            # Resolve target table
+            target_table = config_resolver.get(cfg, "target_table")
+            target_database = config_resolver.get(cfg, "target_database")
+            target_schema = config_resolver.get(cfg, "target_schema")
             if target_database and target_schema and target_table and "." not in target_table:
                 target_table = f"{target_database}.{target_schema}.{target_table}"
 
             # If target_table is still empty, try to resolve from upstream
-            # Create Table node in the pipeline (common in orchestration flows:
-            # Start → Create Table → Connector → Mapping)
+            # using graph.find_upstream instead of manual BFS
             if not target_table:
-                target_table = self._resolve_target_from_upstream(
-                    node_id=node["id"],
-                    nodes=nodes,
-                    connections=connections,
-                    component_map=component_map,
-                    runtime_config=runtime.config,
+                create_table_node = graph.find_upstream(
+                    node["id"],
+                    lambda n: (n.get("type", "") in ("ddl:create-table", "create-table", "createTable")
+                               or (n.get("data", {}).get("node_type", "") in ("create-table", "createTable"))),
                 )
+                if create_table_node:
+                    ct_id = create_table_node.get("id", "")
+                    ct_comp = component_map.get(ct_id)
+                    ct_cfg = config_resolver.merge(
+                        create_table_node.get("config"),
+                        create_table_node.get("data", {}).get("config"),
+                        ct_comp.config if ct_comp else None,
+                    )
+                    ct_table = (config_resolver.get(ct_cfg, "table")
+                                or config_resolver.get(ct_cfg, "table_name")
+                                or config_resolver.get(ct_cfg, "target_table"))
+                    ct_db = config_resolver.get(ct_cfg, "database") or runtime.config.get("database", "")
+                    ct_schema = config_resolver.get(ct_cfg, "schema") or runtime.config.get("schema", "PUBLIC")
+                    if ct_table:
+                        if "." in ct_table:
+                            target_table = ct_table
+                        elif ct_db and ct_schema:
+                            target_table = f"{ct_db}.{ct_schema}.{ct_table}"
+                        elif ct_schema:
+                            target_table = f"{ct_schema}.{ct_table}"
+                        else:
+                            target_table = ct_table
 
             # Resolve table_name from selectedTables if not directly set
-            table_name = cfg.get("table_name")
+            table_name = config_resolver.get(cfg, "table_name")
             if not table_name:
-                selected_tables = cfg.get("selectedTables") or cfg.get("selected_tables") or []
+                selected_tables = config_resolver.get_any(cfg, "selected_tables") or []
                 if selected_tables:
-                    # selectedTables is like ["public.departments"] — extract table part
                     table_name = selected_tables[0] if isinstance(selected_tables[0], str) else ""
                 else:
                     table_name = ""
 
-            # Parse schema_name from table_name if it contains a dot (e.g. "public.departments")
-            schema_name = cfg.get("schema_name") or cfg.get("schemaName", "public")
+            # Parse schema_name from table_name if it contains a dot
+            schema_name = config_resolver.get(cfg, "schema_name") or "public"
             if table_name and "." in table_name:
                 parts = table_name.split(".", 1)
                 schema_name = parts[0]
                 table_name = parts[1]
 
-            column_mappings = cfg.get("column_mappings") or cfg.get("columnMappings") or []
+            column_mappings = config_resolver.get_any(cfg, "column_mappings") or []
 
-            # ── Build extraction query from Configure fields ──
-            # Each field is read with both camelCase (from draft node config) and
-            # snake_case (from component config set by the frontend store).
-            def _pick(camel: str, snake: str, default: str = "") -> str:
-                v = cfg.get(camel) or cfg.get(snake) or default
-                return str(v).strip() if v is not None else default
-
-            mode = _pick("mode", "mode", "basic")
-            load_type = _pick("loadType", "load_type", "full_load")
-
-            # Always resolve these so they're available as fallback fields
-            data_selection     = _pick("dataSelection",    "data_selection")
-            data_source_filter = _pick("dataSourceFilter", "data_source_filter")
-            row_limit          = _pick("rowLimit",         "row_limit")
+            # Build extraction query using config_resolver
+            mode = config_resolver.get(cfg, "mode") or "basic"
+            load_type = config_resolver.get(cfg, "load_type") or "full_load"
+            data_selection = config_resolver.get(cfg, "data_selection")
+            data_source_filter = config_resolver.get(cfg, "data_source_filter")
+            row_limit = config_resolver.get(cfg, "row_limit")
 
             if mode == "advanced":
-                custom_query = _pick("sqlQuery", "sql_query")
+                custom_query = config_resolver.get(cfg, "sql_query")
             else:
                 select_cols  = data_selection if data_selection else "*"
                 from_table   = f"{schema_name}.{table_name}" if schema_name and table_name else table_name
@@ -413,9 +451,6 @@ class TemporalPipelineService:
                 str(node.get("id", ""))[:8], mode, data_source_filter, row_limit, custom_query,
             )
 
-            # For incremental loads, cursor handling is done by the extraction activity
-            # The custom_query provides the base query; cursor conditions are appended at runtime
-
             source_node_configs.append({
                 "node_id": node["id"],
                 "node_name": self._resolve_node_name(node, node.get("type", ""), component),
@@ -425,15 +460,14 @@ class TemporalPipelineService:
                 "schema_name": schema_name,
                 "table_name": table_name,
                 "target_table": target_table,
-                "batch_size": cfg.get("batch_size") or cfg.get("batchSize") or 1_000_000,
-                "cursor_column": cfg.get("cursor_column") or cfg.get("cursorColumn") or None,
-                "file_format": cfg.get("file_format") or cfg.get("fileFormat") or "parquet",
-                "max_retries": cfg.get("max_retries") or cfg.get("maxRetries") or 3,
+                "batch_size": config_resolver.get_int(cfg, "batch_size", 1_000_000),
+                "cursor_column": config_resolver.get(cfg, "cursor_column") or None,
+                "file_format": config_resolver.get(cfg, "file_format") or "parquet",
+                "max_retries": config_resolver.get_int(cfg, "max_retries", 3),
                 "stage_name": stage_name,
                 "column_mappings": column_mappings,
                 "custom_query": custom_query,
                 "load_type": load_type,
-                # Individual configure fields passed as fallback for the activity
                 "data_selection": data_selection,
                 "data_source_filter": data_source_filter,
                 "row_limit": row_limit,
@@ -444,20 +478,7 @@ class TemporalPipelineService:
         # Collect SQL node code
         sql_node_configs = []
         code_merger = CodeMergerService()
-        node_ids = [n["id"] for n in nodes if n.get("type") != "start"]
-        edges = []
-        for conn in connections:
-            source = conn.get("source") or conn.get("source_node")
-            target = conn.get("target") or conn.get("target_node")
-            if source and target:
-                edges.append((source, target))
-        sorted_node_ids = code_merger._topological_sort(node_ids, edges)
-
-        # Bridge node types — they are data-flow descriptors, not standalone SQL.
-        # Their SQL is only meaningful when chained into a final CTE-based write.
-        BRIDGE_INPUT_TYPES = ("table-input", "multi-table-input")
-        BRIDGE_OUTPUT_TYPES = ("table-output", "rewrite-table", "table-update")
-        BRIDGE_TYPES = BRIDGE_INPUT_TYPES + BRIDGE_OUTPUT_TYPES
+        sorted_node_ids = graph.topological_sort()
 
         # Track bridge nodes found at the top level of this pipeline
         direct_bridge_input: dict = {}   # {node_id: node_def}
@@ -466,68 +487,52 @@ class TemporalPipelineService:
         # run-transformation handler below doesn't execute them a second time
         bridge_inlined_run_transforms: set = set()
 
-        def _quote(name: str) -> str:
-            """Quote an identifier to preserve case and handle reserved words.
-            Snowflake (and most SQL databases) uppercase unquoted identifiers,
-            so we always quote to preserve the configured casing exactly.
-            """
-            if not name:
-                return name
-            # Already quoted
-            if name.startswith('"') and name.endswith('"'):
-                return name
-            return f'"{name}"'
-
         for node_id in sorted_node_ids:
             # Resolve node metadata first — bridge nodes don't need a component record
             node_def = next((n for n in nodes if n["id"] == node_id), {})
             node_type = node_def.get("type", "")
-            base_type = node_def.get("base_type", "")
             node_data = node_def.get("data", {})
             node_type_from_data = node_data.get("node_type", "") or node_type
 
+            # Use classifier to determine the node's role
+            component = component_map.get(node_id)
+            comp_cfg = (component.config or {}) if component else {}
+            classification = classifier.classify(
+                node_type=node_type,
+                component_language=component.language if component else "sql",
+                graph_role=graph.graph_role(node_id),
+                component_config=comp_cfg,
+            )
+
             # Bridge input nodes: register from draft config; component is optional
-            if node_type in BRIDGE_INPUT_TYPES:
+            if classification.is_bridge_input:
                 direct_bridge_input[node_id] = node_def
                 continue
 
             # Bridge output nodes: register from draft config; component is optional
-            if node_type in BRIDGE_OUTPUT_TYPES:
-                component = component_map.get(node_id)
+            if classification.is_bridge_output:
                 direct_bridge_output[node_id] = (node_def, component)
                 continue
 
             # All remaining nodes require a component record
-            component = component_map.get(node_id)
             if not component:
                 continue
 
             # Skip source nodes (handled above)
-            if node_type in ("source", "source-table") or base_type.startswith("source-table"):
+            if classification.is_source:
                 continue
             # Skip mapping nodes — they need the stage_name from the source result
-            if node_type_from_data in ("mapping",):
-                continue
-            # Also skip nodes that have mappingConfig in their component config
-            if component.config and component.config.get("mappingConfig"):
+            if classification.is_mapping:
                 continue
 
-            # Detect transform-pipeline / run-transformation nodes — their stub
-            # code ("SELECT 1") must NOT be used directly in the bridge CTE;
-            # instead inline the sub-pipeline's actual SQL or generate directly.
-            is_run_transform = node_type_from_data in ("run-transformation", "transform-pipeline")
-            _nd_cfg = {**node_def.get("config", {}), **node_data.get("config", {})}
+            # Detect transform-pipeline / run-transformation nodes
+            is_run_transform = classification.is_sub_pipeline
+            _nd_cfg = config_resolver.merge(node_def.get("config"), node_data.get("config"))
             if not is_run_transform:
-                # Also detect "custom" nodes with action="run-transformation"
-                is_run_transform = (
-                    node_type_from_data == "custom"
-                    and _nd_cfg.get("action") == "run-transformation"
-                )
-            if not is_run_transform:
-                _comp_cfg = component.config if component else {}
+                # Also detect by transformationPipelineId in config
                 is_run_transform = bool(
-                    _nd_cfg.get("transformationPipelineId")
-                    or (_comp_cfg or {}).get("transformationPipelineId")
+                    config_resolver.get(_nd_cfg, "transformation_pipeline_id")
+                    or config_resolver.get(comp_cfg, "transformation_pipeline_id")
                 )
 
             logger.info(
@@ -594,245 +599,17 @@ class TemporalPipelineService:
 
                 # ── B. Has sub-pipeline ID → load referenced pipeline and inline its SQL
                 if transform_pipeline_id:
-                    try:
-                        t_pipeline = (
-                            db.query(Pipeline)
-                            .filter(
-                                Pipeline.id == UUID(transform_pipeline_id),
-                                Pipeline.workspace_id == workspace_id,
-                                Pipeline.deleted_at.is_(None),
-                            )
-                            .first()
-                        )
-                        if not t_pipeline:
-                            logger.warning("transform-pipeline %s: sub-pipeline %s not found",
-                                           node_id, transform_pipeline_id)
-                        else:
-                            t_comps = (
-                                db.query(PipelineComponent)
-                                .filter(
-                                    PipelineComponent.pipeline_id == t_pipeline.id,
-                                    PipelineComponent.workspace_id == workspace_id,
-                                    PipelineComponent.deleted_at.is_(None),
-                                )
-                                .all()
-                            )
-                            t_draft = t_pipeline.drafts[-1] if t_pipeline.drafts else {}
-                            t_nodes = t_draft.get("nodes", [])
-                            t_conns = t_draft.get("connections", [])
-                            t_ids = [n["id"] for n in t_nodes if n.get("type") != "start"]
-                            t_edges = [
-                                (c.get("source") or c.get("source_node"),
-                                 c.get("target") or c.get("target_node"))
-                                for c in t_conns
-                                if (c.get("source") or c.get("source_node"))
-                                and (c.get("target") or c.get("target_node"))
-                            ]
-                            t_sorted = code_merger._topological_sort(t_ids, t_edges)
-                            # Build lookup by node_id; fall back to draft node config.code
-                            t_comp_map = {c.node_id: c for c in t_comps}
-                            logger.info(
-                                "transform-pipeline %s: sub-pipeline %s has %d nodes, %d components",
-                                node_id, transform_pipeline_id, len(t_nodes), len(t_comps),
-                            )
-                            _BRIDGE_SKIP = (
-                                "table-input", "multi-table-input",
-                                "table-output", "rewrite-table", "table-update",
-                                "start", "mapping",
-                            )
-                            for t_nid in t_sorted:
-                                t_node = next((n for n in t_nodes if n["id"] == t_nid), {})
-                                t_type = t_node.get("type", "")
-                                t_label = t_node.get("label", t_type)
-
-                                if t_type in _BRIDGE_SKIP:
-                                    logger.info(
-                                        "[transform-inline] sub-node %s (type=%r label=%r) — SKIPPED (bridge type)",
-                                        t_nid[:8], t_type, t_label,
-                                    )
-                                    continue
-
-                                t_comp = t_comp_map.get(t_nid)
-                                t_comp_cfg = (t_comp.config or {}) if t_comp else {}
-
-                                # Merge node config from all sources
-                                t_node_data = t_node.get("data", {})
-                                t_merged_cfg = {
-                                    **t_node_data.get("config", {}),
-                                    **t_node.get("config", {}),
-                                    **t_comp_cfg,
-                                }
-
-                                logger.info(
-                                    "[transform-inline] sub-node %s (type=%r label=%r) "
-                                    "has_component=%s comp_code_len=%d config_keys=%s",
-                                    t_nid[:8], t_type, t_label,
-                                    bool(t_comp),
-                                    len((t_comp.code or "") if t_comp else ""),
-                                    list(t_merged_cfg.keys()),
-                                )
-
-                                # 1. Primary: saved component code
-                                # Reject stub codes AND stale unquoted-column code.
-                                # Stale detection: if the saved code references pii columns
-                                # WITHOUT double-quote wrapping (e.g. LENGTH(name) instead of
-                                # LENGTH("name")), treat it as stale so the code generator
-                                # regenerates it with proper quoting.
-                                _raw_comp_code = (t_comp.code or "").strip() if t_comp else ""
-                                _pii_cols = list(t_merged_cfg.get("columns") or
-                                                 ([t_merged_cfg.get("column")] if t_merged_cfg.get("column") else []))
-                                _has_unquoted_pii = any(
-                                    f"LENGTH({c})" in _raw_comp_code or
-                                    f"MD5({c})" in _raw_comp_code or
-                                    f"LEFT({c}" in _raw_comp_code
-                                    for c in _pii_cols if c and not c.startswith('"')
-                                )
-                                # Also treat old "AS name_masked" pattern as stale (pre-REPLACE fix)
-                                _has_old_masked_alias = "_masked" in _raw_comp_code and "* REPLACE" not in _raw_comp_code
-                                _up = _raw_comp_code.upper().lstrip()
-                                _is_stub = (
-                                    not _raw_comp_code
-                                    or _has_unquoted_pii
-                                    or _has_old_masked_alias
-                                    or "SELECT 1" in _raw_comp_code
-                                    or "transform-pipeline node" in _raw_comp_code
-                                    or "run-transformation node" in _raw_comp_code
-                                    # Reject non-SELECT SQL (cannot go in a CTE)
-                                    or _up.startswith("COPY INTO")
-                                    or _up.startswith("INSERT INTO")
-                                    or _up.startswith("CREATE ")
-                                    or _up.startswith("DROP ")
-                                    or _up.startswith("TRUNCATE")
-                                    # Reject Python code
-                                    or "df[" in _raw_comp_code
-                                    or "import pandas" in _raw_comp_code
-                                )
-                                t_code = "" if _is_stub else _raw_comp_code
-
-                                if _is_stub and _raw_comp_code:
-                                    logger.info(
-                                        "[transform-inline] sub-node %s — component code is a stub (%r), "
-                                        "will try fallbacks",
-                                        t_nid[:8], _raw_comp_code[:60],
-                                    )
-
-                                # 2. Fallback: inline code field in config
-                                if not t_code:
-                                    t_code = (t_merged_cfg.get("code") or t_merged_cfg.get("sql") or "").strip()
-                                    if t_code:
-                                        logger.info(
-                                            "[transform-inline] sub-node %s — using config.code (len=%d)",
-                                            t_nid[:8], len(t_code),
-                                        )
-
-                                # 3. Generic fallback: generate SQL from node config,
-                                #    then persist it so the component is populated for future runs.
-                                if not t_code or "{{" in t_code or "SELECT 1" in t_code:
-                                    logger.info(
-                                        "[transform-inline] sub-node %s (type=%r) — "
-                                        "invoking code generator (transform_type=%r)",
-                                        t_nid[:8], t_type, t_merged_cfg.get("transformType"),
-                                    )
-                                if not t_code or "{{" in t_code:
-                                    try:
-                                        from app.services.pipelines.code_generator import generate_code as _gen_code
-                                        from app.schemas.code_generation import CodeGenerationRequest
-                                        _label = t_node.get("label", "") or t_type
-                                        _req = CodeGenerationRequest(
-                                            node_type=t_type,
-                                            node_label=_label,
-                                            config=t_merged_cfg,
-                                        )
-                                        _gen = _gen_code(_req, db)
-                                        _generated = (_gen.get("sql") or "").strip()
-                                        logger.info(
-                                            "[transform-inline] sub-node %s — generator output len=%d preview=%r",
-                                            t_nid[:8], len(_generated), _generated[:120],
-                                        )
-                                        _gen_ok = (
-                                            bool(_generated)
-                                            and "No template" not in _generated
-                                            and "{{" not in _generated
-                                            and "SELECT 1" not in _generated
-                                            and "transform-pipeline node" not in _generated
-                                        )
-                                        if _gen_ok:
-                                            t_code = _generated
-                                            logger.info(
-                                                "[transform-inline] sub-node %s (type=%r) — "
-                                                "generated SQL accepted ✓ (len=%d)",
-                                                t_nid[:8], t_type, len(t_code),
-                                            )
-                                        else:
-                                            logger.warning(
-                                                "[transform-inline] sub-node %s — generated SQL "
-                                                "REJECTED (stub/template/empty): %r",
-                                                t_nid[:8], _generated[:80],
-                                            )
-                                            # Persist the generated code to pipeline_component so
-                                            # the FILES view shows it and future runs use it directly.
-                                            try:
-                                                if t_comp:
-                                                    t_comp.code = t_code
-                                                    db.add(t_comp)
-                                                else:
-                                                    new_comp = PipelineComponent(
-                                                        pipeline_id=t_pipeline.id,
-                                                        node_id=t_nid,
-                                                        code=t_code,
-                                                        language="sql",
-                                                        config=t_merged_cfg,
-                                                        workspace_id=workspace_id,
-                                                        created_by=None,
-                                                        updated_by=None,
-                                                    )
-                                                    db.add(new_comp)
-                                                db.commit()
-                                                logger.info(
-                                                    "transform-pipeline: persisted generated code for sub-node %s",
-                                                    t_nid,
-                                                )
-                                            except Exception as _save_err:
-                                                db.rollback()
-                                                logger.warning(
-                                                    "transform-pipeline: failed to persist generated code for %s: %s",
-                                                    t_nid, _save_err,
-                                                )
-                                    except Exception as _gen_err:
-                                        logger.warning(
-                                            "transform-pipeline: code generation fallback failed for %s: %s",
-                                            t_nid, _gen_err,
-                                        )
-
-                                _final_unusable = (
-                                    not t_code
-                                    or "{{" in t_code
-                                    or "SELECT 1" in t_code
-                                    or "transform-pipeline node" in t_code
-                                )
-                                if _final_unusable:
-                                    logger.warning(
-                                        "[transform-inline] sub-node %s (type=%r) — "
-                                        "NO USABLE CODE after all fallbacks. "
-                                        "final_code=%r  transform skipped!",
-                                        t_nid[:8], t_type, (t_code or "")[:80],
-                                    )
-                                    continue
-
-                                sql_node_configs.append({
-                                    "node_id": f"{node_id}::{t_nid}",
-                                    "node_name": self._resolve_node_name(node_def, node_type_from_data, component),
-                                    "code": t_code,
-                                    "post_processing": {},
-                                })
-                                logger.info(
-                                    "[transform-inline] sub-node %s (type=%r) — "
-                                    "INLINED ✓ sql_node_configs now has %d entry(ies). preview=%r",
-                                    t_nid[:8], t_type, len(sql_node_configs), t_code[:80],
-                                    t_nid, t_type, len(t_code),
-                                )
-                    except Exception as e:
-                        logger.warning("Failed to inline run-transformation %s: %s", transform_pipeline_id, e)
+                    _parent_name = self._resolve_node_name(node_def, node_type_from_data, component)
+                    _inlined = inline_sub_pipeline(
+                        db=db,
+                        pipeline_id=transform_pipeline_id,
+                        workspace_id=workspace_id,
+                        parent_node_id=node_id,
+                        parent_node_name=_parent_name,
+                        code_merger=code_merger,
+                        runtime_config=runtime.config if runtime else None,
+                    )
+                    sql_node_configs.extend(_inlined.sql_nodes)
                 bridge_inlined_run_transforms.add(node_id)
                 continue  # never use the stub code
 
@@ -862,93 +639,39 @@ class TemporalPipelineService:
                             node_id[:8], len(_py_code), _py_code[:80])
                 continue
 
-            # ── Resolve node code via canonical helpers ────────────────────────
-            # _is_python_node / _resolve_node_code are defined at module level.
-            # They check: codeLanguage field, Snowpark call patterns, and all
-            # three code sources (component.config.code, node.config.code, component.code).
-            if _is_python_node(node_def, component):
-                _py_code = _resolve_node_code(node_def, component, expected_language="python")
-                if not _py_code:
-                    logger.warning(
-                        "[python-snowpark] node=%s has Python language but no usable code — skipping",
-                        node_id[:8],
-                    )
-                    continue
-                # Use a synthetic node_id so this entry is NOT found in sorted_node_ids
-                # during execution-plan building. The bridge assembler will patch
-                # source_table / target_table and the fallback loop appends it AFTER
-                # the bridge SQL write step (correct execution order).
-                _py_synthetic_id = f"bridge_py::{node_id}"
-                sql_node_configs.append({
-                    "node_id":        _py_synthetic_id,
-                    "node_name":      self._resolve_node_name(node_def, node_type, component),
-                    "code":           _py_code,
-                    "step_type":      "python_snowpark",
-                    "source_table":   "",   # bridge assembler fills from source_table_ref
-                    "target_table":   "",
-                    "write_mode":     "overwrite",
-                    "post_processing": comp_cfg.get("postProcessing") or node_cfg.get("postProcessing") or {},
-                })
-                logger.info("[python-snowpark] node=%s queued as %r preview=%r",
-                            node_id[:8], _py_synthetic_id[:30], _py_code[:80])
-                continue
-
             # ── S3 Load nodes: resolve credentials and generate final SQL ──
-            if node_type == "s3-load" or node_type_from_data == "s3-load":
+            if classification.is_s3_load:
                 try:
                     from app.services.pipelines.code_generator import generate_code as _s3_gc
                     from app.schemas.code_generation import CodeGenerationRequest as _S3Req
-                    from app.models.cloud_credentials import CloudCredential
-                    from app.services.encryption_service import EncryptionService
+                    # Merge all config sources
+                    _s3_cfg = config_resolver.merge(
+                        comp_cfg, node_cfg,
+                        node_def.get("config"),
+                        node_data.get("config"),
+                    )
 
-                    # Merge all config sources: component config, node config, node.data.config
-                    _s3_cfg = {
-                        **comp_cfg,
-                        **node_cfg,
-                        **node_def.get("config", {}),
-                        **(node_data.get("config", {}) or {}),
-                    }
-
-                    # If targetTable/database are not explicitly set on the S3 Load node,
-                    # resolve them from the downstream Mapping node (which holds the
-                    # user-selected target table: database, schema, table).
-                    # NOTE: Only check the explicit "targetTable"/"targetDatabase" keys.
-                    # The generic "table"/"database" keys may hold stage metadata
-                    # (set by column inference) and do NOT represent the COPY INTO target.
+                    # If targetTable/database are not explicitly set, resolve from downstream Mapping
                     _has_target = (
                         _s3_cfg.get("targetTable") and
                         _s3_cfg.get("targetDatabase")
                     )
                     if not _has_target:
-                        for _conn in connections:
-                            _csrc = _conn.get("source") or _conn.get("source_node") or _conn.get("sourceNodeId", "")
-                            _ctgt = _conn.get("target") or _conn.get("target_node") or _conn.get("targetNodeId", "")
-                            if _csrc != node_id:
-                                continue
-                            _dn = next((n for n in nodes if n["id"] == _ctgt), {})
-                            _dn_data = _dn.get("data", {})
-                            _dn_type = _dn_data.get("node_type", "") or _dn.get("type", "")
+                        _downstream_mapping = graph.find_downstream(
+                            node_id,
+                            lambda n: _is_mapping_node(n, component_map),
+                        )
+                        if _downstream_mapping:
+                            _ctgt = _downstream_mapping.get("id", "")
                             _dn_comp = component_map.get(_ctgt)
-                            # Detect mapping nodes by type name OR by mappingConfig presence
-                            _is_mapping_node = (
-                                _dn_type == "mapping" or
-                                (_dn_comp and _dn_comp.config and _dn_comp.config.get("mappingConfig"))
+                            _dc = config_resolver.merge(
+                                _dn_comp.config if _dn_comp else None,
+                                _downstream_mapping.get("config"),
+                                _downstream_mapping.get("data", {}).get("config"),
                             )
-                            if not _is_mapping_node:
-                                continue
-                            _dc = {}
-                            if _dn_comp and _dn_comp.config:
-                                _dc = dict(_dn_comp.config)
-                            _dc.update(_dn.get("config", {}) or _dn_data.get("config", {}) or {})
-
-                            _d_db = _dc.get("targetDatabase") or _dc.get("target_database") or ""
-                            _d_schema = _dc.get("targetSchema") or _dc.get("target_schema") or ""
-                            _d_table = _dc.get("targetTable") or _dc.get("target_table") or ""
-
-                            logger.info(
-                                "[s3-load] node=%s downstream node=%s type=%r is_mapping=%s dc_keys=%s",
-                                node_id[:8], _ctgt[:8], _dn_type, _is_mapping_node, list(_dc.keys())[:10],
-                            )
+                            _d_db = config_resolver.get(_dc, "target_database")
+                            _d_schema = config_resolver.get(_dc, "target_schema")
+                            _d_table = config_resolver.get(_dc, "target_table")
 
                             if _d_table:
                                 _s3_cfg.setdefault("targetTable", _d_table)
@@ -957,10 +680,9 @@ class TemporalPipelineService:
                                 _s3_cfg.setdefault("targetSchema", _d_schema)
                                 _s3_cfg.setdefault("schema", _d_schema)
                                 logger.info(
-                                    "[s3-load] node=%s target resolved from downstream mapping node %s: %s.%s.%s",
-                                    node_id[:8], _ctgt[:8], _d_db, _d_schema, _d_table,
+                                    "[s3-load] node=%s target resolved from downstream mapping: %s.%s.%s",
+                                    node_id[:8], _d_db, _d_schema, _d_table,
                                 )
-                            break
 
                     _s3_req = _S3Req(
                         node_type="s3-load",
@@ -970,23 +692,11 @@ class TemporalPipelineService:
                     logger.info("[s3-load] node=%s generating SQL from config: stageName=%s, targetTable=%s, credentialId=%s",
                                 node_id[:8], _s3_cfg.get("stageName"), _s3_cfg.get("targetTable"), _s3_cfg.get("credentialId"))
 
-                    # Check if this S3 Load has a downstream Mapping node.
-                    # If so, skip the S3 Load SQL step — the Mapping node will
-                    # generate the COPY INTO with column mappings instead.
-                    _has_downstream_mapping = False
-                    for _conn in connections:
-                        _csrc = _conn.get("source") or _conn.get("source_node") or _conn.get("sourceNodeId", "")
-                        _ctgt = _conn.get("target") or _conn.get("target_node") or _conn.get("targetNodeId", "")
-                        if _csrc != node_id:
-                            continue
-                        _dn = next((n for n in nodes if n["id"] == _ctgt), {})
-                        _dn_data = _dn.get("data", {})
-                        _dn_type = _dn_data.get("node_type", "") or _dn.get("type", "")
-                        _dn_comp = component_map.get(_ctgt)
-                        if _dn_type == "mapping" or (_dn_comp and _dn_comp.config and _dn_comp.config.get("mappingConfig")):
-                            _has_downstream_mapping = True
-                            break
-
+                    # Check if this S3 Load has a downstream Mapping node using graph
+                    _has_downstream_mapping = graph.find_downstream(
+                        node_id,
+                        lambda n: _is_mapping_node(n, component_map),
+                    ) is not None
                     if _has_downstream_mapping:
                         # Don't run COPY INTO here — the Mapping node will handle it
                         # with proper column mappings. Store stage info for the mapping node.
@@ -998,25 +708,15 @@ class TemporalPipelineService:
 
                     if _s3_sql:
                         # Resolve credential and inject real values
-                        credential_id = _s3_cfg.get("credentialId") or _s3_cfg.get("credential_id") or ""
-                        if credential_id and "{{AWS_KEY_ID}}" in _s3_sql:
-                            cred = (
-                                db.query(CloudCredential)
-                                .filter(
-                                    CloudCredential.id == UUID(credential_id),
-                                    CloudCredential.deleted_at.is_(None),
-                                )
-                                .first()
-                            )
-                            if cred:
-                                enc_svc = EncryptionService()
-                                secret_key = enc_svc.decrypt(cred.encrypted_aws_secret_access_key)
-                                _s3_sql = _s3_sql.replace("{{AWS_KEY_ID}}", cred.aws_access_key_id)
-                                _s3_sql = _s3_sql.replace("{{AWS_SECRET_KEY}}", secret_key)
+                        credential_id = config_resolver.get(_s3_cfg, "credential_id")
+                        if credential_id and "{{" in _s3_sql:
+                            _creds = resolve_cloud_credential(db, credential_id)
+                            if _creds:
+                                _s3_sql = inject_credentials(_s3_sql, _creds)
                                 logger.info("[s3-load] node=%s credentials resolved ✓", node_id[:8])
                             else:
                                 logger.warning("[s3-load] node=%s credential %s not found", node_id[:8], credential_id)
-                        elif "{{AWS_KEY_ID}}" in _s3_sql:
+                        elif "{{" in _s3_sql:
                             logger.warning("[s3-load] node=%s has credential placeholders but no credentialId configured", node_id[:8])
 
                         # Remove any remaining template placeholders
@@ -1130,9 +830,6 @@ class TemporalPipelineService:
                 )
 
         # ── Direct-pipeline bridge chain ──────────────────────────────────
-        # Determine runtime type for generating runtime-appropriate write SQL
-        bridge_runtime_type = (runtime.runtime_type if runtime else "snowflake").lower()
-
         # Resolve runtime provider for write SQL generation (if available)
         _bridge_runtime_provider = None
         if runtime:
@@ -1140,44 +837,7 @@ class TemporalPipelineService:
                 from app.services.runtimes.factory import get_runtime_provider as _get_rp
                 _bridge_runtime_provider = _get_rp(runtime.runtime_type, runtime.config)
             except Exception:
-                pass  # fall back to string-based branching
-
-        def _bridge_write_sql(
-            runtime_type: str,
-            output_type: str,
-            write_mode: str,
-            target: str,
-            select_sql: str,
-            order_by: str = "",
-        ) -> list[dict]:
-            """
-            Generate write statement(s) for the bridge output node.
-            Delegates to runtime_provider.build_table_write_sql() when available.
-            Falls back to base class default logic otherwise.
-            """
-            # Prefer provider method
-            if _bridge_runtime_provider is not None:
-                try:
-                    return _bridge_runtime_provider.build_table_write_sql(
-                        output_type=output_type,
-                        write_mode=write_mode,
-                        target_table=target,
-                        select_sql=select_sql,
-                        order_by=order_by,
-                    )
-                except NotImplementedError:
-                    pass  # fall through to base default
-
-            # Fallback: use base class default
-            from app.services.runtimes.base import RuntimeProviderBase
-            _base = RuntimeProviderBase.__new__(RuntimeProviderBase)
-            return _base.build_table_write_sql(
-                output_type=output_type,
-                write_mode=write_mode,
-                target_table=target,
-                select_sql=select_sql,
-                order_by=order_by,
-            )
+                pass
 
         # ── Summary before bridge assembly ────────────────────────────────────
         logger.info(
@@ -1300,20 +960,9 @@ class TemporalPipelineService:
                 raw_transform_nodes = list(sql_node_configs)
                 sql_node_configs.clear()
 
-                if raw_transform_nodes:
-                    cte_parts = []
-                    for i, t in enumerate(raw_transform_nodes):
-                        sql = t["code"].rstrip(";").strip()
-                        cte_name = f"__step_{i}"
-                        if i > 0:
-                            sql = sql.replace(source_table_ref, f"__step_{i - 1}")
-                        cte_parts.append(f"{cte_name} AS (\n  {sql}\n)")
-                    last_step = f"__step_{len(cte_parts) - 1}"
-                    cte_block = "WITH " + ",\n".join(cte_parts)
-                    final_sel = f"SELECT {select_cols} FROM {last_step}"
-                else:
-                    cte_block = ""
-                    final_sel = f"SELECT {select_cols} FROM {source_table_ref}"
+                cte_block, final_sel = build_cte_chain(
+                    raw_transform_nodes, source_table_ref, select_cols, cte_prefix="__step"
+                )
 
                 if is_dry_run:
                     # For rewrite-table, the LIMIT goes inside the CTE select, not on CREATE TABLE
@@ -1340,8 +989,8 @@ class TemporalPipelineService:
                 )
 
                 # 7. Generate runtime-appropriate write statement(s)
-                write_stmts = _bridge_write_sql(
-                    runtime_type=bridge_runtime_type,
+                write_stmts = _build_write_sql(
+                    _bridge_runtime_provider,
                     output_type=output_node_type,
                     write_mode=output_write_mode,
                     target=target_table_ref,
@@ -1675,340 +1324,30 @@ class TemporalPipelineService:
                 if not transform_pipeline_id:
                     continue
 
-                # Load the referenced transformation pipeline and its components
+                # Load the referenced transformation pipeline and inline its nodes
                 try:
-                    transform_pipeline = (
-                        db.query(Pipeline)
-                        .filter(
-                            Pipeline.id == UUID(transform_pipeline_id),
-                            Pipeline.workspace_id == workspace_id,
-                            Pipeline.deleted_at.is_(None),
-                        )
-                        .first()
+                    _inlined = inline_sub_pipeline(
+                        db=db,
+                        pipeline_id=transform_pipeline_id,
+                        workspace_id=workspace_id,
+                        parent_node_id=node_id,
+                        parent_node_name=self._resolve_node_name(node_def, node_type_from_data),
+                        code_merger=code_merger,
+                        runtime_config=runtime.config if runtime else None,
                     )
-                    if not transform_pipeline:
-                        logger.warning(
-                            "Run Transformation: referenced pipeline %s not found",
-                            transform_pipeline_id,
-                        )
-                        continue
+                    source_table_ref = _inlined.source_table_ref
+                    target_table_ref = _inlined.target_table_ref
+                    output_write_mode = _inlined.output_write_mode
+                    output_order_by = _inlined.output_order_by
+                    output_col_mapping = _inlined.output_col_mapping
+                    output_node_type = _inlined.output_node_type
+                    _sub_py_nodes: list[dict] = _inlined.python_nodes
 
-                    # Get the transformation pipeline's components
-                    transform_components = (
-                        db.query(PipelineComponent)
-                        .filter(
-                            PipelineComponent.pipeline_id == transform_pipeline.id,
-                            PipelineComponent.workspace_id == workspace_id,
-                            PipelineComponent.deleted_at.is_(None),
-                        )
-                        .all()
+                    transformation_sql_nodes.extend(_inlined.sql_nodes)
+                    logger.info(
+                        "Run Transformation: loaded %d SQL + %d Python nodes from pipeline %s",
+                        len(_inlined.sql_nodes), len(_sub_py_nodes), transform_pipeline_id[:8],
                     )
-
-                    # Get the transformation pipeline's draft for topological ordering
-                    transform_draft = transform_pipeline.drafts[-1] if transform_pipeline.drafts else {}
-                    transform_nodes = transform_draft.get("nodes", [])
-                    transform_connections = transform_draft.get("connections", [])
-
-                    # Build topological order for the transformation pipeline
-                    transform_node_ids = [n["id"] for n in transform_nodes if n.get("type") != "start"]
-                    transform_edges = []
-                    for conn in transform_connections:
-                        src = conn.get("source") or conn.get("source_node")
-                        tgt = conn.get("target") or conn.get("target_node")
-                        if src and tgt:
-                            transform_edges.append((src, tgt))
-
-                    transform_sorted = code_merger._topological_sort(transform_node_ids, transform_edges)
-                    transform_comp_map = {c.node_id: c for c in transform_components}
-
-                    # Helper: quote identifier if it contains spaces or special chars
-                    def _quote_transform_id(name: str) -> str:
-                        """Always quote to preserve mixed-case identifiers.
-                        Snowflake uppercases unquoted names — "Pipeline" must
-                        stay "Pipeline", not become PIPELINE.
-                        """
-                        if not name:
-                            return name
-                        if name.startswith('"') and name.endswith('"'):
-                            return name  # already quoted
-                        return f'"{name}"'
-
-                    # Identify bridge node types in the transformation pipeline
-                    BRIDGE_INPUT_TYPES = ("table-input", "multi-table-input")
-                    BRIDGE_OUTPUT_TYPES = ("table-output", "rewrite-table", "table-update")
-                    BRIDGE_TYPES = BRIDGE_INPUT_TYPES + BRIDGE_OUTPUT_TYPES
-
-                    # Build a type lookup for transformation pipeline nodes
-                    transform_node_type_map = {
-                        n["id"]: n.get("type", "") for n in transform_nodes
-                    }
-
-                    # ── 1. Resolve source table from Table Input bridge node ──
-                    source_table_ref = ""
-                    for t_node in transform_nodes:
-                        t_type = t_node.get("type", "")
-                        if t_type in BRIDGE_INPUT_TYPES:
-                            t_cfg = t_node.get("config", {})
-                            # Also check the component config for this node
-                            t_comp_cfg = transform_comp_map.get(t_node["id"])
-                            if t_comp_cfg and t_comp_cfg.config:
-                                t_cfg = {**t_comp_cfg.config, **t_cfg}
-                            t_db     = _quote_transform_id(t_cfg.get("database", ""))
-                            t_schema = _quote_transform_id(t_cfg.get("schema", ""))
-                            t_table  = _quote_transform_id(t_cfg.get("table", ""))
-                            if t_db and t_schema and t_table:
-                                source_table_ref = f"{t_db}.{t_schema}.{t_table}"
-                            elif t_schema and t_table:
-                                source_table_ref = f"{t_schema}.{t_table}"
-                            elif t_table:
-                                source_table_ref = t_table
-                            break
-
-                    # ── 2. Resolve target table from Table Output bridge node ──
-                    target_table_ref = ""
-                    output_write_mode = "append"
-                    output_order_by = ""
-                    output_col_mapping: list[dict] = []
-                    output_node_type = ""
-                    for t_node in transform_nodes:
-                        t_type = t_node.get("type", "")
-                        if t_type in BRIDGE_OUTPUT_TYPES:
-                            output_node_type = t_type
-                            t_cfg = t_node.get("config", {})
-                            t_comp_cfg = transform_comp_map.get(t_node["id"])
-                            if t_comp_cfg and t_comp_cfg.config:
-                                t_cfg = {**t_comp_cfg.config, **t_cfg}
-                            t_db     = _quote_transform_id(t_cfg.get("database", ""))
-                            t_schema = _quote_transform_id(t_cfg.get("schema", ""))
-                            t_table  = _quote_transform_id(t_cfg.get("table", ""))
-                            # Fall back to runtime database if node config doesn't specify one
-                            if not t_db and runtime and runtime.config:
-                                t_db = _quote_transform_id(runtime.config.get("database", ""))
-                            output_write_mode = t_cfg.get("write_mode") or t_cfg.get("writeMode") or "append"
-                            output_order_by   = t_cfg.get("order_by")   or t_cfg.get("orderBy")   or ""
-                            raw_pairs = t_cfg.get("column_mapping_pairs") or t_cfg.get("columnMappingPairs") or []
-                            output_col_mapping = raw_pairs if isinstance(raw_pairs, list) else []
-                            if t_db and t_schema and t_table:
-                                target_table_ref = f"{t_db}.{t_schema}.{t_table}"
-                            elif t_schema and t_table:
-                                target_table_ref = f"{t_schema}.{t_table}"
-                            elif t_table:
-                                target_table_ref = t_table
-                            break
-
-                    # ── 3. Add transform SQL nodes (skip bridge & start nodes) ──
-                    # Python Script nodes collected here — executed as Snowpark AFTER SQL CTE.
-                    _sub_py_nodes: list[dict] = []
-
-                    # Also skip source-type nodes (they generate COPY INTO / non-SELECT SQL
-                    # which is invalid inside a CTE), s3-load, and python-execution nodes.
-                    SKIP_TYPES = BRIDGE_TYPES + (
-                        "start", "mapping",
-                        "source", "source-table",        # source connectors → not SELECT
-                        "s3-load",                        # generates COPY INTO → not SELECT
-                        "python-execution",               # generates Python, not SQL
-                        "logic",                          # control-flow only
-                    )
-                    for t_node_id in transform_sorted:
-                        # Skip bridge nodes — they are metadata only
-                        t_node_type = transform_node_type_map.get(t_node_id, "")
-                        if t_node_type in SKIP_TYPES:
-                            continue
-
-                        # Also skip mapping nodes identified by component config
-                        t_comp_check = transform_comp_map.get(t_node_id)
-                        if t_comp_check and t_comp_check.config and t_comp_check.config.get("mappingConfig"):
-                            continue
-
-                        # Skip nodes with connection_id (source connectors dressed as SQL nodes)
-                        _t_cfg_check = t_comp_check.config if t_comp_check else {}
-                        if _t_cfg_check.get("connection_id") or _t_cfg_check.get("connectionId"):
-                            continue
-
-                        t_comp     = transform_comp_map.get(t_node_id)
-                        t_comp_cfg = (t_comp.config or {}) if t_comp else {}
-                        t_node_data_i = next((n for n in transform_nodes if n["id"] == t_node_id), {})
-                        t_merged_cfg  = {
-                            **t_node_data_i.get("data", {}).get("config", {}),
-                            **t_node_data_i.get("config", {}),
-                            **t_comp_cfg,
-                        }
-
-                        # 1. Saved component code (reject stubs and non-SELECT SQL)
-                        _raw = (t_comp.code or "").strip() if t_comp else ""
-
-                        # Python node detection — route to execute_python_snowpark AFTER SQL CTE
-                        _node_lang = (
-                            t_merged_cfg.get("codeLanguage") or t_merged_cfg.get("language") or ""
-                        ).lower()
-                        _py_code = (_raw or t_merged_cfg.get("code") or "").strip()
-                        _is_python = _node_lang == "python" or (
-                            _py_code and any(
-                                p in _py_code for p in (
-                                    "df.with_column(", "df.filter(", "df.select(",
-                                    "df.drop(", "df.sort(", "df.join(", "df.agg(",
-                                    "session.table(", "session.sql(",
-                                    ".save_as_table(", ".collect()",
-                                    "result = df.", "result=df.",
-                                )
-                            )
-                        )
-                        if _is_python and _py_code:
-                            # Collect Python nodes — they run AFTER the SQL CTE writes to target.
-                            # source_table / target_table patched in after SQL CTE is built.
-                            _sub_py_nodes.append({
-                                "node_id":   f"{node_id}::py::{t_node_id}",
-                                "node_name": self._resolve_node_name(node_def, node_type_from_data),
-                                "code":      _py_code,
-                            })
-                            logger.info(
-                                "transformation_sql_nodes: Python node %s queued for Snowpark",
-                                t_node_id[:8],
-                            )
-                            continue
-
-                        def _is_unusable_for_cte(code: str) -> bool:
-                            """Return True if `code` cannot be used as a SQL CTE body."""
-                            if not code:
-                                return True
-                            # Reject known stubs
-                            if "SELECT 1" in code:
-                                return True
-                            if "transform-pipeline node" in code or "run-transformation node" in code:
-                                return True
-                            if "_masked" in code and "* REPLACE" not in code:
-                                return True  # old PII format
-
-                            upper = code.upper().lstrip()
-
-                            # Reject DDL/DML that cannot appear in a CTE
-                            for bad_prefix in (
-                                "COPY INTO", "INSERT INTO", "CREATE ", "DROP ",
-                                "TRUNCATE", "MERGE INTO", "UPDATE ", "DELETE ",
-                            ):
-                                if upper.startswith(bad_prefix):
-                                    return True
-
-                            # ── Python code detection ─────────────────────────
-                            # Classic Python indicators
-                            if "df[" in code or "pandas" in code or "import " in code:
-                                return True
-                            # Snowpark DataFrame method calls
-                            snowpark_patterns = (
-                                "df.with_column(",
-                                "df.filter(",
-                                "df.select(",
-                                "df.drop(",
-                                "df.rename(",
-                                "df.sort(",
-                                "df.limit(",
-                                "df.join(",
-                                "df.union(",
-                                "df.distinct(",
-                                "df.group_by(",
-                                "df.agg(",
-                                "df.write.",
-                                "session.table(",
-                                "session.sql(",
-                                "session.create_dataframe(",
-                                ".collect()",
-                                ".to_pandas()",
-                                ".write.mode(",
-                                ".save_as_table(",
-                                "lit(",     # Snowpark lit() used standalone
-                                "col(",     # col() used standalone as function call
-                            )
-                            for pat in snowpark_patterns:
-                                if pat in code:
-                                    return True
-                            # Detect Python assignment expressions (not SQL)
-                            # e.g. "result = df...." or "x = something"
-                            import re as _re
-                            # A line like `result = df.with_column(...)` — Python assignment
-                            if _re.search(r"^\s*\w+\s*=\s*\w+\.", code, _re.MULTILINE):
-                                return True
-                            # Pure comment stubs
-                            lines = [ln.strip() for ln in code.splitlines() if ln.strip()]
-                            non_comment = [ln for ln in lines if not ln.startswith("--")]
-                            if not non_comment:
-                                return True
-                            # Default stub placeholders
-                            if code.strip() in (
-                                "-- Custom SQL\nSELECT * FROM source_data;",
-                                "-- Custom SQL\nSELECT * FROM source_data",
-                                "SELECT *\nFROM source_data",
-                            ):
-                                return True
-                            return False
-
-                        _stub = _is_unusable_for_cte(_raw)
-                        t_code = "" if _stub else _raw
-
-                        # 2. Inline code from config
-                        if not t_code:
-                            t_code = (t_merged_cfg.get("code") or t_merged_cfg.get("sql") or "").strip()
-
-                        # 3. Code generator fallback (same as bridge inlining path)
-                        if not t_code or "{{" in t_code:
-                            try:
-                                from app.services.pipelines.code_generator import generate_code as _gct
-                                from app.schemas.code_generation import CodeGenerationRequest as _CRt
-                                t_node_type = t_node_data_i.get("type", "")
-                                _req_t = _CRt(
-                                    node_type=t_node_type,
-                                    node_label=t_node_data_i.get("label", "") or t_node_type,
-                                    config=t_merged_cfg,
-                                )
-                                _gen_t = _gct(_req_t, db)
-                                _g = (_gen_t.get("sql") or "").strip()
-                                if _g and "No template" not in _g and not _is_unusable_for_cte(_g):
-                                    t_code = _g
-                                    logger.info(
-                                        "transformation_sql_nodes: generated SQL for %s (type=%s, len=%d)",
-                                        t_node_id[:8], t_node_type, len(t_code),
-                                    )
-                                    # Persist so next run uses saved code
-                                    try:
-                                        if t_comp:
-                                            t_comp.code = t_code
-                                            db.add(t_comp)
-                                        else:
-                                            db.add(PipelineComponent(
-                                                pipeline_id=transform_pipeline.id,
-                                                node_id=t_node_id,
-                                                code=t_code, language="sql",
-                                                config=t_merged_cfg,
-                                                workspace_id=workspace_id,
-                                                created_by=None, updated_by=None,
-                                            ))
-                                        db.commit()
-                                    except Exception as _se:
-                                        db.rollback()
-                                        logger.warning("Failed to persist code for %s: %s", t_node_id[:8], _se)
-                            except Exception as _ge:
-                                logger.warning("Code gen failed for %s: %s", t_node_id[:8], _ge)
-
-                        if not t_code or "{{" in t_code or "SELECT 1" in t_code:
-                            logger.warning(
-                                "transformation_sql_nodes: sub-node %s has no usable code — skipping",
-                                t_node_id[:8],
-                            )
-                            continue
-
-                        # Resolve `source_data` with the actual source table ref
-                        resolved_code = t_code
-                        if "source_data" in resolved_code and source_table_ref:
-                            resolved_code = resolved_code.replace("source_data", source_table_ref)
-
-                        transformation_sql_nodes.append({
-                            "node_id": f"{node_id}::{t_node_id}",
-                            "node_name": self._resolve_node_name(node_def, node_type_from_data),
-                            "code": resolved_code,
-                        })
-                        logger.info(
-                            "transformation_sql_nodes: inlined %s (len=%d) preview=%r",
-                            t_node_id[:8], len(resolved_code), resolved_code[:80],
-                        )
 
                     # ── 4. Generate final SQL for Table Output node ──
                     if target_table_ref and source_table_ref:
@@ -2021,33 +1360,16 @@ class TemporalPipelineService:
                             ) or "*"
                         else:
                             select_cols = "*"
-                        order_clause = f" ORDER BY {output_order_by}" if output_order_by else ""
                         node_name = self._resolve_node_name(node_def, node_type_from_data)
 
                         # ── Build a CTE chain from standalone transform SELECTs ──
-                        # Each transform node emits a bare SELECT. Wrapping them in CTEs
-                        # chains their outputs so the final INSERT actually uses transformed data
-                        # instead of re-reading from the raw source table.
                         raw_transform_nodes = list(transformation_sql_nodes)
                         transformation_sql_nodes.clear()
 
-                        if raw_transform_nodes:
-                            cte_parts = []
-                            for i, t_node in enumerate(raw_transform_nodes):
-                                sql = t_node["code"].rstrip(";").strip()
-                                cte_name = f"__transform_{i}"
-                                # Chain: each step after the first reads from the previous CTE
-                                if i > 0:
-                                    prev_cte = f"__transform_{i - 1}"
-                                    sql = sql.replace(source_table_ref, prev_cte)
-                                cte_parts.append(f"{cte_name} AS (\n  {sql}\n)")
-                            last_cte = f"__transform_{len(cte_parts) - 1}"
-                            cte_block = "WITH " + ",\n".join(cte_parts)
-                            final_select = f"SELECT {select_cols} FROM {last_cte}{order_clause}"
-                        else:
-                            # No transform nodes — read directly from source
-                            cte_block = ""
-                            final_select = f"SELECT {select_cols} FROM {source_table_ref}{order_clause}"
+                        cte_block, final_select = build_cte_chain(
+                            raw_transform_nodes, source_table_ref, select_cols,
+                            order_by=output_order_by, cte_prefix="__transform"
+                        )
 
                         def _make_select(where: str = "") -> str:
                             if cte_block:
@@ -2057,8 +1379,8 @@ class TemporalPipelineService:
                             return f"{base}{' ' + where if where else ''}"
 
                         if output_node_type == "rewrite-table":
-                            write_stmts = _bridge_write_sql(
-                                runtime_type=bridge_runtime_type,
+                            write_stmts = _build_write_sql(
+                                _bridge_runtime_provider,
                                 output_type="rewrite-table",
                                 write_mode="overwrite",
                                 target=target_table_ref,
@@ -2071,8 +1393,8 @@ class TemporalPipelineService:
                                     "code": ws["code"],
                                 })
                         else:
-                            write_stmts = _bridge_write_sql(
-                                runtime_type=bridge_runtime_type,
+                            write_stmts = _build_write_sql(
+                                _bridge_runtime_provider,
                                 output_type="table-output",
                                 write_mode=output_write_mode,
                                 target=target_table_ref,
@@ -2245,14 +1567,10 @@ class TemporalPipelineService:
         )
 
         # ─── 6. Update TransferRun with workflow info ─────────────────────
-        transfer_run.metrics = {
-            "workflow_id": workflow_id,
-            "execution_mode": "temporal",
-            "source_nodes": len(source_node_configs),
-            "sql_nodes": len(sql_node_configs),
-        }
-        flag_modified(transfer_run, "metrics")
-        db.flush()
+        RunLifecycle().finalize(
+            db, transfer_run, workflow_id,
+            len(source_node_configs), len(sql_node_configs),
+        )
 
         # ─── 7. Return immediately ───────────────────────────────────────
         return {
@@ -2328,29 +1646,8 @@ class TemporalPipelineService:
     def _resolve_source(
         self, db: Session, connection_id: UUID, workspace_id: UUID
     ) -> tuple[dict, str]:
-        """Resolve source auth_config and connector_type."""
-        from app.models.data import DataSource
-
-        record = (
-            db.query(DataSource)
-            .filter(
-                DataSource.id == connection_id,
-                DataSource.workspace_id == workspace_id,
-                DataSource.deleted_at.is_(None),
-            )
-            .first()
-        )
-
-        if record is None:
-            raise HTTPException(
-                status_code=404,
-                detail=f"Data source {connection_id} not found",
-            )
-
-        connector_type = getattr(record, "connector_type", None) or "postgres"
-        auth_config = record.auth_config or {}
-
-        return auth_config, connector_type
+        """Resolve source auth_config and connector_type via ConnectorCatalog slug."""
+        return resolve_source(db, connection_id, workspace_id)
 
     def _resolve_node_name(self, node: dict, node_type: str, component: Any = None) -> str:
         """Resolve a human-friendly name for a pipeline node.
@@ -2430,100 +1727,3 @@ class TemporalPipelineService:
             "code": "sql",  # generic code defaults to SQL
         }
         return _STEP_TYPE_LANGUAGE_MAP.get(step_type, "sql")
-
-    def _resolve_target_from_upstream(
-        self,
-        node_id: str,
-        nodes: list[dict],
-        connections: list[dict],
-        component_map: dict,
-        runtime_config: dict,
-    ) -> str:
-        """Resolve target_table from upstream Create Table node in the pipeline.
-
-        In orchestration pipelines, the flow is typically:
-        Start → Create Table → Connector → Mapping
-
-        The Create Table node defines the target table that the connector should
-        load data into. This method walks upstream connections to find a
-        create-table node and extracts the target table reference from its config.
-
-        Falls back to building a default target from the runtime config if no
-        upstream Create Table node is found.
-
-        Args:
-            node_id: The current source node's ID.
-            nodes: All nodes from the pipeline draft.
-            connections: All connections from the pipeline draft.
-            component_map: Map of node_id → PipelineComponent.
-            runtime_config: Workspace runtime configuration dict.
-
-        Returns:
-            Fully qualified target table reference, or empty string if unresolvable.
-        """
-        # Build a reverse adjacency map: node_id → list of upstream node_ids
-        upstream_map: dict[str, list[str]] = {}
-        for conn in connections:
-            source = conn.get("source") or conn.get("source_node", "")
-            target = conn.get("target") or conn.get("target_node", "")
-            if source and target:
-                upstream_map.setdefault(target, []).append(source)
-
-        # Build node lookup
-        nodes_by_id = {n["id"]: n for n in nodes}
-
-        # Walk upstream from the current node to find a create-table node
-        visited = set()
-        queue = upstream_map.get(node_id, [])
-
-        while queue:
-            upstream_id = queue.pop(0)
-            if upstream_id in visited:
-                continue
-            visited.add(upstream_id)
-
-            upstream_node = nodes_by_id.get(upstream_id, {})
-            upstream_type = upstream_node.get("type", "")
-            upstream_data = upstream_node.get("data", {})
-            upstream_node_type = upstream_data.get("node_type", "") or upstream_type
-
-            if upstream_node_type in ("create-table", "createTable"):
-                # Found a Create Table node — extract target table from its config
-                upstream_cfg = upstream_node.get("config", {}) or upstream_data.get("config", {})
-
-                # Also check the component config
-                upstream_comp = component_map.get(upstream_id)
-                if upstream_comp and upstream_comp.config:
-                    upstream_cfg = {**upstream_comp.config, **upstream_cfg}
-
-                table_name = (
-                    upstream_cfg.get("table") or
-                    upstream_cfg.get("tableName") or
-                    upstream_cfg.get("target_table") or
-                    upstream_cfg.get("targetTable") or
-                    ""
-                )
-                database = (
-                    upstream_cfg.get("database") or
-                    upstream_cfg.get("targetDatabase") or
-                    runtime_config.get("database", "")
-                )
-                schema = (
-                    upstream_cfg.get("schema") or
-                    upstream_cfg.get("targetSchema") or
-                    runtime_config.get("schema", "PUBLIC")
-                )
-
-                if table_name:
-                    if "." in table_name:
-                        return table_name  # Already fully qualified
-                    if database and schema:
-                        return f"{database}.{schema}.{table_name}"
-                    elif schema:
-                        return f"{schema}.{table_name}"
-                    return table_name
-
-            # Continue walking upstream
-            queue.extend(upstream_map.get(upstream_id, []))
-
-        return ""

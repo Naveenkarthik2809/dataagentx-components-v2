@@ -39,6 +39,33 @@ class S3Connector(BaseConnector):
             ]
         }
 
+    def get_credential_fields(self) -> list[dict]:
+        """
+        Fields stored in CloudCredential.config for S3 staging/loading.
+
+        access_key_id and secret_access_key map to the {{AWS_KEY_ID}} and
+        {{AWS_SECRET_KEY}} placeholders used in Snowflake COPY INTO SQL.
+        """
+        return [
+            {
+                "name": "access_key_id",
+                "type": "string",
+                "label": "Access Key ID",
+                "placeholder": "AWS_KEY_ID",
+            },
+            {
+                "name": "secret_access_key",
+                "type": "password",
+                "label": "Secret Access Key",
+                "placeholder": "AWS_SECRET_KEY",
+            },
+            {
+                "name": "region",
+                "type": "string",
+                "label": "Region",
+            },
+        ]
+
     def build_extraction_config(self, ui_config: dict[str, Any]) -> dict[str, Any]:
         """
         S3 does not use SQL. Returns file-based extraction parameters.
