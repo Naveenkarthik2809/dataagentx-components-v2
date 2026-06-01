@@ -661,7 +661,7 @@ async def execute_python_node(params: dict[str, Any]) -> dict[str, Any]:
     """
     import asyncio as _asyncio
 
-    from app.pipeline.schemas import NodeExecutionError
+    from app.pipeline.types import NodeExecutionError
 
     node_id   = params["node_id"]
     node_name = params.get("node_name", node_id)

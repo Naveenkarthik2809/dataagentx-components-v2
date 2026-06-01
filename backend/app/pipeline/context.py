@@ -4,7 +4,7 @@ PipelineContext — carries all resolved node configs through the execution pipe
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
-from app.pipeline.schemas import (
+from app.pipeline.types import (
     SourceNodeConfig, SqlNodeConfig, MappingNodeConfig, PythonNodeConfig, NodeConfigUnion
 )
 

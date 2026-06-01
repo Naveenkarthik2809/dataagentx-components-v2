@@ -19,7 +19,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from app.pipeline.schemas import SqlNodeConfig
+from app.pipeline.types import SqlNodeConfig
 
 logger = logging.getLogger(__name__)
 
