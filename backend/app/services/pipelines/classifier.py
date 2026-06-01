@@ -56,35 +56,13 @@ ROLE_SQL = "sql"
 ROLE_SKIP = "skip"
 
 
-# ── Role-to-base_type mapping ─────────────────────────────────────────────────
-# This is the ONLY place that maps DB metadata to execution behavior.
-# When you add a new base_type to node_type_definitions, add ONE entry here
-# (or it falls through to ROLE_SQL as default).
-#
-# None means "depends on additional context" (e.g. bridge depends on graph_role).
-
-_ROLE_BY_BASE_TYPE: dict[str, Optional[str]] = {
-    "source-table": ROLE_SOURCE,
-    "bridge": None,  # resolved by graph_role (input vs output)
-    "transform-pipeline": ROLE_TRANSFORM,
-    "transform": ROLE_TRANSFORM,
-    "join": ROLE_TRANSFORM,
-    "s3-load": ROLE_S3_LOAD,
-    "ddl": ROLE_DDL,
-    "transaction": ROLE_DDL,
-    "logic": ROLE_LOGIC,
-    "rules": ROLE_SQL,
-    "custom": None,  # resolved by default_config.action
-    "semantic-model": ROLE_SKIP,
-    "domain-model": ROLE_SKIP,
-    "script": ROLE_SQL,
-}
-
-# Custom node actions that indicate a sub-pipeline execution
-_SUB_PIPELINE_ACTIONS = frozenset({
-    "run-transformation",
-    "run-orchestration",
-    "run-shared-pipeline",
+# Roles recognised directly from node_type_definitions.category.
+# category IS the execution role — no separate mapping needed.
+_VALID_ROLES = frozenset({
+    ROLE_SOURCE, ROLE_BRIDGE_INPUT, ROLE_BRIDGE_OUTPUT,
+    ROLE_TRANSFORM, ROLE_MAPPING, ROLE_SUB_PIPELINE,
+    ROLE_S3_LOAD, ROLE_DDL, ROLE_LOGIC, ROLE_PYTHON,
+    ROLE_SQL, ROLE_SKIP,
 })
 
 
@@ -272,50 +250,36 @@ class NodeClassifier:
         component_config: dict,
     ) -> str:
         """
-        Map base_type + context → execution role.
+        Map node category → execution role.
+
+        category in node_type_definitions IS the execution role.
+        No hardcoded base_type strings or mapping dicts needed.
 
         Resolution order:
-          1. Language override (Python → ROLE_PYTHON)
-          2. Component config override (mappingConfig → ROLE_MAPPING)
-          3. base_type lookup in _ROLE_BY_BASE_TYPE
-          4. Context-dependent resolution (bridge → graph_role, custom → action)
-          5. Fallback to ROLE_SQL
+          1. Language override (Python → ROLE_PYTHON, detected at runtime)
+          2. Runtime config overrides (mappingConfig, transformationPipelineId)
+          3. category read directly from node_type_definitions
+          4. Fallback to ROLE_SQL for unrecognised categories
         """
-        # ── 1. Language override ──
+        # ── 1. Language override (runtime, not stored in DB) ──
         if component_language in ("python", "py", "python_snowpark"):
             return ROLE_PYTHON
 
-        # ── 2. Component config overrides ──
-        # Mapping nodes are identified by having mappingConfig in their config
+        # ── 2. Runtime config overrides ──
         if component_config.get("mappingConfig"):
             return ROLE_MAPPING
-
-        # Sub-pipeline nodes identified by transformationPipelineId in config
         if component_config.get("transformationPipelineId") or component_config.get("pipelineId"):
             return ROLE_SUB_PIPELINE
 
-        # ── 3. base_type lookup ──
-        role = _ROLE_BY_BASE_TYPE.get(base_type)
+        # ── 3. Category IS the execution role ──
+        if category in _VALID_ROLES:
+            return category
 
-        if role is not None:
-            return role
-
-        # ── 4. Context-dependent resolution ──
-
-        # Bridge: direction depends on graph position
-        if base_type == "bridge":
-            if graph_role == "output":
-                return ROLE_BRIDGE_OUTPUT
-            return ROLE_BRIDGE_INPUT
-
-        # Custom nodes: check default_config.action for sub-pipeline indicators
-        if base_type == "custom":
-            action = default_config.get("action", "")
-            if action in _SUB_PIPELINE_ACTIONS:
-                return ROLE_SUB_PIPELINE
-            return ROLE_SQL
-
-        # ── 5. Fallback ──
+        # ── 4. Fallback ──
+        logger.warning(
+            "NodeClassifier: unrecognised category %r for base_type=%r — falling back to sql",
+            category, base_type,
+        )
         return ROLE_SQL
 
     def get_definition(self, node_type: str) -> Optional[NodeTypeDefinition]:
