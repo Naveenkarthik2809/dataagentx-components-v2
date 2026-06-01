@@ -38,11 +38,27 @@ class RollbackTransactionComponent(BasePipelineComponent):
 
     def get_config_schema(self) -> dict[str, Any]:
         return {
-            "fields": []
+            "fields": [
+                {
+                    "name": "savepoint",
+                    "type": "text",
+                    "label": "Savepoint",
+                    "validation": {"required": False},
+                    "order": 1,
+                },
+                {
+                    "name": "reason",
+                    "type": "textarea",
+                    "label": "Reason",
+                    "description": "Reason for rollback (for audit logging)",
+                    "validation": {"required": False},
+                    "order": 2,
+                },
+            ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"subtype": "rollback"}
+        return {"subtype": "rollback", "savepoint": "", "reason": ""}
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(
@@ -57,11 +73,18 @@ class RollbackTransactionComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "ROLLBACK;",
+            "sql": "ROLLBACK{{savepointClause}};{{reasonComment}}",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
-        return {}
+        savepoint = config.get("savepoint", "")
+        reason = config.get("reason", "")
+        savepoint_clause = f" TO SAVEPOINT {savepoint}" if savepoint else ""
+        reason_comment = f" /* {reason} */" if reason else ""
+        return {
+            "savepointClause": savepoint_clause,
+            "reasonComment": reason_comment,
+        }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
         if language not in self.get_supported_languages():
@@ -69,7 +92,18 @@ class RollbackTransactionComponent(BasePipelineComponent):
                 f"Language '{language}' not supported by {self.get_component_type()}. "
                 f"Supported: {self.get_supported_languages()}"
             )
-        return "ROLLBACK;"
+        templates = self.get_templates()
+        placeholders = self.build_placeholders(config, language)
+        return self.interpolate_template(templates[language], placeholders)
 
     def code_to_config(self, code: str, language: str) -> dict[str, Any]:
-        return {"subtype": "rollback"}
+        import re
+
+        config: dict[str, Any] = {"subtype": "rollback"}
+        sp_match = re.search(r"TO SAVEPOINT\s+(\w+)", code, re.IGNORECASE)
+        if sp_match:
+            config["savepoint"] = sp_match.group(1)
+        reason_match = re.search(r"/\*\s*(.+?)\s*\*/", code)
+        if reason_match:
+            config["reason"] = reason_match.group(1)
+        return config

@@ -40,33 +40,17 @@ class MappingComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {
-                    "name": "mappingConfig",
-                    "type": "object",
-                    "required": True,
-                    "label": "Mapping Configuration",
-                    "fields": [
-                        {"name": "sourceSchema", "type": "string", "required": True, "label": "Source Schema"},
-                        {"name": "targetSchema", "type": "string", "required": True, "label": "Target Schema"},
-                        {
-                            "name": "mappings",
-                            "type": "array",
-                            "required": True,
-                            "label": "Mappings",
-                            "items_type": "object",
-                        },
-                    ],
-                },
+                {"name": "sourceSchema", "type": "text", "label": "Source Schema", "description": "Schema of the source input", "validation": {"required": True}, "order": 1},
+                {"name": "targetSchema", "type": "text", "label": "Target Schema", "description": "Schema of the target output", "validation": {"required": True}, "order": 2},
+                {"name": "mappings", "type": "key-value-list", "label": "Column Mappings", "description": "Source to target column mappings", "validation": {"required": True}, "order": 3},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
         return {
-            "mappingConfig": {
-                "sourceSchema": "",
-                "targetSchema": "",
-                "mappings": [],
-            }
+            "sourceSchema": "",
+            "targetSchema": "",
+            "mappings": [],
         }
 
     def get_capabilities(self) -> ComponentCapabilities:

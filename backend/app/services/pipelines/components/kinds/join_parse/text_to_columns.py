@@ -40,14 +40,16 @@ class TextToColumnsComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "column", "type": "string", "required": True, "label": "Source Column"},
-                {"name": "delimiter", "type": "string", "required": True, "default": ",", "label": "Delimiter"},
-                {"name": "numColumns", "type": "integer", "required": False, "default": 2, "label": "Number of Columns"},
+                {"name": "sourceColumn", "type": "text", "label": "Source Column", "description": "Column containing text to split", "validation": {"required": True}, "order": 1},
+                {"name": "delimiter", "type": "text", "label": "Delimiter", "description": "Character or string to split on", "defaultValue": ",", "validation": {"required": True}, "order": 2},
+                {"name": "outputColumnCount", "type": "number", "label": "Output Column Count", "description": "Number of output columns to generate", "defaultValue": 2, "validation": {"required": True}, "order": 3},
+                {"name": "outputColumnPrefix", "type": "text", "label": "Output Column Prefix", "description": "Prefix for generated column names", "defaultValue": "col_", "order": 4},
+                {"name": "trimResults", "type": "boolean", "label": "Trim Results", "description": "Trim whitespace from split values", "defaultValue": True, "order": 5},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"column": "", "delimiter": ",", "numColumns": 2}
+        return {"sourceColumn": "", "delimiter": ",", "outputColumnCount": 2, "outputColumnPrefix": "col_", "trimResults": True}
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(

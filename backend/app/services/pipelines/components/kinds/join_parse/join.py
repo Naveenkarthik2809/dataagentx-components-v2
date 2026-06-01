@@ -40,16 +40,9 @@ class JoinComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {
-                    "name": "joinType",
-                    "type": "string",
-                    "required": True,
-                    "default": "inner",
-                    "label": "Join Type",
-                    "options": ["inner", "left", "right", "full", "cross"],
-                },
-                {"name": "leftKey", "type": "string", "required": True, "default": "", "label": "Left Key"},
-                {"name": "rightKey", "type": "string", "required": True, "default": "", "label": "Right Key"},
+                {"name": "joinType", "type": "select", "label": "Join Type", "options": [{"label": "Inner", "value": "inner"}, {"label": "Left", "value": "left"}, {"label": "Right", "value": "right"}, {"label": "Full", "value": "full"}, {"label": "Cross", "value": "cross"}], "defaultValue": "inner", "validation": {"required": True}, "order": 1},
+                {"name": "leftKey", "type": "text", "label": "Left Key", "description": "Join key from left input", "validation": {"required": True}, "order": 2},
+                {"name": "rightKey", "type": "text", "label": "Right Key", "description": "Join key from right input", "validation": {"required": True}, "order": 3},
             ]
         }
 

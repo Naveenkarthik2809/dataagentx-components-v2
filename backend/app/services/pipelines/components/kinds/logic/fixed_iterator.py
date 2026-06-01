@@ -10,7 +10,7 @@ from ...factory import register_component
 
 @register_component("logic:fixed-iterator")
 class FixedIteratorComponent(BasePipelineComponent):
-    """Fixed Iterator — iterates a fixed number of times."""
+    """Fixed Iterator — iterates over a fixed list of values."""
 
     def get_component_type(self) -> str:
         return "logic:fixed-iterator"
@@ -31,7 +31,7 @@ class FixedIteratorComponent(BasePipelineComponent):
         return "Fixed Iterator"
 
     def get_description(self) -> str:
-        return "Iterate a fixed number of times"
+        return "Iterate over a fixed list of values"
 
     def get_icon(self) -> str:
         return "fixed-iterator"
@@ -39,12 +39,40 @@ class FixedIteratorComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "count", "type": "integer", "required": True, "default": 1, "label": "Iteration Count"},
+                {
+                    "name": "valuesList",
+                    "type": "textarea",
+                    "label": "Values List",
+                    "description": "One value per line to iterate over",
+                    "validation": {"required": True},
+                    "order": 1,
+                },
+                {
+                    "name": "variableName",
+                    "type": "text",
+                    "label": "Variable Name",
+                    "description": "Variable name for the current value",
+                    "defaultValue": "current_value",
+                    "validation": {"required": True},
+                    "order": 2,
+                },
+                {
+                    "name": "trimValues",
+                    "type": "boolean",
+                    "label": "Trim Values",
+                    "description": "Trim whitespace from each value",
+                    "defaultValue": True,
+                    "order": 3,
+                },
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"count": 1}
+        return {
+            "valuesList": "",
+            "variableName": "current_value",
+            "trimValues": True,
+        }
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(
@@ -59,12 +87,14 @@ class FixedIteratorComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "-- Fixed Iterator: count={{count}}",
+            "sql": "-- Fixed Iterator: var='{{variableName}}', trimValues={{trimValues}}",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
         return {
-            "count": str(config.get("count", 1)),
+            "valuesList": config.get("valuesList", ""),
+            "variableName": config.get("variableName", "current_value"),
+            "trimValues": str(config.get("trimValues", True)),
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -81,7 +111,10 @@ class FixedIteratorComponent(BasePipelineComponent):
         import re
 
         config: dict[str, Any] = {}
-        match = re.search(r"count=(\d+)", code)
-        if match:
-            config["count"] = int(match.group(1))
+        var_match = re.search(r"var='([^']*)'", code)
+        if var_match:
+            config["variableName"] = var_match.group(1)
+        trim_match = re.search(r"trimValues=(True|False)", code)
+        if trim_match:
+            config["trimValues"] = trim_match.group(1) == "True"
         return config

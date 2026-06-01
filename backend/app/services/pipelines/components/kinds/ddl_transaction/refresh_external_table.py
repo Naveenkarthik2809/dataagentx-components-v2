@@ -40,17 +40,19 @@ class RefreshExternalTableComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "schema", "type": "string", "required": True, "label": "Schema"},
-                {"name": "table", "type": "string", "required": True, "label": "Table Name"},
-                {"name": "subpath", "type": "string", "required": False, "default": "", "label": "Sub-path"},
+                {"name": "database", "type": "select", "label": "Database", "options": [], "validation": {"required": True}, "order": 1},
+                {"name": "schema", "type": "select", "label": "Schema", "options": [], "validation": {"required": True}, "order": 2},
+                {"name": "tableName", "type": "text", "label": "Table Name", "validation": {"required": True}, "order": 3},
+                {"name": "subpath", "type": "text", "label": "Sub-path", "description": "Optional sub-path to refresh", "order": 4},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
         return {
             "subtype": "refresh-external-table",
+            "database": "",
             "schema": "",
-            "table": "",
+            "tableName": "",
             "subpath": "",
         }
 
@@ -69,11 +71,13 @@ class RefreshExternalTableComponent(BasePipelineComponent):
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
+        database = config.get("database", "")
         schema = config.get("schema", "")
-        table = config.get("table", "")
+        tableName = config.get("tableName", "")
         subpath = config.get("subpath", "")
 
-        full_table_name = f"{schema}.{table}" if schema else table
+        parts = [p for p in (database, schema, tableName) if p]
+        full_table_name = ".".join(parts)
         subpath_clause = f" '{subpath}'" if subpath else ""
 
         return {
@@ -95,11 +99,19 @@ class RefreshExternalTableComponent(BasePipelineComponent):
         config: dict[str, Any] = {"subtype": "refresh-external-table"}
         if language == "sql":
             table_match = re.search(
-                r"ALTER EXTERNAL TABLE\s+(\w+)\.(\w+)\s+REFRESH", code, re.IGNORECASE
+                r"ALTER EXTERNAL TABLE\s+(?:(\w+)\.)?(?:(\w+)\.)?(\w+)\s+REFRESH", code, re.IGNORECASE
             )
             if table_match:
-                config["schema"] = table_match.group(1)
-                config["table"] = table_match.group(2)
+                groups = [g for g in table_match.groups() if g]
+                if len(groups) == 3:
+                    config["database"] = groups[0]
+                    config["schema"] = groups[1]
+                    config["tableName"] = groups[2]
+                elif len(groups) == 2:
+                    config["schema"] = groups[0]
+                    config["tableName"] = groups[1]
+                elif len(groups) == 1:
+                    config["tableName"] = groups[0]
 
             subpath_match = re.search(r"REFRESH\s+'([^']+)'", code, re.IGNORECASE)
             if subpath_match:

@@ -10,7 +10,7 @@ from ...factory import register_component
 
 @register_component("logic:if")
 class IfConditionComponent(BasePipelineComponent):
-    """IF condition — generates conditional expression using logic_condition from config."""
+    """IF condition — evaluates a condition expression to determine execution path."""
 
     def get_component_type(self) -> str:
         return "logic:if"
@@ -31,7 +31,7 @@ class IfConditionComponent(BasePipelineComponent):
         return "If Condition"
 
     def get_description(self) -> str:
-        return "Conditional branch — evaluates a logic condition to determine execution path"
+        return "Conditional branch — evaluates a condition expression to determine execution path"
 
     def get_icon(self) -> str:
         return "if-condition"
@@ -40,21 +40,42 @@ class IfConditionComponent(BasePipelineComponent):
         return {
             "fields": [
                 {
-                    "name": "logic_condition",
-                    "type": "object",
-                    "required": True,
-                    "label": "Logic Condition",
-                    "description": "Rule tree with combinator and rules array",
+                    "name": "conditionExpression",
+                    "type": "textarea",
+                    "label": "Condition Expression",
+                    "description": "Expression to evaluate",
+                    "validation": {"required": True},
+                    "order": 1,
+                },
+                {
+                    "name": "conditionType",
+                    "type": "select",
+                    "label": "Condition Type",
+                    "description": "Type of condition to evaluate",
+                    "options": [
+                        {"label": "SQL Expression", "value": "sql-expression"},
+                        {"label": "Variable Comparison", "value": "variable-comparison"},
+                        {"label": "Row Count Check", "value": "row-count-check"},
+                    ],
+                    "defaultValue": "sql-expression",
+                    "validation": {"required": True},
+                    "order": 2,
+                },
+                {
+                    "name": "description",
+                    "type": "text",
+                    "label": "Description",
+                    "description": "Description of this condition",
+                    "order": 3,
                 },
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
         return {
-            "logic_condition": {
-                "combinator": "AND",
-                "rules": [],
-            }
+            "conditionExpression": "",
+            "conditionType": "sql-expression",
+            "description": "",
         }
 
     def get_capabilities(self) -> ComponentCapabilities:
@@ -70,21 +91,14 @@ class IfConditionComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "-- IF: {{condition_expr}}",
+            "sql": "-- IF [{{conditionType}}]: {{conditionExpression}}",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
-        logic_condition = config.get("logic_condition", {})
-        rules = logic_condition.get("rules", [])
-        combinator = logic_condition.get("combinator", "AND")
-
-        if rules:
-            condition_expr = self.build_condition(rules, combinator, language)
-        else:
-            condition_expr = "TRUE"
-
         return {
-            "condition_expr": condition_expr,
+            "conditionExpression": config.get("conditionExpression", ""),
+            "conditionType": config.get("conditionType", "sql-expression"),
+            "description": config.get("description", ""),
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -101,12 +115,8 @@ class IfConditionComponent(BasePipelineComponent):
         import re
 
         config: dict[str, Any] = {}
-        match = re.search(r"-- IF: (.+)", code)
+        match = re.search(r"-- IF \[([^\]]*)\]: (.*)", code)
         if match:
-            condition_str = match.group(1).strip()
-            config["logic_condition"] = {
-                "combinator": "AND",
-                "rules": [],
-                "_raw_expression": condition_str,
-            }
+            config["conditionType"] = match.group(1).strip()
+            config["conditionExpression"] = match.group(2).strip()
         return config

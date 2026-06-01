@@ -40,25 +40,21 @@ class DeleteTablesComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "schema", "type": "string", "required": True, "label": "Schema"},
-                {
-                    "name": "tables",
-                    "type": "array",
-                    "required": True,
-                    "label": "Table Names",
-                    "items_type": "string",
-                },
-                {"name": "if_exists", "type": "boolean", "required": False, "default": True, "label": "IF EXISTS"},
-                {"name": "cascade", "type": "boolean", "required": False, "default": False, "label": "CASCADE"},
+                {"name": "database", "type": "select", "label": "Database", "options": [], "validation": {"required": True}, "order": 1},
+                {"name": "schema", "type": "select", "label": "Schema", "options": [], "validation": {"required": True}, "order": 2},
+                {"name": "tableName", "type": "text", "label": "Table Name", "validation": {"required": True}, "order": 3},
+                {"name": "ifExists", "type": "boolean", "label": "IF EXISTS", "defaultValue": True, "order": 4},
+                {"name": "cascade", "type": "boolean", "label": "CASCADE", "defaultValue": False, "order": 5},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
         return {
             "subtype": "delete-tables",
+            "database": "",
             "schema": "",
-            "tables": [],
-            "if_exists": True,
+            "tableName": "",
+            "ifExists": True,
             "cascade": False,
         }
 
@@ -77,20 +73,20 @@ class DeleteTablesComponent(BasePipelineComponent):
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
+        database = config.get("database", "")
         schema = config.get("schema", "")
-        tables = config.get("tables", [])
-        if_exists = config.get("if_exists", True)
+        tableName = config.get("tableName", "")
+        ifExists = config.get("ifExists", True)
         cascade = config.get("cascade", False)
 
-        statements = []
-        for table in tables:
-            full_name = f"{schema}.{table}" if schema else table
-            ie_clause = "IF EXISTS " if if_exists else ""
-            cascade_clause = " CASCADE" if cascade else ""
-            statements.append(f"DROP TABLE {ie_clause}{full_name}{cascade_clause};")
+        parts = [p for p in (database, schema, tableName) if p]
+        full_name = ".".join(parts)
+        ie_clause = "IF EXISTS " if ifExists else ""
+        cascade_clause = " CASCADE" if cascade else ""
+        drop_statement = f"DROP TABLE {ie_clause}{full_name}{cascade_clause};"
 
         return {
-            "drop_statements": "\n".join(statements) if statements else "-- No tables specified",
+            "drop_statements": drop_statement if tableName else "-- No table specified",
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -106,16 +102,18 @@ class DeleteTablesComponent(BasePipelineComponent):
     def code_to_config(self, code: str, language: str) -> dict[str, Any]:
         config: dict[str, Any] = {"subtype": "delete-tables"}
         if language == "sql":
-            tables = []
-            for match in re.finditer(r"DROP TABLE\s+(?:IF EXISTS\s+)?(\S+?)(?:\s+CASCADE)?;", code, re.IGNORECASE):
-                full_name = match.group(1)
-                if "." in full_name:
-                    parts = full_name.split(".", 1)
-                    config["schema"] = parts[0]
-                    tables.append(parts[1])
-                else:
-                    tables.append(full_name)
-            config["tables"] = tables
-            config["if_exists"] = bool(re.search(r"IF EXISTS", code, re.IGNORECASE))
+            match = re.search(r"DROP TABLE\s+(?:IF EXISTS\s+)?(?:(\w+)\.)?(?:(\w+)\.)?(\w+)", code, re.IGNORECASE)
+            if match:
+                groups = [g for g in match.groups() if g]
+                if len(groups) == 3:
+                    config["database"] = groups[0]
+                    config["schema"] = groups[1]
+                    config["tableName"] = groups[2]
+                elif len(groups) == 2:
+                    config["schema"] = groups[0]
+                    config["tableName"] = groups[1]
+                elif len(groups) == 1:
+                    config["tableName"] = groups[0]
+            config["ifExists"] = bool(re.search(r"IF EXISTS", code, re.IGNORECASE))
             config["cascade"] = bool(re.search(r"CASCADE", code, re.IGNORECASE))
         return config

@@ -39,12 +39,26 @@ class AndGateComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "input_count", "type": "integer", "required": False, "default": 2, "label": "Input Count"},
+                {
+                    "name": "description",
+                    "type": "text",
+                    "label": "Description",
+                    "description": "Description of this And gate",
+                    "order": 1,
+                },
+                {
+                    "name": "timeout",
+                    "type": "number",
+                    "label": "Timeout (seconds)",
+                    "description": "Maximum time to wait for all inputs",
+                    "defaultValue": 300,
+                    "order": 2,
+                },
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"input_count": 2}
+        return {"description": "", "timeout": 300}
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(
@@ -59,12 +73,13 @@ class AndGateComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "-- AND Gate: All {{input_count}} inputs must complete successfully",
+            "sql": "-- AND Gate: {{description}}, timeout={{timeout}}s",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
         return {
-            "input_count": str(config.get("input_count", 2)),
+            "description": config.get("description", ""),
+            "timeout": str(config.get("timeout", 300)),
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -81,7 +96,10 @@ class AndGateComponent(BasePipelineComponent):
         import re
 
         config: dict[str, Any] = {}
-        match = re.search(r"All (\d+) inputs", code)
-        if match:
-            config["input_count"] = int(match.group(1))
+        desc_match = re.search(r"-- AND Gate: (.+?), timeout=", code)
+        if desc_match:
+            config["description"] = desc_match.group(1).strip()
+        timeout_match = re.search(r"timeout=(\d+)s", code)
+        if timeout_match:
+            config["timeout"] = int(timeout_match.group(1))
         return config

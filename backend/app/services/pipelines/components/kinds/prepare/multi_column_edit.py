@@ -40,9 +40,9 @@ class MultiColumnEditComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "edits", "type": "array", "required": True, "label": "Column Edits",
+                {"name": "edits", "type": "key-value-list", "label": "Column Edits",
                  "description": "List of column edit operations",
-                 "items_type": "object"},
+                 "validation": {"required": True}, "order": 1},
             ]
         }
 

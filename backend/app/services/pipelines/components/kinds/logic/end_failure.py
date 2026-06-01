@@ -39,12 +39,26 @@ class EndFailureComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "error_message", "type": "string", "required": False, "default": "", "label": "Error Message"},
+                {
+                    "name": "failureMessage",
+                    "type": "textarea",
+                    "label": "Failure Message",
+                    "description": "Message to display on pipeline failure",
+                    "validation": {"required": True},
+                    "order": 1,
+                },
+                {
+                    "name": "errorCode",
+                    "type": "text",
+                    "label": "Error Code",
+                    "description": "Error code for programmatic handling",
+                    "order": 2,
+                },
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"error_message": ""}
+        return {"failureMessage": "", "errorCode": ""}
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(
@@ -59,11 +73,14 @@ class EndFailureComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "-- Pipeline End: FAILURE",
+            "sql": "-- Pipeline End: FAILURE [{{errorCode}}] {{failureMessage}}",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
-        return {}
+        return {
+            "failureMessage": config.get("failureMessage", ""),
+            "errorCode": config.get("errorCode", ""),
+        }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
         if language not in self.get_supported_languages():
@@ -71,7 +88,16 @@ class EndFailureComponent(BasePipelineComponent):
                 f"Language '{language}' not supported by {self.get_component_type()}. "
                 f"Supported: {self.get_supported_languages()}"
             )
-        return "-- Pipeline End: FAILURE"
+        templates = self.get_templates()
+        placeholders = self.build_placeholders(config, language)
+        return self.interpolate_template(templates[language], placeholders)
 
     def code_to_config(self, code: str, language: str) -> dict[str, Any]:
-        return {}
+        import re
+
+        config: dict[str, Any] = {}
+        match = re.search(r"-- Pipeline End: FAILURE \[([^\]]*)\] (.*)", code)
+        if match:
+            config["errorCode"] = match.group(1).strip()
+            config["failureMessage"] = match.group(2).strip()
+        return config

@@ -40,9 +40,8 @@ class GenerateRowsComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "row_count", "type": "integer", "required": True, "label": "Row Count"},
-                {"name": "expressions", "type": "array", "required": False, "default": [],
-                 "label": "Expressions", "description": "Column expressions to generate"},
+                {"name": "rowCount", "type": "number", "label": "Row Count", "description": "Number of rows to generate", "validation": {"required": True}, "order": 1},
+                {"name": "expressions", "type": "textarea", "label": "Expressions", "description": "Column expressions to generate, one per line", "order": 2},
             ]
         }
 

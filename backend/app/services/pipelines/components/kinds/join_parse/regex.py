@@ -40,22 +40,16 @@ class RegexComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "column", "type": "string", "required": True, "label": "Column"},
-                {"name": "pattern", "type": "string", "required": True, "label": "Pattern"},
-                {"name": "replacement", "type": "string", "required": False, "default": "", "label": "Replacement"},
-                {
-                    "name": "mode",
-                    "type": "string",
-                    "required": False,
-                    "default": "extract",
-                    "label": "Mode",
-                    "options": ["extract", "replace"],
-                },
+                {"name": "sourceColumn", "type": "text", "label": "Source Column", "description": "Column to apply regex on", "validation": {"required": True}, "order": 1},
+                {"name": "regexPattern", "type": "textarea", "label": "Regex Pattern", "description": "Regular expression pattern", "validation": {"required": True}, "order": 2},
+                {"name": "captureGroupNames", "type": "text", "label": "Capture Group Names", "description": "Comma-separated names for capture groups", "order": 3},
+                {"name": "outputMode", "type": "select", "label": "Output Mode", "description": "How to output regex results", "options": [{"label": "Replace", "value": "replace"}, {"label": "Extract", "value": "extract"}, {"label": "Split", "value": "split"}], "defaultValue": "extract", "validation": {"required": True}, "order": 4},
+                {"name": "globalMatch", "type": "boolean", "label": "Global Match", "description": "Match all occurrences", "defaultValue": False, "order": 5},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"column": "", "pattern": "", "replacement": "", "mode": "extract"}
+        return {"sourceColumn": "", "regexPattern": "", "captureGroupNames": "", "outputMode": "extract", "globalMatch": False}
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(

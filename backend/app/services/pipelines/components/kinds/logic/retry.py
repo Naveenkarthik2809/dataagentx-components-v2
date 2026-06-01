@@ -39,13 +39,55 @@ class RetryComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "max_retries", "type": "integer", "required": True, "default": 3, "label": "Max Retries"},
-                {"name": "delay_seconds", "type": "integer", "required": False, "default": 10, "label": "Delay (seconds)"},
+                {
+                    "name": "maxAttempts",
+                    "type": "number",
+                    "label": "Max Attempts",
+                    "description": "Maximum number of retry attempts",
+                    "defaultValue": 3,
+                    "validation": {"required": True},
+                    "order": 1,
+                },
+                {
+                    "name": "delaySeconds",
+                    "type": "number",
+                    "label": "Delay (seconds)",
+                    "description": "Delay between retries",
+                    "defaultValue": 5,
+                    "validation": {"required": True},
+                    "order": 2,
+                },
+                {
+                    "name": "backoffStrategy",
+                    "type": "select",
+                    "label": "Backoff Strategy",
+                    "description": "How to increase delay between retries",
+                    "options": [
+                        {"label": "Fixed", "value": "fixed"},
+                        {"label": "Exponential", "value": "exponential"},
+                        {"label": "Linear", "value": "linear"},
+                    ],
+                    "defaultValue": "fixed",
+                    "validation": {"required": True},
+                    "order": 3,
+                },
+                {
+                    "name": "retryCondition",
+                    "type": "textarea",
+                    "label": "Retry Condition",
+                    "description": "Expression that determines if retry is eligible",
+                    "order": 4,
+                },
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"max_retries": 3, "delay_seconds": 10}
+        return {
+            "maxAttempts": 3,
+            "delaySeconds": 5,
+            "backoffStrategy": "fixed",
+            "retryCondition": "",
+        }
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(
@@ -60,13 +102,15 @@ class RetryComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "-- Retry: max_retries={{max_retries}}, delay={{delay_seconds}}s",
+            "sql": "-- Retry: maxAttempts={{maxAttempts}}, delay={{delaySeconds}}s, backoff={{backoffStrategy}}",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
         return {
-            "max_retries": str(config.get("max_retries", 3)),
-            "delay_seconds": str(config.get("delay_seconds", 10)),
+            "maxAttempts": str(config.get("maxAttempts", 3)),
+            "delaySeconds": str(config.get("delaySeconds", 5)),
+            "backoffStrategy": config.get("backoffStrategy", "fixed"),
+            "retryCondition": config.get("retryCondition", ""),
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -83,10 +127,13 @@ class RetryComponent(BasePipelineComponent):
         import re
 
         config: dict[str, Any] = {}
-        retries_match = re.search(r"max_retries=(\d+)", code)
-        if retries_match:
-            config["max_retries"] = int(retries_match.group(1))
+        attempts_match = re.search(r"maxAttempts=(\d+)", code)
+        if attempts_match:
+            config["maxAttempts"] = int(attempts_match.group(1))
         delay_match = re.search(r"delay=(\d+)s", code)
         if delay_match:
-            config["delay_seconds"] = int(delay_match.group(1))
+            config["delaySeconds"] = int(delay_match.group(1))
+        backoff_match = re.search(r"backoff=(\w+)", code)
+        if backoff_match:
+            config["backoffStrategy"] = backoff_match.group(1)
         return config

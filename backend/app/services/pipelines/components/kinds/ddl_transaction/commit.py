@@ -38,11 +38,23 @@ class CommitTransactionComponent(BasePipelineComponent):
 
     def get_config_schema(self) -> dict[str, Any]:
         return {
-            "fields": []
+            "fields": [
+                {
+                    "name": "comment",
+                    "type": "text",
+                    "label": "Comment",
+                    "description": "Optional commit comment for audit logging",
+                    "validation": {"required": False},
+                    "order": 1,
+                },
+            ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"subtype": "commit"}
+        return {
+            "subtype": "commit",
+            "comment": "",
+        }
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(
@@ -57,11 +69,15 @@ class CommitTransactionComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "COMMIT;",
+            "sql": "COMMIT{{commentClause}};",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
-        return {}
+        comment = config.get("comment", "")
+        comment_clause = f" /* {comment} */" if comment else ""
+        return {
+            "commentClause": comment_clause,
+        }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
         if language not in self.get_supported_languages():
@@ -69,7 +85,16 @@ class CommitTransactionComponent(BasePipelineComponent):
                 f"Language '{language}' not supported by {self.get_component_type()}. "
                 f"Supported: {self.get_supported_languages()}"
             )
-        return "COMMIT;"
+        templates = self.get_templates()
+        placeholders = self.build_placeholders(config, language)
+        return self.interpolate_template(templates[language], placeholders)
 
     def code_to_config(self, code: str, language: str) -> dict[str, Any]:
-        return {"subtype": "commit"}
+        import re
+
+        config: dict[str, Any] = {"subtype": "commit"}
+        if language == "sql":
+            comment_match = re.search(r"/\*\s*(.+?)\s*\*/", code)
+            if comment_match:
+                config["comment"] = comment_match.group(1)
+        return config

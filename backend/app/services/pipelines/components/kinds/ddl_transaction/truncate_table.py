@@ -40,10 +40,10 @@ class TruncateTableComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "database", "type": "string", "required": False, "label": "Database"},
-                {"name": "schema", "type": "string", "required": True, "label": "Schema"},
-                {"name": "table", "type": "string", "required": True, "label": "Table Name"},
-                {"name": "if_exists", "type": "boolean", "required": False, "default": False, "label": "IF EXISTS"},
+                {"name": "database", "type": "select", "label": "Database", "options": [], "validation": {"required": True}, "order": 1},
+                {"name": "schema", "type": "select", "label": "Schema", "options": [], "validation": {"required": True}, "order": 2},
+                {"name": "tableName", "type": "text", "label": "Table Name", "validation": {"required": True}, "order": 3},
+                {"name": "ifExists", "type": "boolean", "label": "IF EXISTS", "defaultValue": False, "order": 4},
             ]
         }
 
@@ -52,8 +52,8 @@ class TruncateTableComponent(BasePipelineComponent):
             "subtype": "truncate-table",
             "database": "",
             "schema": "",
-            "table": "",
-            "if_exists": False,
+            "tableName": "",
+            "ifExists": False,
         }
 
     def get_capabilities(self) -> ComponentCapabilities:
@@ -73,14 +73,14 @@ class TruncateTableComponent(BasePipelineComponent):
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
         database = config.get("database", "")
         schema = config.get("schema", "")
-        table = config.get("table", "")
-        if_exists = config.get("if_exists", False)
+        tableName = config.get("tableName", "")
+        ifExists = config.get("ifExists", False)
 
-        parts = [p for p in (database, schema, table) if p]
+        parts = [p for p in (database, schema, tableName) if p]
         full_table_name = ".".join(parts)
 
         return {
-            "if_exists": "IF EXISTS " if if_exists else "",
+            "if_exists": "IF EXISTS " if ifExists else "",
             "full_table_name": full_table_name,
         }
 
@@ -97,7 +97,7 @@ class TruncateTableComponent(BasePipelineComponent):
     def code_to_config(self, code: str, language: str) -> dict[str, Any]:
         config: dict[str, Any] = {"subtype": "truncate-table"}
         if language == "sql":
-            config["if_exists"] = bool(re.search(r"IF EXISTS", code, re.IGNORECASE))
+            config["ifExists"] = bool(re.search(r"IF EXISTS", code, re.IGNORECASE))
             match = re.search(
                 r"TRUNCATE TABLE\s+(?:IF EXISTS\s+)?(?:(\w+)\.)?(?:(\w+)\.)?(\w+)",
                 code,
@@ -108,10 +108,10 @@ class TruncateTableComponent(BasePipelineComponent):
                 if len(groups) == 3:
                     config["database"] = groups[0]
                     config["schema"] = groups[1]
-                    config["table"] = groups[2]
+                    config["tableName"] = groups[2]
                 elif len(groups) == 2:
                     config["schema"] = groups[0]
-                    config["table"] = groups[1]
+                    config["tableName"] = groups[1]
                 elif len(groups) == 1:
-                    config["table"] = groups[0]
+                    config["tableName"] = groups[0]
         return config

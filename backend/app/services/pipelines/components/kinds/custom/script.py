@@ -39,16 +39,17 @@ class ScriptComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "script", "type": "string", "required": True, "label": "Script Content"},
-                {"name": "language", "type": "string", "required": False, "default": "sql",
-                 "label": "Script Language", "options": ["sql", "python"]},
+                {"name": "scriptCode", "type": "code-editor", "label": "Script Code", "description": "Write your script using the code editor (language selectable inside)", "validation": {"required": True}, "order": 1},
+                {"name": "timeout", "type": "number", "label": "Timeout (seconds)", "description": "Maximum execution time", "defaultValue": 300, "order": 2},
+                {"name": "environmentVariables", "type": "key-value-list", "label": "Environment Variables", "description": "Environment variables as key-value pairs", "order": 3},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
         return {
-            "script": "",
-            "language": "sql",
+            "scriptCode": "",
+            "timeout": 300,
+            "environmentVariables": [],
         }
 
     def get_capabilities(self) -> ComponentCapabilities:

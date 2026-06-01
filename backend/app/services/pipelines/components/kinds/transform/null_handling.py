@@ -47,7 +47,7 @@ class NullHandlingComponent(BasePipelineComponent):
                     "label": "Strategy",
                     "options": ["drop", "fill", "default"],
                 },
-                {"name": "columns", "type": "array", "required": True, "label": "Columns"},
+                {"name": "columns", "type": "multi-select", "label": "Columns", "options": [], "validation": {"required": True}, "order": 2},
                 {
                     "name": "fill_value",
                     "type": "string",

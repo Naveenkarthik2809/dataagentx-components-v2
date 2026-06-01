@@ -40,31 +40,90 @@ class CreateExternalTableComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "schema", "type": "string", "required": True, "label": "Schema"},
-                {"name": "table", "type": "string", "required": True, "label": "Table Name"},
-                {"name": "location", "type": "string", "required": True, "label": "External Location"},
-                {"name": "file_format", "type": "string", "required": True, "label": "File Format"},
                 {
-                    "name": "columns",
-                    "type": "array",
-                    "required": False,
-                    "default": [],
-                    "label": "Column Definitions",
-                    "items_type": "object",
+                    "name": "database",
+                    "type": "select",
+                    "label": "Database",
+                    "options": [
+                        {"label": "SNOWFLAKE", "value": "SNOWFLAKE"},
+                        {"label": "ANALYTICS_DB", "value": "ANALYTICS_DB"},
+                        {"label": "RAW_DB", "value": "RAW_DB"},
+                        {"label": "STAGING_DB", "value": "STAGING_DB"},
+                    ],
+                    "validation": {"required": True},
+                    "order": 1,
                 },
-                {"name": "auto_refresh", "type": "boolean", "required": False, "default": False, "label": "Auto Refresh"},
+                {
+                    "name": "schema",
+                    "type": "select",
+                    "label": "Schema",
+                    "options": [
+                        {"label": "[Environment Default]", "value": "environment-default"},
+                        {"label": "PUBLIC", "value": "PUBLIC"},
+                        {"label": "STAGING", "value": "STAGING"},
+                        {"label": "RAW", "value": "RAW"},
+                        {"label": "ANALYTICS", "value": "ANALYTICS"},
+                        {"label": "MARTS", "value": "MARTS"},
+                    ],
+                    "validation": {"required": True},
+                    "order": 2,
+                },
+                {
+                    "name": "tableName",
+                    "type": "text",
+                    "label": "Table",
+                    "validation": {"required": True},
+                    "order": 3,
+                },
+                {
+                    "name": "location",
+                    "type": "text",
+                    "label": "Location",
+                    "description": "S3/GCS/Azure path",
+                    "validation": {"required": True},
+                    "order": 4,
+                },
+                {
+                    "name": "fileFormat",
+                    "type": "select",
+                    "label": "File Format",
+                    "options": [
+                        {"label": "CSV", "value": "csv"},
+                        {"label": "JSON", "value": "json"},
+                        {"label": "Parquet", "value": "parquet"},
+                        {"label": "Avro", "value": "avro"},
+                        {"label": "ORC", "value": "orc"},
+                    ],
+                    "validation": {"required": True},
+                    "order": 5,
+                },
+                {
+                    "name": "partitionColumns",
+                    "type": "text",
+                    "label": "Partition Columns",
+                    "validation": {"required": False},
+                    "order": 6,
+                },
+                {
+                    "name": "autoRefresh",
+                    "type": "boolean",
+                    "label": "Auto Refresh",
+                    "defaultValue": False,
+                    "order": 7,
+                },
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
         return {
             "subtype": "create-external-table",
+            "database": "",
             "schema": "",
-            "table": "",
+            "tableName": "",
             "location": "",
-            "file_format": "",
-            "columns": [],
-            "auto_refresh": False,
+            "fileFormat": "",
+            "partitionColumns": "",
+            "autoRefresh": False,
         }
 
     def get_capabilities(self) -> ComponentCapabilities:
@@ -78,37 +137,30 @@ class CreateExternalTableComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "CREATE EXTERNAL TABLE {{full_table_name}}{{column_clause}}\nWITH LOCATION = '{{location}}'\nFILE_FORMAT = (FORMAT_NAME = '{{file_format}}'){{auto_refresh_clause}};",
+            "sql": "CREATE EXTERNAL TABLE {{fullTableName}}{{partitionClause}}\nWITH LOCATION = '{{location}}'\nFILE_FORMAT = (FORMAT_NAME = '{{fileFormat}}'){{autoRefreshClause}};",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
+        database = config.get("database", "")
         schema = config.get("schema", "")
-        table = config.get("table", "")
+        table_name = config.get("tableName", "")
         location = config.get("location", "")
-        file_format = config.get("file_format", "")
-        columns = config.get("columns", [])
-        auto_refresh = config.get("auto_refresh", False)
+        file_format = config.get("fileFormat", "")
+        partition_columns = config.get("partitionColumns", "")
+        auto_refresh = config.get("autoRefresh", False)
 
-        full_table_name = f"{schema}.{table}" if schema else table
+        parts = [p for p in (database, schema, table_name) if p]
+        full_table_name = ".".join(parts)
 
-        if columns:
-            col_lines = []
-            for col in columns:
-                name = col.get("name", "")
-                col_type = col.get("type", "VARCHAR")
-                col_lines.append(f"  {name} {col_type}")
-            column_clause = " (\n" + ",\n".join(col_lines) + "\n)"
-        else:
-            column_clause = ""
-
+        partition_clause = f"\nPARTITION BY ({partition_columns})" if partition_columns else ""
         auto_refresh_clause = "\nAUTO_REFRESH = TRUE" if auto_refresh else ""
 
         return {
-            "full_table_name": full_table_name,
-            "column_clause": column_clause,
+            "fullTableName": full_table_name,
+            "partitionClause": partition_clause,
             "location": location,
-            "file_format": file_format,
-            "auto_refresh_clause": auto_refresh_clause,
+            "fileFormat": file_format,
+            "autoRefreshClause": auto_refresh_clause,
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -125,11 +177,19 @@ class CreateExternalTableComponent(BasePipelineComponent):
         config: dict[str, Any] = {"subtype": "create-external-table"}
         if language == "sql":
             table_match = re.search(
-                r"CREATE EXTERNAL TABLE\s+(\w+)\.(\w+)", code, re.IGNORECASE
+                r"CREATE EXTERNAL TABLE\s+(?:(\w+)\.)?(?:(\w+)\.)?(\w+)", code, re.IGNORECASE
             )
             if table_match:
-                config["schema"] = table_match.group(1)
-                config["table"] = table_match.group(2)
+                groups = [g for g in table_match.groups() if g]
+                if len(groups) == 3:
+                    config["database"] = groups[0]
+                    config["schema"] = groups[1]
+                    config["tableName"] = groups[2]
+                elif len(groups) == 2:
+                    config["schema"] = groups[0]
+                    config["tableName"] = groups[1]
+                elif len(groups) == 1:
+                    config["tableName"] = groups[0]
 
             loc_match = re.search(r"LOCATION\s*=\s*'([^']+)'", code, re.IGNORECASE)
             if loc_match:
@@ -137,7 +197,11 @@ class CreateExternalTableComponent(BasePipelineComponent):
 
             fmt_match = re.search(r"FORMAT_NAME\s*=\s*'([^']+)'", code, re.IGNORECASE)
             if fmt_match:
-                config["file_format"] = fmt_match.group(1)
+                config["fileFormat"] = fmt_match.group(1)
 
-            config["auto_refresh"] = bool(re.search(r"AUTO_REFRESH\s*=\s*TRUE", code, re.IGNORECASE))
+            partition_match = re.search(r"PARTITION BY\s*\(([^)]+)\)", code, re.IGNORECASE)
+            if partition_match:
+                config["partitionColumns"] = partition_match.group(1).strip()
+
+            config["autoRefresh"] = bool(re.search(r"AUTO_REFRESH\s*=\s*TRUE", code, re.IGNORECASE))
         return config

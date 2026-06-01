@@ -41,23 +41,41 @@ class BeginTransactionComponent(BasePipelineComponent):
         return {
             "fields": [
                 {
-                    "name": "isolation_level",
-                    "type": "string",
-                    "required": False,
-                    "default": "READ COMMITTED",
+                    "name": "isolationLevel",
+                    "type": "select",
                     "label": "Isolation Level",
                     "options": [
-                        "READ UNCOMMITTED",
-                        "READ COMMITTED",
-                        "REPEATABLE READ",
-                        "SERIALIZABLE",
+                        {"label": "Read Committed", "value": "read-committed"},
+                        {"label": "Repeatable Read", "value": "repeatable-read"},
+                        {"label": "Serializable", "value": "serializable"},
                     ],
+                    "defaultValue": "read-committed",
+                    "order": 1,
+                },
+                {
+                    "name": "readOnly",
+                    "type": "boolean",
+                    "label": "Read Only",
+                    "defaultValue": False,
+                    "order": 2,
+                },
+                {
+                    "name": "timeoutSeconds",
+                    "type": "number",
+                    "label": "Timeout (seconds)",
+                    "defaultValue": 300,
+                    "order": 3,
                 },
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"subtype": "begin", "isolation_level": "READ COMMITTED"}
+        return {
+            "subtype": "begin",
+            "isolationLevel": "read-committed",
+            "readOnly": False,
+            "timeoutSeconds": 300,
+        }
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(
@@ -72,13 +90,25 @@ class BeginTransactionComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "BEGIN TRANSACTION ISOLATION LEVEL {{isolation_level}};",
+            "sql": "BEGIN TRANSACTION ISOLATION LEVEL {{isolationLevel}}{{readOnlyClause}};",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
-        isolation_level = config.get("isolation_level", "READ COMMITTED")
+        isolation_level = config.get("isolationLevel", "read-committed")
+        read_only = config.get("readOnly", False)
+
+        # Map camelCase values to SQL syntax
+        level_map = {
+            "read-committed": "READ COMMITTED",
+            "repeatable-read": "REPEATABLE READ",
+            "serializable": "SERIALIZABLE",
+        }
+        sql_level = level_map.get(isolation_level, isolation_level.upper())
+        read_only_clause = " READ ONLY" if read_only else ""
+
         return {
-            "isolation_level": isolation_level,
+            "isolationLevel": sql_level,
+            "readOnlyClause": read_only_clause,
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -95,8 +125,16 @@ class BeginTransactionComponent(BasePipelineComponent):
         config: dict[str, Any] = {"subtype": "begin"}
         if language == "sql":
             match = re.search(
-                r"BEGIN TRANSACTION ISOLATION LEVEL (.+?);", code, re.IGNORECASE
+                r"BEGIN TRANSACTION ISOLATION LEVEL (.+?)(?:\s+READ ONLY)?;", code, re.IGNORECASE
             )
             if match:
-                config["isolation_level"] = match.group(1).strip()
+                level_str = match.group(1).strip()
+                # Map SQL syntax back to camelCase values
+                level_map = {
+                    "READ COMMITTED": "read-committed",
+                    "REPEATABLE READ": "repeatable-read",
+                    "SERIALIZABLE": "serializable",
+                }
+                config["isolationLevel"] = level_map.get(level_str.upper(), level_str.lower())
+            config["readOnly"] = bool(re.search(r"READ ONLY", code, re.IGNORECASE))
         return config

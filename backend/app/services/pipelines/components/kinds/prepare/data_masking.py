@@ -40,16 +40,56 @@ class DataMaskingComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "columns", "type": "array", "required": True, "label": "Columns"},
-                {"name": "masking_type", "type": "string", "required": True, "label": "Masking Type",
-                 "options": ["full", "partial", "hash", "redact"]},
-                {"name": "mask_character", "type": "string", "required": False, "default": "*",
-                 "label": "Mask Character"},
+                {
+                    "name": "targetColumns",
+                    "type": "multi-select",
+                    "label": "Target Columns",
+                    "description": "Columns to mask",
+                    "options": [],
+                    "validation": {"required": True},
+                    "order": 1,
+                },
+                {
+                    "name": "maskingStrategy",
+                    "type": "select",
+                    "label": "Masking Strategy",
+                    "description": "How to mask the data",
+                    "options": [
+                        {"label": "Full Mask", "value": "full-mask"},
+                        {"label": "Partial Mask", "value": "partial-mask"},
+                        {"label": "Hash", "value": "hash"},
+                        {"label": "Tokenize", "value": "tokenize"},
+                        {"label": "Redact", "value": "redact"},
+                    ],
+                    "validation": {"required": True},
+                    "order": 2,
+                },
+                {
+                    "name": "maskCharacter",
+                    "type": "text",
+                    "label": "Mask Character",
+                    "description": "Character used for masking",
+                    "defaultValue": "*",
+                    "order": 3,
+                },
+                {
+                    "name": "preserveFormat",
+                    "type": "boolean",
+                    "label": "Preserve Format",
+                    "description": "Maintain the original format while masking",
+                    "defaultValue": False,
+                    "order": 4,
+                },
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"columns": [], "masking_type": "full", "mask_character": "*"}
+        return {
+            "targetColumns": [],
+            "maskingStrategy": "",
+            "maskCharacter": "*",
+            "preserveFormat": False,
+        }
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(
@@ -77,9 +117,19 @@ class DataMaskingComponent(BasePipelineComponent):
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
-        columns = config.get("columns", [])
-        masking_type = config.get("masking_type", "full")
-        mask_char = config.get("mask_character", "*")
+        columns = config.get("targetColumns", [])
+        masking_strategy = config.get("maskingStrategy", "full-mask")
+        mask_char = config.get("maskCharacter", "*")
+
+        # Map frontend strategy values to internal logic
+        strategy_map = {
+            "full-mask": "full",
+            "partial-mask": "partial",
+            "hash": "hash",
+            "tokenize": "hash",
+            "redact": "redact",
+        }
+        masking_type = strategy_map.get(masking_strategy, "full")
 
         if language == "sql":
             expressions = []
@@ -159,25 +209,30 @@ class DataMaskingComponent(BasePipelineComponent):
         return self.interpolate_template(templates[language], placeholders)
 
     def code_to_config(self, code: str, language: str) -> dict[str, Any]:
-        config: dict[str, Any] = {"columns": [], "masking_type": "full"}
+        config: dict[str, Any] = {
+            "targetColumns": [],
+            "maskingStrategy": "full-mask",
+            "maskCharacter": "*",
+            "preserveFormat": False,
+        }
         if language == "sql":
             if "SHA2(" in code.upper():
-                config["masking_type"] = "hash"
+                config["maskingStrategy"] = "hash"
             elif "[REDACTED]" in code:
-                config["masking_type"] = "redact"
+                config["maskingStrategy"] = "redact"
             elif "CONCAT(LEFT(" in code.upper():
-                config["masking_type"] = "partial"
+                config["maskingStrategy"] = "partial-mask"
             for match in re.finditer(r"AS\s+(\w+)", code, re.IGNORECASE):
-                config["columns"].append(match.group(1))
+                config["targetColumns"].append(match.group(1))
         elif language == "python":
             if "hashlib.sha256" in code:
-                config["masking_type"] = "hash"
+                config["maskingStrategy"] = "hash"
             elif "[REDACTED]" in code:
-                config["masking_type"] = "redact"
+                config["maskingStrategy"] = "redact"
             elif "x[0]" in code:
-                config["masking_type"] = "partial"
+                config["maskingStrategy"] = "partial-mask"
             for match in re.finditer(r'df\["(\w+)"\]', code):
                 col = match.group(1)
-                if col not in config["columns"]:
-                    config["columns"].append(col)
+                if col not in config["targetColumns"]:
+                    config["targetColumns"].append(col)
         return config

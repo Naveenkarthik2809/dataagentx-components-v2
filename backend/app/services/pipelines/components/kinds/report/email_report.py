@@ -39,19 +39,21 @@ class EmailReportComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "recipients", "type": "array", "required": True, "label": "Recipients", "items_type": "string"},
-                {"name": "subject", "type": "string", "required": True, "label": "Subject"},
-                {"name": "body_template", "type": "string", "required": False, "default": "", "label": "Body Template"},
-                {"name": "attach_results", "type": "boolean", "required": False, "default": True, "label": "Attach Results"},
+                {"name": "recipients", "type": "textarea", "label": "Recipients", "description": "Email addresses, one per line", "validation": {"required": True}, "order": 1},
+                {"name": "subject", "type": "text", "label": "Subject", "description": "Email subject line", "validation": {"required": True}, "order": 2},
+                {"name": "bodyTemplate", "type": "textarea", "label": "Body Template", "description": "Email body template with variable placeholders", "validation": {"required": True}, "order": 3},
+                {"name": "format", "type": "select", "label": "Format", "description": "Email format", "options": [{"label": "HTML", "value": "html"}, {"label": "Plain Text", "value": "plain-text"}], "defaultValue": "html", "validation": {"required": True}, "order": 4},
+                {"name": "includeDataAttachment", "type": "boolean", "label": "Include Data Attachment", "description": "Attach data output to the email", "defaultValue": False, "order": 5},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
         return {
-            "recipients": [],
+            "recipients": "",
             "subject": "",
-            "body_template": "",
-            "attach_results": True,
+            "bodyTemplate": "",
+            "format": "html",
+            "includeDataAttachment": False,
         }
 
     def get_capabilities(self) -> ComponentCapabilities:

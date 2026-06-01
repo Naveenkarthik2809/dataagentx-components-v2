@@ -40,10 +40,8 @@ class LimitComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "limit", "type": "integer", "required": True, "label": "Row Limit",
-                 "default": 100},
-                {"name": "offset", "type": "integer", "required": False, "default": 0,
-                 "label": "Offset"},
+                {"name": "limit", "type": "number", "label": "Row Limit", "description": "Maximum number of rows to output", "defaultValue": 100, "validation": {"required": True}, "order": 1},
+                {"name": "offset", "type": "number", "label": "Offset", "description": "Number of rows to skip", "defaultValue": 0, "order": 2},
             ]
         }
 

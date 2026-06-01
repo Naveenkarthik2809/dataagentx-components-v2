@@ -39,17 +39,19 @@ class SqlStatementComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "statement", "type": "string", "required": True, "label": "SQL Statement"},
-                {"name": "database", "type": "string", "required": False, "label": "Database"},
-                {"name": "schema", "type": "string", "required": False, "label": "Schema"},
+                {"name": "database", "type": "select", "label": "Database", "options": [], "validation": {"required": True}, "order": 1},
+                {"name": "schema", "type": "select", "label": "Schema", "options": [], "validation": {"required": True}, "order": 2},
+                {"name": "sqlCode", "type": "code-editor", "label": "SQL Code", "description": "Click to open code editor and write SQL", "validation": {"required": True}, "order": 3},
+                {"name": "executionMode", "type": "select", "label": "Execution Mode", "description": "How to execute the statement", "options": [{"label": "Sequential", "value": "sequential"}, {"label": "Parallel", "value": "parallel"}], "defaultValue": "sequential", "order": 4},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
         return {
-            "statement": "",
             "database": "",
             "schema": "",
+            "sqlCode": "",
+            "executionMode": "sequential",
         }
 
     def get_capabilities(self) -> ComponentCapabilities:

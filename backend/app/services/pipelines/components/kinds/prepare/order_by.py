@@ -40,9 +40,9 @@ class OrderByComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "order_columns", "type": "array", "required": True,
-                 "label": "Order Columns",
+                {"name": "orderColumns", "type": "key-value-list", "label": "Order Columns",
                  "description": "List of columns with sort direction",
+                 "validation": {"required": True}, "order": 1},
                  "items_type": "object"},
             ]
         }

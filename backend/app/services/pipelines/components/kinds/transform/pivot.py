@@ -40,21 +40,16 @@ class PivotComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "pivot_column", "type": "string", "required": True, "label": "Pivot Column"},
-                {"name": "value_column", "type": "string", "required": True, "label": "Value Column"},
-                {
-                    "name": "agg_function",
-                    "type": "string",
-                    "required": True,
-                    "default": "SUM",
-                    "label": "Aggregation Function",
-                    "options": ["SUM", "AVG", "COUNT", "MIN", "MAX"],
-                },
+                {"name": "groupByColumns", "type": "multi-select", "label": "Group By Columns", "description": "Columns to group by", "options": [], "validation": {"required": True}, "order": 1},
+                {"name": "pivotColumn", "type": "text", "label": "Pivot Column", "description": "Column whose values become new columns", "validation": {"required": True}, "order": 2},
+                {"name": "valueColumn", "type": "text", "label": "Value Column", "description": "Column containing values to aggregate", "validation": {"required": True}, "order": 3},
+                {"name": "aggregateFunction", "type": "select", "label": "Aggregate Function", "description": "Function to aggregate values", "options": [{"label": "SUM", "value": "SUM"}, {"label": "AVG", "value": "AVG"}, {"label": "COUNT", "value": "COUNT"}, {"label": "MIN", "value": "MIN"}, {"label": "MAX", "value": "MAX"}], "defaultValue": "SUM", "validation": {"required": True}, "order": 4},
+                {"name": "fillNullValue", "type": "text", "label": "Fill Null Value", "description": "Value to use for null cells", "order": 5},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"pivot_column": "", "value_column": "", "agg_function": "SUM"}
+        return {"groupByColumns": [], "pivotColumn": "", "valueColumn": "", "aggregateFunction": "SUM", "fillNullValue": ""}
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(

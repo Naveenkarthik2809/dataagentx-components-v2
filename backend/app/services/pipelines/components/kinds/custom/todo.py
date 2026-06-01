@@ -39,15 +39,19 @@ class TodoComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "description", "type": "string", "required": False, "default": "", "label": "Description"},
-                {"name": "assignee", "type": "string", "required": False, "default": "", "label": "Assignee"},
+                {"name": "taskDescription", "type": "textarea", "label": "Task Description", "description": "Description of the task", "validation": {"required": True}, "order": 1},
+                {"name": "assignee", "type": "text", "label": "Assignee", "description": "Person assigned to this task", "order": 2},
+                {"name": "priority", "type": "select", "label": "Priority", "description": "Task priority level", "options": [{"label": "Low", "value": "low"}, {"label": "Medium", "value": "medium"}, {"label": "High", "value": "high"}, {"label": "Critical", "value": "critical"}], "defaultValue": "medium", "validation": {"required": True}, "order": 3},
+                {"name": "status", "type": "select", "label": "Status", "description": "Current task status", "options": [{"label": "Pending", "value": "pending"}, {"label": "In Progress", "value": "in-progress"}, {"label": "Done", "value": "done"}], "defaultValue": "pending", "validation": {"required": True}, "order": 4},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
         return {
-            "description": "",
+            "taskDescription": "",
             "assignee": "",
+            "priority": "medium",
+            "status": "pending",
         }
 
     def get_capabilities(self) -> ComponentCapabilities:

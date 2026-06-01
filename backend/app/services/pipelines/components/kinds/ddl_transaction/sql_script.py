@@ -39,18 +39,20 @@ class SqlScriptComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "script", "type": "string", "required": True, "label": "SQL Script"},
-                {"name": "database", "type": "string", "required": False, "label": "Database"},
-                {"name": "schema", "type": "string", "required": False, "label": "Schema"},
+                {"name": "database", "type": "select", "label": "Database", "options": [], "validation": {"required": True}, "order": 1},
+                {"name": "schema", "type": "select", "label": "Schema", "options": [], "validation": {"required": True}, "order": 2},
+                {"name": "sqlCode", "type": "code-editor", "label": "SQL Code", "description": "SQL script to execute", "validation": {"required": True}, "order": 3},
+                {"name": "executionMode", "type": "select", "label": "Execution Mode", "options": [{"label": "Sequential", "value": "sequential"}, {"label": "Parallel", "value": "parallel"}], "defaultValue": "sequential", "order": 4},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
         return {
             "subtype": "sql-script",
-            "script": "",
             "database": "",
             "schema": "",
+            "sqlCode": "",
+            "executionMode": "sequential",
         }
 
     def get_capabilities(self) -> ComponentCapabilities:
@@ -70,7 +72,7 @@ class SqlScriptComponent(BasePipelineComponent):
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
         database = config.get("database", "")
         schema = config.get("schema", "")
-        script = config.get("script", "")
+        sqlCode = config.get("sqlCode", "")
 
         use_clause = ""
         if database and schema:
@@ -80,7 +82,7 @@ class SqlScriptComponent(BasePipelineComponent):
 
         return {
             "use_clause": use_clause,
-            "script": script,
+            "script": sqlCode,
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -102,8 +104,7 @@ class SqlScriptComponent(BasePipelineComponent):
             config["database"] = use_match.group(1)
             if use_match.group(2):
                 config["schema"] = use_match.group(2)
-            # Script is everything after the USE statement
-            config["script"] = code[use_match.end():].strip()
+            config["sqlCode"] = code[use_match.end():].strip()
         else:
-            config["script"] = code.strip()
+            config["sqlCode"] = code.strip()
         return config

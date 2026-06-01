@@ -40,34 +40,24 @@ class CreateStreamComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "schema", "type": "string", "required": True, "label": "Schema"},
-                {"name": "stream_name", "type": "string", "required": True, "label": "Stream Name"},
-                {"name": "source_table", "type": "string", "required": True, "label": "Source Table"},
-                {
-                    "name": "append_only",
-                    "type": "boolean",
-                    "required": False,
-                    "default": False,
-                    "label": "Append Only",
-                },
-                {
-                    "name": "show_initial_rows",
-                    "type": "boolean",
-                    "required": False,
-                    "default": False,
-                    "label": "Show Initial Rows",
-                },
+                {"name": "database", "type": "select", "label": "Database", "options": [], "validation": {"required": True}, "order": 1},
+                {"name": "schema", "type": "select", "label": "Schema", "options": [], "validation": {"required": True}, "order": 2},
+                {"name": "streamName", "type": "text", "label": "Stream Name", "validation": {"required": True}, "order": 3},
+                {"name": "sourceObject", "type": "text", "label": "Source Object", "description": "Table or view name", "validation": {"required": True}, "order": 4},
+                {"name": "appendOnly", "type": "boolean", "label": "Append Only", "defaultValue": False, "order": 5},
+                {"name": "showInitialRows", "type": "boolean", "label": "Show Initial Rows", "defaultValue": False, "order": 6},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
         return {
             "subtype": "create-stream",
+            "database": "",
             "schema": "",
-            "stream_name": "",
-            "source_table": "",
-            "append_only": False,
-            "show_initial_rows": False,
+            "streamName": "",
+            "sourceObject": "",
+            "appendOnly": False,
+            "showInitialRows": False,
         }
 
     def get_capabilities(self) -> ComponentCapabilities:
@@ -81,25 +71,27 @@ class CreateStreamComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "CREATE STREAM {{full_stream_name}} ON TABLE {{source_table}}{{append_only_clause}}{{show_initial_clause}};",
+            "sql": "CREATE STREAM {{fullStreamName}} ON TABLE {{sourceObject}}{{appendOnlyClause}}{{showInitialClause}};",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
+        database = config.get("database", "")
         schema = config.get("schema", "")
-        stream_name = config.get("stream_name", "")
-        source_table = config.get("source_table", "")
-        append_only = config.get("append_only", False)
-        show_initial_rows = config.get("show_initial_rows", False)
+        streamName = config.get("streamName", "")
+        sourceObject = config.get("sourceObject", "")
+        appendOnly = config.get("appendOnly", False)
+        showInitialRows = config.get("showInitialRows", False)
 
-        full_stream_name = f"{schema}.{stream_name}" if schema else stream_name
-        append_only_clause = " APPEND_ONLY = TRUE" if append_only else ""
-        show_initial_clause = " SHOW_INITIAL_ROWS = TRUE" if show_initial_rows else ""
+        parts = [p for p in (database, schema, streamName) if p]
+        fullStreamName = ".".join(parts) if parts else streamName
+        appendOnlyClause = " APPEND_ONLY = TRUE" if appendOnly else ""
+        showInitialClause = " SHOW_INITIAL_ROWS = TRUE" if showInitialRows else ""
 
         return {
-            "full_stream_name": full_stream_name,
-            "source_table": source_table,
-            "append_only_clause": append_only_clause,
-            "show_initial_clause": show_initial_clause,
+            "fullStreamName": fullStreamName,
+            "sourceObject": sourceObject,
+            "appendOnlyClause": appendOnlyClause,
+            "showInitialClause": showInitialClause,
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -116,20 +108,21 @@ class CreateStreamComponent(BasePipelineComponent):
         config: dict[str, Any] = {"subtype": "create-stream"}
         if language == "sql":
             stream_match = re.search(
-                r"CREATE STREAM\s+(\w+)\.(\w+)\s+ON TABLE\s+(\S+)", code, re.IGNORECASE
+                r"CREATE STREAM\s+(?:(\w+)\.)?(?:(\w+)\.)?(\w+)\s+ON TABLE\s+(\S+)", code, re.IGNORECASE
             )
             if stream_match:
-                config["schema"] = stream_match.group(1)
-                config["stream_name"] = stream_match.group(2)
-                config["source_table"] = stream_match.group(3).rstrip(";")
-            else:
-                simple_match = re.search(
-                    r"CREATE STREAM\s+(\w+)\s+ON TABLE\s+(\S+)", code, re.IGNORECASE
-                )
-                if simple_match:
-                    config["stream_name"] = simple_match.group(1)
-                    config["source_table"] = simple_match.group(2).rstrip(";")
+                groups = [g for g in stream_match.groups()[:3] if g]
+                if len(groups) == 3:
+                    config["database"] = groups[0]
+                    config["schema"] = groups[1]
+                    config["streamName"] = groups[2]
+                elif len(groups) == 2:
+                    config["schema"] = groups[0]
+                    config["streamName"] = groups[1]
+                elif len(groups) == 1:
+                    config["streamName"] = groups[0]
+                config["sourceObject"] = stream_match.group(4).rstrip(";") if stream_match.group(4) else ""
 
-            config["append_only"] = bool(re.search(r"APPEND_ONLY\s*=\s*TRUE", code, re.IGNORECASE))
-            config["show_initial_rows"] = bool(re.search(r"SHOW_INITIAL_ROWS\s*=\s*TRUE", code, re.IGNORECASE))
+            config["appendOnly"] = bool(re.search(r"APPEND_ONLY\s*=\s*TRUE", code, re.IGNORECASE))
+            config["showInitialRows"] = bool(re.search(r"SHOW_INITIAL_ROWS\s*=\s*TRUE", code, re.IGNORECASE))
         return config

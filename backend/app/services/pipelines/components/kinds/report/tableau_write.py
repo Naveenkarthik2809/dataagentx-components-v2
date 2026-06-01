@@ -39,19 +39,19 @@ class TableauWriteComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "project_name", "type": "string", "required": True, "label": "Project Name"},
-                {"name": "datasource_name", "type": "string", "required": True, "label": "Datasource Name"},
-                {"name": "server_url", "type": "string", "required": False, "default": "", "label": "Server URL"},
-                {"name": "write_mode", "type": "string", "required": False, "default": "overwrite", "label": "Write Mode", "options": ["append", "overwrite"]},
+                {"name": "serverUrl", "type": "text", "label": "Server URL", "description": "Tableau Server or Online URL", "validation": {"required": True}, "order": 1},
+                {"name": "projectName", "type": "text", "label": "Project Name", "description": "Target project name", "validation": {"required": True}, "order": 2},
+                {"name": "datasourceName", "type": "text", "label": "Datasource Name", "description": "Target datasource name", "validation": {"required": True}, "order": 3},
+                {"name": "writeMode", "type": "select", "label": "Write Mode", "description": "How to write data", "options": [{"label": "Append", "value": "append"}, {"label": "Overwrite", "value": "overwrite"}, {"label": "Replace", "value": "replace"}], "defaultValue": "append", "validation": {"required": True}, "order": 4},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
         return {
-            "project_name": "",
-            "datasource_name": "",
-            "server_url": "",
-            "write_mode": "overwrite",
+            "serverUrl": "",
+            "projectName": "",
+            "datasourceName": "",
+            "writeMode": "overwrite",
         }
 
     def get_capabilities(self) -> ComponentCapabilities:

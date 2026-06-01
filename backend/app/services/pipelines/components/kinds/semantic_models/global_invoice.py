@@ -40,8 +40,8 @@ class GlobalInvoiceComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "modelId", "type": "string", "required": True, "label": "Model ID"},
-                {"name": "version", "type": "string", "required": True, "label": "Version", "default": "1.0"},
+                {"name": "modelId", "type": "text", "label": "Model ID", "validation": {"required": True}, "order": 1},
+                {"name": "version", "type": "text", "label": "Version", "defaultValue": "latest", "validation": {"required": True}, "order": 2},
             ]
         }
 

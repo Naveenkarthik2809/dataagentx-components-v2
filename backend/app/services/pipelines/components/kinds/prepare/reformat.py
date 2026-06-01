@@ -40,9 +40,9 @@ class ReformatComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "columns", "type": "array", "required": True, "label": "Columns",
+                {"name": "columns", "type": "key-value-list", "label": "Columns",
                  "description": "List of column definitions with optional expressions",
-                 "items_type": "object"},
+                 "validation": {"required": True}, "order": 1},
             ]
         }
 

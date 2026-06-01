@@ -39,12 +39,25 @@ class StartComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "pipeline_name", "type": "string", "required": False, "default": "", "label": "Pipeline Name"},
+                {
+                    "name": "pipelineDescription",
+                    "type": "textarea",
+                    "label": "Pipeline Description",
+                    "description": "Description of this orchestration pipeline",
+                    "order": 1,
+                },
+                {
+                    "name": "scheduleExpression",
+                    "type": "text",
+                    "label": "Schedule Expression",
+                    "description": "Cron expression for scheduled execution",
+                    "order": 2,
+                },
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"pipeline_name": ""}
+        return {"pipelineDescription": "", "scheduleExpression": ""}
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(
@@ -59,11 +72,14 @@ class StartComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "-- Pipeline Start",
+            "sql": "-- Pipeline Start: {{pipelineDescription}}",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
-        return {}
+        return {
+            "pipelineDescription": config.get("pipelineDescription", ""),
+            "scheduleExpression": config.get("scheduleExpression", ""),
+        }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
         if language not in self.get_supported_languages():
@@ -71,7 +87,15 @@ class StartComponent(BasePipelineComponent):
                 f"Language '{language}' not supported by {self.get_component_type()}. "
                 f"Supported: {self.get_supported_languages()}"
             )
-        return "-- Pipeline Start"
+        templates = self.get_templates()
+        placeholders = self.build_placeholders(config, language)
+        return self.interpolate_template(templates[language], placeholders)
 
     def code_to_config(self, code: str, language: str) -> dict[str, Any]:
-        return {}
+        import re
+
+        config: dict[str, Any] = {}
+        match = re.search(r"-- Pipeline Start: (.*)", code)
+        if match:
+            config["pipelineDescription"] = match.group(1).strip()
+        return config

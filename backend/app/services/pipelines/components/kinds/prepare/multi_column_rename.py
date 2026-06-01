@@ -40,9 +40,9 @@ class MultiColumnRenameComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "renames", "type": "array", "required": True, "label": "Column Renames",
+                {"name": "renames", "type": "key-value-list", "label": "Column Renames",
                  "description": "List of old_name to new_name mappings",
-                 "items_type": "object"},
+                 "validation": {"required": True}, "order": 1},
             ]
         }
 

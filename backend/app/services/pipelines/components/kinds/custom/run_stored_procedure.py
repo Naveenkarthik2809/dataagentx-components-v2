@@ -40,20 +40,21 @@ class RunStoredProcedureComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "procedure_name", "type": "string", "required": True, "label": "Procedure Name"},
-                {"name": "database", "type": "string", "required": False, "label": "Database"},
-                {"name": "schema", "type": "string", "required": False, "label": "Schema"},
-                {"name": "parameters", "type": "array", "required": False, "default": [],
-                 "label": "Parameters", "items_type": "object"},
+                {"name": "database", "type": "select", "label": "Database", "options": [], "validation": {"required": True}, "order": 1},
+                {"name": "schema", "type": "select", "label": "Schema", "options": [], "validation": {"required": True}, "order": 2},
+                {"name": "procedureName", "type": "text", "label": "Procedure Name", "description": "Name of the stored procedure", "validation": {"required": True}, "order": 3},
+                {"name": "parameters", "type": "textarea", "label": "Parameters", "description": "Procedure parameters", "order": 4},
+                {"name": "timeout", "type": "number", "label": "Timeout (seconds)", "description": "Maximum execution time", "defaultValue": 300, "order": 5},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
         return {
-            "procedure_name": "",
             "database": "",
             "schema": "",
-            "parameters": [],
+            "procedureName": "",
+            "parameters": "",
+            "timeout": 300,
         }
 
     def get_capabilities(self) -> ComponentCapabilities:

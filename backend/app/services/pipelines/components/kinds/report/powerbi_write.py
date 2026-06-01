@@ -39,19 +39,19 @@ class PowerBIWriteComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "dataset_id", "type": "string", "required": True, "label": "Dataset ID"},
-                {"name": "table_name", "type": "string", "required": True, "label": "Table Name"},
-                {"name": "workspace_id", "type": "string", "required": False, "default": "", "label": "Workspace ID"},
-                {"name": "write_mode", "type": "string", "required": False, "default": "append", "label": "Write Mode", "options": ["append", "overwrite"]},
+                {"name": "workspaceName", "type": "text", "label": "Workspace Name", "description": "PowerBI workspace name", "validation": {"required": True}, "order": 1},
+                {"name": "datasetName", "type": "text", "label": "Dataset Name", "description": "Target dataset name", "validation": {"required": True}, "order": 2},
+                {"name": "tableName", "type": "text", "label": "Table Name", "description": "Target table within the dataset", "validation": {"required": True}, "order": 3},
+                {"name": "writeMode", "type": "select", "label": "Write Mode", "description": "How to write data to the dataset", "options": [{"label": "Append", "value": "append"}, {"label": "Overwrite", "value": "overwrite"}], "defaultValue": "append", "validation": {"required": True}, "order": 4},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
         return {
-            "dataset_id": "",
-            "table_name": "",
-            "workspace_id": "",
-            "write_mode": "append",
+            "workspaceName": "",
+            "datasetName": "",
+            "tableName": "",
+            "writeMode": "append",
         }
 
     def get_capabilities(self) -> ComponentCapabilities:

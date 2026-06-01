@@ -40,14 +40,60 @@ class FindDuplicatesComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "key_columns", "type": "array", "required": True, "label": "Key Columns"},
-                {"name": "include_first", "type": "boolean", "required": False, "default": True,
-                 "label": "Include First Occurrence"},
+                {
+                    "name": "comparisonColumns",
+                    "type": "multi-select",
+                    "label": "Comparison Columns",
+                    "description": "Columns to compare for duplicates",
+                    "options": [],
+                    "validation": {"required": True},
+                    "order": 1,
+                },
+                {
+                    "name": "similarityThreshold",
+                    "type": "number",
+                    "label": "Similarity Threshold",
+                    "description": "Threshold for fuzzy matching (0-100)",
+                    "defaultValue": 100,
+                    "order": 2,
+                },
+                {
+                    "name": "matchMode",
+                    "type": "select",
+                    "label": "Match Mode",
+                    "description": "How to match duplicates",
+                    "options": [
+                        {"label": "Exact", "value": "exact"},
+                        {"label": "Fuzzy", "value": "fuzzy"},
+                    ],
+                    "defaultValue": "exact",
+                    "validation": {"required": True},
+                    "order": 3,
+                },
+                {
+                    "name": "outputMode",
+                    "type": "select",
+                    "label": "Output Mode",
+                    "description": "How to output duplicates",
+                    "options": [
+                        {"label": "Flag", "value": "flag"},
+                        {"label": "Separate", "value": "separate"},
+                        {"label": "Both", "value": "both"},
+                    ],
+                    "defaultValue": "flag",
+                    "validation": {"required": True},
+                    "order": 4,
+                },
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"key_columns": [], "include_first": True}
+        return {
+            "comparisonColumns": [],
+            "similarityThreshold": 100,
+            "matchMode": "exact",
+            "outputMode": "flag",
+        }
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(

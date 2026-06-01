@@ -41,24 +41,43 @@ class AggregationComponent(BasePipelineComponent):
         return {
             "fields": [
                 {
-                    "name": "group_columns",
-                    "type": "array",
-                    "required": True,
+                    "name": "groupByColumns",
+                    "type": "multi-select",
                     "label": "Group By Columns",
+                    "description": "Columns to group by",
+                    "options": [],
+                    "validation": {"required": True},
+                    "order": 1,
                 },
                 {
-                    "name": "aggregations",
-                    "type": "array",
-                    "required": True,
-                    "label": "Aggregations",
-                    "items_type": "object",
-                    "description": "List of {column, function} objects",
+                    "name": "aggregateFunction",
+                    "type": "select",
+                    "label": "Aggregate Function",
+                    "description": "Aggregation function to apply",
+                    "options": [
+                        {"label": "SUM", "value": "SUM"},
+                        {"label": "COUNT", "value": "COUNT"},
+                        {"label": "AVG", "value": "AVG"},
+                        {"label": "MIN", "value": "MIN"},
+                        {"label": "MAX", "value": "MAX"},
+                    ],
+                    "validation": {"required": True},
+                    "order": 2,
+                },
+                {
+                    "name": "aggregateColumn",
+                    "type": "select",
+                    "label": "Aggregate Column",
+                    "description": "Column to apply the aggregate function on",
+                    "options": [],
+                    "validation": {"required": True},
+                    "order": 3,
                 },
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"group_columns": [], "aggregations": []}
+        return {"groupByColumns": [], "aggregateFunction": "SUM", "aggregateColumn": ""}
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(
@@ -72,62 +91,48 @@ class AggregationComponent(BasePipelineComponent):
     def get_templates(self) -> dict[str, str]:
         return {
             "sql": (
-                "SELECT\n{{group_columns_sql}},\n{{agg_expressions_sql}}\n"
-                "FROM source_data\nGROUP BY {{group_by_clause}};"
+                "SELECT\n{{groupByColumnsSql}},\n  {{aggregateFunction}}({{aggregateColumn}}) AS {{aggregateColumn}}_{{aggregateFunctionLower}}\n"
+                "FROM source_data\nGROUP BY {{groupByClause}};"
             ),
             "python": (
                 "import pandas as pd\n\n\n"
                 "def transform(df: pd.DataFrame) -> pd.DataFrame:\n"
-                "{{python_body}}"
+                "{{pythonBody}}"
             ),
             "snowpark": (
                 "from snowflake.snowpark.functions import col, sum, avg, count, min, max\n\n"
-                "{{snowpark_body}}"
+                "{{snowparkBody}}"
             ),
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
-        group_columns = config.get("group_columns", [])
-        aggregations = config.get("aggregations", [])
+        group_columns = config.get("groupByColumns", [])
+        aggregate_function = config.get("aggregateFunction", "SUM")
+        aggregate_column = config.get("aggregateColumn", "")
 
         if language == "sql":
             group_cols_sql = ",\n".join(f"  {col}" for col in group_columns) if group_columns else "  1"
-            agg_exprs = []
-            for agg in aggregations:
-                col = agg.get("column", "")
-                func = agg.get("function", "COUNT").upper()
-                agg_exprs.append(f"  {func}({col}) AS {col}_{func.lower()}")
-            agg_expressions_sql = ",\n".join(agg_exprs) if agg_exprs else "  COUNT(*) AS row_count"
             group_by_clause = ", ".join(group_columns) if group_columns else "1"
             return {
-                "group_columns_sql": group_cols_sql,
-                "agg_expressions_sql": agg_expressions_sql,
-                "group_by_clause": group_by_clause,
+                "groupByColumnsSql": group_cols_sql,
+                "aggregateFunction": aggregate_function,
+                "aggregateColumn": aggregate_column or "*",
+                "aggregateFunctionLower": aggregate_function.lower(),
+                "groupByClause": group_by_clause,
             }
         elif language == "python":
             cols_str = ", ".join(f'"{c}"' for c in group_columns)
-            agg_dict_entries = []
-            for agg in aggregations:
-                col = agg.get("column", "")
-                func = agg.get("function", "count").lower()
-                agg_dict_entries.append(f'        "{col}": "{func}"')
-            agg_dict = "{\n" + ",\n".join(agg_dict_entries) + "\n    }" if agg_dict_entries else "{}"
             body = (
                 f"    group_columns = [{cols_str}]\n"
-                f"    agg_config = {agg_dict}\n"
-                f"    return df.groupby(group_columns).agg(agg_config).reset_index()"
+                f'    return df.groupby(group_columns).agg({{"{aggregate_column}": "{aggregate_function.lower()}"}}).reset_index()'
             )
-            return {"python_body": body}
+            return {"pythonBody": body}
         elif language == "snowpark":
             group_cols = ", ".join(f'col("{c}")' for c in group_columns)
-            agg_exprs = []
-            for agg in aggregations:
-                col = agg.get("column", "")
-                func = agg.get("function", "count").lower()
-                agg_exprs.append(f'{func}(col("{col}")).alias("{col}_{func}")')
-            agg_str = ", ".join(agg_exprs) if agg_exprs else 'count("*").alias("row_count")'
+            func = aggregate_function.lower()
+            agg_str = f'{func}(col("{aggregate_column}")).alias("{aggregate_column}_{func}")'
             body = f"result = df.group_by({group_cols}).agg({agg_str})"
-            return {"snowpark_body": body}
+            return {"snowparkBody": body}
         return {}
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -146,16 +151,14 @@ class AggregationComponent(BasePipelineComponent):
             group_match = re.search(r"GROUP BY (.+?)(?:;|$)", code)
             if group_match:
                 cols = [c.strip() for c in group_match.group(1).split(",")]
-                config["group_columns"] = [c for c in cols if c != "1"]
-            agg_matches = re.findall(r"(\w+)\((\w+)\)\s+AS\s+\w+", code)
-            if agg_matches:
-                config["aggregations"] = [
-                    {"function": func.lower(), "column": col}
-                    for func, col in agg_matches
-                ]
+                config["groupByColumns"] = [c for c in cols if c != "1"]
+            agg_match = re.search(r"(\w+)\((\w+)\)\s+AS\s+\w+", code)
+            if agg_match:
+                config["aggregateFunction"] = agg_match.group(1).upper()
+                config["aggregateColumn"] = agg_match.group(2)
         elif language == "python":
             group_match = re.search(r"group_columns\s*=\s*\[(.+?)\]", code)
             if group_match:
                 cols = [c.strip().strip('"').strip("'") for c in group_match.group(1).split(",")]
-                config["group_columns"] = cols
+                config["groupByColumns"] = cols
         return config

@@ -40,31 +40,34 @@ class CreateTableComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "schema", "type": "string", "required": True, "label": "Schema"},
-                {"name": "table", "type": "string", "required": True, "label": "Table Name"},
-                {
-                    "name": "columns",
-                    "type": "array",
-                    "required": True,
-                    "label": "Column Definitions",
-                    "items_type": "object",
-                    "description": "Each column has name, type, and nullable fields",
-                },
-                {"name": "if_not_exists", "type": "boolean", "required": False, "default": False, "label": "IF NOT EXISTS"},
-                {"name": "cluster_by", "type": "array", "required": False, "default": [], "label": "Cluster By"},
-                {"name": "comment", "type": "string", "required": False, "default": "", "label": "Comment"},
+                {"name": "database", "type": "select", "label": "Database", "options": [], "validation": {"required": True}, "order": 1},
+                {"name": "schema", "type": "select", "label": "Schema", "options": [], "validation": {"required": True}, "order": 2},
+                {"name": "tableName", "type": "text", "label": "Table", "validation": {"required": True, "minLength": 1, "maxLength": 128}, "order": 3},
+                {"name": "tableType", "type": "select", "label": "Table Type", "options": [{"label": "Permanent", "value": "permanent"}, {"label": "Temporary", "value": "temporary"}, {"label": "Transient", "value": "transient"}], "defaultValue": "permanent", "validation": {"required": True}, "order": 4},
+                {"name": "columns", "type": "column-definition-list", "label": "Columns", "validation": {"required": True}, "order": 5},
+                {"name": "ddlCollation", "type": "text", "label": "Default DDL Collation", "order": 6},
+                {"name": "primaryKeys", "type": "text", "label": "Primary Keys", "order": 7},
+                {"name": "clusteringKeys", "type": "text", "label": "Clustering Keys", "order": 8},
+                {"name": "dataRetention", "type": "number", "label": "Data Retention Time in Days", "description": "Number of days Snowflake retains historical data for Time Travel", "order": 9},
+                {"name": "comment", "type": "text", "label": "Comment", "description": "Human-readable description stored as table metadata", "order": 10},
+                {"name": "ifNotExists", "type": "boolean", "label": "IF NOT EXISTS", "defaultValue": True, "order": 11},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
         return {
             "subtype": "create-table",
+            "database": "",
             "schema": "",
-            "table": "",
+            "tableName": "",
+            "tableType": "permanent",
             "columns": [],
-            "if_not_exists": False,
-            "cluster_by": [],
+            "ddlCollation": "",
+            "primaryKeys": "",
+            "clusteringKeys": "",
+            "dataRetention": None,
             "comment": "",
+            "ifNotExists": True,
         }
 
     def get_capabilities(self) -> ComponentCapabilities:
@@ -82,14 +85,16 @@ class CreateTableComponent(BasePipelineComponent):
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
+        database = config.get("database", "")
         schema = config.get("schema", "")
-        table = config.get("table", "")
+        tableName = config.get("tableName", "")
         columns = config.get("columns", [])
-        if_not_exists = config.get("if_not_exists", False)
-        cluster_by = config.get("cluster_by", [])
+        ifNotExists = config.get("ifNotExists", True)
+        clusteringKeys = config.get("clusteringKeys", "")
         comment = config.get("comment", "")
 
-        full_table_name = f"{schema}.{table}" if schema else table
+        parts = [p for p in (database, schema, tableName) if p]
+        full_table_name = ".".join(parts) if parts else tableName
 
         col_lines = []
         for col in columns:
@@ -100,8 +105,8 @@ class CreateTableComponent(BasePipelineComponent):
             col_lines.append(f"  {name} {col_type}{null_clause}")
         column_defs = ",\n".join(col_lines) if col_lines else "  -- no columns defined"
 
-        ine_clause = "IF NOT EXISTS " if if_not_exists else ""
-        cluster_clause = f"\nCLUSTER BY ({', '.join(cluster_by)})" if cluster_by else ""
+        ine_clause = "IF NOT EXISTS " if ifNotExists else ""
+        cluster_clause = f"\nCLUSTER BY ({clusteringKeys})" if clusteringKeys else ""
         comment_clause = f"\nCOMMENT = '{comment}'" if comment else ""
 
         return {
@@ -127,19 +132,27 @@ class CreateTableComponent(BasePipelineComponent):
         if language == "sql":
             # Extract table name
             table_match = re.search(
-                r"CREATE TABLE\s+(?:IF NOT EXISTS\s+)?(\w+)\.(\w+)", code, re.IGNORECASE
+                r"CREATE TABLE\s+(?:IF NOT EXISTS\s+)?(\w+)\.(\w+)\.(\w+)", code, re.IGNORECASE
             )
             if table_match:
-                config["schema"] = table_match.group(1)
-                config["table"] = table_match.group(2)
+                config["database"] = table_match.group(1)
+                config["schema"] = table_match.group(2)
+                config["tableName"] = table_match.group(3)
             else:
-                simple_match = re.search(
-                    r"CREATE TABLE\s+(?:IF NOT EXISTS\s+)?(\w+)", code, re.IGNORECASE
+                two_part = re.search(
+                    r"CREATE TABLE\s+(?:IF NOT EXISTS\s+)?(\w+)\.(\w+)", code, re.IGNORECASE
                 )
-                if simple_match:
-                    config["table"] = simple_match.group(1)
+                if two_part:
+                    config["schema"] = two_part.group(1)
+                    config["tableName"] = two_part.group(2)
+                else:
+                    simple_match = re.search(
+                        r"CREATE TABLE\s+(?:IF NOT EXISTS\s+)?(\w+)", code, re.IGNORECASE
+                    )
+                    if simple_match:
+                        config["tableName"] = simple_match.group(1)
 
-            config["if_not_exists"] = bool(re.search(r"IF NOT EXISTS", code, re.IGNORECASE))
+            config["ifNotExists"] = bool(re.search(r"IF NOT EXISTS", code, re.IGNORECASE))
 
             # Extract columns
             col_block = re.search(r"\(([\s\S]+?)\)", code)

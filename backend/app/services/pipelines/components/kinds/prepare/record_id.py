@@ -40,18 +40,14 @@ class RecordIdComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "column_name", "type": "string", "required": False,
-                 "default": "record_id", "label": "Column Name",
-                 "description": "Name of the generated ID column"},
-                {"name": "start_value", "type": "integer", "required": False,
-                 "default": 1, "label": "Start Value"},
-                {"name": "increment", "type": "integer", "required": False,
-                 "default": 1, "label": "Increment"},
+                {"name": "columnName", "type": "text", "label": "Column Name", "description": "Name of the generated ID column", "defaultValue": "record_id", "order": 1},
+                {"name": "startValue", "type": "number", "label": "Start Value", "description": "Starting value for the ID sequence", "defaultValue": 1, "order": 2},
+                {"name": "increment", "type": "number", "label": "Increment", "description": "Increment between IDs", "defaultValue": 1, "order": 3},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"column_name": "record_id", "start_value": 1, "increment": 1}
+        return {"columnName": "record_id", "startValue": 1, "increment": 1}
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(

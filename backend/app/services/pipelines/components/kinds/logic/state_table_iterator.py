@@ -10,7 +10,7 @@ from ...factory import register_component
 
 @register_component("logic:state-table-iterator")
 class StateTableIteratorComponent(BasePipelineComponent):
-    """State Table Iterator — iterates over rows in a state table."""
+    """State Table Iterator — iterates over a numeric sequence with start, end, and step."""
 
     def get_component_type(self) -> str:
         return "logic:state-table-iterator"
@@ -31,7 +31,7 @@ class StateTableIteratorComponent(BasePipelineComponent):
         return "State Table Iterator"
 
     def get_description(self) -> str:
-        return "Iterate over rows in a state table for stateful processing"
+        return "Iterate over a numeric sequence with start, end, and step values"
 
     def get_icon(self) -> str:
         return "state-table-iterator"
@@ -39,16 +39,52 @@ class StateTableIteratorComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "table", "type": "string", "required": True, "default": "", "label": "State Table"},
-                {"name": "database", "type": "string", "required": False, "default": "", "label": "Database"},
-                {"name": "schema", "type": "string", "required": False, "default": "", "label": "Schema"},
-                {"name": "filter_column", "type": "string", "required": False, "default": "", "label": "Filter Column"},
-                {"name": "filter_value", "type": "string", "required": False, "default": "", "label": "Filter Value"},
+                {
+                    "name": "startValue",
+                    "type": "number",
+                    "label": "Start Value",
+                    "description": "Starting value of the sequence",
+                    "defaultValue": 0,
+                    "validation": {"required": True},
+                    "order": 1,
+                },
+                {
+                    "name": "endValue",
+                    "type": "number",
+                    "label": "End Value",
+                    "description": "Ending value of the sequence",
+                    "defaultValue": 10,
+                    "validation": {"required": True},
+                    "order": 2,
+                },
+                {
+                    "name": "step",
+                    "type": "number",
+                    "label": "Step",
+                    "description": "Increment between values",
+                    "defaultValue": 1,
+                    "validation": {"required": True},
+                    "order": 3,
+                },
+                {
+                    "name": "variableName",
+                    "type": "text",
+                    "label": "Variable Name",
+                    "description": "Variable name for the current value",
+                    "defaultValue": "i",
+                    "validation": {"required": True},
+                    "order": 4,
+                },
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"table": "", "database": "", "schema": "", "filter_column": "", "filter_value": ""}
+        return {
+            "startValue": 0,
+            "endValue": 10,
+            "step": 1,
+            "variableName": "i",
+        }
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(
@@ -63,12 +99,15 @@ class StateTableIteratorComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "-- State Table Iterator: table='{{table}}'",
+            "sql": "-- State Table Iterator: {{variableName}} from {{startValue}} to {{endValue}} step {{step}}",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
         return {
-            "table": config.get("table", ""),
+            "startValue": str(config.get("startValue", 0)),
+            "endValue": str(config.get("endValue", 10)),
+            "step": str(config.get("step", 1)),
+            "variableName": config.get("variableName", "i"),
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -85,7 +124,10 @@ class StateTableIteratorComponent(BasePipelineComponent):
         import re
 
         config: dict[str, Any] = {}
-        match = re.search(r"table='([^']*)'", code)
+        match = re.search(r"-- State Table Iterator: (\w+) from (\d+) to (\d+) step (\d+)", code)
         if match:
-            config["table"] = match.group(1)
+            config["variableName"] = match.group(1)
+            config["startValue"] = int(match.group(2))
+            config["endValue"] = int(match.group(3))
+            config["step"] = int(match.group(4))
         return config

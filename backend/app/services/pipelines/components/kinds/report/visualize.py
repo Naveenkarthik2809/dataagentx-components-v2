@@ -39,20 +39,19 @@ class VisualizeComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "chart_type", "type": "string", "required": True, "label": "Chart Type",
-                 "options": ["bar", "line", "pie", "scatter", "heatmap", "table"]},
-                {"name": "title", "type": "string", "required": False, "default": "", "label": "Chart Title"},
-                {"name": "x_axis", "type": "string", "required": False, "label": "X Axis Column"},
-                {"name": "y_axis", "type": "string", "required": False, "label": "Y Axis Column"},
-                {"name": "group_by", "type": "string", "required": False, "label": "Group By Column"},
+                {"name": "chartType", "type": "select", "label": "Chart Type", "description": "Type of visualization", "options": [{"label": "Bar", "value": "bar"}, {"label": "Line", "value": "line"}, {"label": "Pie", "value": "pie"}, {"label": "Scatter", "value": "scatter"}, {"label": "Table", "value": "table"}, {"label": "Heatmap", "value": "heatmap"}], "validation": {"required": True}, "order": 1},
+                {"name": "title", "type": "text", "label": "Title", "description": "Chart title", "validation": {"required": True}, "order": 2},
+                {"name": "xAxisColumn", "type": "text", "label": "X-Axis Column", "description": "Column for the X axis", "validation": {"required": True}, "order": 3},
+                {"name": "yAxisColumn", "type": "text", "label": "Y-Axis Column", "description": "Column for the Y axis", "validation": {"required": True}, "order": 4},
+                {"name": "groupByColumn", "type": "text", "label": "Group By Column", "description": "Column to group data by", "order": 5},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
         return {
-            "chart_type": "bar",
+            "chartType": "bar",
             "title": "",
-            "x_axis": "",
+            "xAxisColumn": "",
             "y_axis": "",
             "group_by": "",
         }

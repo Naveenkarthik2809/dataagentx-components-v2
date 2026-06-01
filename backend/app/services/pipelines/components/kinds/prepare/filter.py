@@ -40,16 +40,44 @@ class FilterComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "filterColumn", "type": "string", "required": True, "label": "Filter Column"},
-                {"name": "filterOperator", "type": "string", "required": True, "label": "Filter Operator",
-                 "options": ["eq", "neq", "gt", "lt", "gte", "lte", "like", "not_like",
-                             "is_null", "is_not_null", "in", "not_in"]},
-                {"name": "filterValue", "type": "string", "required": True, "label": "Filter Value"},
+                {
+                    "name": "filterConditions",
+                    "type": "filter-conditions",
+                    "label": "Filter Conditions",
+                    "description": "Define multiple filter conditions using a table UI",
+                    "validation": {"required": False},
+                    "order": 1,
+                },
+                {
+                    "name": "combineCondition",
+                    "type": "select",
+                    "label": "Combine Condition",
+                    "description": "How to combine multiple filter conditions",
+                    "options": [
+                        {"label": "AND", "value": "and"},
+                        {"label": "OR", "value": "or"},
+                    ],
+                    "defaultValue": "and",
+                    "validation": {"required": False},
+                    "order": 2,
+                },
+                {
+                    "name": "customFilter",
+                    "type": "code-editor",
+                    "label": "Custom Filter",
+                    "description": "Write a custom filter expression using code editor",
+                    "validation": {"required": False},
+                    "order": 3,
+                },
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"filterColumn": "", "filterOperator": "eq", "filterValue": ""}
+        return {
+            "filterConditions": [],
+            "combineCondition": "and",
+            "customFilter": "",
+        }
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(
@@ -75,26 +103,67 @@ class FilterComponent(BasePipelineComponent):
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
-        column = config.get("filterColumn", "")
-        operator = config.get("filterOperator", "eq")
-        value = config.get("filterValue", "")
+        filter_conditions = config.get("filterConditions", [])
+        combine_condition = config.get("combineCondition", "and")
+        custom_filter = config.get("customFilter", "")
+
+        # If custom filter is provided, use it directly
+        if custom_filter:
+            if language == "sql":
+                return {"condition": custom_filter}
+            elif language == "python":
+                return {"condition_py": custom_filter}
+            elif language == "snowpark":
+                return {"condition_snowpark": custom_filter}
+
+        # Build from filter conditions
+        if not filter_conditions:
+            if language == "sql":
+                return {"condition": "1 = 1"}
+            elif language == "python":
+                return {"condition_py": "df.index == df.index"}
+            elif language == "snowpark":
+                return {"condition_snowpark": "lit(True)"}
 
         if language == "sql":
-            col_ref = self.column_ref(column, language) if column else "1"
-            condition = self._build_filter_condition_sql(col_ref, operator, value)
-            return {"condition": condition}
+            conditions = []
+            for cond in filter_conditions:
+                column = cond.get("column", "")
+                operator = cond.get("operator", "eq")
+                value = cond.get("value", "")
+                if column:
+                    col_ref = self.column_ref(column, language) if column else "1"
+                    conditions.append(self._build_filter_condition_sql(col_ref, operator, value))
+            joiner = f" {combine_condition.upper()} "
+            return {"condition": joiner.join(conditions) if conditions else "1 = 1"}
 
         elif language == "python":
-            if not column:
+            conditions = []
+            for cond in filter_conditions:
+                column = cond.get("column", "")
+                operator = cond.get("operator", "eq")
+                value = cond.get("value", "")
+                if column:
+                    conditions.append(self._build_filter_condition_python(column, operator, value))
+            if not conditions:
                 return {"condition_py": "df.index == df.index"}
-            condition = self._build_filter_condition_python(column, operator, value)
-            return {"condition_py": condition}
+            joiner = " & " if combine_condition == "and" else " | "
+            combined = joiner.join(f"({c})" for c in conditions)
+            return {"condition_py": combined}
 
         elif language == "snowpark":
-            if not column:
+            conditions = []
+            for cond in filter_conditions:
+                column = cond.get("column", "")
+                operator = cond.get("operator", "eq")
+                value = cond.get("value", "")
+                if column:
+                    conditions.append(self._build_filter_condition_snowpark(column, operator, value))
+            if not conditions:
                 return {"condition_snowpark": "lit(True)"}
-            condition = self._build_filter_condition_snowpark(column, operator, value)
-            return {"condition_snowpark": condition}
+            joiner = " & " if combine_condition == "and" else " | "
+            combined = joiner.join(f"({c})" for c in conditions)
+            return {"condition_snowpark": combined}
 
         return {}
 
@@ -189,7 +258,11 @@ class FilterComponent(BasePipelineComponent):
         return self.interpolate_template(templates[language], placeholders)
 
     def code_to_config(self, code: str, language: str) -> dict[str, Any]:
-        config: dict[str, Any] = {"filterColumn": "", "filterOperator": "eq", "filterValue": ""}
+        config: dict[str, Any] = {
+            "filterConditions": [],
+            "combineCondition": "and",
+            "customFilter": "",
+        }
         if language == "sql":
             match = re.search(r"WHERE\s+(.+?);", code, re.IGNORECASE | re.DOTALL)
             if match:
@@ -199,20 +272,24 @@ class FilterComponent(BasePipelineComponent):
                     condition, re.IGNORECASE
                 )
                 if simple_match:
-                    config["filterColumn"] = simple_match.group(1)
                     op_reverse = {
                         "=": "eq", "!=": "neq", ">": "gt", "<": "lt",
                         ">=": "gte", "<=": "lte", "LIKE": "like",
                         "NOT LIKE": "not_like", "IS NULL": "is_null",
                         "IS NOT NULL": "is_not_null", "IN": "in", "NOT IN": "not_in",
                     }
-                    config["filterOperator"] = op_reverse.get(
-                        simple_match.group(2).upper(), "eq"
-                    )
                     val = simple_match.group(3).strip().strip("'\"")
-                    config["filterValue"] = val
+                    config["filterConditions"] = [{
+                        "column": simple_match.group(1),
+                        "operator": op_reverse.get(simple_match.group(2).upper(), "eq"),
+                        "value": val,
+                    }]
         elif language == "python":
             col_match = re.search(r'df\["(\w+)"\]', code)
             if col_match:
-                config["filterColumn"] = col_match.group(1)
+                config["filterConditions"] = [{
+                    "column": col_match.group(1),
+                    "operator": "eq",
+                    "value": "",
+                }]
         return config

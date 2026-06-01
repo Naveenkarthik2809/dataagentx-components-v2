@@ -40,20 +40,50 @@ class DeduplicationComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "key_columns", "type": "array", "required": True, "label": "Key Columns"},
                 {
-                    "name": "keep_rule",
-                    "type": "string",
-                    "required": False,
-                    "default": "first",
-                    "options": ["first", "last", "min", "max"],
+                    "name": "keyColumns",
+                    "type": "multi-select",
+                    "label": "Key Columns",
+                    "description": "Columns to use as deduplication keys",
+                    "options": [],
+                    "validation": {"required": True},
+                    "order": 1,
                 },
-                {"name": "dedup_order", "type": "string", "required": False, "default": "1"},
+                {
+                    "name": "keepStrategy",
+                    "type": "select",
+                    "label": "Keep Strategy",
+                    "description": "Which duplicate to keep",
+                    "options": [
+                        {"label": "First", "value": "first"},
+                        {"label": "Last", "value": "last"},
+                        {"label": "Min", "value": "min"},
+                        {"label": "Max", "value": "max"},
+                    ],
+                    "defaultValue": "first",
+                    "validation": {"required": True},
+                    "order": 2,
+                },
+                {
+                    "name": "orderByColumn",
+                    "type": "text",
+                    "label": "Order By Column",
+                    "description": "Column to determine ordering for first/last strategy",
+                    "order": 3,
+                },
+                {
+                    "name": "caseSensitive",
+                    "type": "boolean",
+                    "label": "Case Sensitive",
+                    "description": "Use case-sensitive comparison",
+                    "defaultValue": True,
+                    "order": 4,
+                },
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"key_columns": [], "keep_rule": "first", "dedup_order": "1"}
+        return {"keyColumns": [], "keepStrategy": "first", "orderByColumn": "", "caseSensitive": True}
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(
@@ -68,14 +98,14 @@ class DeduplicationComponent(BasePipelineComponent):
         return {
             "sql": (
                 "SELECT *\nFROM source_data\nQUALIFY ROW_NUMBER() OVER (\n"
-                "  PARTITION BY {{key_columns_sql}}\n"
-                "  ORDER BY {{dedup_order_sql}}\n) = 1;"
+                "  PARTITION BY {{keyColumnsSql}}\n"
+                "  ORDER BY {{orderByColumn}}\n) = 1;"
             ),
             "python": (
                 "import pandas as pd\n\n\n"
                 "def transform(df: pd.DataFrame) -> pd.DataFrame:\n"
-                '    key_columns = [{{key_columns_py}}]\n'
-                '    keep_rule = "{{keep_rule}}"\n'
+                '    key_columns = [{{keyColumnsPy}}]\n'
+                '    keep_rule = "{{keepStrategy}}"\n'
                 '    keep_map = {"first": "first", "last": "last"}\n'
                 "    return df.drop_duplicates(subset=key_columns, "
                 'keep=keep_map.get(keep_rule, "first"))'
@@ -83,31 +113,31 @@ class DeduplicationComponent(BasePipelineComponent):
             "snowpark": (
                 "from snowflake.snowpark.functions import row_number, col\n"
                 "from snowflake.snowpark.window import Window\n\n"
-                "w = Window.partition_by({{key_columns_sql}}).order_by({{dedup_order_sql}})\n"
+                "w = Window.partition_by({{keyColumnsSql}}).order_by({{orderByColumn}})\n"
                 'result = df.with_column("_rn", row_number().over(w))'
                 '.filter(col("_rn") == 1).drop("_rn")'
             ),
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
-        key_cols = config.get("key_columns", [])
-        keep_rule = config.get("keep_rule", "first")
-        dedup_order = config.get("dedup_order", "1")
+        key_cols = config.get("keyColumns", [])
+        keep_strategy = config.get("keepStrategy", "first")
+        order_by_column = config.get("orderByColumn", "") or "1"
 
         if language == "sql":
             return {
-                "key_columns_sql": ", ".join(key_cols) if key_cols else "1",
-                "dedup_order_sql": dedup_order or "1",
+                "keyColumnsSql": ", ".join(key_cols) if key_cols else "1",
+                "orderByColumn": order_by_column,
             }
         elif language == "python":
             return {
-                "key_columns_py": ", ".join(f'"{c}"' for c in key_cols),
-                "keep_rule": keep_rule,
+                "keyColumnsPy": ", ".join(f'"{c}"' for c in key_cols),
+                "keepStrategy": keep_strategy,
             }
         elif language == "snowpark":
             return {
-                "key_columns_sql": ", ".join(f'"{c}"' for c in key_cols) if key_cols else '"1"',
-                "dedup_order_sql": f'"{dedup_order}"' if dedup_order else '"1"',
+                "keyColumnsSql": ", ".join(f'"{c}"' for c in key_cols) if key_cols else '"1"',
+                "orderByColumn": f'"{order_by_column}"' if order_by_column else '"1"',
             }
         return {}
 

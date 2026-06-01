@@ -40,30 +40,98 @@ class AlterTableComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "schema", "type": "string", "required": True, "label": "Schema"},
-                {"name": "table", "type": "string", "required": True, "label": "Table Name"},
+                {
+                    "name": "database",
+                    "type": "select",
+                    "label": "Database",
+                    "options": [
+                        {"label": "SNOWFLAKE", "value": "SNOWFLAKE"},
+                        {"label": "ANALYTICS_DB", "value": "ANALYTICS_DB"},
+                        {"label": "RAW_DB", "value": "RAW_DB"},
+                        {"label": "STAGING_DB", "value": "STAGING_DB"},
+                    ],
+                    "validation": {"required": True},
+                    "order": 1,
+                },
+                {
+                    "name": "schema",
+                    "type": "select",
+                    "label": "Schema",
+                    "options": [
+                        {"label": "[Environment Default]", "value": "environment-default"},
+                        {"label": "PUBLIC", "value": "PUBLIC"},
+                        {"label": "STAGING", "value": "STAGING"},
+                        {"label": "RAW", "value": "RAW"},
+                        {"label": "ANALYTICS", "value": "ANALYTICS"},
+                        {"label": "MARTS", "value": "MARTS"},
+                    ],
+                    "validation": {"required": True},
+                    "order": 2,
+                },
+                {
+                    "name": "tableName",
+                    "type": "text",
+                    "label": "Table",
+                    "validation": {"required": True},
+                    "order": 3,
+                },
                 {
                     "name": "operation",
-                    "type": "string",
-                    "required": True,
+                    "type": "select",
                     "label": "Operation",
-                    "options": ["ADD COLUMN", "DROP COLUMN", "RENAME COLUMN", "ALTER COLUMN"],
+                    "options": [
+                        {"label": "Add Column", "value": "add-column"},
+                        {"label": "Drop Column", "value": "drop-column"},
+                        {"label": "Rename Column", "value": "rename-column"},
+                        {"label": "Modify Type", "value": "modify-type"},
+                        {"label": "Add Constraint", "value": "add-constraint"},
+                        {"label": "Drop Constraint", "value": "drop-constraint"},
+                    ],
+                    "validation": {"required": True},
+                    "order": 4,
                 },
-                {"name": "column_name", "type": "string", "required": True, "label": "Column Name"},
-                {"name": "column_type", "type": "string", "required": False, "default": "", "label": "Column Type"},
-                {"name": "new_name", "type": "string", "required": False, "default": "", "label": "New Name"},
+                {
+                    "name": "columnName",
+                    "type": "text",
+                    "label": "Column Name",
+                    "validation": {"required": True},
+                    "order": 5,
+                },
+                {
+                    "name": "columnType",
+                    "type": "text",
+                    "label": "Column Type",
+                    "visibleWhen": {"field": "operation", "operator": "in", "value": ["add-column", "modify-type"]},
+                    "order": 6,
+                },
+                {
+                    "name": "newName",
+                    "type": "text",
+                    "label": "New Name",
+                    "visibleWhen": {"field": "operation", "operator": "eq", "value": "rename-column"},
+                    "order": 7,
+                },
+                {
+                    "name": "constraint",
+                    "type": "text",
+                    "label": "Constraint",
+                    "visibleWhen": {"field": "operation", "operator": "eq", "value": "add-constraint"},
+                    "order": 8,
+                },
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
         return {
             "subtype": "alter-table",
+            "database": "",
             "schema": "",
-            "table": "",
-            "operation": "ADD COLUMN",
-            "column_name": "",
-            "column_type": "",
-            "new_name": "",
+            "tableName": "",
+            "operation": "add-column",
+            "columnName": "",
+            "columnType": "",
+            "newName": "",
+            "constraint": "",
         }
 
     def get_capabilities(self) -> ComponentCapabilities:
@@ -77,33 +145,40 @@ class AlterTableComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "ALTER TABLE {{full_table_name}} {{alter_clause}};",
+            "sql": "ALTER TABLE {{fullTableName}} {{alterClause}};",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
+        database = config.get("database", "")
         schema = config.get("schema", "")
-        table = config.get("table", "")
-        operation = config.get("operation", "ADD COLUMN")
-        column_name = config.get("column_name", "")
-        column_type = config.get("column_type", "")
-        new_name = config.get("new_name", "")
+        table_name = config.get("tableName", "")
+        operation = config.get("operation", "add-column")
+        column_name = config.get("columnName", "")
+        column_type = config.get("columnType", "")
+        new_name = config.get("newName", "")
+        constraint = config.get("constraint", "")
 
-        full_table_name = f"{schema}.{table}" if schema else table
+        parts = [p for p in (database, schema, table_name) if p]
+        full_table_name = ".".join(parts)
 
-        if operation == "ADD COLUMN":
+        if operation == "add-column":
             alter_clause = f"ADD COLUMN {column_name} {column_type}".strip()
-        elif operation == "DROP COLUMN":
+        elif operation == "drop-column":
             alter_clause = f"DROP COLUMN {column_name}"
-        elif operation == "RENAME COLUMN":
+        elif operation == "rename-column":
             alter_clause = f"RENAME COLUMN {column_name} TO {new_name}"
-        elif operation == "ALTER COLUMN":
+        elif operation == "modify-type":
             alter_clause = f"ALTER COLUMN {column_name} SET DATA TYPE {column_type}"
+        elif operation == "add-constraint":
+            alter_clause = f"ADD CONSTRAINT {constraint}"
+        elif operation == "drop-constraint":
+            alter_clause = f"DROP CONSTRAINT {constraint}"
         else:
             alter_clause = f"{operation} {column_name}"
 
         return {
-            "full_table_name": full_table_name,
-            "alter_clause": alter_clause,
+            "fullTableName": full_table_name,
+            "alterClause": alter_clause,
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -119,26 +194,50 @@ class AlterTableComponent(BasePipelineComponent):
     def code_to_config(self, code: str, language: str) -> dict[str, Any]:
         config: dict[str, Any] = {"subtype": "alter-table"}
         if language == "sql":
-            table_match = re.search(r"ALTER TABLE\s+(\w+)\.(\w+)", code, re.IGNORECASE)
+            table_match = re.search(r"ALTER TABLE\s+(?:(\w+)\.)?(?:(\w+)\.)?(\w+)", code, re.IGNORECASE)
             if table_match:
-                config["schema"] = table_match.group(1)
-                config["table"] = table_match.group(2)
+                groups = [g for g in table_match.groups() if g]
+                if len(groups) == 3:
+                    config["database"] = groups[0]
+                    config["schema"] = groups[1]
+                    config["tableName"] = groups[2]
+                elif len(groups) == 2:
+                    config["schema"] = groups[0]
+                    config["tableName"] = groups[1]
+                elif len(groups) == 1:
+                    config["tableName"] = groups[0]
 
             if re.search(r"ADD COLUMN", code, re.IGNORECASE):
-                config["operation"] = "ADD COLUMN"
+                config["operation"] = "add-column"
                 col_match = re.search(r"ADD COLUMN\s+(\w+)\s+(\w+)", code, re.IGNORECASE)
                 if col_match:
-                    config["column_name"] = col_match.group(1)
-                    config["column_type"] = col_match.group(2)
+                    config["columnName"] = col_match.group(1)
+                    config["columnType"] = col_match.group(2)
             elif re.search(r"DROP COLUMN", code, re.IGNORECASE):
-                config["operation"] = "DROP COLUMN"
+                config["operation"] = "drop-column"
                 col_match = re.search(r"DROP COLUMN\s+(\w+)", code, re.IGNORECASE)
                 if col_match:
-                    config["column_name"] = col_match.group(1)
+                    config["columnName"] = col_match.group(1)
             elif re.search(r"RENAME COLUMN", code, re.IGNORECASE):
-                config["operation"] = "RENAME COLUMN"
+                config["operation"] = "rename-column"
                 col_match = re.search(r"RENAME COLUMN\s+(\w+)\s+TO\s+(\w+)", code, re.IGNORECASE)
                 if col_match:
-                    config["column_name"] = col_match.group(1)
-                    config["new_name"] = col_match.group(2)
+                    config["columnName"] = col_match.group(1)
+                    config["newName"] = col_match.group(2)
+            elif re.search(r"ALTER COLUMN.*SET DATA TYPE", code, re.IGNORECASE):
+                config["operation"] = "modify-type"
+                col_match = re.search(r"ALTER COLUMN\s+(\w+)\s+SET DATA TYPE\s+(\w+)", code, re.IGNORECASE)
+                if col_match:
+                    config["columnName"] = col_match.group(1)
+                    config["columnType"] = col_match.group(2)
+            elif re.search(r"ADD CONSTRAINT", code, re.IGNORECASE):
+                config["operation"] = "add-constraint"
+                con_match = re.search(r"ADD CONSTRAINT\s+(.+?)(?:;|$)", code, re.IGNORECASE)
+                if con_match:
+                    config["constraint"] = con_match.group(1).strip()
+            elif re.search(r"DROP CONSTRAINT", code, re.IGNORECASE):
+                config["operation"] = "drop-constraint"
+                con_match = re.search(r"DROP CONSTRAINT\s+(\w+)", code, re.IGNORECASE)
+                if con_match:
+                    config["constraint"] = con_match.group(1)
         return config

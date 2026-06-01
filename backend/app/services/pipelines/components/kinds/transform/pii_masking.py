@@ -40,7 +40,7 @@ class PiiMaskingComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "columns", "type": "array", "required": True, "label": "Columns to Mask"},
+                {"name": "columns", "type": "multi-select", "label": "Columns to Mask", "options": [], "validation": {"required": True}, "order": 1},
                 {
                     "name": "mask_type",
                     "type": "string",
