@@ -76,7 +76,7 @@ class ProjectResponse(SchemaBase):
 class DataSourceCreate(SchemaBase):
     """Schema for creating a data source."""
 
-    connection_id: Optional[uuid.UUID] = None
+    connector_slug: Optional[str] = None
     project_id: Optional[uuid.UUID] = None
     name: str
     direction: Optional[str] = None
@@ -93,7 +93,7 @@ class DataSourceCreate(SchemaBase):
 class DataSourceUpdate(SchemaBase):
     """Schema for updating a data source (all fields optional)."""
 
-    connection_id: Optional[uuid.UUID] = None
+    connector_slug: Optional[str] = None
     project_id: Optional[uuid.UUID] = None
     name: Optional[str] = None
     direction: Optional[str] = None
@@ -114,7 +114,7 @@ class DataSourceResponse(SchemaBase):
 
     id: uuid.UUID
     workspace_id: uuid.UUID
-    connection_id: Optional[uuid.UUID] = None
+    connector_slug: Optional[str] = None
     project_id: Optional[uuid.UUID] = None
     name: str
     direction: Optional[str] = None

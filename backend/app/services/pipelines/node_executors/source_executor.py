@@ -686,7 +686,7 @@ class SourceNodeExecutor:
                 .first()
             )
             if record:
-                connector_type = record.connection_id or "postgres"
+                connector_type = record.connector_slug or "postgres"
                 return record.auth_config, connector_type
         except (ImportError, AttributeError):
             pass

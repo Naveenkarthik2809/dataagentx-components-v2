@@ -68,7 +68,7 @@ class DataSource(Base, BaseModel):
 
     __tablename__ = "data_sources"
 
-    connection_id: Mapped[Optional[str]] = mapped_column(
+    connector_slug: Mapped[Optional[str]] = mapped_column(
         Text, nullable=True
     )
     project_id: Mapped[Optional[uuid_mod.UUID]] = mapped_column(
@@ -103,7 +103,7 @@ class DataSource(Base, BaseModel):
             name="ck_data_sources_sync_mode",
         ),
         Index("idx_data_sources_workspace", "workspace_id", postgresql_where=text("deleted_at IS NULL")),
-        Index("idx_data_sources_connector", "connection_id", postgresql_where=text("deleted_at IS NULL")),
+        Index("idx_data_sources_connector", "connector_slug", postgresql_where=text("deleted_at IS NULL")),
         Index("idx_data_sources_project", "project_id", postgresql_where=text("deleted_at IS NULL")),
         Index("idx_data_sources_direction", "workspace_id", "direction", postgresql_where=text("deleted_at IS NULL")),
     )

@@ -63,7 +63,7 @@ def resolve_source(
     if record is None:
         raise HTTPException(status_code=404, detail=f"Data source {connection_id} not found")
 
-    connector_type = record.connection_id or "postgres"
+    connector_type = record.connector_slug or "postgres"
 
     return record.auth_config or {}, connector_type
 

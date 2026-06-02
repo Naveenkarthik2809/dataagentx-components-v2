@@ -44,7 +44,7 @@ def test_connection(
         raise HTTPException(status_code=404, detail="Resource not found")
 
     # Look up the connector type from the catalog
-    connector_type = _get_connector_type(db, data_source.connection_id)
+    connector_type = _get_connector_type(db, data_source.connector_slug)
 
     # Build the connector from the registry
     try:
@@ -94,7 +94,7 @@ def discover_schema(
         raise HTTPException(status_code=404, detail="Resource not found")
 
     # Look up the connector type from the catalog
-    connector_type = _get_connector_type(db, data_source.connection_id)
+    connector_type = _get_connector_type(db, data_source.connector_slug)
 
     # Build the connector from the registry
     try:
@@ -115,22 +115,14 @@ def discover_schema(
         ]
 
 
-def _get_connector_type(db: Session, connection_id: uuid.UUID | None) -> str:
+def _get_connector_type(db: Session, connector_slug: str | None) -> str:
     """
-    Look up the connector type slug from DataSource.connection_id field.
+    Look up the connector type slug from DataSource.connector_slug field.
 
-    The connection_id field now stores the connector slug directly as text.
+    The connector_slug field stores the connector slug directly as text.
     Falls back to 'unknown' if not set.
     """
-    if connection_id is None:
+    if connector_slug is None:
         return "unknown"
 
-    data_source = (
-        db.query(DataSource)
-        .filter(DataSource.id == connection_id)
-        .first()
-    )
-    if data_source is None or not data_source.connection_id:
-        return "unknown"
-
-    return data_source.connection_id
+    return connector_slug
