@@ -1758,8 +1758,12 @@ export function DynamicConfigSidebar() {
         "table-output", "rewrite-table", "table-update",
         "mapping", "source", "source-table",
       ]);
-      let regeneratedCode: string | null = null;
-      if (!SKIP_CODE_GEN.has(selectedNode.type)) {
+
+      // Check if user has manually modified the code — if so, don't overwrite it
+      const existingComponent = usePipelineComponentsStore.getState().componentsMap[currentPipelineId]?.[selectedNodeId];
+      const isUserModified = existingComponent?.codeModified ?? false;
+
+      if (!SKIP_CODE_GEN.has(selectedNode.type) && !isUserModified) {
         try {
           import("@/lib/pipeline-workspace/config-code-engine").then(({ generateCode }) => {
             const updatedNode = { ...selectedNode, config: updatedConfig };
@@ -1775,9 +1779,9 @@ export function DynamicConfigSidebar() {
           setComponent(selectedNodeId, { config: updatedConfig }, currentPipelineId);
         }
       } else {
+        // User-modified code or skip-code-gen node — only update config, don't touch code
         setComponent(selectedNodeId, { config: updatedConfig }, currentPipelineId);
       }
-      void regeneratedCode;
     }
   };
 

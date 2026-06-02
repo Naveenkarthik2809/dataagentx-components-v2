@@ -819,6 +819,13 @@ export const useFileSyncStore = create<FileSyncStore>((set, get) => ({
         },
         currentPipelineId,
       );
+
+      // Also persist user code as generatedCode on the node config so that
+      // forward-sync uses it on re-entry (before loadFromBackend completes)
+      const userLanguages = { sql: content, python: content, yaml: "", json: "", snowsql: content };
+      withSyncLock(() => {
+        useWorkspaceStore.getState().updateNodeConfig(nodeId, { generatedCode: userLanguages });
+      });
     }
 
     // Update the file content in the file tree (both content and languages map)
