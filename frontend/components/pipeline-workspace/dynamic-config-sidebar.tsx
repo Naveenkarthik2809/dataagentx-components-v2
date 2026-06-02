@@ -119,6 +119,14 @@ export function DynamicConfigSidebar() {
         const actionSchema = getNodeConfigSchema(action);
         if (actionSchema) return actionSchema;
       }
+      // For action nodes with a subtype, look up schema by qualified action:subtype
+      if (selectedNode.type === "action" && (selectedNode.config as Record<string, unknown>).subtype) {
+        const subtype = (selectedNode.config as Record<string, unknown>).subtype as string;
+        const qualifiedSchema = getNodeConfigSchema(`action:${subtype}`);
+        if (qualifiedSchema) return qualifiedSchema;
+        const subtypeSchema = getNodeConfigSchema(subtype);
+        if (subtypeSchema) return subtypeSchema;
+      }
       // Try direct type lookup first
       const directSchema = getNodeConfigSchema(selectedNode.type);
       if (directSchema) return directSchema;
@@ -455,8 +463,9 @@ export function DynamicConfigSidebar() {
 
   // Run Transformation nodes
   if (
-    selectedNode.type === "custom" &&
-    (selectedNode.config as Record<string, unknown>)?.action === "run-transformation"
+    (selectedNode.type === "custom" || selectedNode.type === "action") &&
+    ((selectedNode.config as Record<string, unknown>)?.action === "run-transformation" ||
+     (selectedNode.config as Record<string, unknown>)?.subtype === "run-transformation")
   ) {
     return (
       <div className="flex h-full flex-col bg-transparent">

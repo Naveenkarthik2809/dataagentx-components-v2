@@ -121,7 +121,7 @@ export function getNodeSummaryItems(
   } else if (nodeType === "rewrite-table" || nodeType === "table-update") {
     add("Table", config.table as string);
     add("Schema", config.schema as string);
-  } else if (nodeType === "custom") {
+  } else if (nodeType === "custom" || nodeType === "action") {
     add("Pipeline", config.transformationPipeline as string);
   } else {
     let count = 0;
