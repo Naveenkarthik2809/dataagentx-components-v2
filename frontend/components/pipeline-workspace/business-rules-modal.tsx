@@ -51,7 +51,6 @@ const OPERATORS = [
 const FAIL_ACTIONS = [
   { label: "Flag Row", value: "flag" },
   { label: "Reject Row", value: "reject" },
-  { label: "Halt Pipeline", value: "halt" },
 ];
 
 function newRule(): BusinessRule {

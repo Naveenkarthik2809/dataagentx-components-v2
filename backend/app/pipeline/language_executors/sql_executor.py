@@ -43,6 +43,9 @@ class SqlExecutor(BaseLanguageExecutor):
         target_table = context.get("target_table", "")
         post_proc = context.get("post_processing", {}) or {}
 
+        # Sanitize SQL for the target runtime dialect
+        code = self._sanitize_dialect(code, runtime_provider)
+
         logger.info("SqlExecutor: executing node '%s' (len=%d)", node_name, len(code))
 
         # Execute the main SQL
@@ -68,6 +71,47 @@ class SqlExecutor(BaseLanguageExecutor):
         if not stripped:
             return {"valid": False, "error": "Empty SQL code"}
         return {"valid": True}
+
+    # ── Dialect Sanitization ─────────────────────────────────────────────────
+
+    def _sanitize_dialect(self, code: str, runtime_provider: Any) -> str:
+        """
+        Replace incompatible SQL functions with runtime-specific equivalents.
+
+        This handles cases where code generators (LLMs, template engines) produce
+        SQL with functions from the wrong dialect (e.g., INSTR for Snowflake).
+        """
+        import re
+
+        runtime_type = getattr(runtime_provider, "runtime_type", "") or ""
+
+        if runtime_type.lower() in ("snowflake", ""):
+            # Snowflake dialect replacements
+            # INSTR(string, substring) → CHARINDEX(substring, string)
+            # Note: INSTR has args (haystack, needle) but CHARINDEX has (needle, haystack)
+            code = re.sub(
+                r"\bINSTR\(\s*([^,]+?)\s*,\s*([^)]+?)\s*\)",
+                r"CHARINDEX(\2, \1)",
+                code,
+                flags=re.IGNORECASE,
+            )
+            # NVL2(expr, val_if_not_null, val_if_null) — Snowflake supports NVL2 natively
+            # GROUP_CONCAT → LISTAGG
+            code = re.sub(
+                r"\bGROUP_CONCAT\(",
+                "LISTAGG(",
+                code,
+                flags=re.IGNORECASE,
+            )
+            # IF(cond, true_val, false_val) → IFF(cond, true_val, false_val)
+            code = re.sub(
+                r"\bIF\(\s*",
+                "IFF(",
+                code,
+                flags=re.IGNORECASE,
+            )
+
+        return code
 
     # ── Post-processing helpers ───────────────────────────────────────────────
 

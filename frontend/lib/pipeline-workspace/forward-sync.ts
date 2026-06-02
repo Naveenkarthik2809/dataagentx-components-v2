@@ -15,6 +15,7 @@
 import { useWorkspaceStore } from "./workspace-store";
 import { useFileSyncStore } from "@/stores/file-sync-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
+import { usePipelineComponentsStore } from "@/stores/pipeline-components-store";
 import { generateAllLanguages } from "./config-code-engine";
 import type { CanvasNode, TemplateMode } from "./types";
 
@@ -142,13 +143,28 @@ export function initForwardSync(): () => void {
         const workspaceState = useWorkspaceStore.getState();
         const selectedCodeLanguage = workspaceState.selectedCodeLanguage;
 
-        // Added nodes — use persisted generatedCode or local engine
+        // Added nodes — use persisted user code (if modified), generatedCode cache, or local engine
         for (const node of addedNodes) {
           if (node.type === "start") continue;
-          const languages = node.config.generatedCode ?? generateAllLanguages(node);
+
+          // Check if this node has user-modified code in the components store
+          const { currentPipelineId } = usePipelineBuilderStore.getState();
+          const componentData = currentPipelineId
+            ? usePipelineComponentsStore.getState().componentsMap[currentPipelineId]?.[node.id]
+            : undefined;
+
+          let languages;
+          if (componentData?.codeModified && componentData.code) {
+            // User-modified code takes priority — build a languages map with the user's code
+            const userCode = componentData.code;
+            languages = { sql: userCode, python: userCode, yaml: "", json: "", snowsql: userCode };
+          } else {
+            languages = node.config.generatedCode ?? generateAllLanguages(node);
+          }
+
           fileSyncState.addNodeFile(tabId, node.id, node.label, templateMode, node.type, node.config);
           fileSyncState.updateNodeFileContent(tabId, node.id, languages[selectedCodeLanguage], languages);
-          if (!node.config.generatedCode) {
+          if (!componentData?.codeModified && !node.config.generatedCode) {
             workspaceState.updateNodeConfig(node.id, { generatedCode: languages });
           }
         }
@@ -163,10 +179,22 @@ export function initForwardSync(): () => void {
           fileSyncState.renameNodeFile(tabId, nodeId, newLabel, templateMode);
         }
 
-        // Config changes — use local engine, clear cached generatedCode so Code tab re-fetches from API
+        // Config changes — skip if user has modified code, otherwise regenerate with local engine
         for (const { nodeId } of configChanges) {
           const node = currentNodes.find((n) => n.id === nodeId);
           if (!node) continue;
+
+          // If user has hand-edited code for this node, don't overwrite it
+          const { currentPipelineId } = usePipelineBuilderStore.getState();
+          const componentData = currentPipelineId
+            ? usePipelineComponentsStore.getState().componentsMap[currentPipelineId]?.[nodeId]
+            : undefined;
+
+          if (componentData?.codeModified) {
+            // User-modified code — don't regenerate, keep their code in the file tree
+            continue;
+          }
+
           const languages = generateAllLanguages(node);
           fileSyncState.updateNodeFileContent(tabId, nodeId, languages[selectedCodeLanguage], languages);
           // Clear generatedCode to mark as stale — API will be called when Code tab opens

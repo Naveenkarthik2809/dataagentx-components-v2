@@ -1418,10 +1418,13 @@ async def upsert_pipeline_component(
 
     # Regenerate SQL whenever config contains a transformType so the stored
     # code stays in sync with the user's current settings.
+    # SKIP regeneration if code_modified is true — user manually edited code takes priority.
     if "config" in update_data and update_data["config"]:
-        new_sql = _regenerate_code_for_component(UUID(id), node_id, update_data["config"], db)
-        if new_sql:
-            update_data["code"] = new_sql
+        is_user_modified = update_data.get("code_modified", False)
+        if not is_user_modified:
+            new_sql = _regenerate_code_for_component(UUID(id), node_id, update_data["config"], db)
+            if new_sql:
+                update_data["code"] = new_sql
 
     if existing:
         for key, value in update_data.items():
@@ -1484,7 +1487,8 @@ async def batch_sync_pipeline_components(
     new_components = []
     for item in body:
         code = item.code
-        if item.config and item.config.get("transformType"):
+        # Only regenerate code if user hasn't manually modified it
+        if not item.code_modified and item.config and item.config.get("transformType"):
             new_sql = _regenerate_code_for_component(pipeline_id, item.node_id, item.config, db)
             if new_sql:
                 code = new_sql
@@ -1495,6 +1499,7 @@ async def batch_sync_pipeline_components(
             language=item.language,
             config=item.config,
             node_timeout_ms=item.node_timeout_ms,
+            code_modified=item.code_modified,
             workspace_id=ctx.workspace_id,
             created_by=ctx.user.user_id,
             updated_by=ctx.user.user_id,

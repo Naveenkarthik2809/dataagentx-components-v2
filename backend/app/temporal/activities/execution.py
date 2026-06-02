@@ -27,6 +27,16 @@ logger = logging.getLogger(__name__)
 # Languages that don't need a runtime session (sandboxed execution)
 _SESSIONLESS_LANGUAGES = ("python", "python_restricted")
 
+# Maximum error message size to prevent Temporal payload size limit errors
+_MAX_ERROR_LENGTH = 2048
+
+
+def _truncate_error(error: str, max_length: int = _MAX_ERROR_LENGTH) -> str:
+    """Truncate error messages to prevent Temporal payload size limit failures."""
+    if len(error) <= max_length:
+        return error
+    return error[:max_length] + f"... [truncated, total {len(error)} chars]"
+
 
 def _resolve_credentials(code: str, params: dict[str, Any]) -> str:
     """
@@ -146,29 +156,51 @@ async def execute_node_code(params: dict[str, Any]) -> dict[str, Any]:
         try:
             with runtime_session(params["runtime_type"], params["runtime_config"]) as provider:
                 result = executor.execute(code, provider, context)
-        except Exception as e:
+        except (KeyboardInterrupt, SystemExit) as e:
             activity.logger.error(
-                "execute_node_code: node='%s' failed: %s", node_name, e
+                "execute_node_code: node='%s' interrupted (worker shutdown)", node_name
             )
             return {
                 "status": "failed",
                 "node_id": node_id,
                 "node_name": node_name,
-                "error": str(e),
+                "error": f"Execution interrupted (worker shutdown) for node '{node_name}'",
+            }
+        except Exception as e:
+            error_msg = _truncate_error(str(e))
+            activity.logger.error(
+                "execute_node_code: node='%s' failed: %s", node_name, error_msg
+            )
+            return {
+                "status": "failed",
+                "node_id": node_id,
+                "node_name": node_name,
+                "error": error_msg,
             }
     else:
         # Sandboxed execution — no runtime session needed
         try:
             result = executor.execute(code, None, context)
-        except Exception as e:
+        except (KeyboardInterrupt, SystemExit) as e:
             activity.logger.error(
-                "execute_node_code: node='%s' failed: %s", node_name, e
+                "execute_node_code: node='%s' interrupted (worker shutdown)", node_name
             )
             return {
                 "status": "failed",
                 "node_id": node_id,
                 "node_name": node_name,
-                "error": str(e),
+                "error": f"Execution interrupted (worker shutdown) for node '{node_name}'",
+            }
+        except Exception as e:
+            error_msg = _truncate_error(str(e))
+            activity.logger.error(
+                "execute_node_code: node='%s' failed: %s", node_name, error_msg
+            )
+            return {
+                "status": "failed",
+                "node_id": node_id,
+                "node_name": node_name,
+                "error": error_msg,
             }
 
     activity.logger.info(

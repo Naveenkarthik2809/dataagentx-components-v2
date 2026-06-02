@@ -201,6 +201,22 @@ class PipelineExtractionWorkflow:
                         )
 
                     node_results[node_id] = result
+
+                    # Check if the activity returned a failure status (error caught internally)
+                    if result.get("status") == "failed":
+                        has_failure = True
+                        error_msg = result.get("error", "Unknown error")
+                        error_desc, full_error = self._format_error(error_msg, step)
+                        self._log(
+                            "sql_failed",
+                            f'"{node_name}" — Failed: {error_desc}',
+                            level="error",
+                            node_name=node_name,
+                            node_id=node_id,
+                            error=full_error,
+                        )
+                        continue
+
                     # Log variable results if present
                     var_results = result.get("variable_results", {})
                     if var_results:

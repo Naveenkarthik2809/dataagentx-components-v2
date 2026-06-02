@@ -27,6 +27,8 @@ export interface ComponentData {
   config: Record<string, unknown>;
   /** Execution timeout in milliseconds */
   nodeTimeoutMs: number | null;
+  /** Whether the user manually edited the code in the Files view */
+  codeModified: boolean;
 }
 
 interface PipelineComponentsState {
@@ -119,11 +121,28 @@ export const usePipelineComponentsStore = create<PipelineComponentsStore>((set, 
     set((state) => {
       const pipelineComponents = state.componentsMap[targetId] ?? {};
       const existing = pipelineComponents[nodeId];
+
+      // Protect user-modified code from being overwritten by stubs
+      // If existing code is user-modified and the new code is a stub, keep the existing code
+      const SQL_STUBS = ["SELECT 1", "-- custom node", "-- ddl node", "-- sql node", "-- transform-pipeline node", "-- run-transformation node", "-- rules node"];
+      const isNewCodeStub = data.code != null && SQL_STUBS.some((s) => data.code!.includes(s));
+      const isExistingUserModified = existing?.codeModified === true && existing.code && existing.code.trim().length > 0;
+      const isExplicitlyResettingModified = data.codeModified === false;
+
+      let resolvedCode: string | null;
+      if (isExistingUserModified && isNewCodeStub && !isExplicitlyResettingModified) {
+        // Don't overwrite real user code with a stub
+        resolvedCode = existing.code;
+      } else {
+        resolvedCode = data.code !== undefined ? data.code : (existing?.code ?? null);
+      }
+
       const merged: ComponentData = {
-        code: data.code !== undefined ? data.code : (existing?.code ?? null),
+        code: resolvedCode,
         language: data.language !== undefined ? data.language : (existing?.language ?? "sql"),
         config: data.config !== undefined ? data.config : (existing?.config ?? {}),
         nodeTimeoutMs: data.nodeTimeoutMs !== undefined ? data.nodeTimeoutMs : (existing?.nodeTimeoutMs ?? null),
+        codeModified: data.codeModified !== undefined ? data.codeModified : (existing?.codeModified ?? false),
       };
 
       const newDirty = new Set(state.dirtyPipelines);
@@ -177,6 +196,7 @@ export const usePipelineComponentsStore = create<PipelineComponentsStore>((set, 
         language: data.language,
         config: data.config,
         node_timeout_ms: data.nodeTimeoutMs,
+        code_modified: data.codeModified,
       }));
 
       const res = await apiClient.post(
@@ -240,6 +260,7 @@ export const usePipelineComponentsStore = create<PipelineComponentsStore>((set, 
               language: String(raw.language ?? "sql"),
               config: (raw.config as Record<string, unknown>) ?? {},
               nodeTimeoutMs: raw.node_timeout_ms != null ? Number(raw.node_timeout_ms) : null,
+              codeModified: Boolean(raw.code_modified ?? false),
             };
           }
         }

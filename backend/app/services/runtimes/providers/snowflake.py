@@ -124,12 +124,18 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
 
         query_ids = {}
         for idx, stmt in enumerate(statements):
+            # Dialect sanitization: replace incompatible functions
+            stmt = self._sanitize_snowflake_dialect(stmt)
             try:
                 result = self._session.sql(stmt).collect()
                 # Get the query ID from the session's last query
                 query_id = self._get_last_query_id()
                 query_ids[str(idx)] = query_id
                 logger.debug("Statement %d executed, query_id=%s", idx, query_id)
+            except KeyboardInterrupt:
+                logger.error("Statement %d interrupted (worker shutdown)", idx)
+                query_ids[str(idx)] = None
+                raise
             except Exception as e:
                 logger.error("Statement %d failed: %s", idx, e)
                 # Store partial results and re-raise
@@ -137,6 +143,21 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
                 raise
 
         return query_ids
+
+    @staticmethod
+    def _sanitize_snowflake_dialect(sql: str) -> str:
+        """Replace non-Snowflake functions with Snowflake equivalents."""
+        import re
+        # INSTR(string, substring) → CHARINDEX(substring, string) — note arg swap
+        sql = re.sub(
+            r"\bINSTR\(\s*([^,]+?)\s*,\s*([^)]+?)\s*\)",
+            r"CHARINDEX(\2, \1)",
+            sql,
+            flags=re.IGNORECASE,
+        )
+        # GROUP_CONCAT → LISTAGG
+        sql = re.sub(r"\bGROUP_CONCAT\(", "LISTAGG(", sql, flags=re.IGNORECASE)
+        return sql
 
     def validate_query(self, query: str) -> dict:
         """Validate a query without executing it using EXPLAIN.

@@ -6,6 +6,7 @@ import { useSchemaDiscoveryStore, type SchemaColumn } from "@/stores/schema-disc
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import { usePipelineComponentsStore } from "@/stores/pipeline-components-store";
+import { useFileSyncStore } from "@/stores/file-sync-store";
 import type { ConfigField, ConditionalVisibility } from "@/lib/pipeline-workspace/types";
 import {
   connectorAuthConfigs,
@@ -25,6 +26,7 @@ import { FilterConditionsModal, type FilterConditionRow } from "@/components/pip
 import { CodeEditorModal } from "@/components/pipeline-workspace/code-editor-modal";
 import { RulesTableModal, type RulesTableRow, type RulesTableColumnDef } from "@/components/pipeline-workspace/rules-table-modal";
 import { BusinessRulesModal, type BusinessRulesConfig, defaultBusinessRulesConfig } from "@/components/pipeline-workspace/business-rules-modal";
+import { generateCodeFromApi } from "@/lib/api/code-generation";
 import type { EditorLanguage } from "@/components/ui/code-editor";
 import { Icon } from "@/components/ui/icon";
 
@@ -1756,8 +1758,12 @@ export function DynamicConfigSidebar() {
         "table-output", "rewrite-table", "table-update",
         "mapping", "source", "source-table",
       ]);
-      let regeneratedCode: string | null = null;
-      if (!SKIP_CODE_GEN.has(selectedNode.type)) {
+
+      // Check if user has manually modified the code — if so, don't overwrite it
+      const existingComponent = usePipelineComponentsStore.getState().componentsMap[currentPipelineId]?.[selectedNodeId];
+      const isUserModified = existingComponent?.codeModified ?? false;
+
+      if (!SKIP_CODE_GEN.has(selectedNode.type) && !isUserModified) {
         try {
           import("@/lib/pipeline-workspace/config-code-engine").then(({ generateCode }) => {
             const updatedNode = { ...selectedNode, config: updatedConfig };
@@ -1773,9 +1779,9 @@ export function DynamicConfigSidebar() {
           setComponent(selectedNodeId, { config: updatedConfig }, currentPipelineId);
         }
       } else {
+        // User-modified code or skip-code-gen node — only update config, don't touch code
         setComponent(selectedNodeId, { config: updatedConfig }, currentPipelineId);
       }
-      void regeneratedCode;
     }
   };
 
@@ -1822,7 +1828,7 @@ export function DynamicConfigSidebar() {
         label={selectedNode.label}
         currentConfig={currentConfig}
         onFieldChange={handleFieldChange}
-        onSave={() => { handleFieldChange("nodeConfigured", true); }}
+        onSave={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
         onClose={() => useWorkspaceStore.getState().deselectAll()}
       />
     );
@@ -1836,7 +1842,7 @@ export function DynamicConfigSidebar() {
         label={selectedNode.label}
         currentConfig={currentConfig}
         onFieldChange={handleFieldChange}
-        onSave={() => { handleFieldChange("nodeConfigured", true); }}
+        onSave={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
         onClose={() => useWorkspaceStore.getState().deselectAll()}
       />
     );
@@ -1850,7 +1856,7 @@ export function DynamicConfigSidebar() {
         label={selectedNode.label}
         currentConfig={currentConfig}
         onFieldChange={handleFieldChange}
-        onSave={() => { handleFieldChange("nodeConfigured", true); }}
+        onSave={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
         onClose={() => useWorkspaceStore.getState().deselectAll()}
       />
     );
@@ -1864,7 +1870,7 @@ export function DynamicConfigSidebar() {
         label={selectedNode.label}
         currentConfig={currentConfig}
         onFieldChange={handleFieldChange}
-        onSave={() => { handleFieldChange("nodeConfigured", true); }}
+        onSave={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
         onClose={() => useWorkspaceStore.getState().deselectAll()}
       />
     );
@@ -1878,7 +1884,7 @@ export function DynamicConfigSidebar() {
         label={selectedNode.label}
         currentConfig={currentConfig}
         onFieldChange={handleFieldChange}
-        onSave={() => { handleFieldChange("nodeConfigured", true); }}
+        onSave={() => { handleFieldChange("nodeConfigured", true); useWorkspaceStore.getState().deselectAll(); }}
         onClose={() => useWorkspaceStore.getState().deselectAll()}
       />
     );
@@ -2205,7 +2211,46 @@ export function DynamicConfigSidebar() {
       <div className="border-t border-outline/20 px-4 py-3">
         <button
           type="button"
-          onClick={() => { handleFieldChange("nodeConfigured", true); }}
+          onClick={async () => {
+            handleFieldChange("nodeConfigured", true);
+            // Call backend generate API to get latest code
+            if (selectedNode && currentPipelineId) {
+              const SKIP_CODE_GEN = new Set([
+                "start", "table-input", "multi-table-input",
+                "table-output", "rewrite-table", "table-update",
+                "mapping", "source", "source-table",
+              ]);
+              if (!SKIP_CODE_GEN.has(selectedNode.type)) {
+                try {
+                  const updatedNode = {
+                    ...selectedNode,
+                    config: { ...((selectedNode.config as Record<string, unknown>) ?? {}), nodeConfigured: true },
+                  };
+                  const languageMap = await generateCodeFromApi(updatedNode as Parameters<typeof generateCodeFromApi>[0]);
+                  const sql = (languageMap.sql || "").trim();
+                  if (sql && !sql.includes("{{") && !sql.includes("SELECT 1")) {
+                    // Update backend persistence store — code is auto-generated, not user-modified
+                    setComponent(selectedNodeId, { code: sql, config: updatedNode.config as Record<string, unknown>, codeModified: false }, currentPipelineId);
+                    // Update file-sync-store so the Files view reflects the new code
+                    const tabs = usePipelineBuilderStore.getState().tabs;
+                    const activeTab = tabs.find((t) => t.isActive);
+                    const tabId = activeTab?.id;
+                    if (tabId) {
+                      const { selectedCodeLanguage } = useWorkspaceStore.getState();
+                      const content = languageMap[selectedCodeLanguage] ?? sql;
+                      useFileSyncStore.getState().updateNodeFileContent(tabId, selectedNodeId, content, languageMap);
+                    }
+                    // Persist generatedCode on the node so forward-sync doesn't overwrite with local templates
+                    useWorkspaceStore.getState().updateNodeConfig(selectedNodeId, { generatedCode: languageMap });
+                  }
+                } catch (err) {
+                  console.error("[DynamicConfigSidebar] Generate API failed:", err);
+                }
+              }
+            }
+            // Close the sidebar
+            useWorkspaceStore.getState().deselectAll();
+          }}
           className="w-full rounded bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2"
         >
           Save
