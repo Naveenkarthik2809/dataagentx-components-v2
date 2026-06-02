@@ -8,12 +8,12 @@ from ...base import BasePipelineComponent, ComponentCapabilities
 from ...factory import register_component
 
 
-@register_component("custom:assert-table")
+@register_component("action:assert-table")
 class AssertTableComponent(BasePipelineComponent):
     """Assert Table — validates that a table exists with expected schema or row count."""
 
     def get_component_type(self) -> str:
-        return "custom:assert-table"
+        return "action:assert-table"
 
     def get_execution_role(self) -> str:
         return "action"

@@ -8,12 +8,12 @@ from ...base import BasePipelineComponent, ComponentCapabilities
 from ...factory import register_component
 
 
-@register_component("custom:cloud-pubsub")
+@register_component("action:cloud-pubsub")
 class CloudPubsubComponent(BasePipelineComponent):
     """Cloud Pub/Sub — publishes a message to a Google Cloud Pub/Sub topic."""
 
     def get_component_type(self) -> str:
-        return "custom:cloud-pubsub"
+        return "action:cloud-pubsub"
 
     def get_execution_role(self) -> str:
         return "action"

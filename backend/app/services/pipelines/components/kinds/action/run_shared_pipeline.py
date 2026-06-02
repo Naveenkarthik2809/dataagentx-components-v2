@@ -8,12 +8,12 @@ from ...base import BasePipelineComponent, ComponentCapabilities
 from ...factory import register_component
 
 
-@register_component("custom:run-shared-pipeline")
+@register_component("action:run-shared-pipeline")
 class RunSharedPipelineComponent(BasePipelineComponent):
     """Run Shared Pipeline — invokes a shared pipeline from another project."""
 
     def get_component_type(self) -> str:
-        return "custom:run-shared-pipeline"
+        return "action:run-shared-pipeline"
 
     def get_execution_role(self) -> str:
         return "sub_pipeline"

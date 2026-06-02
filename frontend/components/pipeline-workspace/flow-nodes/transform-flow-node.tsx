@@ -33,6 +33,7 @@ const nodeTypeColors: Partial<Record<NodeType, string>> = {
   transaction: "#0277bd",
   import: "#2e7d32",
   custom: "#c2185b",
+  action: "#c2185b",
   "s3-load": "#0277bd",
 };
 
@@ -48,6 +49,7 @@ const nodeTypeFallbackIcons: Partial<Record<NodeType, string>> = {
   transaction: "sync_alt",
   import: "upload",
   custom: "code",
+  action: "play_arrow",
   "s3-load": "cloud_download",
 };
 

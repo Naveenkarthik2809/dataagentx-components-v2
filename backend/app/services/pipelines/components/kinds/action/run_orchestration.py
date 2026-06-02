@@ -8,12 +8,12 @@ from ...base import BasePipelineComponent, ComponentCapabilities
 from ...factory import register_component
 
 
-@register_component("custom:run-orchestration")
+@register_component("action:run-orchestration")
 class RunOrchestrationComponent(BasePipelineComponent):
     """Run Orchestration — invokes a sub-orchestration pipeline."""
 
     def get_component_type(self) -> str:
-        return "custom:run-orchestration"
+        return "action:run-orchestration"
 
     def get_execution_role(self) -> str:
         return "sub_pipeline"

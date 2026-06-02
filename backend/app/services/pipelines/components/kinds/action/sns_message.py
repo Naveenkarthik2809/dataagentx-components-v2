@@ -8,12 +8,12 @@ from ...base import BasePipelineComponent, ComponentCapabilities
 from ...factory import register_component
 
 
-@register_component("custom:sns-message")
+@register_component("action:sns-message")
 class SnsMessageComponent(BasePipelineComponent):
     """SNS Message — publishes a message to an AWS SNS topic."""
 
     def get_component_type(self) -> str:
-        return "custom:sns-message"
+        return "action:sns-message"
 
     def get_execution_role(self) -> str:
         return "action"

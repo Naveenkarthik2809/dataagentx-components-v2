@@ -8,12 +8,12 @@ from ...base import BasePipelineComponent, ComponentCapabilities
 from ...factory import register_component
 
 
-@register_component("custom:alter-warehouse")
+@register_component("action:alter-warehouse")
 class AlterWarehouseComponent(BasePipelineComponent):
     """Alter Warehouse — modifies warehouse configuration settings."""
 
     def get_component_type(self) -> str:
-        return "custom:alter-warehouse"
+        return "action:alter-warehouse"
 
     def get_execution_role(self) -> str:
         return "action"

@@ -8,12 +8,12 @@ from ...base import BasePipelineComponent, ComponentCapabilities
 from ...factory import register_component
 
 
-@register_component("custom:assert-state-variables")
+@register_component("action:assert-state-variables")
 class AssertStateVariablesComponent(BasePipelineComponent):
     """Assert State Variables — validates pipeline state variables meet expected conditions."""
 
     def get_component_type(self) -> str:
-        return "custom:assert-state-variables"
+        return "action:assert-state-variables"
 
     def get_execution_role(self) -> str:
         return "action"

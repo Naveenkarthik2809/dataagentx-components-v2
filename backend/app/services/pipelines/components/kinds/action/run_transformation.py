@@ -8,12 +8,12 @@ from ...base import BasePipelineComponent, ComponentCapabilities
 from ...factory import register_component
 
 
-@register_component("custom:run-transformation")
+@register_component("action:run-transformation")
 class RunTransformationComponent(BasePipelineComponent):
     """Run Transformation — invokes a transformation pipeline by pipeline_id."""
 
     def get_component_type(self) -> str:
-        return "custom:run-transformation"
+        return "action:run-transformation"
 
     def get_execution_role(self) -> str:
         return "sub_pipeline"

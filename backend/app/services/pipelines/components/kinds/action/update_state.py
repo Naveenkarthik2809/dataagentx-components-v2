@@ -8,12 +8,12 @@ from ...base import BasePipelineComponent, ComponentCapabilities
 from ...factory import register_component
 
 
-@register_component("custom:update-state")
+@register_component("action:update-state")
 class UpdateStateComponent(BasePipelineComponent):
     """Update State — updates pipeline state variables during execution."""
 
     def get_component_type(self) -> str:
-        return "custom:update-state"
+        return "action:update-state"
 
     def get_execution_role(self) -> str:
         return "action"

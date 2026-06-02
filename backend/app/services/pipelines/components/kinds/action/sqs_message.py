@@ -8,12 +8,12 @@ from ...base import BasePipelineComponent, ComponentCapabilities
 from ...factory import register_component
 
 
-@register_component("custom:sqs-message")
+@register_component("action:sqs-message")
 class SqsMessageComponent(BasePipelineComponent):
     """SQS Message — sends a message to an AWS SQS queue."""
 
     def get_component_type(self) -> str:
-        return "custom:sqs-message"
+        return "action:sqs-message"
 
     def get_execution_role(self) -> str:
         return "action"

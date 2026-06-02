@@ -8,12 +8,12 @@ from ...base import BasePipelineComponent, ComponentCapabilities
 from ...factory import register_component
 
 
-@register_component("custom:send-email")
+@register_component("action:send-email")
 class SendEmailComponent(BasePipelineComponent):
     """Send Email — sends an email notification as a pipeline action."""
 
     def get_component_type(self) -> str:
-        return "custom:send-email"
+        return "action:send-email"
 
     def get_execution_role(self) -> str:
         return "action"

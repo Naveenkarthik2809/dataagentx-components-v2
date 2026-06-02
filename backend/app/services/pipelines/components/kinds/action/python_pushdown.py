@@ -8,12 +8,12 @@ from ...base import BasePipelineComponent, ComponentCapabilities
 from ...factory import register_component
 
 
-@register_component("custom:python-pushdown")
+@register_component("action:python-pushdown")
 class PythonPushdownComponent(BasePipelineComponent):
     """Python Pushdown — executes Python code pushed down to the warehouse runtime."""
 
     def get_component_type(self) -> str:
-        return "custom:python-pushdown"
+        return "action:python-pushdown"
 
     def get_execution_role(self) -> str:
         return "action"

@@ -8,12 +8,12 @@ from ...base import BasePipelineComponent, ComponentCapabilities
 from ...factory import register_component
 
 
-@register_component("custom:print-variables")
+@register_component("action:print-variables")
 class PrintVariablesComponent(BasePipelineComponent):
     """Print Variables — outputs pipeline variable values for debugging."""
 
     def get_component_type(self) -> str:
-        return "custom:print-variables"
+        return "action:print-variables"
 
     def get_execution_role(self) -> str:
         return "action"

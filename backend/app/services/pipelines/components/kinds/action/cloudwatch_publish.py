@@ -8,12 +8,12 @@ from ...base import BasePipelineComponent, ComponentCapabilities
 from ...factory import register_component
 
 
-@register_component("custom:cloudwatch-publish")
+@register_component("action:cloudwatch-publish")
 class CloudwatchPublishComponent(BasePipelineComponent):
     """CloudWatch Publish — publishes a custom metric to AWS CloudWatch."""
 
     def get_component_type(self) -> str:
-        return "custom:cloudwatch-publish"
+        return "action:cloudwatch-publish"
 
     def get_execution_role(self) -> str:
         return "action"

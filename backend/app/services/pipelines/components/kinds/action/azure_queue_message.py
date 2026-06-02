@@ -8,12 +8,12 @@ from ...base import BasePipelineComponent, ComponentCapabilities
 from ...factory import register_component
 
 
-@register_component("custom:azure-queue-message")
+@register_component("action:azure-queue-message")
 class AzureQueueMessageComponent(BasePipelineComponent):
     """Azure Queue Message — sends a message to an Azure Storage Queue."""
 
     def get_component_type(self) -> str:
-        return "custom:azure-queue-message"
+        return "action:azure-queue-message"
 
     def get_execution_role(self) -> str:
         return "action"

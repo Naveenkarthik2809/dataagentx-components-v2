@@ -8,12 +8,12 @@ from ...base import BasePipelineComponent, ComponentCapabilities
 from ...factory import register_component
 
 
-@register_component("custom:create-file-format")
+@register_component("action:create-file-format")
 class CreateFileFormatComponent(BasePipelineComponent):
     """Create File Format — creates a named file format for data loading."""
 
     def get_component_type(self) -> str:
-        return "custom:create-file-format"
+        return "action:create-file-format"
 
     def get_execution_role(self) -> str:
         return "action"

@@ -8,12 +8,12 @@ from ...base import BasePipelineComponent, ComponentCapabilities
 from ...factory import register_component
 
 
-@register_component("custom:assert-external-table")
+@register_component("action:assert-external-table")
 class AssertExternalTableComponent(BasePipelineComponent):
     """Assert External Table — validates that an external table exists and is accessible."""
 
     def get_component_type(self) -> str:
-        return "custom:assert-external-table"
+        return "action:assert-external-table"
 
     def get_execution_role(self) -> str:
         return "action"

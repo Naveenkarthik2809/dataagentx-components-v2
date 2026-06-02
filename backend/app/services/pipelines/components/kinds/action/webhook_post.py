@@ -8,12 +8,12 @@ from ...base import BasePipelineComponent, ComponentCapabilities
 from ...factory import register_component
 
 
-@register_component("custom:webhook-post")
+@register_component("action:webhook-post")
 class WebhookPostComponent(BasePipelineComponent):
     """Webhook Post — sends an HTTP POST request to a webhook URL."""
 
     def get_component_type(self) -> str:
-        return "custom:webhook-post"
+        return "action:webhook-post"
 
     def get_execution_role(self) -> str:
         return "action"
