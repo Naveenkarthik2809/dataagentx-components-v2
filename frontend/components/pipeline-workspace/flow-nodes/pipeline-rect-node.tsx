@@ -6,6 +6,8 @@ import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineExecutionStore } from "@/stores/pipeline-execution-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
+import { useSchemaDiscoveryStore } from "@/stores/schema-discovery-store";
+import { toast } from "sonner";
 import type { PipelineNodeProps } from "./types";
 import type { NodeMode } from "@/lib/pipeline-workspace/types";
 
@@ -35,6 +37,7 @@ function PipelineRectNodeComponent({
 }: PipelineNodeProps & { config: RectNodeConfig }) {
   const { canvasNode } = data;
   const [hovered, setHovered] = useState(false);
+  const [ddlRunning, setDdlRunning] = useState(false);
 
   // DDL nodes always accept connections regardless of stored nodeMode
   const nodeMode: NodeMode =
@@ -63,13 +66,71 @@ function PipelineRectNodeComponent({
     store.selectNode(canvasNode.id);
   };
 
-  const handleRun = (e: React.MouseEvent) => {
+  const handleRun = async (e: React.MouseEvent) => {
     e.stopPropagation();
+
+    // DDL create-table: run CREATE TABLE directly instead of full pipeline execution
+    if (canvasNode.type === "ddl" && canvasNode.config?.subtype === "create-table") {
+      const cfg = canvasNode.config as Record<string, unknown>;
+      const database = (cfg.database as string) ?? "";
+      const schema = (cfg.schema as string) ?? "";
+      const tableName = ((cfg.tableName as string) ?? "").trim();
+      if (!tableName || !schema || !database) return;
+
+      setDdlRunning(true);
+
+      const builderState = usePipelineBuilderStore.getState();
+      const pipeline = builderState.pipelines.find((p) => p.id === builderState.currentPipelineId);
+      const discoveryContext = pipeline?.systemRuntimeId ? { runtimeId: pipeline.systemRuntimeId } : {};
+
+      const rawColumns = (cfg.createTableColumns as Array<Record<string, unknown>>) ?? [];
+      const columns = rawColumns.map((c) => ({
+        name: c.name as string,
+        data_type: c.type as string,
+        nullable: (c.nullable as boolean) ?? true,
+        ...(c.size ? { precision: String(c.size) } : {}),
+        ...(c.precision ? { scale: String(c.precision) } : {}),
+        ...(c.defaultValue ? { default: String(c.defaultValue) } : {}),
+        unique: c.unique === true || c.unique === "Yes",
+        ...(c.maskingPolicy ? { masking_policy: String(c.maskingPolicy) } : {}),
+      }));
+
+      const result = await useSchemaDiscoveryStore.getState().createTable(
+        {
+          database,
+          schema,
+          tableName,
+          columns,
+          tableType: (cfg.tableType as string) ?? "permanent",
+          ifNotExists: (cfg.ifNotExists as boolean) ?? true,
+          primaryKeys: (cfg.primaryKeys as string) || undefined,
+          clusteringKeys: (cfg.clusteringKeys as string) || undefined,
+          dataRetention: cfg.dataRetention ? Number(cfg.dataRetention) : undefined,
+          comment: (cfg.tableComment as string) || undefined,
+        },
+        discoveryContext,
+      );
+
+      if (result.success) {
+        useWorkspaceStore.getState().addUserCreatedTable({
+          database,
+          schema,
+          tableName,
+          columns: rawColumns.map((c) => ({ name: c.name as string, type: c.type as string, nullable: (c.nullable as boolean) ?? true })),
+        });
+        useSchemaDiscoveryStore.getState().refetchSchemaTree(discoveryContext);
+        toast.success(`Table "${tableName}" created successfully`);
+      } else {
+        toast.error(result.error ?? "Failed to create table");
+      }
+
+      setDdlRunning(false);
+      return;
+    }
+
     const pipelineId = usePipelineBuilderStore.getState().currentPipelineId;
     if (pipelineId) {
-      // Open the node run drawer in workspace store
       useWorkspaceStore.getState().openNodeRunDrawer(canvasNode.id);
-      // Execute single node via pipeline-execution-store
       usePipelineExecutionStore.getState().executeNode(pipelineId, canvasNode.id);
     }
   };
@@ -128,6 +189,7 @@ function PipelineRectNodeComponent({
           <button
             type="button"
             onClick={handleRun}
+            disabled={ddlRunning}
             title="Run"
             style={{
               width: 26,
@@ -138,13 +200,14 @@ function PipelineRectNodeComponent({
               border: "none",
               background: "transparent",
               borderRadius: 4,
-              cursor: "pointer",
+              cursor: ddlRunning ? "not-allowed" : "pointer",
               color: "var(--color-on-surface-variant)",
+              opacity: ddlRunning ? 0.5 : 1,
             }}
-            onMouseOver={(e) => (e.currentTarget.style.background = "var(--color-surface-container-high)")}
+            onMouseOver={(e) => { if (!ddlRunning) e.currentTarget.style.background = "var(--color-surface-container-high)"; }}
             onMouseOut={(e) => (e.currentTarget.style.background = "transparent")}
           >
-            <Icon name="play_arrow" size={16} />
+            <Icon name={ddlRunning ? "hourglass_empty" : "play_arrow"} size={16} />
           </button>
           <button
             type="button"

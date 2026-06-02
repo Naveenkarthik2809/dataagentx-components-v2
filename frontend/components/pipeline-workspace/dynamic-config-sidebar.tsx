@@ -2225,8 +2225,8 @@ export function DynamicConfigSidebar() {
                   const languageMap = await generateCodeFromApi(updatedNode as Parameters<typeof generateCodeFromApi>[0]);
                   const sql = (languageMap.sql || "").trim();
                   if (sql && !sql.includes("{{") && !sql.includes("SELECT 1")) {
-                    // Update backend persistence store
-                    setComponent(selectedNodeId, { code: sql, config: updatedNode.config as Record<string, unknown> }, currentPipelineId);
+                    // Update backend persistence store — code is auto-generated, not user-modified
+                    setComponent(selectedNodeId, { code: sql, config: updatedNode.config as Record<string, unknown>, codeModified: false }, currentPipelineId);
                     // Update file-sync-store so the Files view reflects the new code
                     const tabs = usePipelineBuilderStore.getState().tabs;
                     const activeTab = tabs.find((t) => t.isActive);

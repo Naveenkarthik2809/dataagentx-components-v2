@@ -227,6 +227,16 @@ export interface NodeConfig {
   truncateColumns?: boolean;
   force?: boolean;
   pattern?: string;
+  // Create Table Wizard runtime fields
+  tableName?: string;
+  tableType?: string;
+  tableComment?: string;
+  ifNotExists?: boolean;
+  primaryKeys?: string;
+  clusteringKeys?: string;
+  dataRetention?: string;
+  tableSavedToSchema?: boolean;
+  ddlRuntimeError?: string | null;
   // Status flags
   nodeConfigured?: boolean;
   _showPrefixBrowser?: boolean;

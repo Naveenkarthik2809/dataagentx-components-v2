@@ -14,6 +14,8 @@ import { toFileNameUnique, fromFileName } from "@/lib/pipeline-workspace/file-na
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { parseCode, generateCode } from "@/lib/pipeline-workspace/config-code-engine";
 import type { TemplateMode, NodeType, NodeConfig } from "@/lib/pipeline-workspace/types";
+import { usePipelineComponentsStore } from "@/stores/pipeline-components-store";
+import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -797,6 +799,26 @@ export const useFileSyncStore = create<FileSyncStore>((set, get) => ({
           useWorkspaceStore.getState().updateNodeConfig(nodeId, parsedConfig);
         });
       }
+    }
+
+    // Persist code to the pipeline-components-store so it's saved to the backend
+    const currentPipelineId = usePipelineBuilderStore.getState().currentPipelineId;
+    if (currentPipelineId) {
+      const langKey = language || useWorkspaceStore.getState().selectedCodeLanguage;
+      const componentsStore = usePipelineComponentsStore.getState();
+      const existingComponent = componentsStore.componentsMap[currentPipelineId]?.[nodeId];
+      const existingConfig = existingComponent?.config ?? {};
+      // Mark as user-modified so backend won't overwrite with auto-generated code
+      componentsStore.setComponent(
+        nodeId,
+        {
+          code: content,
+          language: langKey,
+          config: { ...existingConfig, code: content },
+          codeModified: true,
+        },
+        currentPipelineId,
+      );
     }
 
     // Update the file content in the file tree (both content and languages map)

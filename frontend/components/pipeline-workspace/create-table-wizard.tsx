@@ -57,8 +57,6 @@ export function CreateTableWizard({
   const columnsLoading = useSchemaDiscoveryStore((s) => s.columnsLoading);
   const fetchSchemaTree = useSchemaDiscoveryStore((s) => s.fetchSchemaTree);
   const fetchTableColumns = useSchemaDiscoveryStore((s) => s.fetchTableColumns);
-  const createTableOnRuntime = useSchemaDiscoveryStore((s) => s.createTable);
-  const refetchSchemaTree = useSchemaDiscoveryStore((s) => s.refetchSchemaTree);
 
   // Resolve the pipeline's system runtime ID
   const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
@@ -436,82 +434,6 @@ export function CreateTableWizard({
     setColumnMapperOpen(true, destinations);
   }, [sourceTablesWithColumns, columns, setColumnMapperOpen]);
 
-  const addUserCreatedTable = useWorkspaceStore((s) => s.addUserCreatedTable);
-  const [ddlExecuting, setDdlExecuting] = useState(false);
-  const [ddlError, setDdlError] = useState<string | null>(null);
-
-  const handleSaveTableToSchema = useCallback(async () => {
-    if (!tableName.trim() || !schema || !effectiveDatabase) return;
-    setDdlExecuting(true);
-    setDdlError(null);
-
-    // Call the DDL API to create the table on the runtime
-    const result = await createTableOnRuntime(
-      {
-        database: effectiveDatabase,
-        schema,
-        tableName: tableName.trim(),
-        columns: columns.map((c) => {
-          const col = c as unknown as Record<string, unknown>;
-          return {
-            name: c.name,
-            data_type: c.type,
-            nullable: c.nullable ?? true,
-            ...(col.size ? { precision: String(col.size) } : {}),
-            ...(col.precision ? { scale: String(col.precision) } : {}),
-            ...(col.defaultValue ? { default: String(col.defaultValue) } : {}),
-            ...(col.notNull ? { unique: false } : {}),
-            unique: col.unique === true || col.unique === "Yes",
-            ...(col.maskingPolicy ? { masking_policy: String(col.maskingPolicy) } : {}),
-          };
-        }),
-        tableType: tableType,
-        ifNotExists: ifNotExists,
-        primaryKeys: primaryKeys || undefined,
-        clusteringKeys: clusteringKeys || undefined,
-        dataRetention: dataRetention ? Number(dataRetention) : undefined,
-        comment: tableComment || undefined,
-      },
-      discoveryContext,
-    );
-
-    setDdlExecuting(false);
-
-    if (result.success) {
-      // Also add to local state so other nodes can reference it immediately
-      addUserCreatedTable({
-        database: effectiveDatabase,
-        schema,
-        tableName: tableName.trim(),
-        columns: columns.map((c) => ({ name: c.name, type: c.type, nullable: c.nullable })),
-      });
-      onFieldChange("tableSavedToSchema", true);
-      // Refresh schema tree so the new table appears in dropdowns and schema browser
-      refetchSchemaTree(discoveryContext);
-    } else {
-      setDdlError(result.error ?? "Failed to create table");
-    }
-  }, [tableName, schema, effectiveDatabase, columns, tableType, ifNotExists, primaryKeys, clusteringKeys, dataRetention, tableComment, createTableOnRuntime, discoveryContext, addUserCreatedTable, onFieldChange, refetchSchemaTree]);
-
-  const tableSavedToSchema = (currentConfig.tableSavedToSchema as boolean) ?? false;
-
-  // Track previous column count and table name to detect changes after save
-  const prevColumnsLengthRef = React.useRef(columns.length);
-  const prevTableNameRef = React.useRef(tableName);
-
-  useEffect(() => {
-    // Only reset if something actually changed after it was saved
-    if (tableSavedToSchema) {
-      const columnsChanged = prevColumnsLengthRef.current !== columns.length;
-      const nameChanged = prevTableNameRef.current !== tableName;
-      if (columnsChanged || nameChanged) {
-        onFieldChange("tableSavedToSchema", false);
-      }
-    }
-    prevColumnsLengthRef.current = columns.length;
-    prevTableNameRef.current = tableName;
-  }, [columns.length, tableName, tableSavedToSchema, onFieldChange]);
-
   const handleSave = useCallback(() => {
     onFieldChange("createTableWizardStage", currentStage);
     const currentMappings = useWorkspaceStore.getState().columnMappings;
@@ -685,48 +607,6 @@ export function CreateTableWizard({
         onClose={() => setColumnModalOpen(false)}
       />
 
-      {/* Save Table to Schema button (only in Create New mode with valid data) */}
-      {createTableMode === "create-new" && tableName.trim() && schema && columns.length > 0 && (
-        <div className="space-y-1">
-          {tableSavedToSchema ? (
-            <div className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-green-700 bg-green-50 border border-green-200 rounded">
-              <Icon name="check_circle" size={14} />
-              Table created on runtime
-            </div>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={handleSaveTableToSchema}
-                disabled={ddlExecuting}
-                className={`w-full flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium rounded border transition-colors ${
-                  ddlExecuting
-                    ? "border-gray-200 text-gray-400 bg-gray-50 cursor-not-allowed"
-                    : "border-blue-300 text-blue-700 bg-blue-50 hover:bg-blue-100"
-                }`}
-              >
-                {ddlExecuting ? (
-                  <>
-                    <Icon name="hourglass_empty" size={16} className="animate-spin" />
-                    Creating table...
-                  </>
-                ) : (
-                  <>
-                    <Icon name="save" size={16} />
-                    Create Table on Runtime
-                  </>
-                )}
-              </button>
-              {ddlError && (
-                <div className="flex items-center gap-2 px-3 py-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded">
-                  <Icon name="error" size={14} />
-                  <span>{ddlError}</span>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      )}
 
       {/* Table Type */}
       <div className="space-y-1">
