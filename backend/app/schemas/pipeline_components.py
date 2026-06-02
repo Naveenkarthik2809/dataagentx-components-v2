@@ -21,6 +21,7 @@ class PipelineComponentCreate(SchemaBase):
     language: str = "sql"
     config: dict[str, Any] = {}
     node_timeout_ms: Optional[int] = None
+    code_modified: bool = False
 
 
 class PipelineComponentUpdate(SchemaBase):
@@ -30,6 +31,7 @@ class PipelineComponentUpdate(SchemaBase):
     language: Optional[str] = None
     config: Optional[dict[str, Any]] = None
     node_timeout_ms: Optional[int] = None
+    code_modified: Optional[bool] = None
 
 
 class PipelineComponentBatchItem(SchemaBase):
@@ -40,6 +42,7 @@ class PipelineComponentBatchItem(SchemaBase):
     language: str = "sql"
     config: dict[str, Any] = {}
     node_timeout_ms: Optional[int] = None
+    code_modified: bool = False
 
 
 class PipelineComponentResponse(SchemaBase):
@@ -53,6 +56,7 @@ class PipelineComponentResponse(SchemaBase):
     language: str
     config: dict[str, Any]
     node_timeout_ms: Optional[int] = None
+    code_modified: bool = False
     created_at: datetime
     updated_at: datetime
     created_by: Optional[uuid.UUID] = None

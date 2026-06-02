@@ -38,7 +38,7 @@ export function DryRunConfigSidebar() {
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant/50">
         <div className="flex items-center gap-2">
-          <Icon name="science" size={20} className="text-teal-600" />
+          <Icon name="science" size={20} className="text-primary" />
           <h3 className="font-headline text-sm text-on-surface">Dry Run</h3>
         </div>
         <button
@@ -161,7 +161,7 @@ export function DryRunConfigSidebar() {
           type="button"
           onClick={handleRunDryRun}
           disabled={dryRunLoading || !currentPipelineId}
-          className="w-full py-2.5 px-4 bg-teal-600 text-white rounded-lg font-medium text-sm hover:opacity-90 disabled:opacity-50 transition-opacity flex items-center justify-center gap-2"
+          className="w-full py-2.5 px-4 bg-primary text-on-primary rounded-lg font-medium text-sm hover:opacity-90 disabled:opacity-50 transition-opacity flex items-center justify-center gap-2"
         >
           {dryRunLoading ? (
             <>

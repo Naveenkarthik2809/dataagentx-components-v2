@@ -462,6 +462,21 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         usePipelineComponentsStore.getState().setActivePipeline(id);
         await usePipelineComponentsStore.getState().loadFromBackend(id);
 
+        // After components are loaded, update the file tree for nodes with user-modified code
+        const loadedComponents = usePipelineComponentsStore.getState().componentsMap[id] ?? {};
+        const activeTab = get().tabs.find((t) => t.isActive);
+        if (activeTab) {
+          const fileSyncState = useFileSyncStore.getState();
+          const selectedCodeLanguage = useWorkspaceStore.getState().selectedCodeLanguage;
+          for (const [nodeId, compData] of Object.entries(loadedComponents)) {
+            if (compData.codeModified && compData.code) {
+              const userCode = compData.code;
+              const languages = { sql: userCode, python: userCode, yaml: "", json: "", snowsql: userCode };
+              fileSyncState.updateNodeFileContent(activeTab.id, nodeId, languages[selectedCodeLanguage], languages);
+            }
+          }
+        }
+
         set({ loading: false });
       } catch (e) {
         const errorMessage = e instanceof Error ? e.message : "Failed to open pipeline";
@@ -608,6 +623,21 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         // Load components ONLY for the first (active) pipeline
         usePipelineComponentsStore.getState().setActivePipeline(firstPipeline.id);
         await usePipelineComponentsStore.getState().loadFromBackend(firstPipeline.id);
+
+        // After components are loaded, update the file tree for nodes with user-modified code
+        const loadedComponents = usePipelineComponentsStore.getState().componentsMap[firstPipeline.id] ?? {};
+        const activeTab = get().tabs.find((t) => t.isActive);
+        if (activeTab) {
+          const fileSyncState = useFileSyncStore.getState();
+          const selectedCodeLanguage = useWorkspaceStore.getState().selectedCodeLanguage;
+          for (const [nodeId, compData] of Object.entries(loadedComponents)) {
+            if (compData.codeModified && compData.code) {
+              const userCode = compData.code;
+              const languages = { sql: userCode, python: userCode, yaml: "", json: "", snowsql: userCode };
+              fileSyncState.updateNodeFileContent(activeTab.id, nodeId, languages[selectedCodeLanguage], languages);
+            }
+          }
+        }
 
         // Fetch cloud credentials for this project
         try {
@@ -1114,7 +1144,31 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         componentsStore.setActivePipeline(targetTab.pipelineId);
         // Only fetch from backend if components aren't already cached for this pipeline
         if (!componentsStore.componentsMap[targetTab.pipelineId]) {
-          componentsStore.loadFromBackend(targetTab.pipelineId);
+          componentsStore.loadFromBackend(targetTab.pipelineId).then(() => {
+            // After components are loaded, update file tree for nodes with user-modified code
+            const loaded = usePipelineComponentsStore.getState().componentsMap[targetTab.pipelineId!] ?? {};
+            const fileSyncState = useFileSyncStore.getState();
+            const selectedCodeLanguage = useWorkspaceStore.getState().selectedCodeLanguage;
+            for (const [nodeId, compData] of Object.entries(loaded)) {
+              if (compData.codeModified && compData.code) {
+                const userCode = compData.code;
+                const languages = { sql: userCode, python: userCode, yaml: "", json: "", snowsql: userCode };
+                fileSyncState.updateNodeFileContent(tabId, nodeId, languages[selectedCodeLanguage], languages);
+              }
+            }
+          });
+        } else {
+          // Components already cached — still need to update file tree for modified nodes
+          const loaded = componentsStore.componentsMap[targetTab.pipelineId] ?? {};
+          const fileSyncState = useFileSyncStore.getState();
+          const selectedCodeLanguage = useWorkspaceStore.getState().selectedCodeLanguage;
+          for (const [nodeId, compData] of Object.entries(loaded)) {
+            if (compData.codeModified && compData.code) {
+              const userCode = compData.code;
+              const languages = { sql: userCode, python: userCode, yaml: "", json: "", snowsql: userCode };
+              fileSyncState.updateNodeFileContent(tabId, nodeId, languages[selectedCodeLanguage], languages);
+            }
+          }
         }
       }
 

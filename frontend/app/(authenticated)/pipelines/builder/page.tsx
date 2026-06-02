@@ -36,6 +36,7 @@ import { NodeHoverPopover } from "@/components/pipeline-workspace/node-hover-pop
 import { Icon } from "@/components/ui/icon";
 import { CloudCredentialWizard } from "@/components/pipelines/cloud-credential-wizard";
 import { useFileSyncStore } from "@/stores/file-sync-store";
+import { usePipelineComponentsStore } from "@/stores/pipeline-components-store";
 import { initForwardSync } from "@/lib/pipeline-workspace/forward-sync";
 import { generateAllLanguages } from "@/lib/pipeline-workspace/config-code-engine";
 import { getAgentChatMockResponse } from "@/lib/pipeline-workspace/mock/mock-agent-chat";
@@ -179,6 +180,20 @@ function PipelineWorkspacePage() {
       // Generate code for all existing nodes using local engine on load.
       // API code generation is deferred to when the user opens the Code tab.
       const nodesToCode = wsState.nodes.filter((n) => n.type !== "start");
+      const applyUserModifiedCode = () => {
+        const loadedComponents = usePipelineComponentsStore.getState().componentsMap[currentPipelineId ?? ""] ?? {};
+        const fsState = useFileSyncStore.getState();
+        const selectedLang = useWorkspaceStore.getState().selectedCodeLanguage ?? "sql";
+        for (const node of nodesToCode) {
+          const compData = loadedComponents[node.id];
+          if (compData?.codeModified && compData.code) {
+            const userCode = compData.code;
+            const userLangs = { sql: userCode, python: userCode, yaml: "", json: "", snowsql: userCode };
+            fsState.updateNodeFileContent(activeTab.id, node.id, userLangs[selectedLang], userLangs);
+          }
+        }
+      };
+
       for (const node of nodesToCode) {
         const langs = node.config.generatedCode ?? generateAllLanguages(node);
         const selectedLang = useWorkspaceStore.getState().selectedCodeLanguage ?? "sql";
@@ -187,6 +202,15 @@ function PipelineWorkspacePage() {
           useWorkspaceStore.getState().updateNodeConfig(node.id, { generatedCode: langs });
         }
       }
+
+      // Apply user-modified code now (if components are already loaded)
+      applyUserModifiedCode();
+
+      // Also subscribe to components store to apply when loadFromBackend completes
+      const unsub = usePipelineComponentsStore.subscribe(() => {
+        applyUserModifiedCode();
+        unsub(); // Only run once
+      });
     }
     useFileSyncStore.getState().updateReadme(tabs.map((t) => t.label));
   }, [projectId, currentPipelineId]);

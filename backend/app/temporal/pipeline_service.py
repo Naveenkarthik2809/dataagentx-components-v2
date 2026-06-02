@@ -95,9 +95,10 @@ def _resolve_node_code(
     Resolve the executable code for a node with full fallback chain.
 
     Priority (highest first):
-      1. component.config["code"]  — user-typed code saved via the sidebar
-      2. node draft config["code"] / config["sql"]
-      3. component.code            — auto-generated or file-editor code
+      1. component.code when code_modified=True — user hand-edited code in Files view
+      2. component.config["code"]  — user-typed code saved via the sidebar
+      3. node draft config["code"] / config["sql"]
+      4. component.code            — auto-generated or file-editor code
                                      (rejected if it's a known SQL stub AND
                                       expected_language is 'python')
 
@@ -106,17 +107,23 @@ def _resolve_node_code(
     node_cfg  = node_def.get("config", {}) if node_def else {}
     comp_cfg  = (component.config or {}) if component else {}
 
-    # 1. User-typed code in component.config (highest fidelity)
+    # 1. User hand-edited code (code_modified flag is True) — highest priority
+    if component and getattr(component, "code_modified", False):
+        comp_code = (getattr(component, "code", None) or "").strip()
+        if comp_code and not _is_sql_stub(comp_code):
+            return comp_code
+
+    # 2. User-typed code in component.config (highest fidelity after user edits)
     code = (comp_cfg.get("code") or "").strip()
     if code and not _is_sql_stub(code):
         return code
 
-    # 2. Draft node config inline code
+    # 3. Draft node config inline code
     code = (node_cfg.get("code") or node_cfg.get("sql") or "").strip()
     if code and not _is_sql_stub(code):
         return code
 
-    # 3. component.code (files view / auto-generated)
+    # 4. component.code (files view / auto-generated)
     comp_code = (getattr(component, "code", None) or "").strip()
     if comp_code:
         # Reject SQL stubs when the node is expected to contain Python

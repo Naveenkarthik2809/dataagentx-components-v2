@@ -130,6 +130,10 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
                 query_id = self._get_last_query_id()
                 query_ids[str(idx)] = query_id
                 logger.debug("Statement %d executed, query_id=%s", idx, query_id)
+            except KeyboardInterrupt:
+                logger.error("Statement %d interrupted (worker shutdown)", idx)
+                query_ids[str(idx)] = None
+                raise
             except Exception as e:
                 logger.error("Statement %d failed: %s", idx, e)
                 # Store partial results and re-raise

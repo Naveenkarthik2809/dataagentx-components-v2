@@ -8,6 +8,7 @@ import uuid as uuid_mod
 from typing import Optional
 
 from sqlalchemy import (
+    Boolean,
     ForeignKey,
     Index,
     Integer,
@@ -34,6 +35,9 @@ class PipelineComponent(Base, BaseModel):
     language: Mapped[str] = mapped_column(Text, nullable=False, default="sql")
     config: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     node_timeout_ms: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    code_modified: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
 
     __table_args__ = (
         UniqueConstraint("workspace_id", "pipeline_id", "node_id", name="uq_pipeline_components_node"),

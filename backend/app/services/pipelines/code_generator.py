@@ -762,8 +762,15 @@ def build_placeholders(node_type: str, node_label: str, config: dict[str, Any], 
     # Support new businessRules config format from the Business Rules modal
     business_rules = tc.get("businessRules")
     if business_rules and isinstance(business_rules, dict) and business_rules.get("rules"):
-        on_failure = _str(tc.get("onFailure"), "Flag Row")
-        output_col = _str(tc.get("outputColumn"), "rule_result")
+        # failAction is stored inside the businessRules object from the modal
+        on_failure = _str(
+            business_rules.get("failAction") or tc.get("onFailure") or tc.get("failAction"),
+            "flag",
+        )
+        output_col = _str(
+            business_rules.get("outputColumn") or tc.get("outputColumn"),
+            "rule_result",
+        )
         combinator = (business_rules.get("combinator") or "and")
 
         # Use ConditionBuilder for language-aware condition generation
