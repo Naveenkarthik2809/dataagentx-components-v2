@@ -127,7 +127,7 @@ class CodeMergerService:
             try:
                 component = build_component(node_type)
             except ValueError:
-                # Unknown node type — skip if no component record either
+                # Unknown node type — use saved code if available
                 if component_record and component_record.code:
                     code_segments.append(component_record.code)
                 continue
@@ -137,19 +137,21 @@ class CodeMergerService:
             if not capabilities.is_executable:
                 continue
 
-            # Get config from the component record
-            config = (component_record.config if component_record else {}) or {}
+            # Priority 1: Use saved code from PipelineComponent record
+            if component_record and component_record.code and component_record.code.strip():
+                code_segments.append(component_record.code)
+                continue
 
-            # Generate code via the component factory
+            # Priority 2: Fallback to runtime code generation from config
+            config = (component_record.config if component_record else {}) or {}
             try:
                 code = component.config_to_code(
                     component.normalize_config(config), target_language
                 )
                 code_segments.append(code)
-            except ValueError:
-                # If code generation fails, fall back to stored code
-                if component_record and component_record.code:
-                    code_segments.append(component_record.code)
+            except (ValueError, KeyError, TypeError):
+                # Code generation failed and no saved code — skip node
+                pass
 
         return self.delimiter.join(code_segments)
 
