@@ -324,7 +324,8 @@ export function DynamicConfigSidebar() {
 
   // Mapping nodes
   if (
-    selectedNode.type === "transform" && selectedNode.config.transformType === "mapping"
+    selectedNode.type === "mapping" ||
+    (selectedNode.type === "transform" && selectedNode.config.transformType === "mapping")
   ) {
     return (
       <div className="flex h-full flex-col bg-surface-container-lowest">
