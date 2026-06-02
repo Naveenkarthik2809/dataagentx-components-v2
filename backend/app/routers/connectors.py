@@ -23,6 +23,7 @@ def _build_catalog_entry(connector_type: str) -> dict:
     connection_def = instance.get_connection_definition()
 
     return {
+        "id": instance.get_slug(),
         "slug": instance.get_slug(),
         "name": instance.get_name(),
         "icon": instance.get_icon(),
