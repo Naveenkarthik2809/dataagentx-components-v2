@@ -12,7 +12,12 @@ from .base import BasePipelineComponent
 COMPONENT_REGISTRY: Dict[str, Type[BasePipelineComponent]] = {}
 
 COMPONENT_ALIASES: Dict[str, str] = {
-    # Example: "source-table:postgres" -> "source-table:postgresql"
+    # Bare/unqualified types map to their qualified equivalents
+    "custom": "custom:script",
+    "script": "custom:script",
+    "sql-script": "ddl:sql-script",
+    "sql-statement": "custom:sql-statement",
+    "rules": "rules:business-rule",
 }
 
 

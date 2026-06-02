@@ -1,4 +1,4 @@
-"""Create connector_catalog and projects tables.
+"""Create projects table.
 
 Revision ID: 0003
 Revises: 0002
@@ -16,25 +16,6 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    op.create_table(
-        "connector_catalog",
-        sa.Column("id", postgresql.UUID(as_uuid=True), server_default=sa.text("gen_uuid_v7()"), nullable=False),
-        sa.Column("slug", sa.Text(), nullable=False),
-        sa.Column("name", sa.Text(), nullable=False),
-        sa.Column("icon", sa.Text(), nullable=False),
-        sa.Column("category", sa.Text(), nullable=False),
-        sa.Column("version", sa.Text(), nullable=False),
-        sa.Column("status", sa.Text(), nullable=False, server_default=sa.text("'available'")),
-        sa.Column("description", sa.Text(), nullable=False),
-        sa.Column("capabilities", postgresql.JSONB(), server_default=sa.text("'{}'::jsonb"), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("slug"),
-        sa.CheckConstraint("category IN ('database','warehouse','file','streaming','saas','api')", name="ck_connector_catalog_category"),
-        sa.CheckConstraint("status IN ('available','installed','deprecated')", name="ck_connector_catalog_status"),
-    )
-
     op.create_table(
         "projects",
         sa.Column("id", postgresql.UUID(as_uuid=True), server_default=sa.text("gen_uuid_v7()"), nullable=False),
@@ -68,4 +49,3 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_table("projects")
-    op.drop_table("connector_catalog")

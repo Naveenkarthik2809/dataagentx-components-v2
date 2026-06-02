@@ -73,13 +73,13 @@ function groupNodeTypesByCategory(nodeTypes: NodeTypeDefinition[]): NodeCategory
   const categoryMap = new Map<string, NodeCardMeta[]>();
 
   for (const nt of nodeTypes) {
-    if (!nt.isActive) continue;
+    if (nt.isActive === false) continue;
 
     // For nodes like "table-input" / "multi-table-input" the node_type IS the
     // unique canvas type (no subtype scheme). For all others keep base_type.
     const SELF_TYPED_NODES = new Set(["table-input", "multi-table-input", "table-output", "rewrite-table", "table-update", "s3-load"]);
     const card: NodeCardMeta = {
-      nodeType: SELF_TYPED_NODES.has(nt.nodeType) ? nt.nodeType : nt.baseType,
+      nodeType: SELF_TYPED_NODES.has(nt.nodeType) ? nt.nodeType : (nt.baseType ?? nt.nodeType.split(":")[0]),
       label: nt.label,
       description: nt.description ?? "",
       icon: nt.icon ?? "code",

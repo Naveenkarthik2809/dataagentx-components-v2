@@ -13,6 +13,35 @@ from ..factory import register_connector
 class PostgresConnector(BaseConnector):
     """PostgreSQL database connector."""
 
+    # ─── Catalog Metadata ─────────────────────────────────────────────────
+
+    def get_slug(self) -> str:
+        return "postgresql"
+
+    def get_name(self) -> str:
+        return "PostgreSQL"
+
+    def get_icon(self) -> str:
+        return "postgresql"
+
+    def get_category(self) -> str:
+        return "database"
+
+    def get_description(self) -> str:
+        return "Advanced open-source relational database with extensibility."
+
+    def get_version(self) -> str:
+        return "1.1.0"
+
+    def get_load_types(self) -> list[dict[str, str]]:
+        return [
+            {"id": "full-load", "name": "Full Load", "description": "Extract all records from the source table on each run.", "icon": "download"},
+            {"id": "incremental-load", "name": "Incremental Load", "description": "Extract only new or changed records since the last run.", "icon": "refresh-cw"},
+            {"id": "cdc", "name": "CDC (Change Data Capture)", "description": "Capture row-level insert, update, and delete events in real time.", "icon": "activity"},
+        ]
+
+    # ─── Connection ───────────────────────────────────────────────────────
+
     def _get_connection(self, config: dict[str, Any]):
         """Build a psycopg2 connection from config dict."""
         return psycopg2.connect(

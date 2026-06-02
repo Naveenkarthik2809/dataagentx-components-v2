@@ -15,6 +15,34 @@ class S3Connector(BaseConnector):
     The runtime can load directly from S3 (bypassing batch extraction) if it supports it.
     """
 
+    # ─── Catalog Metadata ─────────────────────────────────────────────────
+
+    def get_slug(self) -> str:
+        return "s3"
+
+    def get_name(self) -> str:
+        return "Amazon S3"
+
+    def get_icon(self) -> str:
+        return "s3"
+
+    def get_category(self) -> str:
+        return "file"
+
+    def get_description(self) -> str:
+        return "Scalable object storage for data lakes and backups."
+
+    def get_version(self) -> str:
+        return "2.9.0"
+
+    def get_load_types(self) -> list[dict[str, str]]:
+        return [
+            {"id": "full-sync", "name": "Full Sync", "description": "Synchronize all objects from the source on each run.", "icon": "download"},
+            {"id": "new-files-only", "name": "New Files Only", "description": "Process only files added since the last sync.", "icon": "file-plus"},
+        ]
+
+    # ─── Capabilities & Config ────────────────────────────────────────────
+
     def get_capabilities(self) -> ConnectorCapabilities:
         return ConnectorCapabilities(
             source=True,

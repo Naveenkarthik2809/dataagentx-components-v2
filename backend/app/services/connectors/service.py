@@ -17,7 +17,7 @@ from typing import Any
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from app.models.data import ConnectorCatalog, DataSource
+from app.models.data import DataSource
 from .factory import build_connector
 
 
@@ -117,19 +117,20 @@ def discover_schema(
 
 def _get_connector_type(db: Session, connection_id: uuid.UUID | None) -> str:
     """
-    Look up the connector type slug from the ConnectorCatalog via connection_id.
+    Look up the connector type slug from DataSource.connection_id field.
 
-    Falls back to 'unknown' if no catalog entry is linked.
+    The connection_id field now stores the connector slug directly as text.
+    Falls back to 'unknown' if not set.
     """
     if connection_id is None:
         return "unknown"
 
-    catalog_entry = (
-        db.query(ConnectorCatalog)
-        .filter(ConnectorCatalog.id == connection_id)
+    data_source = (
+        db.query(DataSource)
+        .filter(DataSource.id == connection_id)
         .first()
     )
-    if catalog_entry is None:
+    if data_source is None or not data_source.connection_id:
         return "unknown"
 
-    return catalog_entry.slug
+    return data_source.connection_id

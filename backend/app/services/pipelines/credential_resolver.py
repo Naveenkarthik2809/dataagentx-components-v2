@@ -39,10 +39,9 @@ def resolve_source(
     workspace_id: UUID,
 ) -> tuple[dict, str]:
     """
-    Load DataSource auth_config and connector_type from ConnectorCatalog slug.
+    Load DataSource auth_config and connector_type.
 
-    Fixes the existing _resolve_source bug where getattr(record, "connector_type", None)
-    always returned None — now properly joins ConnectorCatalog.
+    The connector_type is stored directly on the DataSource as connection_id (slug text).
 
     Returns:
         (auth_config: dict, connector_type: str)
@@ -50,7 +49,7 @@ def resolve_source(
     Raises:
         HTTPException(404) if the DataSource is not found.
     """
-    from app.models.data import DataSource, ConnectorCatalog
+    from app.models.data import DataSource
 
     record = (
         db.query(DataSource)
@@ -64,15 +63,7 @@ def resolve_source(
     if record is None:
         raise HTTPException(status_code=404, detail=f"Data source {connection_id} not found")
 
-    connector_type = "postgres"
-    if record.connection_id:
-        catalog = (
-            db.query(ConnectorCatalog)
-            .filter(ConnectorCatalog.id == record.connection_id)
-            .first()
-        )
-        if catalog and catalog.slug:
-            connector_type = catalog.slug
+    connector_type = record.connection_id or "postgres"
 
     return record.auth_config or {}, connector_type
 

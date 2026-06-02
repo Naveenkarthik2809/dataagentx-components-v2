@@ -9,8 +9,8 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
-revision: str = "0008"
-down_revision: Union[str, None] = "0007"
+revision: str = "0007"
+down_revision: Union[str, None] = "0006"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -20,7 +20,7 @@ def upgrade() -> None:
         "data_sources",
         sa.Column("id", postgresql.UUID(as_uuid=True), server_default=sa.text("gen_uuid_v7()"), nullable=False),
         sa.Column("workspace_id", postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column("connection_id", postgresql.UUID(as_uuid=True), nullable=True),
+        sa.Column("connector_slug", sa.Text(), nullable=True),
         sa.Column("project_id", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column("name", sa.Text(), nullable=False),
         sa.Column("direction", sa.Text(), nullable=True),
@@ -41,7 +41,6 @@ def upgrade() -> None:
         sa.Column("deleted_at", sa.DateTime(timezone=True), nullable=True),
         sa.PrimaryKeyConstraint("id"),
         sa.ForeignKeyConstraint(["workspace_id"], ["workspaces.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["connection_id"], ["connector_catalog.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["owner_id"], ["users.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["created_by"], ["users.id"], ondelete="SET NULL"),
@@ -51,7 +50,7 @@ def upgrade() -> None:
         sa.CheckConstraint("sync_mode IS NULL OR sync_mode IN ('full_refresh', 'incremental', 'cdc')", name="ck_data_sources_sync_mode"),
     )
     op.create_index("idx_data_sources_workspace", "data_sources", ["workspace_id"], postgresql_where=sa.text("deleted_at IS NULL"))
-    op.create_index("idx_data_sources_connection", "data_sources", ["connection_id"], postgresql_where=sa.text("deleted_at IS NULL"))
+    op.create_index("idx_data_sources_connector", "data_sources", ["connector_slug"], postgresql_where=sa.text("deleted_at IS NULL"))
     op.create_index("idx_data_sources_project", "data_sources", ["project_id"], postgresql_where=sa.text("deleted_at IS NULL"))
     op.create_index("idx_data_sources_direction", "data_sources", ["workspace_id", "direction"], postgresql_where=sa.text("deleted_at IS NULL"))
 

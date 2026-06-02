@@ -18,41 +18,6 @@ from app.schemas.base import (
 )
 
 
-# ─── ConnectorCatalog Schemas ─────────────────────────────────────────────────
-
-
-class ConnectorCatalogResponse(SchemaBase):
-    """Connector catalog entry returned from API."""
-
-    id: uuid.UUID
-    slug: str
-    name: str
-    icon: str
-    category: str
-    version: str
-    status: str
-    description: str
-    capabilities: dict[str, Any]
-    created_at: datetime
-    updated_at: datetime
-
-
-# ─── CodeTemplate Schemas ─────────────────────────────────────────────────────
-
-
-class CodeTemplateResponse(SchemaBase):
-    """Code template entry returned from API."""
-
-    id: uuid.UUID
-    template_key: str
-    language: str
-    template: str
-    category: str
-    description: str
-    created_at: datetime
-    updated_at: datetime
-
-
 # ─── Project Schemas ──────────────────────────────────────────────────────────
 
 

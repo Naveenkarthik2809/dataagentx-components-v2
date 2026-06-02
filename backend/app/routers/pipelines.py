@@ -1366,29 +1366,16 @@ def _regenerate_code_for_component(
         return None
 
     try:
-        from app.schemas.code_generation import CodeGenerationRequest
-        from app.services.pipelines.code_generator import generate_code
+        from app.services.pipelines.components import build_component
 
-        # Try to find the node label from the pipeline draft
-        pipeline = db.query(Pipeline).filter(Pipeline.id == pipeline_id).first()
-        node_label = transform_type
-        if pipeline and pipeline.drafts:
-            draft = pipeline.drafts[-1]
-            for node in draft.get("nodes", []):
-                if node.get("id") == node_id:
-                    node_label = node.get("label") or node.get("data", {}).get("label") or transform_type
-                    break
+        # Determine node_type from the transform type
+        node_type = f"transform-pipeline:{transform_type}"
 
         # Strip frontend-cached generatedCode from config before generation
-        # to avoid it being mistaken for actual config values
         clean_config = {k: v for k, v in config.items() if k != "generatedCode"}
-        req = CodeGenerationRequest(
-            node_type="transform-pipeline",
-            node_label=node_label,
-            config=clean_config,
-        )
-        result = generate_code(req, db)
-        sql = (result.get("sql") or "").strip()
+
+        component = build_component(node_type)
+        sql = component.config_to_code(clean_config, "sql").strip()
         return sql if sql and "No template" not in sql and "{{" not in sql else None
     except Exception:
         return None

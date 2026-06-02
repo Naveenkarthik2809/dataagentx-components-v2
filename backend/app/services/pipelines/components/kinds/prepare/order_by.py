@@ -42,7 +42,7 @@ class OrderByComponent(BasePipelineComponent):
             "fields": [
                 {"name": "orderColumns", "type": "key-value-list", "label": "Order Columns",
                  "description": "List of columns with sort direction",
-                 "validation": {"required": True}, "order": 1},
+                 "validation": {"required": True}, "order": 1,
                  "items_type": "object"},
             ]
         }
