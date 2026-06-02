@@ -46,7 +46,11 @@ async def list_connectors(
     """List all registered connectors from the factory registry."""
     results = []
     for connector_type in sorted(CONNECTOR_REGISTRY.keys()):
-        entry = _build_catalog_entry(connector_type)
+        try:
+            entry = _build_catalog_entry(connector_type)
+        except (TypeError, NotImplementedError):
+            # Skip connectors that haven't implemented catalog metadata yet
+            continue
 
         if category and entry["category"] != category:
             continue

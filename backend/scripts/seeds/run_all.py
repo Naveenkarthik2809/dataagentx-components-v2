@@ -1,31 +1,54 @@
 """
-Run all seed scripts — single command to populate catalog data.
+Run all seed scripts — single command to populate required data.
 
-All catalog data (connectors, node types, config schemas, code templates)
-is now served from in-code factory registries. No seeds required.
-
-System runtimes are created by admins via the API.
+All seeds are idempotent (safe to run multiple times).
 
 Usage:
     docker compose exec fastapi python /app/scripts/seeds/run_all.py
+
+Seeds:
+    1. system_runtimes — Execution runtime providers (Snowflake, Databricks, etc.)
+
+Note: Connectors, node types, config schemas, and code templates
+are now served from in-code factory registries — no seeding required.
 """
 
+import os
 import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
+from app.core.database import SessionLocal
 
 
 def main():
     print("\n╔══════════════════════════════════════════════════════╗")
-    print("║  DataAgentX — No Seeds Required                      ║")
+    print("║  DataAgentX — Seed Data                              ║")
     print("╚══════════════════════════════════════════════════════╝\n")
-    print("All catalog data is now served from factory registries:")
-    print("  • Connectors      → app.services.connectors.factory")
-    print("  • Node Types       → app.services.pipelines.components.factory")
-    print("  • Config Schemas   → app.services.pipelines.components.factory")
-    print("  • Code Templates   → app.services.pipelines.components.factory")
-    print()
-    print("System runtimes are created via the API by admins.")
-    print()
-    print("✅ Nothing to seed.\n")
+
+    start = time.time()
+    db = SessionLocal()
+
+    try:
+        print("[1/1] Seeding system_runtimes ...")
+        from scripts.seeds.seed_system_runtimes import seed as seed_runtimes
+        count = seed_runtimes(db)
+        db.commit()
+        print(f"  ✓ {count} runtime(s) inserted (existing skipped)\n")
+
+        elapsed = time.time() - start
+        print("─" * 56)
+        print(f"\n✅ All seeds complete in {elapsed:.1f}s\n")
+
+    except Exception as e:
+        db.rollback()
+        print(f"\n❌ Seed failed: {e}")
+        import traceback
+        traceback.print_exc()
+        sys.exit(1)
+    finally:
+        db.close()
 
 
 if __name__ == "__main__":

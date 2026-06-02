@@ -40,15 +40,76 @@ class SourcePostgreSQLComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "connector", "type": "string", "required": True, "label": "Connector"},
-                {"name": "schema", "type": "string", "required": True, "label": "Schema"},
-                {"name": "table", "type": "string", "required": True, "label": "Table"},
-                {"name": "columns", "type": "array", "required": False, "default": [], "label": "Columns"},
+                {
+                    "name": "authMethod",
+                    "type": "select",
+                    "label": "Authentication Method",
+                    "description": "How to authenticate with the source database",
+                    "options": [
+                        {"label": "Connection String", "value": "connection-string"},
+                        {"label": "Service Account", "value": "service-account"},
+                        {"label": "OAuth 2.0", "value": "oauth2"},
+                    ],
+                    "defaultValue": "connection-string",
+                    "validation": {"required": True},
+                    "order": 1,
+                },
+                {
+                    "name": "database",
+                    "type": "select",
+                    "label": "Database",
+                    "description": "Select the source database",
+                    "options": [],
+                    "validation": {"required": True},
+                    "order": 2,
+                },
+                {
+                    "name": "schema",
+                    "type": "select",
+                    "label": "Schema",
+                    "description": "Select the schema within the database",
+                    "options": [],
+                    "validation": {"required": True},
+                    "order": 3,
+                },
+                {
+                    "name": "table",
+                    "type": "text",
+                    "label": "Table Name",
+                    "description": "Name of the source table",
+                    "validation": {"required": True, "minLength": 1, "maxLength": 128},
+                    "order": 4,
+                },
+                {
+                    "name": "columns",
+                    "type": "multi-select",
+                    "label": "Columns",
+                    "description": "Select columns to include",
+                    "options": [],
+                    "order": 5,
+                },
+                {
+                    "name": "fetchSize",
+                    "type": "number",
+                    "label": "Fetch Size",
+                    "description": "Number of rows to fetch per batch",
+                    "defaultValue": 1000,
+                    "validation": {"required": False},
+                    "order": 6,
+                },
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"connector": "postgresql", "schema": "", "table": "", "columns": []}
+        return {
+            "connector": "postgresql",
+            "authMethod": "connection-string",
+            "database": "",
+            "schema": "",
+            "table": "",
+            "columns": [],
+            "fetchSize": 1000,
+        }
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(

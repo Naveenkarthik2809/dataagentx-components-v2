@@ -21,6 +21,94 @@ from app.services.pipelines.components import (
 )
 from app.services.pipelines.components.factory import COMPONENT_REGISTRY, COMPONENT_ALIASES
 
+# ── Icon Mapping: factory icon names → Material Symbols Outlined ──────────────
+# The frontend Icon component uses Google Material Symbols. Factory components
+# return descriptive icon names that need mapping to valid symbol names.
+
+_ICON_MAP: dict[str, str] = {
+    # Bridge / Source-Target
+    "table-input": "input", "table-output": "output", "table-update": "sync_alt",
+    "multi-table-input": "dynamic_feed", "rewrite-table": "published_with_changes",
+    "mapping": "account_tree", "s3-load": "cloud_upload",
+    # Source connectors
+    "postgresql": "storage", "mysql": "storage", "mongodb": "storage",
+    "snowflake": "ac_unit", "bigquery": "cloud", "databricks": "cloud_circle",
+    "redshift": "cloud", "mssql": "storage", "oracle": "storage",
+    "synapse": "cloud", "hana": "storage",
+    "s3": "cloud_upload", "adls": "cloud_upload", "azure-blob": "cloud_upload",
+    "gcs": "cloud_upload", "sftp": "folder_shared", "excel": "table_chart",
+    "google-sheets": "table_chart", "onedrive": "cloud", "sharepoint": "folder_shared",
+    "smartsheet": "table_chart",
+    "kafka": "stream", "kinesis": "stream",
+    "hubspot": "hub", "stripe": "payments", "salesforce": "cloud",
+    "quickbooks": "receipt_long", "google-analytics": "analytics",
+    "rest-api": "api",
+    # Transform
+    "filter": "filter_alt", "aggregation": "functions", "dedup": "content_copy",
+    "deduplicate": "content_copy", "null-handling": "block",
+    "pii-masking": "visibility_off", "type-cast": "swap_horiz",
+    "rename-columns": "drive_file_rename", "pivot": "pivot_table_chart",
+    "unpivot": "pivot_table_chart",
+    # Prepare
+    "order-by": "sort", "data-cleansing": "cleaning_services",
+    "data-masking": "visibility_off", "except": "remove_circle",
+    "find-duplicates": "content_copy", "generate-rows": "add_circle",
+    "intersect": "join_inner", "limit": "vertical_align_bottom",
+    "multi-column-edit": "edit_note", "multi-column-rename": "drive_file_rename",
+    "record-id": "fingerprint", "reformat": "text_format",
+    "regex": "code", "text-to-columns": "view_column",
+    "union": "join_full", "union-by-name": "join_full",
+    # Join & Parse
+    "join": "merge_type",
+    # Logic
+    "start": "play_arrow", "end-success": "check_circle", "end-failure": "cancel",
+    "if-condition": "call_split", "condition": "call_split",
+    "and-gate": "merge", "or-gate": "fork_right",
+    "loop-iterator": "loop", "fixed-iterator": "repeat",
+    "file-iterator": "folder_open", "table-iterator": "table_rows",
+    "state-table-iterator": "table_rows", "retry": "refresh",
+    # DDL & Transaction
+    "create-table": "add_box", "alter-table": "edit_square",
+    "delete-tables": "delete", "truncate-table": "delete_sweep",
+    "create-external-table": "add_link", "refresh-external-table": "refresh",
+    "create-stream": "stream", "sql-script": "code",
+    "transaction-begin": "start", "transaction-commit": "check",
+    "transaction-rollback": "undo",
+    # Rules
+    "business-rule": "rule", "compliance-rule": "policy",
+    "quality-check": "verified", "validation-rule": "checklist",
+    "schema-validation": "schema", "error-handler": "error",
+    # Action / Custom
+    "alter-warehouse": "settings", "assert-external-table": "verified",
+    "assert-state-variables": "verified", "assert-table": "verified",
+    "azure-queue-message": "send", "cloud-pubsub": "cloud_sync",
+    "cloudwatch-publish": "monitoring", "create-file-format": "file_present",
+    "directory": "folder", "dynamic-input": "input",
+    "email-report": "mail", "macro": "code_blocks",
+    "pipeline": "account_tree", "powerbi-write": "bar_chart",
+    "print-variables": "terminal", "python-pushdown": "code",
+    "run-orchestration": "play_circle", "run-shared-pipeline": "share",
+    "run-transformation": "transform", "script": "code",
+    "send-email": "mail", "sns-message": "notifications",
+    "sql-statement": "database", "sqs-message": "send",
+    "stored-procedure": "function", "tableau-write": "bar_chart",
+    "todo": "checklist", "update-state": "edit",
+    "visualize": "visibility", "webhook-post": "webhook",
+    # Report
+    # Semantic & Domain models
+    "semantic-model": "schema",
+    "domain-model-energy": "bolt", "domain-model-finance": "account_balance",
+    "domain-model-healthcare": "local_hospital", "domain-model-insurance": "shield",
+    "domain-model-logistics": "local_shipping", "domain-model-manufacturing": "precision_manufacturing",
+    "domain-model-retail": "store", "domain-model-telecommunications": "cell_tower",
+}
+
+
+def _resolve_icon(icon_name: str) -> str:
+    """Map a factory icon name to a Material Symbols name."""
+    return _ICON_MAP.get(icon_name, "code")
+
+
 router = APIRouter(dependencies=[Depends(get_current_user)])
 
 
@@ -50,7 +138,7 @@ async def list_node_types(
             "node_type": node_type,
             "label": component.get_label(),
             "description": component.get_description(),
-            "icon": component.get_icon(),
+            "icon": _resolve_icon(component.get_icon()),
             "category": component.get_category(),
             "default_config": component.get_default_config(),
             "supported_pipeline_types": component.get_supported_pipeline_types(),
@@ -80,14 +168,21 @@ async def get_config_schema(node_type: str):
     """Get the config schema for a specific node type.
 
     Returns 404 if the node type is not registered.
+    Supports base-type lookups (e.g. 'source-table' matches 'source-table:postgresql').
     """
     try:
         component = build_component(node_type)
     except ValueError:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Config schema not found for node type '{node_type}'",
-        )
+        # Try prefix match — find first component whose type starts with node_type
+        for registered_type in COMPONENT_REGISTRY:
+            if registered_type.startswith(f"{node_type}:"):
+                component = COMPONENT_REGISTRY[registered_type]()
+                break
+        else:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Config schema not found for node type '{node_type}'",
+            )
 
     return success_response(data={
         "node_type": node_type,
