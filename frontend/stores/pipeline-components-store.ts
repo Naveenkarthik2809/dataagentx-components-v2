@@ -121,8 +121,24 @@ export const usePipelineComponentsStore = create<PipelineComponentsStore>((set, 
     set((state) => {
       const pipelineComponents = state.componentsMap[targetId] ?? {};
       const existing = pipelineComponents[nodeId];
+
+      // Protect user-modified code from being overwritten by stubs
+      // If existing code is user-modified and the new code is a stub, keep the existing code
+      const SQL_STUBS = ["SELECT 1", "-- custom node", "-- ddl node", "-- sql node", "-- transform-pipeline node", "-- run-transformation node", "-- rules node"];
+      const isNewCodeStub = data.code != null && SQL_STUBS.some((s) => data.code!.includes(s));
+      const isExistingUserModified = existing?.codeModified === true && existing.code && existing.code.trim().length > 0;
+      const isExplicitlyResettingModified = data.codeModified === false;
+
+      let resolvedCode: string | null;
+      if (isExistingUserModified && isNewCodeStub && !isExplicitlyResettingModified) {
+        // Don't overwrite real user code with a stub
+        resolvedCode = existing.code;
+      } else {
+        resolvedCode = data.code !== undefined ? data.code : (existing?.code ?? null);
+      }
+
       const merged: ComponentData = {
-        code: data.code !== undefined ? data.code : (existing?.code ?? null),
+        code: resolvedCode,
         language: data.language !== undefined ? data.language : (existing?.language ?? "sql"),
         config: data.config !== undefined ? data.config : (existing?.config ?? {}),
         nodeTimeoutMs: data.nodeTimeoutMs !== undefined ? data.nodeTimeoutMs : (existing?.nodeTimeoutMs ?? null),
