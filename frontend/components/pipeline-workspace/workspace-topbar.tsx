@@ -321,7 +321,7 @@ export function WorkspaceTopBar() {
             const { openDryRunSidebar } = usePipelineValidationStore.getState();
             openDryRunSidebar();
           }}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-medium text-xs text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors"
+          className="flex items-center gap-1.5 px-2.5 py-1.5 bg-primary/10 text-primary font-medium text-xs rounded-lg border border-primary/20 transition-colors hover:bg-primary/20"
         >
           <Icon name="science" size={13} />
           <span className="hidden sm:inline">Dry Run</span>

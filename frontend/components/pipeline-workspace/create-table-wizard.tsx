@@ -851,17 +851,20 @@ export function CreateTableWizard({
   // ── Main Render ───────────────────────────────────────────────────────────
 
   return (
-    <div className="flex h-full flex-col bg-surface-container-low rounded-lg">
+    <div className="flex h-full flex-col bg-surface-container-lowest">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-outline-variant/30 px-4 py-3">
-        <div>
-          <h3 className="text-sm font-semibold text-gray-900">Create Table</h3>
-          <p className="text-xs text-gray-500">DDL — create-table</p>
+      <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant shrink-0">
+        <div className="flex items-center gap-2">
+          <Icon name="table_chart" size={18} className="text-primary" />
+          <div>
+            <h3 className="font-headline text-[length:var(--text-title-sm)] text-on-surface">Create Table</h3>
+            <p className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface-variant">DDL — create-table</p>
+          </div>
         </div>
         <button
           type="button"
           onClick={() => deselectAll()}
-          className="p-1 rounded-lg text-gray-400 hover:text-gray-600 transition-colors"
+          className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
           aria-label="Close"
         >
           <Icon name="close" size={18} />
