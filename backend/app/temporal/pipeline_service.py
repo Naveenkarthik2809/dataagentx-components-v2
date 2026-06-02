@@ -511,25 +511,14 @@ class TemporalPipelineService:
                 component_config=comp_cfg,
             )
 
-            # Bridge input nodes: register from draft config; component is optional
+            # ── Skip nodes handled by other execution paths ───────────────
             if classification.is_bridge_input:
                 direct_bridge_input[node_id] = node_def
                 continue
-
-            # Bridge output nodes: register from draft config; component is optional
             if classification.is_bridge_output:
                 direct_bridge_output[node_id] = (node_def, component)
                 continue
-
-            # All remaining nodes require a component record
-            if not component:
-                continue
-
-            # Skip source nodes (handled above)
-            if classification.is_source:
-                continue
-            # Skip mapping nodes — they need the stage_name from the source result
-            if classification.is_mapping:
+            if not component or classification.is_source or node_id in source_node_ids or classification.is_mapping:
                 continue
 
             # Detect transform-pipeline / run-transformation nodes

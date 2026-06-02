@@ -124,6 +124,8 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
 
         query_ids = {}
         for idx, stmt in enumerate(statements):
+            # Dialect sanitization: replace incompatible functions
+            stmt = self._sanitize_snowflake_dialect(stmt)
             try:
                 result = self._session.sql(stmt).collect()
                 # Get the query ID from the session's last query
@@ -141,6 +143,21 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
                 raise
 
         return query_ids
+
+    @staticmethod
+    def _sanitize_snowflake_dialect(sql: str) -> str:
+        """Replace non-Snowflake functions with Snowflake equivalents."""
+        import re
+        # INSTR(string, substring) → CHARINDEX(substring, string) — note arg swap
+        sql = re.sub(
+            r"\bINSTR\(\s*([^,]+?)\s*,\s*([^)]+?)\s*\)",
+            r"CHARINDEX(\2, \1)",
+            sql,
+            flags=re.IGNORECASE,
+        )
+        # GROUP_CONCAT → LISTAGG
+        sql = re.sub(r"\bGROUP_CONCAT\(", "LISTAGG(", sql, flags=re.IGNORECASE)
+        return sql
 
     def validate_query(self, query: str) -> dict:
         """Validate a query without executing it using EXPLAIN.
