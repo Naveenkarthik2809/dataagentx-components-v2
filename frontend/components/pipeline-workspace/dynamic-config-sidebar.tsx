@@ -479,9 +479,17 @@ export function DynamicConfigSidebar() {
   // Handle field value change
   const handleFieldChange = (fieldName: string, value: unknown) => {
     if (!selectedNodeId || !selectedNode) return;
-    updateNodeConfig(selectedNodeId, { [fieldName]: value });
+    // When any field other than nodeConfigured changes, mark as unsaved
+    if (fieldName !== "nodeConfigured") {
+      updateNodeConfig(selectedNodeId, { [fieldName]: value, nodeConfigured: false });
+    } else {
+      updateNodeConfig(selectedNodeId, { [fieldName]: value });
+    }
     if (currentPipelineId) {
       const updatedConfig = { ...((selectedNode.config as Record<string, unknown>) ?? {}), [fieldName]: value };
+      if (fieldName !== "nodeConfigured") {
+        updatedConfig.nodeConfigured = false;
+      }
       const SKIP_CODE_GEN = new Set([
         "start", "table-input", "multi-table-input",
         "table-output", "rewrite-table", "table-update",
@@ -526,6 +534,7 @@ export function DynamicConfigSidebar() {
     selectedNode.type === "mapping" ||
     (selectedNode.type === "transform" && selectedNode.config.transformType === "mapping")
   ) {
+    const mapSaved = !!((selectedNode.config as Record<string, unknown>).nodeConfigured);
     return (
       <div className="flex h-full flex-col bg-surface-container-lowest">
         <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant shrink-0">
@@ -538,14 +547,20 @@ export function DynamicConfigSidebar() {
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => useWorkspaceStore.getState().deselectAll()}
-            className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
-            aria-label="Close"
-          >
-            <Icon name="close" size={18} />
-          </button>
+          <div className="flex items-center gap-2">
+            <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${mapSaved ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>
+              <span className={`h-1.5 w-1.5 rounded-full ${mapSaved ? "bg-green-500" : "bg-amber-500"}`} />
+              {mapSaved ? "Saved" : "Unsaved"}
+            </span>
+            <button
+              type="button"
+              onClick={() => useWorkspaceStore.getState().deselectAll()}
+              className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
+              aria-label="Close"
+            >
+              <Icon name="close" size={18} />
+            </button>
+          </div>
         </div>
         <div className="flex-1 overflow-hidden">
           <MappingNodeConfig nodeId={selectedNodeId} config={selectedNode.config} />
@@ -658,6 +673,7 @@ export function DynamicConfigSidebar() {
     ((selectedNode.config as Record<string, unknown>)?.action === "run-transformation" ||
      (selectedNode.config as Record<string, unknown>)?.subtype === "run-transformation")
   ) {
+    const rtSaved = !!(currentConfig.nodeConfigured);
     return (
       <div className="flex h-full flex-col bg-transparent">
         <div className="flex items-center justify-between border-b border-outline/20 px-4 py-3">
@@ -665,14 +681,20 @@ export function DynamicConfigSidebar() {
             <h3 className="text-sm font-medium text-on-surface">Run Transformation</h3>
             <p className="text-xs text-on-surface-variant">Execute a transformation pipeline</p>
           </div>
-          <button
-            type="button"
-            onClick={() => useWorkspaceStore.getState().deselectAll()}
-            className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
-            aria-label="Close"
-          >
-            <Icon name="close" size={18} />
-          </button>
+          <div className="flex items-center gap-2">
+            <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${rtSaved ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>
+              <span className={`h-1.5 w-1.5 rounded-full ${rtSaved ? "bg-green-500" : "bg-amber-500"}`} />
+              {rtSaved ? "Saved" : "Unsaved"}
+            </span>
+            <button
+              type="button"
+              onClick={() => useWorkspaceStore.getState().deselectAll()}
+              className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
+              aria-label="Close"
+            >
+              <Icon name="close" size={18} />
+            </button>
+          </div>
         </div>
         <div className="flex-1 overflow-y-auto px-4 py-3">
           <RunTransformationConfig nodeId={selectedNodeId} />
@@ -859,6 +881,8 @@ export function DynamicConfigSidebar() {
 
   // ── Standard schema-driven form ────────────────────────────────────────────
 
+  const isSaved = !!(currentConfig.nodeConfigured);
+
   return (
     <div className="flex h-full flex-col bg-transparent">
       {/* Header */}
@@ -867,14 +891,20 @@ export function DynamicConfigSidebar() {
           <h3 className="text-sm font-medium text-on-surface">{selectedNode.label || schema.label}</h3>
           <p className="text-xs uppercase tracking-wider text-on-surface-variant">{schema.label}</p>
         </div>
-        <button
-          type="button"
-          onClick={() => useWorkspaceStore.getState().deselectAll()}
-          className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
-          aria-label="Close"
-        >
-          <Icon name="close" size={18} />
-        </button>
+        <div className="flex items-center gap-2">
+          <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${isSaved ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>
+            <span className={`h-1.5 w-1.5 rounded-full ${isSaved ? "bg-green-500" : "bg-amber-500"}`} />
+            {isSaved ? "Saved" : "Unsaved"}
+          </span>
+          <button
+            type="button"
+            onClick={() => useWorkspaceStore.getState().deselectAll()}
+            className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
+            aria-label="Close"
+          >
+            <Icon name="close" size={18} />
+          </button>
+        </div>
       </div>
 
       {/* Scrollable form area */}
