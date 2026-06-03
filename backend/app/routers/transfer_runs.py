@@ -41,6 +41,8 @@ async def list_transfer_runs(
     if runner_type is not None:
         query = query.filter(TransferRun.runner_type == runner_type)
 
+    query = query.order_by(TransferRun.started_at.desc())
+
     items, meta = paginate_query(query, pagination, id_column=TransferRun.id)
     data = [TransferRunResponse.model_validate(item).model_dump(mode="json") for item in items]
     return success_response(data=data, meta=meta.to_dict())

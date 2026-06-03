@@ -31,6 +31,9 @@ class RunLifecycle:
         pipeline_id: UUID,
         workspace_id: UUID,
         get_workflow_status: Callable[[str], Awaitable[dict[str, Any]]],
+        mode: str = "run",
+        force: bool = False,
+        initial_metrics: dict[str, Any] | None = None,
     ) -> TransferRun:
         """
         1. Find any stale "running" TransferRun whose Temporal workflow is dead → mark failed.
@@ -73,7 +76,7 @@ class RunLifecycle:
             db=db,
             pipeline_id=pipeline_id,
             workspace_id=workspace_id,
-            force=False,
+            force=force,
         )
 
         transfer_run = TransferRun(
@@ -81,10 +84,10 @@ class RunLifecycle:
             runner_type="pipeline",
             runner_id=pipeline_id,
             status="running",
-            mode="run",
+            mode=mode,
             triggered_by="manual",
             started_at=datetime.now(timezone.utc),
-            metrics={},
+            metrics=initial_metrics or {},
             tasks=[],
         )
         db.add(transfer_run)

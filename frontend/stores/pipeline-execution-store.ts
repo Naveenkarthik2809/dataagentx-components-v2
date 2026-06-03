@@ -58,6 +58,8 @@ interface PipelineExecutionState {
 interface PipelineExecutionActions {
   /** Execute a full pipeline (run or dry-run). Starts SSE log streaming. */
   executePipeline: (id: string, options?: ExecutePipelineOptions) => Promise<void>;
+  /** Attach to an already-started run (e.g. dry-run started via separate endpoint). */
+  attachToRun: (pipelineId: string, runId: string, mode: "run" | "dry-run") => void;
   /** Cancel a running pipeline execution. */
   cancelRun: (id: string, runId: string) => Promise<void>;
   /** Retry a failed pipeline execution. */
@@ -420,6 +422,24 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
     }
   },
 
+  attachToRun: (pipelineId, runId, mode) => {
+    set({
+      loading: false,
+      error: null,
+      logs: [],
+      executionMetrics: null,
+      dataPreview: null,
+      currentExecution: {
+        id: runId,
+        phase: "running",
+        mode,
+        tasks: [],
+        startedAt: new Date().toISOString(),
+      },
+    });
+    startLogStream(pipelineId, runId, set);
+  },
+
   cancelRun: async (id, runId) => {
     set({ loading: true, error: null });
 
@@ -552,8 +572,17 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
         const totalDurationMs = (aggregate.total_duration_ms as number) ?? 0;
 
         // Build step durations from per-node data
+        // Use node_name from logs if available, fall back to node_id
+        const currentLogs = usePipelineExecutionStore.getState().logs ?? [];
+        const nodeNameMap: Record<string, string> = {};
+        for (const log of currentLogs) {
+          if (log.node_id && log.node_name) {
+            nodeNameMap[log.node_id] = log.node_name;
+          }
+        }
+
         const stepDurations = nodes.map((n) => ({
-          step: (n.node_id as string) ?? "unknown",
+          step: (n.node_name as string) || nodeNameMap[(n.node_id as string)] || (n.node_id as string) || "unknown",
           durationMs: (n.duration_ms as number) ?? 0,
         }));
 

@@ -225,6 +225,9 @@ class TemporalPipelineService:
         pipeline_id: UUID,
         workspace_id: UUID,
         actor_id: UUID,
+        mode: str = "run",
+        force: bool = False,
+        initial_metrics: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """
         Full pipeline execution entry point.
@@ -239,11 +242,12 @@ class TemporalPipelineService:
         """
         # ─── 1. Concurrency check + TransferRun creation ────────────────────
         transfer_run = await RunLifecycle().prepare(
-            db, pipeline_id, workspace_id, self.get_workflow_status
+            db, pipeline_id, workspace_id, self.get_workflow_status,
+            mode=mode, force=force, initial_metrics=initial_metrics,
         )
 
         is_dry_run = (transfer_run.mode == "dry_run")
-        dry_run_row_limit = 1
+        dry_run_row_limit = (transfer_run.metrics or {}).get("row_limit", 1)
 
         # ─── 3. Resolve pipeline config ──────────────────────────────────
         pipeline = (

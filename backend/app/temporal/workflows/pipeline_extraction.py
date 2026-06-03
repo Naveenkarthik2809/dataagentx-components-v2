@@ -89,10 +89,10 @@ class PipelineExtractionWorkflow:
         _type_counts: dict[str, int] = {}
         for _s in execution_plan:
             _type_counts[_s["step_type"]] = _type_counts.get(_s["step_type"], 0) + 1
+        total_steps = sum(_type_counts.values())
         self._log(
             "start",
-            f"Pipeline {mode_label} started: "
-            + ", ".join(f"{v} {k}" for k, v in _type_counts.items()),
+            f"Pipeline {mode_label} started — {total_steps} step{'s' if total_steps != 1 else ''} to execute",
         )
 
         node_results: dict[str, Any] = {}
@@ -165,7 +165,7 @@ class PipelineExtractionWorkflow:
 
                 self._log(
                     "sql_start",
-                    f'"{node_name}" — Executing {language}...',
+                    f'"{node_name}" — Running...',
                     node_name=node_name,
                     node_id=node_id,
                 )
@@ -323,7 +323,7 @@ class PipelineExtractionWorkflow:
         elif has_failure:
             final_status = "failed"
         elif is_dry_run:
-            final_status = "dry_run_completed"
+            final_status = "success"
         else:
             final_status = "success"
 
@@ -339,10 +339,10 @@ class PipelineExtractionWorkflow:
             retry_policy=RetryPolicy(maximum_attempts=3),
         )
 
-        if final_status in ("success", "dry_run_completed"):
-            self._log("complete", f"Pipeline {mode_label} completed successfully")
+        if final_status in ("success",):
+            self._log("complete", f"Pipeline completed successfully")
         else:
-            self._log("complete", f"Pipeline {mode_label} {final_status}")
+            self._log("complete", f"Pipeline {final_status}")
 
         return {
             "status": final_status,
@@ -408,7 +408,7 @@ class PipelineExtractionWorkflow:
             start_to_close_timeout=timedelta(seconds=60),
             retry_policy=RetryPolicy(maximum_attempts=3),
         )
-        self._log("stage_setup", f"Stage @{stage_name} ready")
+        self._log("stage_setup", f"Preparing storage for data transfer")
 
         # 2. Estimate row count
         estimate_result = await workflow.execute_activity(
@@ -424,12 +424,12 @@ class PipelineExtractionWorkflow:
             retry_policy=RetryPolicy(maximum_attempts=2),
         )
         estimated_rows = estimate_result.get("estimated_rows", 0)
-        self._log("estimate", f"Estimated {estimated_rows:,} rows in source table")
+        self._log("estimate", f"Source contains approximately {estimated_rows:,} rows")
         if estimated_rows > 0:
             estimated_batches = (estimated_rows // source_cfg["batch_size"]) + 1
             self._log(
                 "estimate",
-                f"Expected ~{estimated_batches} batches (batch_size={source_cfg['batch_size']:,})",
+                f"Will process in ~{estimated_batches} batch{'es' if estimated_batches > 1 else ''}",
             )
         self._progress["estimated_rows"] = estimated_rows
 
@@ -458,8 +458,7 @@ class PipelineExtractionWorkflow:
             partition_num = min(8, max(2, estimated_rows // 5_000_000))
             self._log(
                 "strategy",
-                f"Using {partition_num} parallel partitions on '{cursor_column}' "
-                f"for {estimated_rows:,} rows",
+                f"Using parallel processing ({partition_num} streams) for faster extraction",
             )
         elif estimated_rows > 1_000_000:
             # Medium table — let ConnectorX use 2 partitions if possible
@@ -506,7 +505,7 @@ class PipelineExtractionWorkflow:
                         await pending_stage_task
                     self._log(
                         "extract_done",
-                        f"Extraction complete: {batch_num} batches, {total_rows:,} rows",
+                        f"Data extracted: {total_rows:,} rows in {batch_num} batch{'es' if batch_num > 1 else ''}",
                     )
                     break
 
@@ -548,9 +547,7 @@ class PipelineExtractionWorkflow:
                         await pending_stage_task
                     self._log(
                         "extract_done",
-                        f"Extraction complete: 1 batch, {total_rows:,} rows "
-                        f"({file_result.get('duration_ms', 0)}ms, "
-                        f"{file_result.get('partitions_used', 1)} partitions)",
+                        f"Data extracted: {total_rows:,} rows",
                     )
                     batch_num += 1
                     break
@@ -591,7 +588,7 @@ class PipelineExtractionWorkflow:
                 if batch_result.get("is_empty"):
                     self._log(
                         "extract_done",
-                        f"Extraction complete: {batch_num} batches, {total_rows:,} rows",
+                        f"Data extracted: {total_rows:,} rows in {batch_num} batch{'es' if batch_num > 1 else ''}",
                     )
                     break
 
@@ -601,8 +598,7 @@ class PipelineExtractionWorkflow:
 
             self._log(
                 "batch_staged",
-                f"{self._node_label(source_cfg)} — Batch {batch_num}: "
-                f"{self._format_count(total_rows)} rows extracted so far",
+                f"{self._node_label(source_cfg)} — {self._format_count(total_rows)} rows processed so far",
                 node_name=source_cfg.get("node_name"),
                 node_id=node_id,
             )
@@ -615,7 +611,7 @@ class PipelineExtractionWorkflow:
 
         # 4. Load from stage to target
         if total_rows > 0 and not self._cancelled and target_table:
-            self._log("load_start", f"COPY INTO {target_table} ({total_rows:,} rows)...")
+            self._log("load_start", f"Loading {total_rows:,} rows into {target_table}...")
             load_result = await workflow.execute_activity(
                 "load_to_target",
                 {
@@ -640,29 +636,29 @@ class PipelineExtractionWorkflow:
                 error_desc, full_error = self._format_error(error_msg, source_cfg)
                 self._log(
                     "load_failed",
-                    f"COPY INTO {target_table} FAILED: {error_desc}",
+                    f"Failed to load data into {target_table}: {error_desc}",
                     level="error",
                     node_name=source_cfg.get("node_name"),
                     node_id=node_id,
                     error=full_error,
                 )
-                raise RuntimeError(f"COPY INTO failed: {error_msg}")
+                raise RuntimeError(f"Load failed: {error_msg}")
             elif load_status == "partial":
                 error_msg = load_result.get("error", "")
                 self._log(
                     "load_partial",
-                    f"COPY INTO {target_table} partially loaded: "
-                    f"{rows_loaded:,} of {total_rows:,} rows. {error_msg}",
+                    f"Partially loaded into {target_table}: "
+                    f"{rows_loaded:,} of {total_rows:,} rows. Some rows had errors.",
                     level="warning",
                 )
                 raise RuntimeError(
-                    f"COPY INTO partial failure: only {rows_loaded} of "
+                    f"Partial load: only {rows_loaded} of "
                     f"{total_rows} rows loaded. {error_msg}"
                 )
             else:
                 self._log(
                     "load_complete",
-                    f"COPY INTO {target_table} complete: {rows_loaded:,} rows loaded",
+                    f"Loaded {rows_loaded:,} rows into {target_table}",
                 )
 
             # 5. Cleanup stage
@@ -676,12 +672,11 @@ class PipelineExtractionWorkflow:
                 start_to_close_timeout=timedelta(seconds=60),
                 retry_policy=RetryPolicy(maximum_attempts=2),
             )
-            self._log("stage_cleanup", f"Stage @{stage_name} cleaned up")
+            self._log("stage_cleanup", f"Temporary storage cleaned up")
         elif total_rows > 0 and not self._cancelled and not target_table:
             self._log(
                 "load_skipped",
-                f"COPY INTO skipped (no target_table configured). "
-                f"Data staged at @{stage_name} for downstream mapping node.",
+                f"Data staged for downstream processing (no direct target configured).",
             )
 
         return {

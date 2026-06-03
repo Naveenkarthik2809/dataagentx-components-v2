@@ -36,6 +36,14 @@ router = APIRouter(dependencies=[Depends(get_current_user)])
 class ValidateNodeRequest(BaseModel):
     """Request body for single-node validation."""
     node_id: str = Field(..., description="ID of the node to validate")
+    rules: Optional[list[str]] = Field(default=None, description="Rule IDs to run (None = all)")
+    severity_filter: Optional[list[str]] = Field(default=None, description="Severity levels to include in results")
+
+
+class ValidatePipelineRequest(BaseModel):
+    """Request body for full pipeline validation."""
+    rules: Optional[list[str]] = Field(default=None, description="Rule IDs to run (None = all)")
+    severity_filter: Optional[list[str]] = Field(default=None, description="Severity levels to include in results")
 
 
 class ValidationResultItem(BaseModel):
@@ -65,6 +73,7 @@ class ValidationResponse(BaseModel):
 @router.post("/{id}/validate", response_model=None)
 async def validate_pipeline_endpoint(
     id: str,
+    body: ValidatePipelineRequest = ValidatePipelineRequest(),
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
@@ -131,14 +140,159 @@ async def validate_pipeline_endpoint(
         workspace_id=ctx.workspace_id,
     )
 
+    # Build per-node breakdown
+    # Group results by node_id
+    node_issues: dict[str, list] = {}
+    pipeline_issues: list = []
+    for r in report.results:
+        if r.node_id:
+            node_issues.setdefault(r.node_id, []).append(r)
+        else:
+            pipeline_issues.append(r)
+
+    # Determine which validators ran per node (by type)
+    from app.pipeline.validators import get_node_validators, get_pipeline_validators, VALIDATOR_REGISTRY
+
+    selected_rules = set(body.rules) if body.rules else None  # None = all
+    severity_filter = set(body.severity_filter) if body.severity_filter else None  # None = all
+
+    # Determine the full set of rule_ids to report on
+    all_rule_ids = list(VALIDATOR_REGISTRY.keys())
+    requested_rule_ids = list(selected_rules) if selected_rules else all_rule_ids
+
+    # Separate pipeline-scope vs node-scope validators
+    from app.pipeline.validators import ValidationScope
+    pipeline_scope_ids = {
+        rid for rid, cls in VALIDATOR_REGISTRY.items()
+        if getattr(cls, "scope", "") in (ValidationScope.PIPELINE, "pipeline")
+    }
+
+    # Build nodes array — list ALL requested rules with status per node
+    node_results = []
+    for node in nodes:
+        nid = node.get("id", "")
+        ntype = node.get("type", "")
+        if ntype == "start":
+            continue
+
+        nname = (
+            node.get("label", "")
+            or node.get("data", {}).get("label", "")
+            or node.get("name", "")
+            or ntype
+        )
+
+        base_type = ntype.split(":")[0] if ":" in ntype else ntype
+        applicable_validators = get_node_validators(ntype, base_type)
+        applicable_rule_ids = {v.rule_id for v in applicable_validators}
+
+        issues_for_node = node_issues.get(nid, [])
+
+        rules = []
+        for rid in requested_rule_ids:
+            if rid in pipeline_scope_ids:
+                continue
+
+            cls = VALIDATOR_REGISTRY.get(rid)
+            if not cls:
+                continue
+
+            sev = cls.severity.value if hasattr(cls.severity, "value") else str(cls.severity)
+
+            if rid not in applicable_rule_ids:
+                rules.append({
+                    "rule_id": rid,
+                    "passed": True,
+                    "status": "not_applicable",
+                    "severity": sev,
+                    "message": None,
+                    "details": {},
+                })
+                continue
+
+            failed_results = [i for i in issues_for_node if i.rule_id == rid]
+            if failed_results:
+                for fr in failed_results:
+                    rules.append({
+                        "rule_id": rid,
+                        "passed": fr.passed,
+                        "status": "failed" if not fr.passed else "warning",
+                        "severity": fr.severity,
+                        "message": fr.message,
+                        "details": fr.details,
+                    })
+            else:
+                rules.append({
+                    "rule_id": rid,
+                    "passed": True,
+                    "status": "passed",
+                    "severity": sev,
+                    "message": None,
+                    "details": {},
+                })
+
+        if severity_filter:
+            rules = [r for r in rules if r["severity"] in severity_filter or r["status"] == "not_applicable"]
+
+        has_error = any(r["status"] == "failed" and r["severity"] == "error" for r in rules)
+
+        node_results.append({
+            "node_id": nid,
+            "node_name": nname,
+            "node_type": ntype,
+            "valid": not has_error,
+            "error_count": sum(1 for r in rules if r["status"] == "failed" and r["severity"] == "error"),
+            "warning_count": sum(1 for r in rules if r["status"] in ("failed", "warning") and r["severity"] == "warning"),
+            "info_count": sum(1 for r in rules if r["status"] in ("failed", "warning") and r["severity"] == "info"),
+            "rules": rules,
+        })
+
+    # Pipeline-level rules
+    pipeline_rules = []
+    for rid in requested_rule_ids:
+        if rid not in pipeline_scope_ids:
+            continue
+
+        cls = VALIDATOR_REGISTRY.get(rid)
+        if not cls:
+            continue
+
+        sev = cls.severity.value if hasattr(cls.severity, "value") else str(cls.severity)
+        failed_results = [r for r in pipeline_issues if r.rule_id == rid]
+
+        if failed_results:
+            for fr in failed_results:
+                pipeline_rules.append({
+                    "rule_id": rid,
+                    "passed": fr.passed,
+                    "status": "failed" if not fr.passed else "warning",
+                    "severity": fr.severity,
+                    "message": fr.message,
+                    "details": fr.details,
+                })
+        else:
+            pipeline_rules.append({
+                "rule_id": rid,
+                "passed": True,
+                "status": "passed",
+                "severity": sev,
+                "message": None,
+                "details": {},
+            })
+
+    if severity_filter:
+        pipeline_rules = [r for r in pipeline_rules if r["severity"] in severity_filter]
+
     # Build response
-    response = ValidationResponse(
-        valid=report.valid,
-        error_count=report.error_count,
-        warning_count=report.warning_count,
-        info_count=report.info_count,
-        nodes_validated=report.nodes_validated,
-        results=[
+    response_data = {
+        "valid": report.valid,
+        "error_count": report.error_count,
+        "warning_count": report.warning_count,
+        "info_count": report.info_count,
+        "nodes_validated": report.nodes_validated,
+        "nodes": node_results,
+        "pipeline_rules": pipeline_rules,
+        "results": [
             ValidationResultItem(
                 passed=r.passed,
                 rule_id=r.rule_id,
@@ -148,12 +302,12 @@ async def validate_pipeline_endpoint(
                 node_name=r.node_name,
                 node_type=r.node_type,
                 details=r.details,
-            )
+            ).model_dump()
             for r in report.results
         ],
-    )
+    }
 
-    return success_response(data=response.model_dump())
+    return success_response(data=response_data)
 
 
 @router.post("/{id}/validate/node", response_model=None)
@@ -273,11 +427,7 @@ def _resolve_runtime(db: Session, pipeline: Any, workspace_id: UUID) -> tuple[st
     if system_runtime_id:
         runtime = (
             db.query(SystemRuntime)
-            .filter(
-                SystemRuntime.id == system_runtime_id,
-                SystemRuntime.workspace_id == workspace_id,
-                SystemRuntime.deleted_at.is_(None),
-            )
+            .filter(SystemRuntime.id == system_runtime_id)
             .first()
         )
         if runtime:
