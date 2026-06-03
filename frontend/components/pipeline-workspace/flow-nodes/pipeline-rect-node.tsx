@@ -349,8 +349,28 @@ function PipelineRectNodeComponent({
             ? "0 0 0 2px var(--color-primary)"
             : "0 1px 3px rgba(0,0,0,0.08)",
           overflow: "hidden",
+          position: "relative",
         }}
       >
+        {/* Saved/Unsaved indicator dot */}
+        {canvasNode.type !== "start" && (
+          <div
+            style={{
+              position: "absolute",
+              top: 4,
+              right: 6,
+              width: 8,
+              height: 8,
+              borderRadius: "50%",
+              background: (canvasNode.config as Record<string, unknown>).nodeConfigured
+                ? "#22c55e"
+                : "#f59e0b",
+              border: "1.5px solid var(--color-surface-container-lowest)",
+              zIndex: 5,
+            }}
+            title={(canvasNode.config as Record<string, unknown>).nodeConfigured ? "Saved" : "Unsaved"}
+          />
+        )}
         {/* Icon strip */}
         <div
           style={{
