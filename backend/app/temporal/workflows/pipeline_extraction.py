@@ -408,7 +408,7 @@ class PipelineExtractionWorkflow:
             start_to_close_timeout=timedelta(seconds=60),
             retry_policy=RetryPolicy(maximum_attempts=3),
         )
-        self._log("stage_setup", f"Stage @{stage_name} ready")
+        self._log("stage_setup", f"Preparing storage for data transfer")
 
         # 2. Estimate row count
         estimate_result = await workflow.execute_activity(

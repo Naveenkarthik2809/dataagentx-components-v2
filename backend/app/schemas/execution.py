@@ -28,6 +28,7 @@ class NodeMetrics(SchemaBase):
     """Per-node execution metrics breakdown."""
 
     node_id: str
+    node_name: Optional[str] = None
     query_id: Optional[str] = None
     rows_produced: Optional[int] = None
     bytes_scanned: Optional[int] = None

@@ -524,13 +524,27 @@ async def list_pipeline_runs(
 
 
 def _truncate_string_values(rows: list[list[Any]], max_length: int = 1000) -> list[list[Any]]:
-    """Truncate string values exceeding max_length with ellipsis."""
+    """Truncate string values exceeding max_length and serialize non-JSON-safe types."""
+    from datetime import date, datetime, time
+    from decimal import Decimal
+    from uuid import UUID as _UUID
+
     truncated_rows: list[list[Any]] = []
     for row in rows:
         truncated_row: list[Any] = []
         for value in row:
             if isinstance(value, str) and len(value) > max_length:
                 truncated_row.append(value[:max_length] + "\u2026")
+            elif isinstance(value, (datetime, date)):
+                truncated_row.append(value.isoformat())
+            elif isinstance(value, time):
+                truncated_row.append(value.isoformat())
+            elif isinstance(value, Decimal):
+                truncated_row.append(float(value))
+            elif isinstance(value, _UUID):
+                truncated_row.append(str(value))
+            elif isinstance(value, bytes):
+                truncated_row.append(value.hex())
             else:
                 truncated_row.append(value)
         truncated_rows.append(truncated_row)
@@ -647,6 +661,91 @@ async def get_pipeline_run_preview(
             if nr.get("target_table"):
                 target_table = nr["target_table"]
                 break
+
+        # If not in node_results, resolve from pipeline draft/components
+        if not target_table:
+            from app.services.pipelines import config_resolver
+
+            # Check last node's component config for target table
+            last_component = (
+                db.query(PipelineComponent)
+                .filter(
+                    PipelineComponent.pipeline_id == UUID(id),
+                    PipelineComponent.node_id == last_node_id,
+                    PipelineComponent.workspace_id == ctx.workspace_id,
+                    PipelineComponent.deleted_at.is_(None),
+                )
+                .first()
+            )
+            if last_component and last_component.config:
+                target_table = (
+                    config_resolver.get(last_component.config, "target_table")
+                    or config_resolver.get(last_component.config, "table")
+                )
+                # Build fully qualified name if parts are available
+                if target_table and "." not in target_table:
+                    tdb = config_resolver.get(last_component.config, "target_database") or config_resolver.get(last_component.config, "database")
+                    tsc = config_resolver.get(last_component.config, "target_schema") or config_resolver.get(last_component.config, "schema")
+                    if tdb and tsc:
+                        target_table = f"{tdb}.{tsc}.{target_table}"
+                    elif tsc:
+                        target_table = f"{tsc}.{target_table}"
+
+            # Also check pipeline draft node config
+            if not target_table:
+                pipeline = db.query(Pipeline).filter(Pipeline.id == UUID(id)).first()
+                if pipeline and pipeline.drafts:
+                    draft_nodes = pipeline.drafts[-1].get("nodes", [])
+                    for dn in draft_nodes:
+                        if dn.get("id") == last_node_id:
+                            dn_cfg = dn.get("config", {}) or {}
+                            target_table = (
+                                config_resolver.get(dn_cfg, "target_table")
+                                or config_resolver.get(dn_cfg, "table")
+                            )
+                            if target_table and "." not in target_table:
+                                tdb = config_resolver.get(dn_cfg, "target_database") or config_resolver.get(dn_cfg, "database")
+                                tsc = config_resolver.get(dn_cfg, "target_schema") or config_resolver.get(dn_cfg, "schema")
+                                if tdb and tsc:
+                                    target_table = f"{tdb}.{tsc}.{target_table}"
+                                elif tsc:
+                                    target_table = f"{tsc}.{target_table}"
+                            break
+
+            # Also try ANY node's result that has target_table (not just the last node)
+            if not target_table:
+                for nid, nr in node_results.items():
+                    if isinstance(nr, dict) and nr.get("target_table"):
+                        target_table = nr["target_table"]
+                        break
+
+            # Also scan all component configs for any node (mapping nodes store it)
+            if not target_table:
+                all_components = (
+                    db.query(PipelineComponent)
+                    .filter(
+                        PipelineComponent.pipeline_id == UUID(id),
+                        PipelineComponent.workspace_id == ctx.workspace_id,
+                        PipelineComponent.deleted_at.is_(None),
+                    )
+                    .all()
+                )
+                for comp in all_components:
+                    if comp.config:
+                        t = (
+                            config_resolver.get(comp.config, "target_table")
+                            or config_resolver.get(comp.config, "table")
+                        )
+                        if t:
+                            if "." not in t:
+                                tdb = config_resolver.get(comp.config, "target_database") or config_resolver.get(comp.config, "database")
+                                tsc = config_resolver.get(comp.config, "target_schema") or config_resolver.get(comp.config, "schema")
+                                if tdb and tsc:
+                                    t = f"{tdb}.{tsc}.{t}"
+                                elif tsc:
+                                    t = f"{tsc}.{t}"
+                            target_table = t
+                            break
 
         if not target_table:
             raise HTTPException(
@@ -864,6 +963,20 @@ async def get_execution_metrics(
         total_rows_loaded = 0
         total_bytes = 0
 
+        # Look up node names from pipeline draft
+        pipeline_obj = (
+            db.query(Pipeline)
+            .filter(Pipeline.id == pipeline_id, Pipeline.deleted_at.is_(None))
+            .first()
+        )
+        node_name_map: dict[str, str] = {}
+        if pipeline_obj and pipeline_obj.drafts:
+            for dn in pipeline_obj.drafts[-1].get("nodes", []):
+                nid = dn.get("id", "")
+                nname = dn.get("label", "") or dn.get("data", {}).get("label", "") or dn.get("type", "")
+                if nid:
+                    node_name_map[nid] = nname
+
         for node_id, result in node_results.items():
             rows_extracted = result.get("rows_extracted", 0)
             rows_loaded = result.get("rows_extracted", 0)  # For source nodes, loaded = extracted on success
@@ -876,6 +989,7 @@ async def get_execution_metrics(
 
             node_metrics_list.append({
                 "node_id": node_id,
+                "node_name": node_name_map.get(node_id, node_id),
                 "rows_produced": rows_extracted,
                 "bytes_scanned": bytes_staged,
                 "duration_ms": transfer_run.duration_ms,
@@ -894,6 +1008,24 @@ async def get_execution_metrics(
                 "nodes_failed": sum(1 for n in node_metrics_list if n.get("state") == "FAILED"),
             },
         }
+
+    # Enrich nodes with node_name from pipeline draft (if not already present)
+    if execution_metrics.get("nodes"):
+        _enrich_pipeline = (
+            db.query(Pipeline)
+            .filter(Pipeline.id == pipeline_id, Pipeline.deleted_at.is_(None))
+            .first()
+        )
+        if _enrich_pipeline and _enrich_pipeline.drafts:
+            _name_map: dict[str, str] = {}
+            for _dn in _enrich_pipeline.drafts[-1].get("nodes", []):
+                _nid = _dn.get("id", "")
+                _nname = _dn.get("label", "") or _dn.get("data", {}).get("label", "") or _dn.get("type", "")
+                if _nid:
+                    _name_map[_nid] = _nname
+            for _node in execution_metrics["nodes"]:
+                if not _node.get("node_name"):
+                    _node["node_name"] = _name_map.get(_node.get("node_id", ""), _node.get("node_id", ""))
 
     response = _build_metrics_response(
         run_id=transfer_run.id,
@@ -960,6 +1092,7 @@ def _build_metrics_response(
     node_metrics = [
         NodeMetrics(
             node_id=n.get("node_id", "unknown"),
+            node_name=n.get("node_name"),
             query_id=n.get("query_id"),
             rows_produced=n.get("rows_produced"),
             bytes_scanned=n.get("bytes_scanned"),
