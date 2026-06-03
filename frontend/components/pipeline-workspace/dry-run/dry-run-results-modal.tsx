@@ -35,17 +35,17 @@ export function DryRunResultsModal() {
             Duration: {(dryRunResults.duration_ms / 1000).toFixed(1)}s
           </span>
           <span className="text-xs text-on-surface-variant">
-            {dryRunResults.nodes.length} node{dryRunResults.nodes.length !== 1 ? "s" : ""}
+            {(dryRunResults.nodes?.length ?? 0)} node{(dryRunResults.nodes?.length ?? 0) !== 1 ? "s" : ""}
           </span>
         </div>
 
         {/* Node results */}
         <div className="px-4 py-3 space-y-3">
-          {dryRunResults.nodes.map((node) => (
+          {(dryRunResults.nodes ?? []).map((node) => (
             <NodeResultCard key={node.node_id} node={node} />
           ))}
 
-          {dryRunResults.nodes.length === 0 && (
+          {(!dryRunResults.nodes || dryRunResults.nodes.length === 0) && (
             <div className="text-center py-8 text-on-surface-variant">
               <Icon name="info" size={40} className="text-on-surface-variant/50 mx-auto mb-2" />
               <p className="text-sm">No node results available.</p>

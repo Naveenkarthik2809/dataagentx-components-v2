@@ -214,13 +214,17 @@ export const usePipelineValidationStore = create<
   runValidation: async (pipelineId: string) => {
     set({ validationLoading: true });
     try {
-      const { validationScope, validationSelectedNodeId } = get();
+      const { validationScope, validationSelectedNodeId, validationRules, validationSeverityFilter } = get();
 
       if (validationScope === "node" && validationSelectedNodeId) {
         // Single node validation
         const res = await apiClient.post<ValidationReport>(
           `/pipelines/${pipelineId}/validate/node`,
-          { node_id: validationSelectedNodeId }
+          {
+            node_id: validationSelectedNodeId,
+            rules: validationRules,
+            severity_filter: validationSeverityFilter,
+          }
         );
         set({
           validationResults: res.data,
@@ -231,7 +235,10 @@ export const usePipelineValidationStore = create<
         // Full pipeline validation
         const res = await apiClient.post<ValidationReport>(
           `/pipelines/${pipelineId}/validate`,
-          {}
+          {
+            rules: validationRules,
+            severity_filter: validationSeverityFilter,
+          }
         );
         set({
           validationResults: res.data,
@@ -327,13 +334,31 @@ export const usePipelineValidationStore = create<
         });
       } else {
         // Full pipeline dry-run
-        const res = await apiClient.post<DryRunResponse>(
+        const res = await apiClient.post<DryRunResponse & { run_id?: string; dry_run?: boolean }>(
           `/pipelines/${pipelineId}/dry-run`,
           {
             mode: dryRunMode,
             row_limit: dryRunRowLimit,
           }
         );
+
+        // For sample mode, the backend starts a Temporal workflow
+        // and returns {run_id, dry_run: true}. Open the runner and start SSE streaming.
+        if (res.data.run_id && res.data.dry_run) {
+          const { useWorkspaceStore } = await import("@/lib/pipeline-workspace/workspace-store");
+          const { usePipelineExecutionStore } = await import("@/stores/pipeline-execution-store");
+
+          // Attach to the already-started run (sets state + starts SSE)
+          usePipelineExecutionStore.getState().attachToRun(pipelineId, res.data.run_id, "dry-run");
+
+          // Open the runner panel
+          useWorkspaceStore.getState().openRunner("dry-run");
+
+          set({ dryRunSidebarOpen: false, dryRunLoading: false });
+          return;
+        }
+
+        // For compile mode, results come inline — show modal
         set({
           dryRunResults: res.data,
           dryRunModalOpen: true,

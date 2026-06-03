@@ -323,7 +323,7 @@ class PipelineExtractionWorkflow:
         elif has_failure:
             final_status = "failed"
         elif is_dry_run:
-            final_status = "dry_run_completed"
+            final_status = "success"
         else:
             final_status = "success"
 
@@ -339,7 +339,7 @@ class PipelineExtractionWorkflow:
             retry_policy=RetryPolicy(maximum_attempts=3),
         )
 
-        if final_status in ("success", "dry_run_completed"):
+        if final_status in ("success",):
             self._log("complete", f"Pipeline {mode_label} completed successfully")
         else:
             self._log("complete", f"Pipeline {mode_label} {final_status}")

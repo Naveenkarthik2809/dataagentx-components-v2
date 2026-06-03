@@ -58,6 +58,8 @@ interface PipelineExecutionState {
 interface PipelineExecutionActions {
   /** Execute a full pipeline (run or dry-run). Starts SSE log streaming. */
   executePipeline: (id: string, options?: ExecutePipelineOptions) => Promise<void>;
+  /** Attach to an already-started run (e.g. dry-run started via separate endpoint). */
+  attachToRun: (pipelineId: string, runId: string, mode: "run" | "dry-run") => void;
   /** Cancel a running pipeline execution. */
   cancelRun: (id: string, runId: string) => Promise<void>;
   /** Retry a failed pipeline execution. */
@@ -418,6 +420,24 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
     } catch (e) {
       set({ error: (e as Error).message, loading: false });
     }
+  },
+
+  attachToRun: (pipelineId, runId, mode) => {
+    set({
+      loading: false,
+      error: null,
+      logs: [],
+      executionMetrics: null,
+      dataPreview: null,
+      currentExecution: {
+        id: runId,
+        phase: "running",
+        mode,
+        tasks: [],
+        startedAt: new Date().toISOString(),
+      },
+    });
+    startLogStream(pipelineId, runId, set);
   },
 
   cancelRun: async (id, runId) => {

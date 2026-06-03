@@ -1167,11 +1167,26 @@ async def stream_pipeline_run_logs(
                     if not status_info.get("is_running", False):
                         # Workflow completed — emit final event
                         wf_status = status_info.get("status", "COMPLETED")
-                        # Map Temporal status + TransferRun status to SSE event type
+                        # Refresh TransferRun from DB to get the latest status.
+                        # Allow a brief window for the update_transfer_run activity to commit.
+                        db.expire(transfer_run)
+                        db.refresh(transfer_run)
                         db_status = transfer_run.status or ""
-                        if db_status == "dry_run_completed":
+
+                        # If DB still shows "running" but Temporal is done,
+                        # wait briefly for the activity to commit
+                        if db_status == "running" and "COMPLETED" in wf_status:
+                            await asyncio.sleep(2)
+                            db.expire(transfer_run)
+                            db.refresh(transfer_run)
+                            db_status = transfer_run.status or ""
+
+                        if db_status in ("success",):
                             event_type = "complete"
-                        elif "COMPLETED" in wf_status or db_status == "success":
+                        elif "COMPLETED" in wf_status and db_status == "running":
+                            # Workflow completed but status not yet updated — treat as success
+                            event_type = "complete"
+                        elif "COMPLETED" in wf_status:
                             event_type = "complete"
                         else:
                             event_type = "error"
@@ -1203,7 +1218,7 @@ async def stream_pipeline_run_logs(
                 ping_message_factory=lambda: {"comment": "keep-alive"},
             )
 
-        elif execution_mode in ("per_node", "temporal") or transfer_run.status in ("success", "failed", "dry_run_completed"):
+        elif execution_mode in ("per_node", "temporal") or transfer_run.status in ("success", "failed"):
             # Fallback: stream persisted logs from metrics
             async def _stream_persisted_logs():
                 import json as _json3
@@ -1214,9 +1229,9 @@ async def stream_pipeline_run_logs(
                         "event": "log",
                         "data": _json3.dumps(payload),
                     }
-                # Final event — dry_run_completed is treated as a success variant
+                # Final event
                 status = transfer_run.status or "unknown"
-                event_type = "complete" if status in ("success", "dry_run_completed") else "error"
+                event_type = "complete" if status == "success" else "error"
                 node_results = (transfer_run.metrics or {}).get("node_results", {})
                 yield {
                     "event": event_type,
