@@ -109,7 +109,7 @@ class RealApiClient implements ApiClient {
       return {
         success: isWrapped ? (envelope.success ?? response.ok) : response.ok,
         data: (isWrapped ? envelope.data : envelope) as T,
-        message: envelope.message ?? (response.ok ? "Success" : "Error"),
+        message: envelope.message ?? envelope.detail ?? (response.ok ? "Success" : "Error"),
         meta: isWrapped ? (envelope.meta as PaginationMeta | undefined) : undefined,
       };
     } catch (err) {
