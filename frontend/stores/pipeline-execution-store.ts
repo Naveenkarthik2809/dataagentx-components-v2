@@ -572,8 +572,17 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
         const totalDurationMs = (aggregate.total_duration_ms as number) ?? 0;
 
         // Build step durations from per-node data
+        // Use node_name from logs if available, fall back to node_id
+        const currentLogs = usePipelineExecutionStore.getState().logs ?? [];
+        const nodeNameMap: Record<string, string> = {};
+        for (const log of currentLogs) {
+          if (log.node_id && log.node_name) {
+            nodeNameMap[log.node_id] = log.node_name;
+          }
+        }
+
         const stepDurations = nodes.map((n) => ({
-          step: (n.node_id as string) ?? "unknown",
+          step: (n.node_name as string) || nodeNameMap[(n.node_id as string)] || (n.node_id as string) || "unknown",
           durationMs: (n.duration_ms as number) ?? 0,
         }));
 
