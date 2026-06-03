@@ -16,27 +16,29 @@ import { apiClient } from "@/lib/api/client";
 // ── Types ───────────────────────────────────────────────────────────────────
 
 export interface NodeTypeDefinition {
-  id: string;
   nodeType: string;
-  baseType: string;
   label: string;
   description: string | null;
   icon: string | null;
   category: string;
   defaultConfig: Record<string, unknown>;
   supportedPipelineTypes: string[];
-  isActive: boolean;
-  sortOrder: number;
-  createdAt: string;
-  updatedAt: string;
+  // Legacy fields — optional for backward compatibility
+  id?: string;
+  baseType?: string;
+  isActive?: boolean;
+  sortOrder?: number;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface NodeConfigSchema {
-  id: string;
   nodeType: string;
   fields: unknown[];
-  createdAt: string;
-  updatedAt: string;
+  // Legacy fields — optional for backward compatibility
+  id?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 interface PipelineNodeTypesState {
@@ -66,9 +68,7 @@ interface PipelineNodeTypesActions {
  */
 function mapNodeType(raw: Record<string, unknown>): NodeTypeDefinition {
   return {
-    id: String(raw.id ?? ""),
     nodeType: String(raw.node_type ?? ""),
-    baseType: String(raw.base_type ?? ""),
     label: String(raw.label ?? ""),
     description: raw.description != null ? String(raw.description) : null,
     icon: raw.icon != null ? String(raw.icon) : null,
@@ -77,10 +77,12 @@ function mapNodeType(raw: Record<string, unknown>): NodeTypeDefinition {
     supportedPipelineTypes: Array.isArray(raw.supported_pipeline_types)
       ? (raw.supported_pipeline_types as string[])
       : [],
-    isActive: Boolean(raw.is_active ?? true),
-    sortOrder: Number(raw.sort_order ?? 0),
-    createdAt: String(raw.created_at ?? ""),
-    updatedAt: String(raw.updated_at ?? ""),
+    id: raw.id != null ? String(raw.id) : undefined,
+    baseType: raw.base_type != null ? String(raw.base_type) : undefined,
+    isActive: raw.is_active != null ? Boolean(raw.is_active) : undefined,
+    sortOrder: raw.sort_order != null ? Number(raw.sort_order) : undefined,
+    createdAt: raw.created_at != null ? String(raw.created_at) : undefined,
+    updatedAt: raw.updated_at != null ? String(raw.updated_at) : undefined,
   };
 }
 
@@ -90,11 +92,11 @@ function mapNodeType(raw: Record<string, unknown>): NodeTypeDefinition {
  */
 function mapConfigSchema(raw: Record<string, unknown>): NodeConfigSchema {
   return {
-    id: String(raw.id ?? ""),
     nodeType: String(raw.node_type ?? ""),
     fields: Array.isArray(raw.fields) ? raw.fields : [],
-    createdAt: String(raw.created_at ?? ""),
-    updatedAt: String(raw.updated_at ?? ""),
+    id: raw.id != null ? String(raw.id) : undefined,
+    createdAt: raw.created_at != null ? String(raw.created_at) : undefined,
+    updatedAt: raw.updated_at != null ? String(raw.updated_at) : undefined,
   };
 }
 

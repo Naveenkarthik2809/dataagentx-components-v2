@@ -18,41 +18,6 @@ from app.schemas.base import (
 )
 
 
-# ─── ConnectorCatalog Schemas ─────────────────────────────────────────────────
-
-
-class ConnectorCatalogResponse(SchemaBase):
-    """Connector catalog entry returned from API."""
-
-    id: uuid.UUID
-    slug: str
-    name: str
-    icon: str
-    category: str
-    version: str
-    status: str
-    description: str
-    capabilities: dict[str, Any]
-    created_at: datetime
-    updated_at: datetime
-
-
-# ─── CodeTemplate Schemas ─────────────────────────────────────────────────────
-
-
-class CodeTemplateResponse(SchemaBase):
-    """Code template entry returned from API."""
-
-    id: uuid.UUID
-    template_key: str
-    language: str
-    template: str
-    category: str
-    description: str
-    created_at: datetime
-    updated_at: datetime
-
-
 # ─── Project Schemas ──────────────────────────────────────────────────────────
 
 
@@ -111,7 +76,7 @@ class ProjectResponse(SchemaBase):
 class DataSourceCreate(SchemaBase):
     """Schema for creating a data source."""
 
-    connection_id: Optional[uuid.UUID] = None
+    connector_slug: Optional[str] = None
     project_id: Optional[uuid.UUID] = None
     name: str
     direction: Optional[str] = None
@@ -128,7 +93,7 @@ class DataSourceCreate(SchemaBase):
 class DataSourceUpdate(SchemaBase):
     """Schema for updating a data source (all fields optional)."""
 
-    connection_id: Optional[uuid.UUID] = None
+    connector_slug: Optional[str] = None
     project_id: Optional[uuid.UUID] = None
     name: Optional[str] = None
     direction: Optional[str] = None
@@ -149,7 +114,7 @@ class DataSourceResponse(SchemaBase):
 
     id: uuid.UUID
     workspace_id: uuid.UUID
-    connection_id: Optional[uuid.UUID] = None
+    connector_slug: Optional[str] = None
     project_id: Optional[uuid.UUID] = None
     name: str
     direction: Optional[str] = None

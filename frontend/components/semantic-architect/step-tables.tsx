@@ -46,11 +46,10 @@ export function StepTables() {
 
     const dsAny = ds as unknown as Record<string, unknown>;
     const authConfig = (dsAny.auth_config as Record<string, unknown>) ?? {};
-    const connectionId = dsAny.connection_id as string | undefined;
+    const connectorSlug = dsAny.connector_slug as string | undefined;
 
     // Find connector type from catalog
-    const connector = connectors.find((c) => c.id === connectionId);
-    const connectorType = connector?.name?.toLowerCase() ?? "unknown";
+    const connectorType = connectorSlug ?? "unknown";
 
     if (Object.keys(authConfig).length > 0) {
       fetchSchemas(connectorType, authConfig);
@@ -67,10 +66,9 @@ export function StepTables() {
 
     const dsAny = ds as unknown as Record<string, unknown>;
     const authConfig = (dsAny.auth_config as Record<string, unknown>) ?? {};
-    const connectionId = dsAny.connection_id as string | undefined;
+    const connectorSlug = dsAny.connector_slug as string | undefined;
 
-    const connector = connectors.find((c) => c.id === connectionId);
-    const connectorType = connector?.name?.toLowerCase() ?? "unknown";
+    const connectorType = connectorSlug ?? "unknown";
 
     if (Object.keys(authConfig).length > 0) {
       fetchTables(connectorType, authConfig, activeSchema);

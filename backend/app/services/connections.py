@@ -60,7 +60,7 @@ class ConnectionService:
                     f"Connection {connection_id} not found in workspace {workspace_id}"
                 )
 
-            connector_type = getattr(record, "connector_type", None) or "postgres"
+            connector_type = getattr(record, "connector_slug", None) or "postgres"
             auth_config = record.auth_config or {}
 
             logger.info(

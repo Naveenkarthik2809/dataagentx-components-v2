@@ -17,7 +17,7 @@ from typing import Any
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from app.models.data import ConnectorCatalog, DataSource
+from app.models.data import DataSource
 from .factory import build_connector
 
 
@@ -44,7 +44,7 @@ def test_connection(
         raise HTTPException(status_code=404, detail="Resource not found")
 
     # Look up the connector type from the catalog
-    connector_type = _get_connector_type(db, data_source.connection_id)
+    connector_type = _get_connector_type(db, data_source.connector_slug)
 
     # Build the connector from the registry
     try:
@@ -94,7 +94,7 @@ def discover_schema(
         raise HTTPException(status_code=404, detail="Resource not found")
 
     # Look up the connector type from the catalog
-    connector_type = _get_connector_type(db, data_source.connection_id)
+    connector_type = _get_connector_type(db, data_source.connector_slug)
 
     # Build the connector from the registry
     try:
@@ -115,21 +115,14 @@ def discover_schema(
         ]
 
 
-def _get_connector_type(db: Session, connection_id: uuid.UUID | None) -> str:
+def _get_connector_type(db: Session, connector_slug: str | None) -> str:
     """
-    Look up the connector type slug from the ConnectorCatalog via connection_id.
+    Look up the connector type slug from DataSource.connector_slug field.
 
-    Falls back to 'unknown' if no catalog entry is linked.
+    The connector_slug field stores the connector slug directly as text.
+    Falls back to 'unknown' if not set.
     """
-    if connection_id is None:
+    if connector_slug is None:
         return "unknown"
 
-    catalog_entry = (
-        db.query(ConnectorCatalog)
-        .filter(ConnectorCatalog.id == connection_id)
-        .first()
-    )
-    if catalog_entry is None:
-        return "unknown"
-
-    return catalog_entry.slug
+    return connector_slug

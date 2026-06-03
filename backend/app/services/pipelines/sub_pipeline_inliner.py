@@ -175,18 +175,13 @@ def _resolve_code(
         if code:
             logger.info("[sub-pipeline-inline] sub-node %s — using config.code (len=%d)", t_nid[:8], len(code))
 
-    # Step 3: code generator
+    # Step 3: component factory code generation
     if not code or "{{" in code:
         try:
-            from app.schemas.code_generation import CodeGenerationRequest
-            from app.services.pipelines.code_generator import generate_code as _gen
-            _req = CodeGenerationRequest(
-                node_type=t_type,
-                node_label=t_merged_cfg.get("label", "") or t_type,
-                config=t_merged_cfg,
-            )
-            _result = _gen(_req, db)
-            generated = (_result.get("sql") or "").strip()
+            from app.services.pipelines.components import build_component
+            _component = build_component(t_type)
+            _normalized = _component.normalize_config(t_merged_cfg)
+            generated = _component.config_to_code(_normalized, "sql")
             gen_ok = (
                 bool(generated)
                 and "No template" not in generated

@@ -1,9 +1,8 @@
 """
 Data domain models — Tables 04-09.
 
-- ConnectorCatalog: Global catalog of available connector types
 - Project: Logical grouping of resources within a workspace
-- DataSource: Unified data source/destination linked to a connector catalog entry
+- DataSource: Unified data source/destination linked to a connector type
 - TransferRun: Unified run log for syncs, pipeline runs, agent runs
 """
 
@@ -26,87 +25,6 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, BaseModel
-
-
-# ─── TABLE 04: connector_catalog ─────────────────────────────────────────────
-
-class ConnectorCatalog(Base):
-    """Global catalog of available connector types (not workspace-scoped)."""
-
-    __tablename__ = "connector_catalog"
-
-    id: Mapped[uuid_mod.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        primary_key=True,
-        server_default=text("gen_uuid_v7()"),
-        default=uuid_mod.uuid4,
-    )
-    slug: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
-    name: Mapped[str] = mapped_column(Text, nullable=False)
-    icon: Mapped[str] = mapped_column(Text, nullable=False)
-    category: Mapped[str] = mapped_column(Text, nullable=False)
-    version: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[str] = mapped_column(Text, nullable=False, default="available")
-    description: Mapped[str] = mapped_column(Text, nullable=False)
-    capabilities: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=text("now()"),
-        default=lambda: datetime.now(timezone.utc),
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=text("now()"),
-        default=lambda: datetime.now(timezone.utc),
-        onupdate=lambda: datetime.now(timezone.utc),
-    )
-
-    __table_args__ = (
-        CheckConstraint(
-            "category IN ('database','warehouse','file','streaming','saas','api')",
-            name="ck_connector_catalog_category",
-        ),
-        CheckConstraint(
-            "status IN ('available','installed','deprecated')",
-            name="ck_connector_catalog_status",
-        ),
-    )
-
-
-# ─── TABLE 04b: code_templates ───────────────────────────────────────────────
-
-
-class CodeTemplate(Base):
-    """Global catalog of code generation templates (not workspace-scoped)."""
-
-    __tablename__ = "code_templates"
-
-    id: Mapped[uuid_mod.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        primary_key=True,
-        server_default=text("gen_uuid_v7()"),
-        default=uuid_mod.uuid4,
-    )
-    template_key: Mapped[str] = mapped_column(Text, nullable=False)
-    language: Mapped[str] = mapped_column(Text, nullable=False)
-    template: Mapped[str] = mapped_column(Text, nullable=False)
-    category: Mapped[str] = mapped_column(Text, nullable=False)
-    description: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=text("now()"),
-        default=lambda: datetime.now(timezone.utc),
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=text("now()"),
-        default=lambda: datetime.now(timezone.utc),
-        onupdate=lambda: datetime.now(timezone.utc),
-    )
-
-    __table_args__ = (
-        UniqueConstraint("template_key", "language", name="uq_code_templates_key_language"),
-    )
 
 
 # ─── TABLE 05: projects ──────────────────────────────────────────────────────
@@ -150,8 +68,8 @@ class DataSource(Base, BaseModel):
 
     __tablename__ = "data_sources"
 
-    connection_id: Mapped[Optional[uuid_mod.UUID]] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("connector_catalog.id", ondelete="SET NULL"), nullable=True
+    connector_slug: Mapped[Optional[str]] = mapped_column(
+        Text, nullable=True
     )
     project_id: Mapped[Optional[uuid_mod.UUID]] = mapped_column(
         UUID(as_uuid=True), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
@@ -185,7 +103,7 @@ class DataSource(Base, BaseModel):
             name="ck_data_sources_sync_mode",
         ),
         Index("idx_data_sources_workspace", "workspace_id", postgresql_where=text("deleted_at IS NULL")),
-        Index("idx_data_sources_connection", "connection_id", postgresql_where=text("deleted_at IS NULL")),
+        Index("idx_data_sources_connector", "connector_slug", postgresql_where=text("deleted_at IS NULL")),
         Index("idx_data_sources_project", "project_id", postgresql_where=text("deleted_at IS NULL")),
         Index("idx_data_sources_direction", "workspace_id", "direction", postgresql_where=text("deleted_at IS NULL")),
     )

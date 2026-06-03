@@ -24,14 +24,25 @@ class SalesforceConnector(BaseConnector):
 
     def get_connection_definition(self) -> dict[str, Any]:
         return {
-            "fields": [
-                {"name": "instance_url", "type": "string", "required": True, "label": "Instance URL"},
-                {"name": "client_id", "type": "string", "required": True, "label": "Client ID"},
-                {"name": "client_secret", "type": "password", "required": True, "label": "Client Secret"},
-                {"name": "refresh_token", "type": "password", "required": True, "label": "Refresh Token"},
-                {"name": "api_version", "type": "string", "required": False, "default": "v58.0", "label": "API Version"},
-                {"name": "sandbox", "type": "boolean", "required": False, "default": False, "label": "Sandbox Environment"},
-            ]
+            "auth_methods": [
+                {
+                    "id": "sf-oauth",
+                    "name": "OAuth 2.0",
+                    "description": "Authenticate using Salesforce OAuth 2.0 credentials",
+                    "fields": [
+                        {"name": "instanceUrl", "label": "Instance URL", "type": "text", "required": True, "placeholder": "https://myorg.salesforce.com"},
+                        {"name": "clientId", "label": "Client ID", "type": "text", "required": True},
+                        {"name": "clientSecret", "label": "Client Secret", "type": "password", "required": True},
+                        {"name": "username", "label": "Username", "type": "text", "required": True},
+                        {"name": "password", "label": "Password", "type": "password", "required": True},
+                        {"name": "sandbox", "label": "Sandbox", "type": "toggle", "required": False, "defaultValue": False},
+                    ],
+                },
+            ],
+            "load_types": [
+                {"id": "full-sync", "name": "Full Sync", "description": "Synchronize all objects from the source on each run.", "icon": "download"},
+                {"id": "incremental-sync", "name": "Incremental Sync", "description": "Sync only records modified since the last run.", "icon": "refresh-cw"},
+            ],
         }
 
     def connect(self, config: dict[str, Any]) -> Any:

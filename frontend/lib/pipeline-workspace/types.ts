@@ -34,7 +34,8 @@ export type NodeType =
   | "rewrite-table"
   | "table-update"
   | "s3-load"
-  | "mapping";
+  | "mapping"
+  | "action";
 
 export type DdlSubtype = "create-table" | "alter-table" | "drop-table";
 

@@ -146,12 +146,12 @@ export const useConnectionWizardStore = create<
     const dataSource = dataSourcesStore.data.find((d: { id: string }) => d.id === connectionId);
     if (!dataSource) return;
 
-    // Find the connector from the connectors store using connection_id (connector_catalog ID)
+    // Find the connector from the connectors store using connector_slug
     const allConnectors = useConnectorsStore.getState().data;
     const dsAny = dataSource as unknown as Record<string, unknown>;
-    const connectionIdValue = dsAny.connection_id as string | undefined;
-    const connector = connectionIdValue
-      ? allConnectors.find((c: Connector) => c.id === connectionIdValue) ?? null
+    const connectorSlugValue = dsAny.connector_slug as string | undefined;
+    const connector = connectorSlugValue
+      ? allConnectors.find((c: Connector) => (c as unknown as Record<string, unknown>).slug === connectorSlugValue) ?? null
       : null;
 
     // Restore wizard state from the data source record
@@ -271,7 +271,7 @@ export const useConnectionWizardStore = create<
       ) ?? state.selectedConnector?.name?.toLowerCase() ?? null;
 
       const payload = {
-        connection_id: state.selectedConnector?.id ?? null, // connector_catalog ID
+        connector_slug: connectorSlug, // connector type slug (e.g. "postgresql")
         name: state.connectionName || `${state.selectedConnector?.name ?? "Unknown"} Connection`,
         owner_id: ownerId,
         type: connectorSlug,

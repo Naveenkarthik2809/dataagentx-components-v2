@@ -542,7 +542,7 @@ export const useSemanticModelStore = create<SemanticModelStore>((set, get) => ({
         }),
       );
 
-      // Extract connection_id from the first saved table so Step 1 auto-selects it.
+      // Extract connector_slug from the first saved table so Step 1 auto-selects it.
       // The tables page has a useEffect([wizardConnectionId]) → fetchWizardSchemas,
       // so setting this here will trigger schema fetch + table pre-check on mount.
       const savedConnectionId: string | null =
@@ -625,12 +625,8 @@ export const useSemanticModelStore = create<SemanticModelStore>((set, get) => ({
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const ds = dsRes.data as any;
       let connectorType = ((ds.type || ds.connector_type || "") as string).toLowerCase();
-      if (!connectorType && ds.connection_id) {
-        const connectors = useConnectorsStore.getState().data;
-        const matched = connectors.find((c) => (c as unknown as Record<string, unknown>).id === ds.connection_id);
-        if (matched) {
-          connectorType = (((matched as unknown as Record<string, unknown>).slug as string) ?? "").toLowerCase();
-        }
+      if (!connectorType && ds.connector_slug) {
+        connectorType = ds.connector_slug.toLowerCase();
       }
       const authConfig = (ds.auth_config as Record<string, unknown>) ?? {};
 

@@ -63,6 +63,47 @@ class BaseConnector(ABC):
     lifecycle: connect, disconnect, test, discover schema, read, and write.
     """
 
+    # ─── Catalog Metadata ─────────────────────────────────────────────────
+
+    @abstractmethod
+    def get_slug(self) -> str:
+        """Return the unique slug identifier (e.g. 'postgresql', 's3')."""
+        ...
+
+    @abstractmethod
+    def get_name(self) -> str:
+        """Return human-readable display name."""
+        ...
+
+    @abstractmethod
+    def get_icon(self) -> str:
+        """Return icon identifier for UI display."""
+        ...
+
+    @abstractmethod
+    def get_category(self) -> str:
+        """Return category: 'database', 'warehouse', 'file', 'streaming', 'saas', 'api'."""
+        ...
+
+    @abstractmethod
+    def get_description(self) -> str:
+        """Return short description for UI display."""
+        ...
+
+    def get_version(self) -> str:
+        """Return connector version string."""
+        return "1.0.0"
+
+    def get_status(self) -> str:
+        """Return connector status: 'installed', 'available', 'deprecated'."""
+        return "installed"
+
+    def get_load_types(self) -> list[dict[str, str]]:
+        """Return supported load types (full, incremental, CDC, etc.)."""
+        return []
+
+    # ─── Capabilities & Config ────────────────────────────────────────────
+
     @abstractmethod
     def get_capabilities(self) -> ConnectorCapabilities:
         """Return the capabilities this connector supports."""

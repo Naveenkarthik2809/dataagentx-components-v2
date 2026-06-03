@@ -5,9 +5,10 @@ Manages the end-to-end flow: concurrency check, TransferRun creation,
 runtime resolution, code merging, session management, query execution,
 metrics collection, and error handling with retry logic.
 
-The orchestrator uses a generic node dispatch mechanism via NODE_EXECUTOR_MAP
-to route each pipeline node to its registered executor class. Nodes are
-processed in topological order derived from the pipeline draft's connections.
+The orchestrator uses the component factory (build_component) to resolve
+each pipeline node to its registered component class. Components generate
+executable code via config_to_code(). Nodes are processed in topological
+order derived from the pipeline draft's connections.
 """
 
 from __future__ import annotations
@@ -26,8 +27,8 @@ from app.models.data import TransferRun
 from app.models.pipelines import Pipeline
 from app.models.system_runtimes import SystemRuntime
 from app.services.pipelines.code_merger import CodeMergerService
+from app.services.pipelines.components import build_component
 from app.services.pipelines.concurrency import ConcurrencyController
-from app.services.pipelines.node_executors import NODE_EXECUTOR_MAP, NodeExecutor
 from app.services.runtimes.error_classifier import ErrorClassifier
 from app.services.runtimes.factory import get_runtime_provider
 from app.services.runtimes.session_pool import SessionPoolManager
@@ -715,28 +716,8 @@ class ExecutionOrchestrator:
 
     # ─── Pipeline Type Validation ────────────────────────────────────────────────
 
-    # Node types allowed in each pipeline type. Used by _validate_pipeline_type_constraints
-    # to ensure nodes are appropriate for the pipeline's execution context.
-    # Adding a new pipeline type only requires adding an entry here.
-    ORCHESTRATION_ALLOWED_NODE_TYPES: set[str] = {
-        "pipeline-start",
-        "create-table",
-        "connector",
-        "mapping",
-        "run-transformation",
-    }
-
-    TRANSFORMATION_ALLOWED_NODE_TYPES: set[str] = {
-        "table-input",
-        "multi-table-input",
-        "custom-sql",
-        "python-script",
-        "transformation",
-        "create-table",
-        "mapping",
-        "pipeline-start",
-    }
-
+    # Pipeline type validation is now handled by each component's
+    # get_supported_pipeline_types() method via the component factory.
     SUPPORTED_PIPELINE_TYPES: set[str] = {"orchestration", "transformation"}
 
     def _validate_pipeline_type_constraints(
@@ -746,9 +727,8 @@ class ExecutionOrchestrator:
     ) -> None:
         """Validate that pipeline nodes conform to the pipeline type's constraints.
 
-        Each pipeline type has a set of allowed node types. This method checks
-        that every node in the draft uses a node type permitted for the given
-        pipeline type.
+        Uses the component factory to check each node's supported pipeline types
+        instead of hardcoded allowlists.
 
         Args:
             pipeline_type: The pipeline's type ("orchestration" or "transformation").
@@ -761,19 +741,22 @@ class ExecutionOrchestrator:
         if pipeline_type not in self.SUPPORTED_PIPELINE_TYPES:
             raise ValueError(f"Unsupported pipeline_type: {pipeline_type}")
 
-        if pipeline_type == "orchestration":
-            allowed = self.ORCHESTRATION_ALLOWED_NODE_TYPES
-        else:
-            allowed = self.TRANSFORMATION_ALLOWED_NODE_TYPES
-
         for node in nodes:
             node_data = node.get("data", {})
             node_type = node_data.get("node_type") or node.get("type", "")
-            if node_type and node_type not in allowed:
+            if not node_type:
+                continue
+            try:
+                component = build_component(node_type)
+            except ValueError:
+                # Unknown node type — skip validation (will fail at execution)
+                continue
+            supported = component.get_supported_pipeline_types()
+            if pipeline_type not in supported:
                 raise ValueError(
                     f"Node type '{node_type}' is not allowed in "
                     f"'{pipeline_type}' pipelines. "
-                    f"Allowed types: {sorted(allowed)}"
+                    f"Supported pipeline types for this node: {supported}"
                 )
 
     # ─── Topological Execution Engine ───────────────────────────────────────────
@@ -899,54 +882,72 @@ class ExecutionOrchestrator:
             node_data = node.get("data", {})
             node_type = node_data.get("node_type") or node.get("type", "")
 
-            # Resolve executor class from the dispatch map
-            executor_cls = NODE_EXECUTOR_MAP.get(node_type)
-            if executor_cls is None:
+            # Resolve component from the factory
+            try:
+                component = build_component(node_type)
+            except ValueError as e:
                 raise ValueError(
-                    f"No executor registered for node_type: {node_type}"
-                )
-
-            # Instantiate executor with runtime provider and config
-            # Special case: RunTransformationExecutor needs pipeline_service
-            # to trigger nested pipeline execution
-            if node_type == "run-transformation":
-                from app.services.pipelines.node_executors.run_transformation_executor import RunTransformationExecutor as _RTE
-                executor = _RTE(
-                    runtime_provider=provider,
-                    runtime_config=runtime_config,
-                    pipeline_service=self._build_nested_pipeline_service(
-                        db=db,
-                        workspace_id=workspace_id,
-                        runtime=runtime,
-                        options=options,
-                    ),
-                )
-            elif node_type == "s3-load":
-                from app.services.pipelines.node_executors.s3_load_executor import S3LoadExecutor as _S3E
-                executor = _S3E(
-                    runtime_provider=provider,
-                    runtime_config=runtime_config,
-                    db=db,
-                )
-            else:
-                executor = executor_cls(
-                    runtime_provider=provider,
-                    runtime_config=runtime_config,
-                )
+                    f"No component registered for node_type: {node_type}"
+                ) from e
 
             # Get node config from the node data
             config: dict[str, Any] = node_data.get("config", {})
 
-            # Execute the node
+            # Merge and normalize config using the component
+            merged_config = component.merge_config(
+                node_data_config=config,
+                node_config=node_data.get("node_config"),
+                component_config=node_data.get("component_config"),
+            )
+            normalized_config = component.normalize_config(merged_config)
+
+            # Check if this node is executable
+            capabilities = component.get_capabilities()
+            if not capabilities.is_executable:
+                logger.info("Skipping non-executable node %s (type=%s)", node_id, node_type)
+                node_results[node_id] = {"status": "skipped", "reason": "non-executable"}
+                continue
+
+            # Generate code using the component factory
+            target_language = "sql"  # Default target language
             logger.info(
                 "Executing node %s (type=%s) in topological order",
                 node_id,
                 node_type,
             )
-            result = executor.execute(config, dry_run=options.dry_run)
 
-            # Store result for downstream consumption
-            node_results[node_id] = result
+            try:
+                code = component.config_to_code(normalized_config, target_language)
+            except ValueError as e:
+                logger.error("Code generation failed for node %s: %s", node_id, e)
+                node_results[node_id] = {"status": "failed", "error": str(e)}
+                raise
+
+            # Execute the generated code
+            if options.dry_run:
+                # Dry run: validate without executing
+                try:
+                    validation_errors = component.validate_config(normalized_config)
+                    if validation_errors:
+                        node_results[node_id] = {
+                            "status": "validation_failed",
+                            "errors": validation_errors,
+                            "code": code,
+                        }
+                    else:
+                        result = provider.validate_query(code)
+                        node_results[node_id] = {"status": "validated", "code": code, "result": result}
+                except Exception as e:
+                    node_results[node_id] = {"status": "validation_failed", "error": str(e), "code": code}
+            else:
+                # Full execution
+                try:
+                    result = provider.execute_query(code)
+                    node_results[node_id] = {"status": "success", "code": code, "result": result}
+                except Exception as e:
+                    logger.error("Node %s execution failed: %s", node_id, e)
+                    node_results[node_id] = {"status": "failed", "error": str(e)}
+                    raise
 
         # 5. Update TransferRun with results
         transfer_run.status = "success"

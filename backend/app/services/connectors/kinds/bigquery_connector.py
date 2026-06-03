@@ -24,12 +24,23 @@ class BigQueryConnector(BaseConnector):
 
     def get_connection_definition(self) -> dict[str, Any]:
         return {
-            "fields": [
-                {"name": "project_id", "type": "string", "required": True, "label": "GCP Project ID"},
-                {"name": "dataset", "type": "string", "required": True, "label": "Dataset"},
-                {"name": "credentials_json", "type": "json", "required": True, "label": "Service Account JSON"},
-                {"name": "location", "type": "string", "required": False, "default": "US", "label": "Location"},
-            ]
+            "auth_methods": [
+                {
+                    "id": "bq-service-account",
+                    "name": "Service Account Key",
+                    "description": "Authenticate using a GCP service account JSON key",
+                    "fields": [
+                        {"name": "projectId", "label": "Project ID", "type": "text", "required": True},
+                        {"name": "serviceAccountKey", "label": "Service Account Key", "type": "password", "required": True, "placeholder": "Paste JSON key contents"},
+                        {"name": "dataset", "label": "Dataset", "type": "text", "required": False},
+                        {"name": "location", "label": "Location", "type": "select", "required": True, "options": ["US", "EU", "asia-east1"]},
+                    ],
+                },
+            ],
+            "load_types": [
+                {"id": "full-load", "name": "Full Load", "description": "Extract all records from the source table on each run.", "icon": "download"},
+                {"id": "incremental-load", "name": "Incremental Load", "description": "Extract only new or changed records since the last run.", "icon": "refresh-cw"},
+            ],
         }
 
     def connect(self, config: dict[str, Any]) -> Any:

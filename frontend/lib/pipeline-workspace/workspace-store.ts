@@ -5,6 +5,7 @@
 
 import { create } from "zustand";
 import type { SupportedLanguage } from "./file-sync-types";
+import { usePipelineNodeTypesStore } from "@/stores/pipeline-node-types-store";
 import type {
   CanvasNode,
   CanvasConnection,
@@ -42,10 +43,6 @@ import {
   generateConfigLogs,
   generateConfigMetrics,
 } from "./mock/config-execution-engine";
-import {
-  nodeConfigSchemas as mockNodeConfigSchemas,
-  nodeCategories as mockNodeCategories,
-} from "./mock/node-configs-mock";
 import { toast } from "sonner";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import { usePipelineProjectsStore } from "@/stores/pipeline-projects-store";
@@ -1304,11 +1301,11 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   setAddNodeSearchQuery: (query) => set({ addNodeSearchQuery: query }),
 
   loadNodeConfigData: () => {
+    // Config schemas are now fetched on-demand from the backend via
+    // usePipelineNodeTypesStore.getConfigSchema(). Categories are derived
+    // from the fetched node types. No mock data needed.
     const schemaMap = new Map<string, NodeConfigSchema>();
-    for (const schema of mockNodeConfigSchemas) {
-      schemaMap.set(schema.nodeType, schema);
-    }
-    set({ nodeConfigSchemas: schemaMap, nodeCategories: mockNodeCategories });
+    set({ nodeConfigSchemas: schemaMap, nodeCategories: [] });
   },
 
   // ── Node Run Drawer ───────────────────────────────────────────────────────
@@ -1437,7 +1434,23 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   // ── Config Schema ─────────────────────────────────────────────────────────
 
   getNodeConfigSchema: (nodeType) => {
-    return get().nodeConfigSchemas.get(nodeType);
+    // Check local cache first
+    const cached = get().nodeConfigSchemas.get(nodeType);
+    if (cached) return cached;
+
+    // Try to get from the backend-backed pipeline node types store
+    const { configSchemas } = usePipelineNodeTypesStore.getState();
+    const backendSchema = configSchemas[nodeType];
+    if (backendSchema) {
+      // Map to workspace NodeConfigSchema format
+      return {
+        nodeType: backendSchema.nodeType,
+        label: nodeType,
+        fields: backendSchema.fields as any[],
+      };
+    }
+
+    return undefined;
   },
 
   // ── Upstream Node Lookup ──────────────────────────────────────────────────

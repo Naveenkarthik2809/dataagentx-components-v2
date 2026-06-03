@@ -24,13 +24,24 @@ class QuickBooksConnector(BaseConnector):
 
     def get_connection_definition(self) -> dict[str, Any]:
         return {
-            "fields": [
-                {"name": "client_id", "type": "string", "required": True, "label": "Client ID"},
-                {"name": "client_secret", "type": "password", "required": True, "label": "Client Secret"},
-                {"name": "refresh_token", "type": "password", "required": True, "label": "Refresh Token"},
-                {"name": "realm_id", "type": "string", "required": True, "label": "Realm ID (Company ID)"},
-                {"name": "environment", "type": "select", "required": True, "default": "production", "label": "Environment", "options": ["sandbox", "production"]},
-            ]
+            "auth_methods": [
+                {
+                    "id": "qb-oauth",
+                    "name": "OAuth 2.0",
+                    "description": "Authenticate using QuickBooks OAuth 2.0 credentials",
+                    "fields": [
+                        {"name": "clientId", "label": "Client ID", "type": "text", "required": True},
+                        {"name": "clientSecret", "label": "Client Secret", "type": "password", "required": True},
+                        {"name": "refreshToken", "label": "Refresh Token", "type": "password", "required": True},
+                        {"name": "realmId", "label": "Realm ID (Company ID)", "type": "text", "required": True},
+                        {"name": "environment", "label": "Environment", "type": "select", "required": True, "options": ["sandbox", "production"], "defaultValue": "production"},
+                    ],
+                },
+            ],
+            "load_types": [
+                {"id": "full-sync", "name": "Full Sync", "description": "Synchronize all objects from the source on each run.", "icon": "download"},
+                {"id": "incremental-sync", "name": "Incremental Sync", "description": "Sync only records modified since the last run.", "icon": "refresh-cw"},
+            ],
         }
 
     def connect(self, config: dict[str, Any]) -> Any:

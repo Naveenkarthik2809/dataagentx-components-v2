@@ -33,6 +33,7 @@ const NODE_TYPE_MAP: Record<NodeType, string> = {
   import: "pipelineTransform",
   destination: "pipelineDestination",
   custom: "pipelineTransform",
+  action: "pipelineTransform",
   "table-input": "pipelineSourceTable",
   "multi-table-input": "pipelineSourceTable",
   "table-output": "pipelineSourceTable",

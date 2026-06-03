@@ -194,6 +194,7 @@ export function NodeSidebar() {
     test: "Test",
     snapshot: "Snapshot",
     custom: "Custom",
+    action: "Action",
     "ai-transform": "AI Transform",
     browse: "Browse",
     schemas: "Schema Browser",

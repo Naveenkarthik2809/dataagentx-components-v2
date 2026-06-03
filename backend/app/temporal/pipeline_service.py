@@ -23,8 +23,9 @@ from temporalio.client import WorkflowExecutionStatus
 from app.models.pipeline_components import PipelineComponent
 from app.models.pipelines import Pipeline
 from app.services.pipelines import config_resolver
-from app.services.pipelines.classifier import NodeClassifier
+from app.services.pipelines.classifier import classify_node
 from app.services.pipelines.code_merger import CodeMergerService
+from app.services.pipelines.components import build_component
 from app.services.pipelines.credential_resolver import inject_credentials, resolve_cloud_credential, resolve_source
 from app.services.pipelines.cte_assembler import build_cte_chain
 from app.services.pipelines.graph import PipelineGraph
@@ -298,9 +299,8 @@ class TemporalPipelineService:
             str(pipeline_id)[:8], len(components), [c.node_id for c in components],
         )
 
-        # ─── Build pipeline graph + classifier ────────────────────────────
+        # ─── Build pipeline graph ─────────────────────────────────────────
         graph = PipelineGraph(nodes, connections)
-        classifier = NodeClassifier(db)
 
         # Find source nodes: use classifier + config_resolver (no if/else on type strings)
         source_nodes = []
@@ -313,7 +313,7 @@ class TemporalPipelineService:
             component = component_map.get(node_id)
             comp_cfg = (component.config or {}) if component else {}
 
-            classification = classifier.classify(
+            classification = classify_node(
                 node_type=node_type,
                 component_language=component.language if component else "sql",
                 graph_role=graph.graph_role(node_id),
@@ -504,7 +504,7 @@ class TemporalPipelineService:
             # Use classifier to determine the node's role
             component = component_map.get(node_id)
             comp_cfg = (component.config or {}) if component else {}
-            classification = classifier.classify(
+            classification = classify_node(
                 node_type=node_type,
                 component_language=component.language if component else "sql",
                 graph_role=graph.graph_role(node_id),
@@ -560,16 +560,8 @@ class TemporalPipelineService:
                         node_id[:8], node_type_from_data, cfg.get("transformType"),
                     )
                     try:
-                        from app.services.pipelines.code_generator import generate_code as _gen_direct
-                        from app.schemas.code_generation import CodeGenerationRequest as _CRDirect
-                        _d_label = node_def.get("label", "") or node_type_from_data
-                        _d_req   = _CRDirect(
-                            node_type=node_type_from_data,
-                            node_label=_d_label,
-                            config=cfg,
-                        )
-                        _d_gen  = _gen_direct(_d_req, db)
-                        _d_sql  = (_d_gen.get("sql") or "").strip()
+                        _component = build_component(node_type_from_data)
+                        _d_sql = _component.config_to_code(cfg, "sql").strip()
                         logger.info(
                             "[transform-direct] node=%s generated SQL len=%d preview=%r",
                             node_id[:8], len(_d_sql), _d_sql[:120],
@@ -638,8 +630,6 @@ class TemporalPipelineService:
             # ── S3 Load nodes: resolve credentials and generate final SQL ──
             if classification.is_s3_load:
                 try:
-                    from app.services.pipelines.code_generator import generate_code as _s3_gc
-                    from app.schemas.code_generation import CodeGenerationRequest as _S3Req
                     # Merge all config sources
                     _s3_cfg = config_resolver.merge(
                         comp_cfg, node_cfg,
@@ -680,11 +670,6 @@ class TemporalPipelineService:
                                     node_id[:8], _d_db, _d_schema, _d_table,
                                 )
 
-                    _s3_req = _S3Req(
-                        node_type="s3-load",
-                        node_label=node_def.get("label", "") or "S3 Load",
-                        config=_s3_cfg,
-                    )
                     logger.info("[s3-load] node=%s generating SQL from config: stageName=%s, targetTable=%s, credentialId=%s",
                                 node_id[:8], _s3_cfg.get("stageName"), _s3_cfg.get("targetTable"), _s3_cfg.get("credentialId"))
 
@@ -699,8 +684,8 @@ class TemporalPipelineService:
                         logger.info("[s3-load] node=%s has downstream mapping node — skipping SQL, deferring to mapping", node_id[:8])
                         continue
 
-                    _s3_gen = _s3_gc(_s3_req, db)
-                    _s3_sql = (_s3_gen.get("sql") or "").strip()
+                    _s3_component = build_component("s3-load")
+                    _s3_sql = _s3_component.config_to_code(_s3_cfg, "sql").strip()
 
                     if _s3_sql:
                         # Resolve credential and inject real values
@@ -743,15 +728,9 @@ class TemporalPipelineService:
             # If target language is not SQL and we have config, re-compile from config
             if _node_language != "sql" and (comp_cfg or node_cfg):
                 try:
-                    from app.services.pipelines.code_generator import generate_code_for_language
                     _merged = {**comp_cfg, **node_cfg}
-                    _recompiled = generate_code_for_language(
-                        node_type=node_type,
-                        config=_merged,
-                        language=_node_language,
-                        db=db,
-                        node_label=node_def.get("label", "") or node_type,
-                    )
+                    _recompile_component = build_component(node_type)
+                    _recompiled = _recompile_component.config_to_code(_merged, _node_language).strip()
                     if _recompiled and "No template" not in _recompiled:
                         node_sql_code = _recompiled
                         logger.info(
@@ -766,16 +745,9 @@ class TemporalPipelineService:
 
             if not node_sql_code or "{{" in node_sql_code:
                 try:
-                    from app.services.pipelines.code_generator import generate_code as _gc
-                    from app.schemas.code_generation import CodeGenerationRequest as _CRq
                     _merged = {**comp_cfg, **node_cfg}
-                    _req = _CRq(
-                        node_type=node_type,
-                        node_label=node_def.get("label", "") or node_type,
-                        config=_merged,
-                    )
-                    _gen = _gc(_req, db)
-                    _generated = (_gen.get("sql") or "").strip()
+                    _gen_component = build_component(node_type)
+                    _generated = _gen_component.config_to_code(_merged, "sql").strip()
                     if (
                         _generated
                         and "No template" not in _generated
