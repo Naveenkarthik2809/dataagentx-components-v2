@@ -82,12 +82,12 @@ export function BusinessRulesModal({
   columns,
   onSave,
 }: BusinessRulesModalProps) {
-  const [config, setConfig] = useState<BusinessRulesConfig>({ outputColumn: "rule_result", ...initialValue });
+  const [config, setConfig] = useState<BusinessRulesConfig>(initialValue);
   const [mode, setMode] = useState<"visual" | "code">("visual");
 
   useEffect(() => {
     if (open) {
-      setConfig({ outputColumn: "rule_result", ...initialValue });
+      setConfig(initialValue);
       setMode("visual");
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -641,7 +641,7 @@ export function BusinessRulesField({
     }
     // Handle case where value is a plain array (from backend ruleSet field)
     if (Array.isArray(value)) {
-      return { rules: value as any[], combinator: "and" };
+      return { rules: value as any[], combinator: "and", failAction: "flag", outputColumn: "rule_result", failMessage: "" };
     }
     return defaultBusinessRulesConfig();
   }, [value]);

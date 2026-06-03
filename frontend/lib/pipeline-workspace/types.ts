@@ -479,6 +479,7 @@ export interface LogLine {
   tag: LogTag;
   message: string;
   taskId: string;
+  node_id?: string;    // Node identifier from backend
   node_name?: string;  // Friendly node label from backend
 }
 
