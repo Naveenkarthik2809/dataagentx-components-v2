@@ -239,7 +239,18 @@ export function AddNodeSidebar() {
 
     addNode(canvasType as Parameters<typeof addNode>[0], { x: 300, y: 200 }, card.label, config);
     // Pre-fetch config schema for the selected node type (for config sidebar)
-    getConfigSchema(card.nodeType);
+    // Use qualified key for transform-pipeline nodes with transformType
+    let schemaKey = card.nodeType;
+    if (canvasType === "transform-pipeline" && card.defaultConfig?.transformType) {
+      schemaKey = `transform-pipeline:${card.defaultConfig.transformType}`;
+    } else if (canvasType === "custom" && !subtype && card.label) {
+      const kebab = card.label.replace(/([a-z])([A-Z])/g, "$1-$2").replace(/\s+/g, "-").toLowerCase();
+      schemaKey = `custom:${kebab}`;
+    } else if (canvasType === "rules" && !subtype && card.label) {
+      const kebab = card.label.replace(/([a-z])([A-Z])/g, "$1-$2").replace(/\s+/g, "-").toLowerCase();
+      schemaKey = `rules:${kebab}`;
+    }
+    getConfigSchema(schemaKey);
     toggleAddNodeSidebar();
   }
 

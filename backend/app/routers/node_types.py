@@ -173,6 +173,14 @@ async def get_config_schema(node_type: str):
     try:
         component = build_component(node_type)
     except ValueError:
+        # Generic category types should NOT use prefix match — they need a qualifier
+        CATEGORY_TYPES = {"transform-pipeline", "custom", "rules", "action", "bridge"}
+        if node_type in CATEGORY_TYPES:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Config schema not found for node type '{node_type}'. "
+                       f"Use a qualified type like '{node_type}:<subtype>'.",
+            )
         # Try prefix match — find first component whose type starts with node_type
         for registered_type in COMPONENT_REGISTRY:
             if registered_type.startswith(f"{node_type}:"):

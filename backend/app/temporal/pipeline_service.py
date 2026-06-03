@@ -368,13 +368,24 @@ class TemporalPipelineService:
 
             # Use config_resolver for case-insensitive key access
             connection_id = config_resolver.get(cfg, "connection_id")
-            if not connection_id:
+            inline_auth = config_resolver.get(cfg, "auth_config") or config_resolver.get(cfg, "authConfig")
+
+            if not connection_id and not inline_auth:
                 continue
 
-            # Resolve source credentials
-            source_config, connector_type = self._resolve_source(
-                db, UUID(connection_id), workspace_id
-            )
+            if connection_id:
+                source_config, connector_type = self._resolve_source(
+                    db, UUID(connection_id), workspace_id
+                )
+            else:
+                # Inline credentials stored directly in node config (new-connection wizard path)
+                source_config = inline_auth if isinstance(inline_auth, dict) else {}
+                raw_type = node.get("type", "")
+                connector_type = raw_type.split(":")[1] if ":" in raw_type else "postgres"
+                logger.info(
+                    "Source node %s using inline auth config (connector_type=%s)",
+                    node["id"][:8], connector_type,
+                )
 
             stage_name = config_resolver.get(cfg, "stage_name") or STAGE_NAME_TEMPLATE.format(pipeline_id=str(pipeline_id)[:8])
 

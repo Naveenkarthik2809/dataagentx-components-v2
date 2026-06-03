@@ -633,8 +633,19 @@ export function BusinessRulesField({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodeId, nodes, connections]);
 
-  const config = value ?? defaultBusinessRulesConfig();
-  const ruleCount = countRules(config.rules);
+  const config: BusinessRulesConfig = useMemo(() => {
+    if (!value) return defaultBusinessRulesConfig();
+    // Handle case where value is already a BusinessRulesConfig with .rules
+    if (typeof value === "object" && !Array.isArray(value) && "rules" in value) {
+      return value as BusinessRulesConfig;
+    }
+    // Handle case where value is a plain array (from backend ruleSet field)
+    if (Array.isArray(value)) {
+      return { rules: value as any[], combinator: "and" };
+    }
+    return defaultBusinessRulesConfig();
+  }, [value]);
+  const ruleCount = countRules(config.rules ?? []);
   const summary = ruleCount > 0
     ? `${ruleCount} rule${ruleCount !== 1 ? "s" : ""} configured`
     : "";
@@ -665,6 +676,86 @@ export function BusinessRulesField({
         value={config}
         columns={upstreamColumns}
         onSave={onChange}
+      />
+    </>
+  );
+}
+
+// ── Transform Config Field (modal-based) ────────────────────────────────────
+
+import { TransformConfigModal, type TransformTableColumnDef, type TransformConfigValue } from "@/components/pipeline-workspace/transform-config-modal";
+
+export function TransformConfigField({
+  nodeId,
+  field,
+  value,
+  onChange,
+}: {
+  nodeId: string;
+  field: ConfigField;
+  value: TransformConfigValue | unknown[] | undefined;
+  onChange: (val: TransformConfigValue) => void;
+}) {
+  const [modalOpen, setModalOpen] = useState(false);
+  const nodes = useWorkspaceStore((s) => s.nodes);
+  const connections = useWorkspaceStore((s) => s.connections);
+
+  const upstreamColumns: Array<{ name: string; type?: string }> = useMemo(() => {
+    const cols = resolveUpstreamColumns(nodeId);
+    return cols.map((c) => ({ name: c.value, type: undefined }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nodeId, nodes, connections]);
+
+  // Extract metadata from the field's extra properties
+  const tableColumns: TransformTableColumnDef[] = (field as any).tableColumns || [];
+  const itemLabel: string = (field as any).itemLabel || "Row";
+
+  // Normalize value to TransformConfigValue
+  const config: TransformConfigValue = useMemo(() => {
+    if (!value) return { items: [] };
+    if (typeof value === "object" && !Array.isArray(value) && "items" in (value as any)) {
+      return value as TransformConfigValue;
+    }
+    if (Array.isArray(value)) {
+      return { items: value.map((v: any) => ({ id: v.id || `tc-${Math.random().toString(36).slice(2)}`, ...v })) };
+    }
+    return { items: [] };
+  }, [value]);
+
+  const itemCount = config.items.length;
+  const summary = itemCount > 0
+    ? `${itemCount} ${itemLabel.toLowerCase()}${itemCount !== 1 ? "s" : ""} configured`
+    : "";
+
+  return (
+    <>
+      <div className="relative">
+        <input
+          type="text"
+          value={summary}
+          readOnly
+          placeholder={`Click ⚙ to configure`}
+          className="w-full border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none cursor-pointer rounded"
+          onClick={() => setModalOpen(true)}
+        />
+        <button
+          type="button"
+          onClick={() => setModalOpen(true)}
+          className="absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant/60 hover:text-primary transition-colors"
+          aria-label="Open configuration"
+        >
+          <Icon name="settings" size={14} />
+        </button>
+      </div>
+      <TransformConfigModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={field.label || "Configuration"}
+        tableColumns={tableColumns}
+        columns={upstreamColumns}
+        value={config}
+        onSave={onChange}
+        itemLabel={itemLabel}
       />
     </>
   );

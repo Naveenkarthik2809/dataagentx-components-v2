@@ -41,23 +41,24 @@ class FilterComponent(BasePipelineComponent):
         return {
             "fields": [
                 {
-                    "name": "filter_column",
-                    "type": "string",
-                    "required": True,
-                    "label": "Filter Column",
-                },
-                {
-                    "name": "filter_operator",
-                    "type": "string",
-                    "required": True,
-                    "label": "Filter Operator",
-                    "options": ["eq", "neq", "gt", "lt", "gte", "lte"],
-                },
-                {
-                    "name": "filter_value",
-                    "type": "string",
-                    "required": True,
-                    "label": "Filter Value",
+                    "name": "transformConfig",
+                    "type": "transform-config",
+                    "label": "Filter Configuration",
+                    "description": "Configure filter conditions",
+                    "order": 1,
+                    "tableColumns": [
+                        {"key": "column", "label": "Column", "fieldType": "column-select", "placeholder": "Select column"},
+                        {"key": "operator", "label": "Operator", "fieldType": "select", "options": [
+                            {"label": "Equals", "value": "eq"},
+                            {"label": "Not Equals", "value": "neq"},
+                            {"label": "Greater Than", "value": "gt"},
+                            {"label": "Less Than", "value": "lt"},
+                            {"label": ">=", "value": "gte"},
+                            {"label": "<=", "value": "lte"},
+                        ]},
+                        {"key": "value", "label": "Value", "fieldType": "text", "placeholder": "Enter value"},
+                    ],
+                    "itemLabel": "Filter Condition",
                 },
             ]
         }
@@ -91,15 +92,35 @@ class FilterComponent(BasePipelineComponent):
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
-        filter_column = config.get("filter_column", "")
-        filter_operator = config.get("filter_operator", "eq")
-        filter_value = config.get("filter_value", "")
+        # Extract from new transformConfig.items table structure
+        transform_config = config.get("transform_config") or config.get("transformConfig") or {}
+        items = transform_config.get("items", []) if isinstance(transform_config, dict) else []
 
-        col_ref = self.column_ref(filter_column, language)
-        val_ref = self.literal(filter_value, language)
-        expression = self.comparison(col_ref, filter_operator, val_ref, language)
+        # Fallback to legacy flat config
+        if not items:
+            col = config.get("filter_column", "")
+            op = config.get("filter_operator", "eq")
+            val = config.get("filter_value", "")
+            if col:
+                items = [{"column": col, "operator": op, "value": val}]
 
-        return {"filter_expression": expression}
+        # Build filter expressions from items (multiple conditions joined with AND)
+        conditions = []
+        for item in items:
+            col = item.get("column", "")
+            op = item.get("operator", "eq")
+            val = item.get("value", "")
+            if not col:
+                continue
+            col_ref = self.column_ref(col, language)
+            val_ref = self.literal(val, language)
+            conditions.append(self.comparison(col_ref, op, val_ref, language))
+
+        if not conditions:
+            return {"filter_expression": "1=1"}
+
+        joiner = " AND " if language == "sql" else " & "
+        return {"filter_expression": joiner.join(conditions)}
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
         if language not in self.get_supported_languages():

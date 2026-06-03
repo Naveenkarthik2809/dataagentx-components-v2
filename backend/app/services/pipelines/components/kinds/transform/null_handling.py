@@ -41,19 +41,21 @@ class NullHandlingComponent(BasePipelineComponent):
         return {
             "fields": [
                 {
-                    "name": "strategy",
-                    "type": "string",
-                    "required": True,
-                    "label": "Strategy",
-                    "options": ["drop", "fill", "default"],
-                },
-                {"name": "columns", "type": "multi-select", "label": "Columns", "options": [], "validation": {"required": True}, "order": 2},
-                {
-                    "name": "fill_value",
-                    "type": "string",
-                    "required": False,
-                    "default": "",
-                    "label": "Fill Value",
+                    "name": "transformConfig",
+                    "type": "transform-config",
+                    "label": "Null Handling Configuration",
+                    "description": "Configure null handling rules per column",
+                    "order": 1,
+                    "tableColumns": [
+                        {"key": "column", "label": "Column", "fieldType": "column-select", "placeholder": "Select column"},
+                        {"key": "strategy", "label": "Strategy", "fieldType": "select", "options": [
+                            {"label": "Drop Rows", "value": "drop"},
+                            {"label": "Fill Value", "value": "fill"},
+                            {"label": "Default Value", "value": "default"},
+                        ]},
+                        {"key": "fill_value", "label": "Fill Value", "fieldType": "text", "placeholder": "Value to fill"},
+                    ],
+                    "itemLabel": "Null Rule",
                 },
             ]
         }
@@ -87,63 +89,53 @@ class NullHandlingComponent(BasePipelineComponent):
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
-        strategy = config.get("strategy", "drop")
-        columns = config.get("columns", [])
-        fill_value = config.get("fill_value", "")
+        # Extract from new transformConfig.items table structure
+        transform_config = config.get("transform_config") or config.get("transformConfig") or {}
+        items = transform_config.get("items", []) if isinstance(transform_config, dict) else []
+
+        # Fallback to legacy flat config
+        if not items:
+            strategy = config.get("strategy", "drop")
+            columns = config.get("columns", [])
+            fill_value = config.get("fill_value", "")
+            if isinstance(columns, list) and columns:
+                items = [{"column": c, "strategy": strategy, "fill_value": fill_value} for c in columns]
 
         if language == "sql":
-            if strategy == "drop":
-                col_exprs = "  *"
-                where_parts = [f"{col} IS NOT NULL" for col in columns]
-                where_clause = "WHERE " + " AND ".join(where_parts) if where_parts else ""
-            elif strategy == "fill":
-                col_exprs = ",\n".join(
-                    f"  COALESCE({col}, '{fill_value}') AS {col}" for col in columns
-                ) if columns else "  *"
-                where_clause = ""
-            else:  # default
-                col_exprs = ",\n".join(
-                    f"  COALESCE({col}, '{fill_value}') AS {col}" for col in columns
-                ) if columns else "  *"
-                where_clause = ""
-            return {
-                "column_expressions": col_exprs,
-                "where_clause": where_clause,
-            }
+            drop_cols = [it.get("column", "") for it in items if it.get("strategy") == "drop" and it.get("column")]
+            fill_items = [(it.get("column", ""), it.get("fill_value", "")) for it in items if it.get("strategy") in ("fill", "default") and it.get("column")]
+
+            col_parts = []
+            for col, fv in fill_items:
+                col_parts.append(f"  COALESCE({col}, '{fv}') AS {col}")
+
+            col_exprs = ",\n".join(col_parts) if col_parts else "  *"
+            where_parts = [f"{c} IS NOT NULL" for c in drop_cols]
+            where_clause = "WHERE " + " AND ".join(where_parts) if where_parts else ""
+            return {"column_expressions": col_exprs, "where_clause": where_clause}
         elif language == "python":
-            if strategy == "drop":
-                cols_str = ", ".join(f'"{c}"' for c in columns)
-                body = f"    columns = [{cols_str}]\n    return df.dropna(subset=columns)"
-            elif strategy == "fill":
-                cols_str = ", ".join(f'"{c}"' for c in columns)
-                body = (
-                    f"    columns = [{cols_str}]\n"
-                    f'    return df.fillna({{col: "{fill_value}" for col in columns}})'
-                )
-            else:  # default
-                cols_str = ", ".join(f'"{c}"' for c in columns)
-                body = (
-                    f"    columns = [{cols_str}]\n"
-                    f'    return df.fillna({{col: "{fill_value}" for col in columns}})'
-                )
-            return {"python_body": body}
+            drop_cols = [it.get("column", "") for it in items if it.get("strategy") == "drop" and it.get("column")]
+            fill_items = [(it.get("column", ""), it.get("fill_value", "")) for it in items if it.get("strategy") in ("fill", "default") and it.get("column")]
+
+            lines = []
+            if drop_cols:
+                cols_str = ", ".join(f'"{c}"' for c in drop_cols)
+                lines.append(f"    df = df.dropna(subset=[{cols_str}])")
+            for col, fv in fill_items:
+                lines.append(f'    df["{col}"] = df["{col}"].fillna("{fv}")')
+            lines.append("    return df")
+            return {"python_body": "\n".join(lines)}
         elif language == "snowpark":
-            if strategy == "drop":
-                conditions = " & ".join(f'col("{c}").is_not_null()' for c in columns)
-                body = f"result = df.filter({conditions})" if conditions else "result = df"
-            elif strategy == "fill":
-                fill_exprs = "\n".join(
-                    f'result = result.with_column("{c}", coalesce(col("{c}"), lit("{fill_value}")))'
-                    for c in columns
-                )
-                body = f"result = df\n{fill_exprs}" if fill_exprs else "result = df"
-            else:  # default
-                fill_exprs = "\n".join(
-                    f'result = result.with_column("{c}", coalesce(col("{c}"), lit("{fill_value}")))'
-                    for c in columns
-                )
-                body = f"result = df\n{fill_exprs}" if fill_exprs else "result = df"
-            return {"snowpark_body": body}
+            drop_cols = [it.get("column", "") for it in items if it.get("strategy") == "drop" and it.get("column")]
+            fill_items = [(it.get("column", ""), it.get("fill_value", "")) for it in items if it.get("strategy") in ("fill", "default") and it.get("column")]
+
+            parts = ["result = df"]
+            if drop_cols:
+                conditions = " & ".join(f'col("{c}").is_not_null()' for c in drop_cols)
+                parts.append(f"result = result.filter({conditions})")
+            for col, fv in fill_items:
+                parts.append(f'result = result.with_column("{col}", coalesce(col("{col}"), lit("{fv}")))')
+            return {"snowpark_body": "\n".join(parts)}
         return {}
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:

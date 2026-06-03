@@ -4,6 +4,7 @@ import React, { useMemo, useEffect, useState } from "react";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import { usePipelineComponentsStore } from "@/stores/pipeline-components-store";
+import { usePipelineNodeTypesStore } from "@/stores/pipeline-node-types-store";
 import { useFileSyncStore } from "@/stores/file-sync-store";
 import type { ConfigField } from "@/lib/pipeline-workspace/types";
 import {
@@ -43,6 +44,7 @@ import {
   CodeEditorField,
   RulesTableField,
   BusinessRulesField,
+  TransformConfigField,
 } from "./config-sidebar/field-components";
 import type { StateTableValue } from "./config-sidebar/field-components";
 
@@ -58,6 +60,90 @@ import {
 // Summary components are available via ./config-sidebar/index.ts barrel export
 // for consumers that need them (e.g. GenericNodeSummary, BridgeNodeConfigSummary)
 
+// ── Backend Field Type Normalization ────────────────────────────────────────
+
+/**
+ * Normalizes backend field schemas to frontend-compatible field types.
+ * The backend may return generic types like "string" or "array" that need
+ * mapping to the frontend's specific field renderers.
+ */
+function normalizeFieldType(field: ConfigField): ConfigField {
+  // Cast to any to handle backend fields that don't yet conform to ConfigField
+  const raw = field as any;
+  const { name } = raw;
+  const rawType: string = raw.type;
+  let normalized: any = { ...raw };
+
+  // Normalize "required" from top-level to validation.required
+  if (raw.required != null && !raw.validation) {
+    normalized = { ...normalized, validation: { required: raw.required } };
+  }
+
+  // Normalize "default" to "defaultValue"
+  if (raw.default != null && normalized.defaultValue == null) {
+    normalized = { ...normalized, defaultValue: raw.default };
+  }
+
+  // Ensure order is set (default to 99 for fields without explicit order)
+  if (normalized.order == null) {
+    normalized = { ...normalized, order: 99 };
+  }
+
+  // Normalize options: plain strings → { label, value } objects
+  if (normalized.options && Array.isArray(normalized.options) && normalized.options.length > 0) {
+    const first = normalized.options[0];
+    if (typeof first === "string") {
+      normalized = {
+        ...normalized,
+        options: (normalized.options as string[]).map((o: string) => ({
+          label: o.charAt(0).toUpperCase() + o.slice(1),
+          value: o,
+        })),
+      };
+    }
+  }
+
+  // "string" with options → "select"
+  if (rawType === "string" && normalized.options && Array.isArray(normalized.options) && normalized.options.length > 0) {
+    return { ...normalized, type: "select" } as ConfigField;
+  }
+  // "string" without options but field name suggests it's a column picker → "select"
+  // (dynamic column options will be injected later by getFieldWithDynamicColumnOptions)
+  if (rawType === "string" && (!normalized.options || (Array.isArray(normalized.options) && normalized.options.length === 0))) {
+    const nameLower = (name as string).toLowerCase();
+    const isColumnField = DYNAMIC_COLUMN_FIELDS.has(name) || nameLower.includes("column");
+    if (isColumnField) {
+      return { ...normalized, type: "select", options: [] } as ConfigField;
+    }
+  }
+  // "string" without options → "text"
+  if (rawType === "string") {
+    return { ...normalized, type: "text" } as ConfigField;
+  }
+  // "array" — infer based on field name or context
+  if (rawType === "array") {
+    // ruleSet-like fields → business-rules
+    if (name === "ruleSet" || name === "rules" || name === "businessRules") {
+      return { ...normalized, type: "business-rules" } as ConfigField;
+    }
+    // columnMappings, mappings → key-value-list
+    if (name === "columnMappings" || name === "mappings") {
+      return { ...normalized, type: "key-value-list" } as ConfigField;
+    }
+    // Default array fallback → rules-table (editable table)
+    return { ...normalized, type: "rules-table" } as ConfigField;
+  }
+  // "integer" or "float" → "number"
+  if (rawType === "integer" || rawType === "float") {
+    return { ...normalized, type: "number" } as ConfigField;
+  }
+  // "bool" → "boolean"
+  if (rawType === "bool") {
+    return { ...normalized, type: "boolean" } as ConfigField;
+  }
+  return normalized as ConfigField;
+}
+
 // ── Dynamic Column Fields ───────────────────────────────────────────────────
 
 /**
@@ -69,6 +155,7 @@ const DYNAMIC_COLUMN_FIELDS = new Set([
   "keyColumns",
   "nullColumns",
   "filterColumn",
+  "filter_column",
   "castColumns",
   "groupByColumns",
   "aggregateColumn",
@@ -100,32 +187,128 @@ export function DynamicConfigSidebar() {
     [nodes, selectedNodeId],
   );
 
+  // Derive the qualified schema key for the selected node
+  const schemaKey = useMemo(() => {
+    if (!selectedNode) return undefined;
+    const config = selectedNode.config as Record<string, unknown>;
+
+    // For DDL and transaction nodes, look up schema by qualified type:subtype
+    if ((selectedNode.type === "ddl" || selectedNode.type === "transaction") && config.subtype) {
+      return `${selectedNode.type}:${config.subtype}`;
+    }
+    // For transform-pipeline nodes, qualify with transformType
+    if (selectedNode.type === "transform-pipeline" && config.transformType) {
+      return `transform-pipeline:${config.transformType}`;
+    }
+    // For transform-pipeline nodes without transformType, derive from label
+    if (selectedNode.type === "transform-pipeline" && selectedNode.label) {
+      const kebab = selectedNode.label.replace(/([a-z])([A-Z])/g, "$1-$2").replace(/\s+/g, "-").toLowerCase();
+      return `transform-pipeline:${kebab}`;
+    }
+    // For custom nodes with an action, qualify with action
+    if (selectedNode.type === "custom" && config.action) {
+      return `custom:${config.action}`;
+    }
+    // For custom nodes without action, derive from label
+    if (selectedNode.type === "custom" && selectedNode.label) {
+      const kebab = selectedNode.label.replace(/([a-z])([A-Z])/g, "$1-$2").replace(/\s+/g, "-").toLowerCase();
+      return `custom:${kebab}`;
+    }
+    // For action nodes with a subtype
+    if (selectedNode.type === "action" && config.subtype) {
+      return `action:${config.subtype}`;
+    }
+    // For rules nodes, derive from label
+    if (selectedNode.type === "rules" && selectedNode.label) {
+      const kebab = selectedNode.label.replace(/([a-z])([A-Z])/g, "$1-$2").replace(/\s+/g, "-").toLowerCase();
+      return `rules:${kebab}`;
+    }
+    return selectedNode.type;
+  }, [selectedNode]);
+
+  // Track a version counter that increments when async schema fetch completes
+  const [schemaVersion, setSchemaVersion] = useState(0);
+
+  // Fetch config schema from backend on-demand when not cached
+  useEffect(() => {
+    if (!schemaKey) return;
+    const store = usePipelineNodeTypesStore.getState();
+    const { configSchemas, getConfigSchema } = store;
+
+    // Clear stale unqualified entries that could interfere
+    // (e.g. "transform-pipeline" cached from before qualified lookups were added)
+    if (schemaKey.includes(":")) {
+      const baseType = schemaKey.split(":")[0];
+      if (configSchemas[baseType] && !configSchemas[schemaKey]) {
+        // Stale unqualified entry exists — don't use it, fetch the qualified one
+      }
+    }
+
+    if (configSchemas[schemaKey]) return; // already cached
+    // Fetch asynchronously and trigger re-render on completion
+    getConfigSchema(schemaKey).then((result) => {
+      if (result) setSchemaVersion((v) => v + 1);
+    });
+  }, [schemaKey]);
+
   const schema = useMemo(
     () => {
-      if (!selectedNode) return undefined;
+      if (!selectedNode || !schemaKey) return undefined;
+      const config = selectedNode.config as Record<string, unknown>;
+
       // For DDL and transaction nodes, look up schema by qualified type:subtype
-      if ((selectedNode.type === "ddl" || selectedNode.type === "transaction") && selectedNode.config.subtype) {
-        const qualifiedType = `${selectedNode.type}:${selectedNode.config.subtype}`;
+      if ((selectedNode.type === "ddl" || selectedNode.type === "transaction") && config.subtype) {
+        const qualifiedType = `${selectedNode.type}:${config.subtype}`;
         const qualifiedSchema = getNodeConfigSchema(qualifiedType);
         if (qualifiedSchema) return qualifiedSchema;
         // Fallback to subtype-only lookup
-        return getNodeConfigSchema(selectedNode.config.subtype as string);
+        return getNodeConfigSchema(config.subtype as string);
+      }
+      // For transform-pipeline nodes, look up by qualified type:transformType
+      if (selectedNode.type === "transform-pipeline") {
+        const transformType = (config.transformType as string)
+          || (selectedNode.label
+            ? selectedNode.label.replace(/([a-z])([A-Z])/g, "$1-$2").replace(/\s+/g, "-").toLowerCase()
+            : "");
+        if (transformType) {
+          const qualifiedType = `transform-pipeline:${transformType}`;
+          const qualifiedSchema = getNodeConfigSchema(qualifiedType);
+          if (qualifiedSchema) return qualifiedSchema;
+        }
+        // Don't fall through to generic "transform-pipeline" lookup — wait for async fetch
+        return undefined;
       }
       // For custom nodes with an action, look up schema by qualified type:action
-      if (selectedNode.type === "custom" && (selectedNode.config as Record<string, unknown>).action) {
-        const action = (selectedNode.config as Record<string, unknown>).action as string;
+      if (selectedNode.type === "custom" && config.action) {
+        const action = config.action as string;
         const qualifiedSchema = getNodeConfigSchema(`custom:${action}`);
         if (qualifiedSchema) return qualifiedSchema;
         const actionSchema = getNodeConfigSchema(action);
         if (actionSchema) return actionSchema;
       }
+      // For custom nodes without action, derive from label
+      if (selectedNode.type === "custom" && selectedNode.label) {
+        const kebab = selectedNode.label.replace(/([a-z])([A-Z])/g, "$1-$2").replace(/\s+/g, "-").toLowerCase();
+        const qualifiedSchema = getNodeConfigSchema(`custom:${kebab}`);
+        if (qualifiedSchema) return qualifiedSchema;
+        // Don't fall through — wait for async fetch
+        return undefined;
+      }
       // For action nodes with a subtype, look up schema by qualified action:subtype
-      if (selectedNode.type === "action" && (selectedNode.config as Record<string, unknown>).subtype) {
-        const subtype = (selectedNode.config as Record<string, unknown>).subtype as string;
+      if (selectedNode.type === "action" && config.subtype) {
+        const subtype = config.subtype as string;
         const qualifiedSchema = getNodeConfigSchema(`action:${subtype}`);
         if (qualifiedSchema) return qualifiedSchema;
         const subtypeSchema = getNodeConfigSchema(subtype);
         if (subtypeSchema) return subtypeSchema;
+      }
+      // For rules nodes, look up by qualified rules:label
+      if (selectedNode.type === "rules" && selectedNode.label) {
+        const kebab = selectedNode.label.replace(/([a-z])([A-Z])/g, "$1-$2").replace(/\s+/g, "-").toLowerCase();
+        const qualifiedSchema = getNodeConfigSchema(`rules:${kebab}`);
+        if (qualifiedSchema) return qualifiedSchema;
+        // Don't fall through — wait for async fetch
+        return undefined;
       }
       // Try direct type lookup first
       const directSchema = getNodeConfigSchema(selectedNode.type);
@@ -143,12 +326,13 @@ export function DynamicConfigSidebar() {
       }
       return undefined;
     },
-    [selectedNode, getNodeConfigSchema],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selectedNode, schemaKey, getNodeConfigSchema, schemaVersion],
   );
 
   // Sort fields by order
   const sortedFields = useMemo(
-    () => (schema ? [...schema.fields].sort((a, b) => a.order - b.order) : []),
+    () => (schema ? [...schema.fields].sort((a, b) => (a.order ?? 99) - (b.order ?? 99)) : []),
     [schema],
   );
 
@@ -308,19 +492,26 @@ export function DynamicConfigSidebar() {
       const isUserModified = existingComponent?.codeModified ?? false;
 
       if (!SKIP_CODE_GEN.has(selectedNode.type) && !isUserModified) {
-        try {
-          import("@/lib/pipeline-workspace/config-code-engine").then(({ generateCode }) => {
-            const updatedNode = { ...selectedNode, config: updatedConfig };
-            const result = generateCode(updatedNode as Parameters<typeof generateCode>[0], "sql");
-            const sql = (result.code || "").trim();
-            if (sql && !sql.includes("{{") && !sql.includes("SELECT 1")) {
-              setComponent(selectedNodeId, { code: sql, config: updatedConfig }, currentPipelineId);
-            } else {
-              setComponent(selectedNodeId, { config: updatedConfig }, currentPipelineId);
-            }
-          });
-        } catch {
+        // For nodes with backend-only code generation (transform-pipeline, rules, custom),
+        // skip client-side code gen — the backend API handles these on Save
+        const BACKEND_ONLY_CODE_GEN = new Set(["transform-pipeline", "rules", "custom"]);
+        if (BACKEND_ONLY_CODE_GEN.has(selectedNode.type)) {
           setComponent(selectedNodeId, { config: updatedConfig }, currentPipelineId);
+        } else {
+          try {
+            import("@/lib/pipeline-workspace/config-code-engine").then(({ generateCode }) => {
+              const updatedNode = { ...selectedNode, config: updatedConfig };
+              const result = generateCode(updatedNode as Parameters<typeof generateCode>[0], "sql");
+              const sql = (result.code || "").trim();
+              if (sql && !sql.includes("{{") && !sql.includes("SELECT 1")) {
+                setComponent(selectedNodeId, { code: sql, config: updatedConfig }, currentPipelineId);
+              } else {
+                setComponent(selectedNodeId, { config: updatedConfig }, currentPipelineId);
+              }
+            });
+          } catch {
+            setComponent(selectedNodeId, { config: updatedConfig }, currentPipelineId);
+          }
         }
       } else {
         setComponent(selectedNodeId, { config: updatedConfig }, currentPipelineId);
@@ -501,6 +692,8 @@ export function DynamicConfigSidebar() {
 
   // No schema found — fallback message
   if (!schema) {
+    // Check if schema is currently being fetched
+    const isFetching = schemaKey ? !usePipelineNodeTypesStore.getState().configSchemas[schemaKey] : false;
     return (
       <div className="flex h-full flex-col border-l border-outline-variant bg-surface-container-lowest">
         <div className="flex items-center justify-between border-b border-outline-variant px-4 py-3">
@@ -521,7 +714,7 @@ export function DynamicConfigSidebar() {
         </div>
         <div className="flex flex-1 items-center justify-center p-4">
           <p className="text-center text-sm text-on-surface-variant">
-            No configuration available for this node type.
+            {isFetching ? "Loading configuration..." : "No configuration available for this node type."}
           </p>
         </div>
       </div>
@@ -646,6 +839,15 @@ export function DynamicConfigSidebar() {
             onChange={(val) => handleFieldChange(field.name, val)}
           />
         );
+      case "transform-config":
+        return (
+          <TransformConfigField
+            nodeId={selectedNodeId!}
+            field={field}
+            value={value as any}
+            onChange={(val) => handleFieldChange(field.name, val)}
+          />
+        );
       default:
         return (
           <p className="text-xs text-on-surface-variant/60">
@@ -662,8 +864,8 @@ export function DynamicConfigSidebar() {
       {/* Header */}
       <div className="flex items-center justify-between border-b border-outline/20 px-4 py-3">
         <div>
-          <h3 className="text-sm font-medium text-on-surface">{schema.label}</h3>
-          <p className="text-xs text-on-surface-variant">{selectedNode.type}</p>
+          <h3 className="text-sm font-medium text-on-surface">{selectedNode.label || schema.label}</h3>
+          <p className="text-xs uppercase tracking-wider text-on-surface-variant">{schema.label}</p>
         </div>
         <button
           type="button"
@@ -688,7 +890,8 @@ export function DynamicConfigSidebar() {
           )}
 
           {sortedFields.map((rawField) => {
-            let field = getFieldWithRuntimeOptions(rawField);
+            let field = normalizeFieldType(rawField);
+            field = getFieldWithRuntimeOptions(field);
             field = getFieldWithTransformationOptions(field);
             field = getFieldWithDynamicColumnOptions(field);
             if (!isFieldVisible(field)) return null;

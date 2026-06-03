@@ -631,7 +631,8 @@ export type ConfigFieldType =
   | "filter-conditions"
   | "code-editor"
   | "rules-table"
-  | "business-rules";
+  | "business-rules"
+  | "transform-config";
 
 export interface ConfigFieldValidation {
   required?: boolean;

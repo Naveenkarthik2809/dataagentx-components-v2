@@ -126,6 +126,7 @@ export function buildSourceQuery(nodeId: string): string {
  * Recursively counts rules in a business rules tree.
  */
 export function countRules(rules: Array<{ type: string; children?: Array<{ type: string; children?: unknown[] }> }>): number {
+  if (!rules || !Array.isArray(rules)) return 0;
   let count = 0;
   for (const r of rules) {
     if (r.type === "rule") count++;

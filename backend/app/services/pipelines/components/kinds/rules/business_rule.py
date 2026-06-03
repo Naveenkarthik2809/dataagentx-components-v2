@@ -46,15 +46,6 @@ class BusinessRuleComponent(BasePipelineComponent):
                     "label": "Rule Set",
                     "description": "List of business rules with field, operator, and value",
                 },
-                {
-                    "name": "failAction",
-                    "type": "string",
-                    "required": True,
-                    "default": "reject",
-                    "label": "Fail Action",
-                    "options": ["reject", "flag", "quarantine"],
-                    "description": "Action to take when a rule fails",
-                },
             ]
         }
 
@@ -76,43 +67,83 @@ class BusinessRuleComponent(BasePipelineComponent):
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
-        rule_set = config.get("ruleSet", [])
-        fail_action = config.get("failAction", "reject")
+        # Support both frontend BusinessRulesConfig format and legacy flat ruleSet array
+        # Frontend format: ruleSet = {rules: [...], combinator, failAction, outputColumn, ...}
+        # Legacy format: ruleSet = [{field, operator, value}, ...]
+        raw_rule_set = config.get("rule_set") or config.get("ruleSet") or config.get("ruleconfig") or {}
 
-        if not rule_set:
+        # Extract rules and metadata from BusinessRulesConfig format
+        if isinstance(raw_rule_set, dict):
+            rules = raw_rule_set.get("rules", [])
+            fail_action = raw_rule_set.get("failAction", config.get("fail_action", "reject"))
+            output_column = raw_rule_set.get("outputColumn") or config.get("outputColumn") or "rule_result"
+            combinator = (raw_rule_set.get("combinator") or "and").upper()
+        elif isinstance(raw_rule_set, list):
+            rules = raw_rule_set
+            fail_action = config.get("fail_action") or config.get("failAction", "reject")
+            output_column = config.get("outputColumn") or "rule_result"
+            combinator = "AND"
+        else:
+            rules = []
+            fail_action = config.get("fail_action") or config.get("failAction", "reject")
+            output_column = config.get("outputColumn") or "rule_result"
+            combinator = "AND"
+
+        if not rules:
             return {
-                "rule_expressions": "TRUE AS business_rule_passed",
+                "rule_expressions": f"CASE WHEN 1=1 THEN 'pass' ELSE 'fail' END AS {output_column}",
                 "where_clause": "",
             }
 
-        case_parts = []
+        # Flatten rules tree into individual rule conditions
+        flat_rules = self._flatten_rules(rules)
+
+        if not flat_rules:
+            return {
+                "rule_expressions": f"CASE WHEN 1=1 THEN 'pass' ELSE 'fail' END AS {output_column}",
+                "where_clause": "",
+            }
+
         conditions = []
-        for i, rule in enumerate(rule_set):
-            field = rule.get("field", "")
+        for rule in flat_rules:
+            field = rule.get("field") or rule.get("column", "")
             operator = rule.get("operator", "eq")
             value = rule.get("value", "")
-
+            if not field:
+                continue
             col = self.column_ref(field, language)
             val = self.literal(value, language)
-            condition = self.comparison(col, operator, val, language)
-            conditions.append(condition)
+            conditions.append(self.comparison(col, operator, val, language))
 
-            alias = f"business_rule_{i + 1}_passed"
-            case_expr = self.case_when(condition, "'pass'", "'fail'", alias, language)
-            case_parts.append(f"  {case_expr}")
+        if not conditions:
+            return {
+                "rule_expressions": f"CASE WHEN 1=1 THEN 'pass' ELSE 'fail' END AS {output_column}",
+                "where_clause": "",
+            }
 
-        rule_expressions = ",\n".join(case_parts)
+        # Combine all conditions into a single CASE expression named after output_column
+        joined = f" {combinator} ".join(conditions)
+        rule_expressions = f"CASE WHEN {joined} THEN 'pass' ELSE 'fail' END AS {output_column}"
 
-        if fail_action == "reject":
-            combined = " AND ".join(conditions)
-            where_clause = f"WHERE {combined}"
-        else:
-            where_clause = ""
+        where_clause = f"WHERE {joined}" if fail_action == "reject" else ""
 
         return {
             "rule_expressions": rule_expressions,
             "where_clause": where_clause,
         }
+
+    def _flatten_rules(self, rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Flatten a potentially nested rules tree into a flat list of rule dicts."""
+        flat: list[dict[str, Any]] = []
+        for rule in rules:
+            rule_type = rule.get("type", "rule")
+            if rule_type == "rule":
+                flat.append(rule)
+            elif rule_type == "group":
+                children = rule.get("children", [])
+                if children:
+                    flat.extend(self._flatten_rules(children))
+        return flat
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
         if language not in self.get_supported_languages():

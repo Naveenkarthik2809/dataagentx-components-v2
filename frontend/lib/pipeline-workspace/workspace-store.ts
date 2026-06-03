@@ -1442,10 +1442,16 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     const { configSchemas } = usePipelineNodeTypesStore.getState();
     const backendSchema = configSchemas[nodeType];
     if (backendSchema) {
+      // Derive a human-friendly label from the nodeType (e.g. "transform-pipeline:filter" → "Filter")
+      const rawLabel = nodeType.includes(":") ? nodeType.split(":").slice(1).join(":") : nodeType;
+      const friendlyLabel = rawLabel
+        .split("-")
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(" ");
       // Map to workspace NodeConfigSchema format
       return {
         nodeType: backendSchema.nodeType,
-        label: nodeType,
+        label: friendlyLabel,
         fields: backendSchema.fields as any[],
       };
     }

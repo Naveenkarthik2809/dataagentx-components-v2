@@ -41,43 +41,22 @@ class DeduplicationComponent(BasePipelineComponent):
         return {
             "fields": [
                 {
-                    "name": "keyColumns",
-                    "type": "multi-select",
-                    "label": "Key Columns",
-                    "description": "Columns to use as deduplication keys",
-                    "options": [],
-                    "validation": {"required": True},
+                    "name": "transformConfig",
+                    "type": "transform-config",
+                    "label": "Deduplication Configuration",
+                    "description": "Configure deduplication keys and strategy",
                     "order": 1,
-                },
-                {
-                    "name": "keepStrategy",
-                    "type": "select",
-                    "label": "Keep Strategy",
-                    "description": "Which duplicate to keep",
-                    "options": [
-                        {"label": "First", "value": "first"},
-                        {"label": "Last", "value": "last"},
-                        {"label": "Min", "value": "min"},
-                        {"label": "Max", "value": "max"},
+                    "tableColumns": [
+                        {"key": "column", "label": "Key Column", "fieldType": "column-select", "placeholder": "Select column"},
+                        {"key": "keepStrategy", "label": "Keep Strategy", "fieldType": "select", "options": [
+                            {"label": "First", "value": "first"},
+                            {"label": "Last", "value": "last"},
+                            {"label": "Min", "value": "min"},
+                            {"label": "Max", "value": "max"},
+                        ]},
+                        {"key": "orderByColumn", "label": "Order By", "fieldType": "column-select", "placeholder": "Select column"},
                     ],
-                    "defaultValue": "first",
-                    "validation": {"required": True},
-                    "order": 2,
-                },
-                {
-                    "name": "orderByColumn",
-                    "type": "text",
-                    "label": "Order By Column",
-                    "description": "Column to determine ordering for first/last strategy",
-                    "order": 3,
-                },
-                {
-                    "name": "caseSensitive",
-                    "type": "boolean",
-                    "label": "Case Sensitive",
-                    "description": "Use case-sensitive comparison",
-                    "defaultValue": True,
-                    "order": 4,
+                    "itemLabel": "Dedup Key",
                 },
             ]
         }
@@ -120,14 +99,35 @@ class DeduplicationComponent(BasePipelineComponent):
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
-        key_cols = config.get("keyColumns", [])
-        keep_strategy = config.get("keepStrategy", "first")
-        order_by_column = config.get("orderByColumn", "") or "1"
+        # Extract from new transformConfig.items table structure
+        transform_config = config.get("transform_config") or config.get("transformConfig") or {}
+        items = transform_config.get("items", []) if isinstance(transform_config, dict) else []
+
+        # Extract key columns and strategies from items
+        key_cols = []
+        keep_strategy = "first"
+        order_by_column = "1"
+        for item in items:
+            col = item.get("column", "")
+            if col:
+                key_cols.append(col)
+            ks = item.get("keepStrategy") or item.get("keep_strategy")
+            if ks:
+                keep_strategy = ks
+            obc = item.get("orderByColumn") or item.get("order_by_column")
+            if obc:
+                order_by_column = obc
+
+        # Fallback to legacy flat config
+        if not key_cols:
+            key_cols = config.get("keyColumns") or config.get("key_columns", [])
+            keep_strategy = config.get("keepStrategy") or config.get("keep_strategy", "first")
+            order_by_column = config.get("orderByColumn") or config.get("order_by_column", "") or "1"
 
         if language == "sql":
             return {
                 "keyColumnsSql": ", ".join(key_cols) if key_cols else "1",
-                "orderByColumn": order_by_column,
+                "orderByColumn": order_by_column if order_by_column and order_by_column != "1" else "1",
             }
         elif language == "python":
             return {

@@ -82,12 +82,12 @@ export function BusinessRulesModal({
   columns,
   onSave,
 }: BusinessRulesModalProps) {
-  const [config, setConfig] = useState<BusinessRulesConfig>(initialValue);
+  const [config, setConfig] = useState<BusinessRulesConfig>({ outputColumn: "rule_result", ...initialValue });
   const [mode, setMode] = useState<"visual" | "code">("visual");
 
   useEffect(() => {
     if (open) {
-      setConfig(initialValue);
+      setConfig({ outputColumn: "rule_result", ...initialValue });
       setMode("visual");
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -136,7 +136,7 @@ export function BusinessRulesModal({
             <span className="text-xs font-label uppercase tracking-widest text-on-surface-variant">Output:</span>
             <input
               type="text"
-              value={config.outputColumn}
+              value={config.outputColumn ?? ""}
               onChange={(e) => setConfig((p) => ({ ...p, outputColumn: e.target.value }))}
               placeholder="rule_result"
               className="w-28 border border-outline-variant/50 bg-surface-container-lowest px-2 py-1 text-xs text-on-surface focus:border-primary focus:outline-none"

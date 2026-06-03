@@ -4,6 +4,7 @@ import React, { useState, useMemo, useCallback, useEffect, useRef } from "react"
 import { Icon } from "@/components/ui/icon";
 import { useConnectorsStore } from "@/stores/connectors-store";
 import { useDataSourcesStore } from "@/stores/data-sources-store";
+import type { Source } from "@/lib/mock/generators";
 import { useConnectionIntrospectionStore } from "@/stores/connection-introspection-store";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import {
@@ -264,7 +265,24 @@ export function SourceConfigWizard({
 
 
 
-  const handleSave = useCallback(() => {
+  const handleSave = useCallback(async () => {
+    // Auto-persist as a DataSource so backend can find it via connection_id
+    const existingId = currentConfig.connectionId as string | undefined;
+    if (!existingId && Object.keys(authConfig).length > 0) {
+      const payload = {
+        connector_slug: connectorId,
+        name: `${matchedConnector?.name ?? connectorId} Connection`,
+        auth_config: authConfig,
+        objects: selectedTables.map((t) => ({ name: t, type: "table" })),
+        status: "active",
+        direction: "source",
+      };
+      const created = await useDataSourcesStore.getState().create(payload as Partial<Source>);
+      if (created?.id) {
+        onFieldChange("connectionId", created.id);
+      }
+    }
+
     onFieldChange("authConfig", authConfig);
     onFieldChange("selectedTables", selectedTables);
     onFieldChange("configComplete", true);
@@ -294,7 +312,7 @@ export function SourceConfigWizard({
     }
 
     useWorkspaceStore.getState().deselectAll();
-  }, [onFieldChange, authConfig, selectedTables, schemaData, matchedConnector, connectorId]);
+  }, [onFieldChange, authConfig, selectedTables, schemaData, matchedConnector, connectorId, currentConfig.connectionId]);
 
   // ── Can Advance Logic ───────────────────────────────────────────────────
   const canAdvance = useMemo(() => {

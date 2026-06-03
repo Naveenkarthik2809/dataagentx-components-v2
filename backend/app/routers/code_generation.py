@@ -30,21 +30,28 @@ async def generate_node_code(
 ):
     """Generate code in all supported languages for a pipeline node configuration."""
     try:
+        # Resolve the qualified node type from config if a generic type is provided
+        node_type = _resolve_qualified_type(request.node_type, request.config or {})
+
         # Resolve component from the factory
-        component = build_component(request.node_type)
+        component = build_component(node_type)
 
         # Normalize config
         config = request.config or {}
         normalized = component.normalize_config(config)
 
         # Generate code for each supported language
-        result = {}
+        result: dict[str, str] = {}
         for language in component.get_supported_languages():
             try:
                 code = component.config_to_code(normalized, language)
                 result[language] = code
             except ValueError:
                 result[language] = ""
+
+        # Ensure all required LanguageMapResponse fields are present
+        for lang in ("sql", "python", "yaml", "json", "snowsql"):
+            result.setdefault(lang, "")
 
         return success_response(data=LanguageMapResponse(**result).model_dump())
     except ValueError as exc:
@@ -56,3 +63,34 @@ async def generate_node_code(
     except Exception as exc:
         logger.exception("Unexpected error during code generation for node_type=%s", request.node_type)
         raise HTTPException(status_code=500, detail="Code generation failed — see server logs for details") from exc
+
+
+def _resolve_qualified_type(node_type: str, config: dict) -> str:
+    """
+    Resolve a possibly-generic node_type to a qualified one using config hints.
+    E.g. "transform-pipeline" + config.transformType="filter" → "transform-pipeline:filter"
+    """
+    # Already qualified
+    if ":" in node_type:
+        return node_type
+
+    # transform-pipeline nodes carry a transformType or subtype in their config
+    if node_type == "transform-pipeline":
+        transform_type = (
+            config.get("transformType")
+            or config.get("transform_type")
+            or config.get("subtype")
+        )
+        if transform_type:
+            return f"transform-pipeline:{transform_type}"
+
+    # custom nodes may carry an action
+    if node_type == "custom":
+        action = config.get("action")
+        if action:
+            return f"custom:{action}"
+
+    # rules nodes — try label-based resolution (already aliased in factory for bare "rules")
+    # No further resolution needed — factory alias handles "rules" → "rules:business-rule"
+
+    return node_type

@@ -40,14 +40,21 @@ class PiiMaskingComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "columns", "type": "multi-select", "label": "Columns to Mask", "options": [], "validation": {"required": True}, "order": 1},
                 {
-                    "name": "mask_type",
-                    "type": "string",
-                    "required": False,
-                    "default": "sha256",
-                    "label": "Mask Type",
-                    "options": ["sha256", "md5", "redact"],
+                    "name": "transformConfig",
+                    "type": "transform-config",
+                    "label": "PII Masking Configuration",
+                    "description": "Configure columns to mask and masking strategy",
+                    "order": 1,
+                    "tableColumns": [
+                        {"key": "column", "label": "Column to Mask", "fieldType": "column-select", "placeholder": "Select column"},
+                        {"key": "mask_type", "label": "Mask Type", "fieldType": "select", "options": [
+                            {"label": "SHA-256 Hash", "value": "sha256"},
+                            {"label": "MD5 Hash", "value": "md5"},
+                            {"label": "Redact", "value": "redact"},
+                        ]},
+                    ],
+                    "itemLabel": "Masking Rule",
                 },
             ]
         }
@@ -81,50 +88,62 @@ class PiiMaskingComponent(BasePipelineComponent):
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
-        columns = config.get("columns", [])
-        mask_type = config.get("mask_type", "sha256")
+        # Extract columns and mask_type from new transformConfig.items structure
+        transform_config = config.get("transform_config") or config.get("transformConfig") or {}
+        items = transform_config.get("items", []) if isinstance(transform_config, dict) else []
+
+        # Fallback to legacy flat config
+        if not items:
+            columns = config.get("columns", [])
+            mask_type = config.get("mask_type", "sha256")
+            if isinstance(columns, list) and columns:
+                items = [{"column": c, "mask_type": mask_type} for c in columns]
 
         if language == "sql":
-            if mask_type == "sha256":
-                masked = [f"  SHA2({col}, 256) AS {col}" for col in columns]
-            elif mask_type == "md5":
-                masked = [f"  MD5({col}) AS {col}" for col in columns]
-            else:  # redact
-                masked = [f"  '***REDACTED***' AS {col}" for col in columns]
+            masked = []
+            for item in items:
+                col = item.get("column", "")
+                mt = item.get("mask_type", "sha256")
+                if not col:
+                    continue
+                if mt == "sha256":
+                    masked.append(f"  SHA2({col}, 256) AS {col}")
+                elif mt == "md5":
+                    masked.append(f"  MD5({col}) AS {col}")
+                else:
+                    masked.append(f"  '***REDACTED***' AS {col}")
             col_exprs = ",\n".join(masked) if masked else "  *"
             return {"column_expressions": col_exprs}
         elif language == "python":
-            if mask_type == "sha256":
-                hash_fn = "hashlib.sha256(str(x).encode()).hexdigest()"
-            elif mask_type == "md5":
-                hash_fn = "hashlib.md5(str(x).encode()).hexdigest()"
-            else:  # redact
-                hash_fn = "'***REDACTED***'"
-            cols_str = ", ".join(f'"{c}"' for c in columns)
-            body = (
-                f"    columns = [{cols_str}]\n"
-                f"    for col in columns:\n"
-                f"        df[col] = df[col].apply(lambda x: {hash_fn})\n"
-                f"    return df"
-            )
+            cols_parts = []
+            for item in items:
+                col = item.get("column", "")
+                mt = item.get("mask_type", "sha256")
+                if not col:
+                    continue
+                if mt == "sha256":
+                    hash_fn = "hashlib.sha256(str(x).encode()).hexdigest()"
+                elif mt == "md5":
+                    hash_fn = "hashlib.md5(str(x).encode()).hexdigest()"
+                else:
+                    hash_fn = "'***REDACTED***'"
+                cols_parts.append(f'    df["{col}"] = df["{col}"].apply(lambda x: {hash_fn})')
+            body = "\n".join(cols_parts) + "\n    return df" if cols_parts else "    return df"
             return {"python_body": body}
         elif language == "snowpark":
-            if mask_type == "sha256":
-                exprs = "\n".join(
-                    f'result = result.with_column("{c}", sha2(col("{c}"), 256))'
-                    for c in columns
-                )
-            elif mask_type == "md5":
-                exprs = "\n".join(
-                    f'result = result.with_column("{c}", md5(col("{c}")))'
-                    for c in columns
-                )
-            else:  # redact
-                exprs = "\n".join(
-                    f'result = result.with_column("{c}", lit("***REDACTED***"))'
-                    for c in columns
-                )
-            body = f"result = df\n{exprs}" if exprs else "result = df"
+            exprs_parts = []
+            for item in items:
+                col = item.get("column", "")
+                mt = item.get("mask_type", "sha256")
+                if not col:
+                    continue
+                if mt == "sha256":
+                    exprs_parts.append(f'result = result.with_column("{col}", sha2(col("{col}"), 256))')
+                elif mt == "md5":
+                    exprs_parts.append(f'result = result.with_column("{col}", md5(col("{col}")))')
+                else:
+                    exprs_parts.append(f'result = result.with_column("{col}", lit("***REDACTED***"))')
+            body = "result = df\n" + "\n".join(exprs_parts) if exprs_parts else "result = df"
             return {"snowpark_body": body}
         return {}
 
