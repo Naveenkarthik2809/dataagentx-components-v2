@@ -16,6 +16,7 @@
 
 import { create } from "zustand";
 import { apiClient } from "@/lib/api/client";
+import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -214,6 +215,9 @@ export const usePipelineValidationStore = create<
   runValidation: async (pipelineId: string) => {
     set({ validationLoading: true });
     try {
+      // Save all progress (drafts + components) before validation
+      await usePipelineBuilderStore.getState().saveAllProgress();
+
       const { validationScope, validationSelectedNodeId, validationRules, validationSeverityFilter } = get();
 
       if (validationScope === "node" && validationSelectedNodeId) {
@@ -277,6 +281,8 @@ export const usePipelineValidationStore = create<
   runNodeValidation: async (pipelineId: string, nodeId: string) => {
     set({ validationLoading: true });
     try {
+      await usePipelineBuilderStore.getState().saveAllProgress();
+
       const res = await apiClient.post<ValidationReport>(
         `/pipelines/${pipelineId}/validate/node`,
         { node_id: nodeId }
@@ -315,6 +321,9 @@ export const usePipelineValidationStore = create<
   runDryRun: async (pipelineId: string) => {
     set({ dryRunLoading: true });
     try {
+      // Save all progress (drafts + components) before dry-run
+      await usePipelineBuilderStore.getState().saveAllProgress();
+
       const { dryRunMode, dryRunRowLimit, dryRunScope, dryRunSelectedNodeId } = get();
 
       if (dryRunScope === "node" && dryRunSelectedNodeId) {
@@ -402,6 +411,8 @@ export const usePipelineValidationStore = create<
   runNodeDryRun: async (pipelineId: string, nodeId: string) => {
     set({ dryRunLoading: true });
     try {
+      await usePipelineBuilderStore.getState().saveAllProgress();
+
       const { dryRunMode, dryRunRowLimit } = get();
       const res = await apiClient.post<DryRunResponse>(
         `/pipelines/${pipelineId}/dry-run/node`,

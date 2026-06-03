@@ -169,6 +169,7 @@ export function PipelineRunner() {
     timestamp: log.timestamp,
     tag: log.tag,
     message: log.message,
+    node_id: log.node_id,
     node_name: log.node_name,
   }));
 
@@ -178,7 +179,8 @@ export function PipelineRunner() {
         return (
           l.message.toLowerCase().includes(filter) ||
           l.tag.toLowerCase().includes(filter) ||
-          (l.node_name?.toLowerCase().includes(filter) ?? false)
+          (l.node_name?.toLowerCase().includes(filter) ?? false) ||
+          (l.node_id?.toLowerCase().includes(filter) ?? false)
         );
       })
     : allLogs;

@@ -222,6 +222,7 @@ function startLogStream(
               tag: parsed.tag ?? parsed.state ?? "INFO",
               message: parsed.message ?? parsed.state ?? JSON.stringify(parsed),
               taskId: parsed.node_id ?? parsed.taskId ?? "",
+              node_id: parsed.node_id ?? undefined,
               node_name: parsed.node_name ?? undefined,
             };
             set((state) => ({ logs: [...state.logs, logLine] }));
@@ -463,7 +464,19 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
           loading: false,
         }));
       } else {
-        set({ error: res.message || "Failed to cancel execution", loading: false });
+        // If the run is no longer in "running" status (already completed/failed),
+        // treat it as a successful cancel from the UI perspective
+        const msg = res.message || "Failed to cancel execution";
+        if (msg.includes("Cannot cancel run with status")) {
+          set((state) => ({
+            currentExecution: state.currentExecution
+              ? { ...state.currentExecution, phase: "failed", error: "Cancelled by user" }
+              : null,
+            loading: false,
+          }));
+        } else {
+          set({ error: msg, loading: false });
+        }
       }
     } catch (e) {
       set({ error: (e as Error).message, loading: false });

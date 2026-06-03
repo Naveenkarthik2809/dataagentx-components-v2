@@ -1363,6 +1363,12 @@ class TemporalPipelineService:
                             select_cols = "*"
                         node_name = self._resolve_node_name(node_def, node_type_from_data)
 
+                        # Collect sub-node names for per-node logging in the workflow
+                        sub_node_steps = [
+                            {"node_id": sn["node_id"], "node_name": sn["node_name"]}
+                            for sn in transformation_sql_nodes
+                        ]
+
                         # ── Build a CTE chain from standalone transform SELECTs ──
                         raw_transform_nodes = list(transformation_sql_nodes)
                         transformation_sql_nodes.clear()
@@ -1392,6 +1398,7 @@ class TemporalPipelineService:
                                     "node_id": f"{node_id}::table-output",
                                     "node_name": node_name,
                                     "code": ws["code"],
+                                    "sub_node_steps": sub_node_steps,
                                 })
                         else:
                             write_stmts = _build_write_sql(
@@ -1406,6 +1413,7 @@ class TemporalPipelineService:
                                     "node_id": f"{node_id}::{ws['id']}",
                                     "node_name": node_name,
                                     "code": ws["code"],
+                                    "sub_node_steps": sub_node_steps,
                                 })
 
                     # ── 5. Append Python/Snowpark nodes AFTER the SQL write step ──

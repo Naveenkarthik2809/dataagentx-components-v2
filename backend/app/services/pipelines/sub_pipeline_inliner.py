@@ -430,9 +430,15 @@ def inline_sub_pipeline(
         py_code = (raw_for_py or t_merged_cfg.get("code") or "").strip()
         if _is_python_code(py_code, t_merged_cfg):
             if py_code:
+                # Use the sub-node's own label for visibility in logs
+                sub_node_label = (
+                    t_node_def.get("label")
+                    or t_node_def.get("data", {}).get("label")
+                    or t_nid[:8]
+                )
                 result.python_nodes.append({
                     "node_id":   f"{parent_node_id}::py::{t_nid}",
-                    "node_name": parent_node_name,
+                    "node_name": f"{parent_node_name} > {sub_node_label}",
                     "code":      py_code,
                 })
                 logger.info(
@@ -458,9 +464,16 @@ def inline_sub_pipeline(
         if "source_data" in code and result.source_table_ref:
             code = code.replace("source_data", result.source_table_ref)
 
+        # Use the sub-node's own label for visibility in logs
+        sub_node_label = (
+            t_node_def.get("label")
+            or t_node_def.get("data", {}).get("label")
+            or t_nid[:8]
+        )
+
         result.sql_nodes.append({
             "node_id":        f"{parent_node_id}::{t_nid}",
-            "node_name":      parent_node_name,
+            "node_name":      f"{parent_node_name} > {sub_node_label}",
             "code":           code,
             "post_processing": {},
         })
