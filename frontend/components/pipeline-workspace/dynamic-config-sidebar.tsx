@@ -6,7 +6,7 @@ import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import { usePipelineComponentsStore } from "@/stores/pipeline-components-store";
 import { usePipelineNodeTypesStore } from "@/stores/pipeline-node-types-store";
 import { useFileSyncStore } from "@/stores/file-sync-store";
-import type { ConfigField } from "@/lib/pipeline-workspace/types";
+import type { ConfigField, NodeConfig } from "@/lib/pipeline-workspace/types";
 import {
   getRuntimeDatabases,
   getRuntimeSchemas,
@@ -481,9 +481,9 @@ export function DynamicConfigSidebar() {
     if (!selectedNodeId || !selectedNode) return;
     // When any field other than nodeConfigured changes, mark as unsaved
     if (fieldName !== "nodeConfigured") {
-      updateNodeConfig(selectedNodeId, { [fieldName]: value, nodeConfigured: false });
+      updateNodeConfig(selectedNodeId, { [fieldName]: value, nodeConfigured: false } as Partial<NodeConfig>);
     } else {
-      updateNodeConfig(selectedNodeId, { [fieldName]: value });
+      updateNodeConfig(selectedNodeId, { [fieldName]: value } as Partial<NodeConfig>);
     }
     if (currentPipelineId) {
       const updatedConfig = { ...((selectedNode.config as Record<string, unknown>) ?? {}), [fieldName]: value };
