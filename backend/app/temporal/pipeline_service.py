@@ -733,6 +733,24 @@ class TemporalPipelineService:
             if "_masked" in node_sql_code and "* REPLACE" not in node_sql_code:
                 node_sql_code = ""
 
+            # For rule/formula nodes always regenerate from current config so that
+            # code-generator improvements (e.g. quoted identifiers) apply immediately.
+            # Skip only when the user explicitly hand-edited the code (code_modified flag).
+            _is_user_modified = component and getattr(component, "code_modified", False)
+            if node_type.startswith(("rules:", "transform-pipeline:")) and not _is_user_modified:
+                try:
+                    _merged_cfg = {**(component.config or {}), **node_cfg, **comp_cfg}
+                    _regen_comp = build_component(node_type)
+                    _fresh = _regen_comp.config_to_code(_merged_cfg, "sql").strip()
+                    if _fresh and "No template" not in _fresh and "{{" not in _fresh:
+                        node_sql_code = _fresh
+                        logger.info(
+                            "[rules-regen] node=%s (type=%s) regenerated SQL len=%d",
+                            node_id[:8], node_type, len(node_sql_code),
+                        )
+                except Exception as _re_err:
+                    logger.warning("[rules-regen] node=%s regen failed: %s — using cached code", node_id[:8], _re_err)
+
             # Determine target language for this node based on runtime
             _node_language = _resolve_node_language(node_cfg, comp_cfg)
 

@@ -107,10 +107,10 @@ class NullHandlingComponent(BasePipelineComponent):
 
             col_parts = []
             for col, fv in fill_items:
-                col_parts.append(f"  COALESCE({col}, '{fv}') AS {col}")
+                col_parts.append(f'  COALESCE("{col}", \'{fv}\') AS "{col}"')
 
             col_exprs = ",\n".join(col_parts) if col_parts else "  *"
-            where_parts = [f"{c} IS NOT NULL" for c in drop_cols]
+            where_parts = [f'"{c}" IS NOT NULL' for c in drop_cols]
             where_clause = "WHERE " + " AND ".join(where_parts) if where_parts else ""
             return {"column_expressions": col_exprs, "where_clause": where_clause}
         elif language == "python":

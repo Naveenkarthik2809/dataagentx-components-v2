@@ -39,13 +39,13 @@ class RunTransformationComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "transformationPipeline", "type": "select", "label": "Transformation Pipeline", "description": "Transformation pipeline to execute", "options": [], "validation": {"required": True}, "order": 1},
+                {"name": "transformationPipelineId", "type": "select", "label": "Transformation Pipeline", "description": "Transformation pipeline to execute", "options": [], "validation": {"required": True}, "order": 1},
                 {"name": "waitForCompletion", "type": "boolean", "label": "Wait For Completion", "description": "Wait for the transformation to finish", "defaultValue": True, "order": 2},
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"action": "run-transformation", "transformationPipeline": "", "waitForCompletion": True}
+        return {"action": "run-transformation", "transformationPipelineId": "", "waitForCompletion": True}
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(
@@ -58,12 +58,12 @@ class RunTransformationComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "-- Run Transformation: {{transformationPipeline}}\nCALL run_pipeline('{{transformationPipeline}}');",
+            "sql": "-- Run Transformation: {{transformationPipelineId}}\nCALL run_pipeline('{{transformationPipelineId}}');",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
         return {
-            "transformationPipeline": config.get("transformationPipeline", ""),
+            "transformationPipelineId": config.get("transformationPipelineId") or config.get("transformation_pipeline_id", ""),
             "waitForCompletion": str(config.get("waitForCompletion", True)),
         }
 
@@ -83,5 +83,5 @@ class RunTransformationComponent(BasePipelineComponent):
         config: dict[str, Any] = {"action": "run-transformation"}
         match = re.search(r"run_pipeline\('(.*)'\)", code)
         if match:
-            config["transformationPipeline"] = match.group(1)
+            config["transformationPipelineId"] = match.group(1)
         return config

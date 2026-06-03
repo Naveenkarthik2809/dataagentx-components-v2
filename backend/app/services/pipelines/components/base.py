@@ -189,14 +189,10 @@ class BasePipelineComponent(ABC):
 
     def column_ref(self, name: str, language: str) -> str:
         """Generate a column reference for the target language.
-        For SQL: use unquoted identifiers (Snowflake uppercases them, matching default table creation).
-        Only quote if the name contains spaces or special characters.
+        Always quotes SQL identifiers for Snowflake compatibility with case-sensitive columns.
         """
         if language in ("sql", "snowsql"):
-            # Only quote if name has spaces, special chars, or is a reserved word
-            if " " in name or "-" in name or "." in name:
-                return f'"{name}"'
-            return name
+            return f'"{name}"'
         elif language == "python":
             return f'df["{name}"]'
         elif language == "snowpark":

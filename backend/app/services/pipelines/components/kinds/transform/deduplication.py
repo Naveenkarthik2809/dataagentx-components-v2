@@ -126,8 +126,8 @@ class DeduplicationComponent(BasePipelineComponent):
 
         if language == "sql":
             return {
-                "keyColumnsSql": ", ".join(key_cols) if key_cols else "1",
-                "orderByColumn": order_by_column if order_by_column and order_by_column != "1" else "1",
+                "keyColumnsSql": ", ".join(f'"{c}"' for c in key_cols) if key_cols else "1",
+                "orderByColumn": f'"{order_by_column}"' if order_by_column and order_by_column != "1" else "1",
             }
         elif language == "python":
             return {

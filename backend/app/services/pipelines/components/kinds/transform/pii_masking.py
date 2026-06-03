@@ -74,7 +74,7 @@ class PiiMaskingComponent(BasePipelineComponent):
     def get_templates(self) -> dict[str, str]:
         return {
             "sql": (
-                "SELECT\n{{column_expressions}}\nFROM source_data;"
+                "SELECT * REPLACE(\n{{column_expressions}}\n)\nFROM source_data;"
             ),
             "python": (
                 "import pandas as pd\nimport hashlib\n\n\n"
@@ -107,11 +107,11 @@ class PiiMaskingComponent(BasePipelineComponent):
                 if not col:
                     continue
                 if mt == "sha256":
-                    masked.append(f"  SHA2({col}, 256) AS {col}")
+                    masked.append(f'  SHA2("{col}", 256) AS "{col}"')
                 elif mt == "md5":
-                    masked.append(f"  MD5({col}) AS {col}")
+                    masked.append(f'  MD5("{col}") AS "{col}"')
                 else:
-                    masked.append(f"  '***REDACTED***' AS {col}")
+                    masked.append(f'  \'***REDACTED***\' AS "{col}"')
             col_exprs = ",\n".join(masked) if masked else "  *"
             return {"column_expressions": col_exprs}
         elif language == "python":
