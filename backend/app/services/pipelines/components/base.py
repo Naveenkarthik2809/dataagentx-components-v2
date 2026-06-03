@@ -188,9 +188,11 @@ class BasePipelineComponent(ABC):
         return joiner.join(parts)
 
     def column_ref(self, name: str, language: str) -> str:
-        """Generate a column reference for the target language."""
-        if language == "sql":
-            return f'"{name}"' if " " in name or name != name.lower() else name
+        """Generate a column reference for the target language.
+        Always quotes SQL identifiers for Snowflake compatibility with case-sensitive columns.
+        """
+        if language in ("sql", "snowsql"):
+            return f'"{name}"'
         elif language == "python":
             return f'df["{name}"]'
         elif language == "snowpark":

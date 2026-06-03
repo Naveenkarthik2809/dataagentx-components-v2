@@ -372,13 +372,24 @@ class TemporalPipelineService:
 
             # Use config_resolver for case-insensitive key access
             connection_id = config_resolver.get(cfg, "connection_id")
-            if not connection_id:
+            inline_auth = config_resolver.get(cfg, "auth_config") or config_resolver.get(cfg, "authConfig")
+
+            if not connection_id and not inline_auth:
                 continue
 
-            # Resolve source credentials
-            source_config, connector_type = self._resolve_source(
-                db, UUID(connection_id), workspace_id
-            )
+            if connection_id:
+                source_config, connector_type = self._resolve_source(
+                    db, UUID(connection_id), workspace_id
+                )
+            else:
+                # Inline credentials stored directly in node config (new-connection wizard path)
+                source_config = inline_auth if isinstance(inline_auth, dict) else {}
+                raw_type = node.get("type", "")
+                connector_type = raw_type.split(":")[1] if ":" in raw_type else "postgres"
+                logger.info(
+                    "Source node %s using inline auth config (connector_type=%s)",
+                    node["id"][:8], connector_type,
+                )
 
             stage_name = config_resolver.get(cfg, "stage_name") or STAGE_NAME_TEMPLATE.format(pipeline_id=str(pipeline_id)[:8])
 
@@ -725,6 +736,24 @@ class TemporalPipelineService:
             # Also invalidate stale PII alias format (pre * REPLACE fix)
             if "_masked" in node_sql_code and "* REPLACE" not in node_sql_code:
                 node_sql_code = ""
+
+            # For rule/formula nodes always regenerate from current config so that
+            # code-generator improvements (e.g. quoted identifiers) apply immediately.
+            # Skip only when the user explicitly hand-edited the code (code_modified flag).
+            _is_user_modified = component and getattr(component, "code_modified", False)
+            if node_type.startswith(("rules:", "transform-pipeline:")) and not _is_user_modified:
+                try:
+                    _merged_cfg = {**(component.config or {}), **node_cfg, **comp_cfg}
+                    _regen_comp = build_component(node_type)
+                    _fresh = _regen_comp.config_to_code(_merged_cfg, "sql").strip()
+                    if _fresh and "No template" not in _fresh and "{{" not in _fresh:
+                        node_sql_code = _fresh
+                        logger.info(
+                            "[rules-regen] node=%s (type=%s) regenerated SQL len=%d",
+                            node_id[:8], node_type, len(node_sql_code),
+                        )
+                except Exception as _re_err:
+                    logger.warning("[rules-regen] node=%s regen failed: %s — using cached code", node_id[:8], _re_err)
 
             # Determine target language for this node based on runtime
             _node_language = _resolve_node_language(node_cfg, comp_cfg)

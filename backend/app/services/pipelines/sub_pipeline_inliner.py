@@ -179,7 +179,37 @@ def _resolve_code(
     if not code or "{{" in code:
         try:
             from app.services.pipelines.components import build_component
-            _component = build_component(t_type)
+
+            # Resolve qualified type from config (same logic as code_generation router)
+            resolved_type = t_type
+            if t_type == "transform-pipeline":
+                tt = (
+                    t_merged_cfg.get("transformType")
+                    or t_merged_cfg.get("transform_type")
+                    or t_merged_cfg.get("subtype")
+                )
+                if not tt:
+                    # Try to derive from node label
+                    _label = t_node_def.get("label", "")
+                    if _label:
+                        tt = re.sub(r"([a-z])([A-Z])", r"\1-\2", _label).replace(" ", "-").lower()
+                if tt:
+                    resolved_type = f"transform-pipeline:{tt}"
+            elif t_type == "custom":
+                action = t_merged_cfg.get("action")
+                if action:
+                    resolved_type = f"custom:{action}"
+            elif t_type == "rules":
+                # Try subtype or label-based resolution
+                st = t_merged_cfg.get("subtype")
+                if not st:
+                    _label = t_node_def.get("label", "")
+                    if _label:
+                        st = re.sub(r"([a-z])([A-Z])", r"\1-\2", _label).replace(" ", "-").lower()
+                if st:
+                    resolved_type = f"rules:{st}"
+
+            _component = build_component(resolved_type)
             _normalized = _component.normalize_config(t_merged_cfg)
             generated = _component.config_to_code(_normalized, "sql")
             gen_ok = (

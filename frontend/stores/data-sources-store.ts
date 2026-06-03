@@ -27,7 +27,8 @@ export interface DataSourcesState extends BaseStoreState<Source> {
   lastFetchedAt: number | null;
 }
 
-export interface DataSourcesActions extends BaseStoreActions<Source> {
+export interface DataSourcesActions extends Omit<BaseStoreActions<Source>, "create"> {
+  create: (item: Partial<Source>) => Promise<Source | null>;
   setFilter: (key: keyof DataSourcesState["filters"], value: string) => void;
   setSearchQuery: (query: string) => void;
   setSortBy: (sort: DataSourcesState["sortBy"]) => void;
@@ -81,12 +82,15 @@ export const useDataSourcesStore = create<DataSourcesState & DataSourcesActions>
       set({ loading: true, error: null });
       try {
         const res = await apiClient.post<Source>("/data-sources", item);
-        if (res.success)
+        if (res.success) {
           set((s) => ({ data: [...s.data, res.data], loading: false }));
-        else set({ error: res.message, loading: false });
+          return res.data;
+        }
+        set({ error: res.message, loading: false });
       } catch (e) {
         set({ error: (e as Error).message, loading: false });
       }
+      return null;
     },
 
     update: async (id, item) => {

@@ -568,7 +568,9 @@ export function TableInputConfig({ nodeId, label, currentConfig, onFieldChange, 
   const database = (currentConfig.database as string) ?? "";
   const schema = (currentConfig.schema as string) ?? "";
   const table = (currentConfig.table as string) ?? "";
-  const columnNames = (currentConfig.columns as string) ?? "";
+  const columnNames = Array.isArray(currentConfig.columns)
+    ? (currentConfig.columns as string[]).join(", ")
+    : (typeof currentConfig.columns === "string" ? currentConfig.columns : "");
   const timeOffset = (currentConfig.time_offset as string) ?? "";
 
   const dbNode = schemaTree.find((d) => d.name === database) ?? schemaTree[0];
