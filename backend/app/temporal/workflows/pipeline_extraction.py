@@ -87,12 +87,17 @@ class PipelineExtractionWorkflow:
 
         # Log start
         _type_counts: dict[str, int] = {}
+        _total_components = 0
         for _s in execution_plan:
             _type_counts[_s["step_type"]] = _type_counts.get(_s["step_type"], 0) + 1
-        total_steps = sum(_type_counts.values())
+            _total_components += 1
+            # Count sub-pipeline components within merged CTE steps
+            _sub_steps = _s.get("sub_node_steps", [])
+            if _sub_steps:
+                _total_components += len(_sub_steps)
         self._log(
             "start",
-            f"Pipeline {mode_label} started — {total_steps} step{'s' if total_steps != 1 else ''} to execute",
+            f"Pipeline {mode_label} started — {_total_components} component{'s' if _total_components != 1 else ''} to execute",
         )
 
         node_results: dict[str, Any] = {}
@@ -163,12 +168,26 @@ class PipelineExtractionWorkflow:
                     elif role == "sink":
                         self._log("bridge_write", f"{name} — Writing to {ref}", node_name=name)
 
+                # Log individual sub-pipeline component steps (merged CTE chain)
+                sub_node_steps = step.get("sub_node_steps", [])
+
                 self._log(
                     "sql_start",
                     f'"{node_name}" — Running...',
                     node_name=node_name,
                     node_id=node_id,
                 )
+
+                if sub_node_steps:
+                    for sub_step in sub_node_steps:
+                        sub_name = sub_step.get("node_name", "")
+                        sub_id = sub_step.get("node_id", "")
+                        self._log(
+                            "sql_start",
+                            f'"{sub_name}" — Running...',
+                            node_name=sub_name,
+                            node_id=sub_id,
+                        )
 
                 try:
                     if use_v2:
@@ -246,6 +265,17 @@ class PipelineExtractionWorkflow:
                         node_name=node_name,
                         node_id=node_id,
                     )
+                    # Log completion for individual sub-pipeline components
+                    if sub_node_steps:
+                        for sub_step in sub_node_steps:
+                            sub_name = sub_step.get("node_name", "")
+                            sub_id = sub_step.get("node_id", "")
+                            self._log(
+                                "sql_complete",
+                                f'"{sub_name}" — Completed successfully',
+                                node_name=sub_name,
+                                node_id=sub_id,
+                            )
                 except Exception as e:
                     has_failure = True
                     error_desc, full_error = self._format_error(str(e), step)
@@ -425,12 +455,6 @@ class PipelineExtractionWorkflow:
         )
         estimated_rows = estimate_result.get("estimated_rows", 0)
         self._log("estimate", f"Source contains approximately {estimated_rows:,} rows")
-        if estimated_rows > 0:
-            estimated_batches = (estimated_rows // source_cfg["batch_size"]) + 1
-            self._log(
-                "estimate",
-                f"Will process in ~{estimated_batches} batch{'es' if estimated_batches > 1 else ''}",
-            )
         self._progress["estimated_rows"] = estimated_rows
 
         # 3. Extract with intelligent strategy selection
@@ -939,7 +963,7 @@ class PipelineExtractionWorkflow:
             "state": stage,
             "timestamp": workflow.now().isoformat(),
             "node_name": node_name,
-            "node_id": node_id if level == "error" else None,
+            "node_id": node_id,
         }
         if error is not None and level == "error":
             entry["error"] = error
