@@ -1571,7 +1571,7 @@ function parseSQLCode(code: string): Partial<NodeConfig> {
 
   // ── Business Rule: CASE WHEN 'pass'/'fail' or WHERE-based reject rule ──
   if (/CASE\s+WHEN[\s\S]+?THEN\s+'(?:pass|fail)'/i.test(code) ||
-      (/SELECT\s+\*.*?FROM\s+\w+.*?WHERE\s+/is.test(code) &&
+      (/SELECT\s+\*[\s\S]*?FROM\s+\w+[\s\S]*?WHERE\s+/i.test(code) &&
        /"[^"]+"\s+(?:=|!=|>|<|>=|<=|LIKE|IN|IS\s+NULL|IS\s+NOT\s+NULL|BETWEEN|RLIKE)/i.test(code))) {
     const ruleSet = _parseBusinessRuleSQL(code);
     if (ruleSet) {
