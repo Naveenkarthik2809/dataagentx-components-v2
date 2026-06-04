@@ -52,6 +52,7 @@ class PipelineProjectResponse(SchemaBase):
     default_runtime_id: Optional[uuid.UUID] = None
     tags: list[str]
     settings: dict[str, Any]
+    execution_status: dict[str, Any] = {}
     created_at: datetime
     updated_at: datetime
     created_by: Optional[uuid.UUID] = None

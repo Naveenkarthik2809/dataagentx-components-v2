@@ -7,12 +7,14 @@ import {
   useStore,
   type EdgeProps,
 } from "@xyflow/react";
+import { usePipelineExecutionStore } from "@/stores/pipeline-execution-store";
 
 /**
  * PipelineEdge — Custom React Flow edge component.
  *
  * - Renders a curved bezier path with a filled directional arrow marker
  * - Highlights when the source or target node is selected
+ * - Highlights based on pipeline execution status (running/completed/failed)
  * - Provides an invisible wider hit area for click-to-delete
  */
 function PipelineEdgeComponent({
@@ -43,9 +45,43 @@ function PipelineEdgeComponent({
     return !!(sourceNode?.selected || targetNode?.selected);
   });
 
-  const edgeColor = isHighlighted
-    ? "var(--color-primary)"
-    : "#9e9e9e";
+  // Execution status for edge coloring — based on source node's status
+  const sourceExecStatus = usePipelineExecutionStore((s) => s.nodeExecutionStatus[source]);
+  const targetExecStatus = usePipelineExecutionStore((s) => s.nodeExecutionStatus[target]);
+
+  // Edge color logic:
+  // - Source completed + target completed → green (data flowed through)
+  // - Source completed + target running → primary/blue (data flowing now)
+  // - Source completed + target pending → light green (ready to flow)
+  // - Any node failed → red
+  // - Otherwise → default gray or selection highlight
+  let edgeColor: string;
+  let edgeWidth: number;
+  let edgeAnimation: string | undefined;
+
+  if (sourceExecStatus === "failed" || targetExecStatus === "failed") {
+    edgeColor = "var(--color-error)";
+    edgeWidth = 2.5;
+  } else if (sourceExecStatus === "completed" && targetExecStatus === "running") {
+    edgeColor = "var(--color-primary)";
+    edgeWidth = 2.5;
+    edgeAnimation = "pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite";
+  } else if (sourceExecStatus === "completed" && targetExecStatus === "completed") {
+    edgeColor = "#22c55e";
+    edgeWidth = 2.5;
+  } else if (sourceExecStatus === "completed" && targetExecStatus === "pending") {
+    edgeColor = "#86efac";
+    edgeWidth = 2;
+  } else if (sourceExecStatus === "running") {
+    edgeColor = "var(--color-primary)";
+    edgeWidth = 2;
+  } else if (isHighlighted) {
+    edgeColor = "var(--color-primary)";
+    edgeWidth = 2.5;
+  } else {
+    edgeColor = "#9e9e9e";
+    edgeWidth = 1.5;
+  }
 
   const markerId = `arrow-marker-${id}`;
 
@@ -87,8 +123,9 @@ function PipelineEdgeComponent({
         style={{
           ...style,
           stroke: edgeColor,
-          strokeWidth: isHighlighted ? 2.5 : 1.5,
-          transition: "stroke 0.15s ease, stroke-width 0.15s ease",
+          strokeWidth: edgeWidth,
+          transition: "stroke 0.3s ease, stroke-width 0.3s ease",
+          animation: edgeAnimation,
         }}
       />
     </>

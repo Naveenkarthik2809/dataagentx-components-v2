@@ -7,6 +7,7 @@ import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import { usePipelineExecutionStore } from "@/stores/pipeline-execution-store";
+import { usePipelineProjectsStore } from "@/stores/pipeline-projects-store";
 import { useSystemRuntimesStore } from "@/stores/system-runtimes-store";
 import { RUNTIME_CONFIGS } from "@/lib/pipeline-workspace/types";
 import { PipelineTabDropdown, ViewSwitcher } from "./pipeline-tab-bar";
@@ -38,6 +39,24 @@ export function WorkspaceTopBar() {
 
   // Pipeline execution store — for triggering real executions
   const executePipeline = usePipelineExecutionStore((s) => s.executePipeline);
+  const currentExecution = usePipelineExecutionStore((s) => s.currentExecution);
+  const cancelRun = usePipelineExecutionStore((s) => s.cancelRun);
+  const attachToRun = usePipelineExecutionStore((s) => s.attachToRun);
+
+  // Pipeline project execution status (persistent — survives page reloads/pipeline switches)
+  const projectId = useWorkspaceStore((s) => s.projectId);
+  const projectExecutionStatus = usePipelineProjectsStore((s) => {
+    if (!projectId) return null;
+    const project = s.data.find((p) => p.id === projectId);
+    return project?.execution_status ?? null;
+  });
+
+  // Derived: is a pipeline currently running?
+  // Use execution store (in-session) OR project execution_status (persistent from DB)
+  const isRunning =
+    currentExecution?.phase === "running" ||
+    (projectExecutionStatus?.status === "running" &&
+      projectExecutionStatus?.pipeline_id === currentPipelineId);
 
   // Local loading state: true while saving + waiting for runner to open
   const [isStartingRun, setIsStartingRun] = useState(false);
@@ -78,6 +97,53 @@ export function WorkspaceTopBar() {
     },
     [currentPipelineId, executePipeline],
   );
+
+  // Handler to view running pipeline — opens runner panel and attaches SSE if not already streaming
+  const handleViewRunning = useCallback(() => {
+    if (!currentPipelineId) return;
+
+    const { runnerOpen } = useWorkspaceStore.getState();
+
+    // Determine run info from in-memory execution store or persistent project status
+    const execState = usePipelineExecutionStore.getState();
+    let runId = execState.currentExecution?.id;
+    let mode: "run" | "dry-run" = execState.currentExecution?.mode === "dry-run" ? "dry-run" : "run";
+
+    // Fallback to persistent project execution_status if in-memory state is empty
+    if (!runId && projectExecutionStatus?.status === "running") {
+      runId = projectExecutionStatus.run_id;
+      mode = projectExecutionStatus.mode === "dry_run" ? "dry-run" : "run";
+    }
+
+    if (!runId) return;
+
+    if (!runnerOpen) {
+      // Open the runner panel and attach SSE to receive real-time logs
+      useWorkspaceStore.getState().openRunner(mode);
+      attachToRun(currentPipelineId, runId, mode);
+    } else {
+      // Already open — just ensure it's visible (uncollapse)
+      useWorkspaceStore.setState({ runnerCollapsed: false });
+    }
+  }, [currentPipelineId, projectExecutionStatus, attachToRun]);
+
+  // Handler to stop a running pipeline
+  const handleStopExecution = useCallback(async () => {
+    if (!currentPipelineId) return;
+
+    // Get run ID from in-memory state or persistent project status
+    const execState = usePipelineExecutionStore.getState();
+    const runId = execState.currentExecution?.id ?? projectExecutionStatus?.run_id;
+    if (!runId) return;
+
+    await cancelRun(currentPipelineId, runId);
+
+    // Refresh project data so execution_status reflects the cancellation
+    if (projectId) {
+      usePipelineProjectsStore.getState().fetchProjects();
+    }
+  }, [currentPipelineId, projectExecutionStatus, cancelRun, projectId]);
+
 
   // Ensure runtimes are loaded
   useEffect(() => {
@@ -327,23 +393,52 @@ export function WorkspaceTopBar() {
           <span className="hidden sm:inline">Dry Run</span>
         </button>
 
-        {/* Run */}
-        <button
-          type="button"
-          onClick={() => handleStartExecution("run")}
-          disabled={isStartingRun}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 bg-primary text-on-primary font-medium text-xs rounded-lg transition-colors hover:opacity-90 disabled:opacity-70 disabled:cursor-not-allowed"
-        >
-          {isStartingRun ? (
-            <svg className="animate-spin" width="13" height="13" viewBox="0 0 24 24" fill="none">
-              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
-            </svg>
-          ) : (
-            <Icon name="play_arrow" size={13} />
-          )}
-          Run{selectedCount > 0 ? ` (${selectedCount})` : ""}
-        </button>
+        {/* Run / Running indicator */}
+        {isRunning ? (
+          <div className="flex items-center gap-1">
+            {/* Running indicator — click to view logs */}
+            <button
+              type="button"
+              onClick={handleViewRunning}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 bg-primary/10 text-primary font-medium text-xs rounded-lg border border-primary/30 transition-colors hover:bg-primary/20"
+              title="Click to view pipeline logs"
+            >
+              <svg className="animate-spin shrink-0" width="12" height="12" viewBox="0 0 24 24" fill="none">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+              </svg>
+              <span>Running</span>
+            </button>
+
+            {/* Stop button — small icon-only */}
+            <button
+              type="button"
+              onClick={handleStopExecution}
+              className="flex items-center justify-center w-7 h-7 rounded-lg bg-error/10 text-error border border-error/20 transition-colors hover:bg-error/20"
+              title="Stop pipeline"
+              aria-label="Stop pipeline execution"
+            >
+              <Icon name="stop" size={14} />
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => handleStartExecution("run")}
+            disabled={isStartingRun}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-primary text-on-primary font-medium text-xs rounded-lg transition-colors hover:opacity-90 disabled:opacity-70 disabled:cursor-not-allowed"
+          >
+            {isStartingRun ? (
+              <svg className="animate-spin" width="13" height="13" viewBox="0 0 24 24" fill="none">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+              </svg>
+            ) : (
+              <Icon name="play_arrow" size={13} />
+            )}
+            Run{selectedCount > 0 ? ` (${selectedCount})` : ""}
+          </button>
+        )}
 
         {/* Validate — opens config sidebar */}
         <button

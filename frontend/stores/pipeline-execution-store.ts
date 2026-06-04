@@ -51,6 +51,8 @@ interface PipelineExecutionState {
   executionMetrics: ExecutionMetrics | null;
   dataPreview: { columns: string[]; rows: Record<string, unknown>[]; totalCount: number; offset: number; limit: number; hasMore: boolean } | null;
   nodeRunResult: NodeRunResult | null;
+  /** Per-node execution status for canvas visualization */
+  nodeExecutionStatus: Record<string, "pending" | "running" | "completed" | "failed">;
   loading: boolean;
   error: string | null;
 }
@@ -88,9 +90,58 @@ const initialState: PipelineExecutionState = {
   executionMetrics: null,
   dataPreview: null,
   nodeRunResult: null,
+  nodeExecutionStatus: {},
   loading: false,
   error: null,
 };
+
+// ── Optimistic Project Status Helper ────────────────────────────────────────
+
+/**
+ * Optimistically patches the pipeline project's execution_status in the local
+ * pipeline-projects-store. This ensures the dashboard/cards update immediately
+ * without waiting for a re-fetch from the API.
+ */
+function patchProjectExecutionStatus(
+  pipelineId: string,
+  status: "running" | "idle",
+  meta?: { run_id?: string; mode?: string; pipeline_name?: string },
+): void {
+  try {
+    const { usePipelineProjectsStore } = require("@/stores/pipeline-projects-store");
+    const { usePipelinesStore } = require("@/stores/pipelines-store");
+
+    // Find the pipeline to get its project ID
+    const pipeline = usePipelinesStore.getState().data.find(
+      (p: { id: string }) => p.id === pipelineId,
+    );
+    const projectId = pipeline?.pipelineProjectId;
+    if (!projectId) return;
+
+    const projectsStore = usePipelineProjectsStore.getState();
+    const executionStatus = status === "running"
+      ? {
+          status: "running" as const,
+          run_id: meta?.run_id ?? "",
+          pipeline_id: pipelineId,
+          pipeline_name: meta?.pipeline_name ?? pipeline?.name ?? "",
+          mode: meta?.mode ?? "run",
+          started_at: new Date().toISOString(),
+          triggered_by: "manual" as const,
+          run_log_id: meta?.run_id ?? "",
+          sse_stream_id: `${pipelineId}/${meta?.run_id ?? ""}`,
+        }
+      : { status: "idle" as const };
+
+    usePipelineProjectsStore.setState({
+      data: projectsStore.data.map((p: { id: string }) =>
+        p.id === projectId ? { ...p, execution_status: executionStatus } : p,
+      ),
+    });
+  } catch {
+    // pipeline-projects-store or pipelines-store not available — skip silently
+  }
+}
 
 // ── SSE Helper ──────────────────────────────────────────────────────────────
 
@@ -193,6 +244,8 @@ function startLogStream(
                     }
                   : null,
               }));
+              // Optimistically mark project as idle
+              patchProjectExecutionStatus(pipelineId, "idle");
               reader.cancel();
               activeStreamController = null;
               return;
@@ -211,6 +264,8 @@ function startLogStream(
                   error: parsed.message,
                 },
               });
+              // Optimistically mark project as idle
+              patchProjectExecutionStatus(pipelineId, "idle");
               reader.cancel();
               activeStreamController = null;
               return;
@@ -225,7 +280,52 @@ function startLogStream(
               node_id: parsed.node_id ?? undefined,
               node_name: parsed.node_name ?? undefined,
             };
-            set((state) => ({ logs: [...state.logs, logLine] }));
+            set((state) => {
+              const updates: Partial<PipelineExecutionState> = { logs: [...state.logs, logLine] };
+
+              // Update per-node execution status based on the log stage
+              const nodeId: string = parsed.node_id;
+              const stage: string = parsed.stage ?? parsed.state ?? "";
+              if (nodeId && stage) {
+                let nodeStatus: "running" | "completed" | "failed" | null = null;
+                if (stage.endsWith("_start") || stage === "bridge_read" || stage === "bridge_transform" || stage === "bridge_write") {
+                  nodeStatus = "running";
+                } else if (stage.endsWith("_complete") || stage.endsWith("_done") || stage === "load_complete") {
+                  nodeStatus = "completed";
+                } else if (stage.endsWith("_failed")) {
+                  nodeStatus = "failed";
+                }
+                if (nodeStatus) {
+                  const newStatus = { ...state.nodeExecutionStatus, [nodeId]: nodeStatus };
+
+                  // Handle compound node IDs from inlined sub-pipelines (format: "parentId::subId")
+                  // Mark the parent run-transformation node as well
+                  if (nodeId.includes("::")) {
+                    const parentId = nodeId.split("::")[0];
+                    if (parentId) {
+                      // Parent should be "running" if any sub-node is running,
+                      // only "completed" if it was previously running and this sub is completing,
+                      // "failed" if any sub fails
+                      if (nodeStatus === "failed") {
+                        newStatus[parentId] = "failed";
+                      } else if (nodeStatus === "running") {
+                        newStatus[parentId] = "running";
+                      } else if (nodeStatus === "completed") {
+                        // Only mark parent as completed if it's not already failed
+                        // and no other sub-nodes are still running
+                        if (state.nodeExecutionStatus[parentId] !== "failed") {
+                          newStatus[parentId] = "completed";
+                        }
+                      }
+                    }
+                  }
+
+                  updates.nodeExecutionStatus = newStatus;
+                }
+              }
+
+              return updates;
+            });
           } catch {
             // Non-JSON line
             set((state) => ({
@@ -241,6 +341,8 @@ function startLogStream(
           ? { ...state.currentExecution, phase: "completed", completedAt: new Date().toISOString() }
           : null,
       }));
+      // Optimistically mark project as idle
+      patchProjectExecutionStatus(pipelineId, "idle");
       activeStreamController = null;
     })
     .catch((err) => {
@@ -278,7 +380,7 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
   ...initialState,
 
   executePipeline: async (id, options = {}) => {
-    set({ loading: true, error: null, logs: [], executionMetrics: null, dataPreview: null });
+    set({ loading: true, error: null, logs: [], executionMetrics: null, dataPreview: null, nodeExecutionStatus: {} });
 
     try {
       // Save all progress (drafts + components) before execution to ensure
@@ -386,6 +488,28 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
           loading: false,
         });
 
+        // Set all pipeline nodes to "pending" for canvas visualization
+        // Start node is marked as "completed" since it triggered the run
+        try {
+          const { useWorkspaceStore } = require("@/lib/pipeline-workspace/workspace-store");
+          const wsNodes = useWorkspaceStore.getState().nodes;
+          const statusMap: Record<string, "pending" | "completed"> = {};
+          for (const n of wsNodes) {
+            if (n.type === "start") {
+              statusMap[n.id] = "completed";
+            } else {
+              statusMap[n.id] = "pending";
+            }
+          }
+          set({ nodeExecutionStatus: statusMap });
+        } catch { /* workspace store not available */ }
+
+        // Optimistically mark project as running
+        patchProjectExecutionStatus(id, "running", {
+          run_id,
+          mode: options.dry_run ? "dry_run" : "run",
+        });
+
         // Start streaming logs via SSE
         startLogStream(id, run_id, set);
       } else {
@@ -463,6 +587,8 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
             : null,
           loading: false,
         }));
+        // Optimistically mark project as idle
+        patchProjectExecutionStatus(id, "idle");
       } else {
         // If the run is no longer in "running" status (already completed/failed),
         // treat it as a successful cancel from the UI perspective
@@ -474,6 +600,8 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
               : null,
             loading: false,
           }));
+          // Optimistically mark project as idle
+          patchProjectExecutionStatus(id, "idle");
         } else {
           set({ error: msg, loading: false });
         }
@@ -484,7 +612,7 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
   },
 
   retryRun: async (id, runId) => {
-    set({ loading: true, error: null, logs: [], executionMetrics: null, dataPreview: null });
+    set({ loading: true, error: null, logs: [], executionMetrics: null, dataPreview: null, nodeExecutionStatus: {} });
 
     try {
       // Save all progress (drafts + components) before retry to ensure
