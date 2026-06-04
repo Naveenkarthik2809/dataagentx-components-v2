@@ -92,6 +92,54 @@ const initialState: PipelineExecutionState = {
   error: null,
 };
 
+// ── Optimistic Project Status Helper ────────────────────────────────────────
+
+/**
+ * Optimistically patches the pipeline project's execution_status in the local
+ * pipeline-projects-store. This ensures the dashboard/cards update immediately
+ * without waiting for a re-fetch from the API.
+ */
+function patchProjectExecutionStatus(
+  pipelineId: string,
+  status: "running" | "idle",
+  meta?: { run_id?: string; mode?: string; pipeline_name?: string },
+): void {
+  try {
+    const { usePipelineProjectsStore } = require("@/stores/pipeline-projects-store");
+    const { usePipelinesStore } = require("@/stores/pipelines-store");
+
+    // Find the pipeline to get its project ID
+    const pipeline = usePipelinesStore.getState().data.find(
+      (p: { id: string }) => p.id === pipelineId,
+    );
+    const projectId = pipeline?.pipelineProjectId;
+    if (!projectId) return;
+
+    const projectsStore = usePipelineProjectsStore.getState();
+    const executionStatus = status === "running"
+      ? {
+          status: "running" as const,
+          run_id: meta?.run_id ?? "",
+          pipeline_id: pipelineId,
+          pipeline_name: meta?.pipeline_name ?? pipeline?.name ?? "",
+          mode: meta?.mode ?? "run",
+          started_at: new Date().toISOString(),
+          triggered_by: "manual" as const,
+          run_log_id: meta?.run_id ?? "",
+          sse_stream_id: `${pipelineId}/${meta?.run_id ?? ""}`,
+        }
+      : { status: "idle" as const };
+
+    usePipelineProjectsStore.setState({
+      data: projectsStore.data.map((p: { id: string }) =>
+        p.id === projectId ? { ...p, execution_status: executionStatus } : p,
+      ),
+    });
+  } catch {
+    // pipeline-projects-store or pipelines-store not available — skip silently
+  }
+}
+
 // ── SSE Helper ──────────────────────────────────────────────────────────────
 
 /** Active AbortController for cleanup on cancel/reset. */
@@ -193,6 +241,8 @@ function startLogStream(
                     }
                   : null,
               }));
+              // Optimistically mark project as idle
+              patchProjectExecutionStatus(pipelineId, "idle");
               reader.cancel();
               activeStreamController = null;
               return;
@@ -211,6 +261,8 @@ function startLogStream(
                   error: parsed.message,
                 },
               });
+              // Optimistically mark project as idle
+              patchProjectExecutionStatus(pipelineId, "idle");
               reader.cancel();
               activeStreamController = null;
               return;
@@ -241,6 +293,8 @@ function startLogStream(
           ? { ...state.currentExecution, phase: "completed", completedAt: new Date().toISOString() }
           : null,
       }));
+      // Optimistically mark project as idle
+      patchProjectExecutionStatus(pipelineId, "idle");
       activeStreamController = null;
     })
     .catch((err) => {
@@ -386,6 +440,12 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
           loading: false,
         });
 
+        // Optimistically mark project as running
+        patchProjectExecutionStatus(id, "running", {
+          run_id,
+          mode: options.dry_run ? "dry_run" : "run",
+        });
+
         // Start streaming logs via SSE
         startLogStream(id, run_id, set);
       } else {
@@ -463,6 +523,8 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
             : null,
           loading: false,
         }));
+        // Optimistically mark project as idle
+        patchProjectExecutionStatus(id, "idle");
       } else {
         // If the run is no longer in "running" status (already completed/failed),
         // treat it as a successful cancel from the UI perspective
@@ -474,6 +536,8 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
               : null,
             loading: false,
           }));
+          // Optimistically mark project as idle
+          patchProjectExecutionStatus(id, "idle");
         } else {
           set({ error: msg, loading: false });
         }

@@ -25,10 +25,24 @@ export interface PipelineProject {
   default_runtime_id: string | null;
   tags: string[];
   settings: Record<string, unknown>;
+  execution_status: PipelineExecutionStatus;
   created_at: string;
   updated_at: string;
   created_by: string | null;
   updated_by: string | null;
+}
+
+/** Shape of the execution_status JSONB on PipelineProject. */
+export interface PipelineExecutionStatus {
+  status: "running" | "idle";
+  run_id?: string;
+  pipeline_id?: string;
+  pipeline_name?: string;
+  mode?: "run" | "dry_run";
+  started_at?: string;
+  triggered_by?: "manual" | "schedule" | "api" | "pipeline";
+  run_log_id?: string;
+  sse_stream_id?: string;
 }
 
 export interface PipelineProjectCreate {

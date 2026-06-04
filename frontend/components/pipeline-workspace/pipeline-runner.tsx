@@ -210,7 +210,11 @@ export function PipelineRunner() {
   };
 
   const handleClose = () => {
-    resetExecution();
+    // Only reset execution state if the pipeline is NOT actively running.
+    // This preserves the running status so the topbar still shows the indicator.
+    if (!isRunning) {
+      resetExecution();
+    }
     closeRunner();
     // Deselect all nodes so the right-side config panel closes
     useWorkspaceStore.setState({
