@@ -214,8 +214,8 @@ class TableInputSQLBuilder:
         return f"{database}.{schema}.{table}"
 
     def _build_time_travel_clause(self, time_offset: str) -> str:
-        """Build a Snowflake Time Travel clause (delegates to shared utility)."""
-        from app.services.pipelines.utils.time_travel import build_time_travel_clause
+        """Build a runtime-native time travel clause (Snowflake AT(...) syntax)."""
+        from app.services.runtimes.providers.snowflake import build_time_travel_clause
         return build_time_travel_clause(time_offset)
 
     def _build_select_clause(self, columns: str, cast_types: bool = False) -> str:

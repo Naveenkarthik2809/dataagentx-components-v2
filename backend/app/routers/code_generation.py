@@ -21,7 +21,7 @@ from app.schemas.code_generation import (
     ParseBusinessRuleSQLResponse,
 )
 from app.services.pipelines.components import build_component
-from app.services.pipelines.components.kinds.rules.sql_parser import parse_sql_to_business_rules
+from app.services.pipelines.components.kinds.rules.business_rule import parse_sql_to_business_rules
 
 logger = logging.getLogger(__name__)
 

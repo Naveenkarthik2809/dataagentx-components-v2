@@ -1265,33 +1265,29 @@ async def list_masking_policies(
         raise HTTPException(status_code=500, detail=f"Failed to connect to runtime: {str(e)}")
 
     try:
-        policies: list[MaskingPolicyInfo] = []
-
-        # Build SHOW MASKING POLICIES query
-        if body.database and body.schema_name:
-            show_sql = f'SHOW MASKING POLICIES IN SCHEMA "{body.database}"."{body.schema_name}"'
-        elif body.database:
-            show_sql = f'SHOW MASKING POLICIES IN DATABASE "{body.database}"'
-        else:
-            show_sql = "SHOW MASKING POLICIES IN ACCOUNT"
-
-        rows = provider.execute_query_to_rows(show_sql)
-        for row in rows:
-            policies.append(MaskingPolicyInfo(
-                name=row.get("name", ""),
-                database_name=row.get("database_name", ""),
-                schema_name=row.get("schema_name", ""),
-                kind=row.get("kind", "MASKING_POLICY"),
-                return_type=row.get("return_type", ""),
-                comment=row.get("comment", ""),
-            ))
-
+        rows = provider.fetch_masking_policies(
+            database=body.database or None,
+            schema_name=body.schema_name or None,
+        )
+        policies = [
+            MaskingPolicyInfo(
+                name=r["name"],
+                database_name=r["database_name"],
+                schema_name=r["schema_name"],
+                kind=r["kind"],
+                return_type=r["return_type"],
+                comment=r["comment"],
+            )
+            for r in rows
+        ]
         return MaskingPoliciesResponse(
             policies=policies,
             runtime_type=runtime_type,
             resolution_mode=resolution_mode,
         )
 
+    except NotImplementedError as e:
+        raise HTTPException(status_code=501, detail=str(e))
     except Exception as e:
         logger.error("Masking policy listing failed: %s", e)
         raise HTTPException(status_code=500, detail=f"Masking policy listing failed: {str(e)}")
@@ -1325,46 +1321,27 @@ async def create_masking_policy(
         raise HTTPException(status_code=500, detail=f"Failed to connect to runtime: {str(e)}")
 
     try:
-        qualified_name = f'"{body.database}"."{body.schema_name}"."{body.policy_name}"'
-        roles_list = ", ".join(f"'{r}'" for r in body.visible_roles)
-
-        # Build the mask expression based on mask_type
-        if body.mask_type == "partial_mask":
-            mask_expr = f"CONCAT(LEFT(val, 2), REPEAT('*', GREATEST(LENGTH(val) - 4, 0)), RIGHT(val, 2))"
-        elif body.mask_type == "hash":
-            mask_expr = "SHA2(val, 256)"
-        elif body.mask_type == "custom" and body.custom_expression:
-            mask_expr = body.custom_expression
-        else:
-            # full_mask (default)
-            mask_expr = "'***MASKED***'"
-
-        sql = (
-            f"CREATE OR REPLACE MASKING POLICY {qualified_name}\n"
-            f"  AS (val {body.data_type})\n"
-            f"  RETURNS {body.data_type} ->\n"
-            f"    CASE\n"
-            f"      WHEN CURRENT_ROLE() IN ({roles_list}) THEN val\n"
-            f"      ELSE {mask_expr}\n"
-            f"    END"
-        )
-
-        if body.comment:
-            sql += f"\n  COMMENT = '{body.comment.replace(chr(39), chr(39)+chr(39))}'"
-
-        sql += ";"
-
-        provider.execute_query(sql)
-
-        return CreateMaskingPolicyResponse(
-            status="success",
-            sql=sql,
+        result = provider.create_masking_policy(
+            database=body.database,
+            schema_name=body.schema_name,
             policy_name=body.policy_name,
-            qualified_name=qualified_name,
+            data_type=body.data_type,
+            mask_type=body.mask_type,
+            visible_roles=body.visible_roles,
+            comment=body.comment or "",
+            custom_expression=body.custom_expression or "",
+        )
+        return CreateMaskingPolicyResponse(
+            status=result["status"],
+            sql=result["sql"],
+            policy_name=result["policy_name"],
+            qualified_name=result["qualified_name"],
             runtime_type=runtime_type,
             resolution_mode=resolution_mode,
         )
 
+    except NotImplementedError as e:
+        raise HTTPException(status_code=501, detail=str(e))
     except Exception as e:
         logger.error("Create masking policy failed: %s", e)
         raise HTTPException(status_code=500, detail=f"Create masking policy failed: {str(e)}")

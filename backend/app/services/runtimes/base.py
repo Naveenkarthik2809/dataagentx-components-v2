@@ -88,6 +88,27 @@ class RuntimeProviderBase(ABC):
         """Classify an error as 'transient', 'permanent', or 'timeout'."""
         ...
 
+    @abstractmethod
+    def build_time_travel_clause(self, time_offset: str) -> str:
+        """Build a runtime-native time travel clause from a user-provided offset.
+
+        Called when a Table Input node has a time_offset configured.
+        Returns an empty string if the runtime does not support time travel or
+        the offset is empty/None.
+
+        Offset formats differ per runtime:
+          - Snowflake: AT(OFFSET => -N) / AT(TIMESTAMP => '...'::TIMESTAMP) / AT(STATEMENT => '...')
+          - Databricks: VERSION AS OF <n> / TIMESTAMP AS OF '<ts>'
+          - Others: return ""
+
+        Args:
+            time_offset: The raw user-provided offset string (seconds, timestamp, or ID).
+
+        Returns:
+            A ready-to-append clause string (with leading space), or "".
+        """
+        ...
+
     # ─── Staging Methods (non-abstract, opt-in for batch extraction) ──────────
 
     def ensure_staging_area(self, stage_name: str, file_format: str = "PARQUET") -> dict:
@@ -425,4 +446,67 @@ class RuntimeProviderBase(ABC):
         raise NotImplementedError(
             f"{self.__class__.__name__} does not support direct load from '{source_type}'. "
             "Implement direct_load_from_source() to enable bypass extraction."
+        )
+
+    # ─── Masking Policy Methods (non-abstract, opt-in per runtime) ────────────
+
+    def fetch_masking_policies(
+        self,
+        database: str | None = None,
+        schema_name: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """
+        List available masking policies from the runtime catalog.
+
+        Each runtime implements this differently:
+        - Snowflake: SHOW MASKING POLICIES IN SCHEMA/DATABASE/ACCOUNT
+        - Other runtimes: raise NotImplementedError
+
+        Args:
+            database: Optional database name to scope the search.
+            schema_name: Optional schema name to scope the search.
+
+        Returns:
+            List of dicts with keys: name, database_name, schema_name,
+            kind, return_type, comment.
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not support masking policies. "
+            "Implement fetch_masking_policies() to enable this feature."
+        )
+
+    def create_masking_policy(
+        self,
+        database: str,
+        schema_name: str,
+        policy_name: str,
+        data_type: str,
+        mask_type: str,
+        visible_roles: list[str],
+        comment: str = "",
+        custom_expression: str = "",
+    ) -> dict[str, Any]:
+        """
+        Create a masking policy on the runtime.
+
+        Each runtime implements this differently:
+        - Snowflake: CREATE OR REPLACE MASKING POLICY ... AS (val TYPE) RETURNS TYPE -> CASE ...
+        - Other runtimes: raise NotImplementedError
+
+        Args:
+            database: Target database.
+            schema_name: Target schema.
+            policy_name: Name for the new masking policy.
+            data_type: SQL data type (e.g. VARCHAR, NUMBER).
+            mask_type: One of full_mask, partial_mask, hash, custom.
+            visible_roles: Roles that receive unmasked data.
+            comment: Optional DDL comment.
+            custom_expression: SQL expression used when mask_type is 'custom'.
+
+        Returns:
+            dict with keys: status, sql, policy_name, qualified_name.
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not support creating masking policies. "
+            "Implement create_masking_policy() to enable this feature."
         )

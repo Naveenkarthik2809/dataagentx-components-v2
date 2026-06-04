@@ -1,4 +1,2 @@
-# Shared pipeline utilities
-from .time_travel import build_time_travel_clause
-
-__all__ = ["build_time_travel_clause"]
+# Pipeline utilities — Snowflake time travel moved to:
+# app.services.runtimes.providers.snowflake.build_time_travel_clause

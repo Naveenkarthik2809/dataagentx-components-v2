@@ -881,7 +881,7 @@ class TemporalPipelineService:
                 # Append Snowflake Time Travel clause if time_offset is configured
                 time_offset = (bi_cfg.get("time_offset") or "").strip()
                 if time_offset and source_table_ref:
-                    from app.services.pipelines.utils.time_travel import build_time_travel_clause
+                    from app.services.runtimes.providers.snowflake import build_time_travel_clause
                     source_table_ref = f"{source_table_ref}{build_time_travel_clause(time_offset)}"
 
                 break

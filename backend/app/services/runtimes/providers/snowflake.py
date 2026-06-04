@@ -1411,3 +1411,133 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
             parts.append(f'"{schema}"')
         parts.append(f'"{table}"')
         return ".".join(parts)
+
+    # ─── Masking Policy Methods ───────────────────────────────────────────────
+
+    def fetch_masking_policies(
+        self,
+        database: str | None = None,
+        schema_name: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """List masking policies via SHOW MASKING POLICIES.
+
+        Scopes the query to a specific schema, database, or entire account
+        depending on which parameters are provided.
+        """
+        if database and schema_name:
+            sql = f'SHOW MASKING POLICIES IN SCHEMA "{database}"."{schema_name}"'
+        elif database:
+            sql = f'SHOW MASKING POLICIES IN DATABASE "{database}"'
+        else:
+            sql = "SHOW MASKING POLICIES IN ACCOUNT"
+
+        rows = self.execute_query_to_rows(sql)
+        return [
+            {
+                "name": row.get("name", ""),
+                "database_name": row.get("database_name", ""),
+                "schema_name": row.get("schema_name", ""),
+                "kind": row.get("kind", "MASKING_POLICY"),
+                "return_type": row.get("return_type", ""),
+                "comment": row.get("comment", ""),
+            }
+            for row in rows
+        ]
+
+    def create_masking_policy(
+        self,
+        database: str,
+        schema_name: str,
+        policy_name: str,
+        data_type: str,
+        mask_type: str,
+        visible_roles: list[str],
+        comment: str = "",
+        custom_expression: str = "",
+    ) -> dict[str, Any]:
+        """Create a masking policy via CREATE OR REPLACE MASKING POLICY."""
+        qualified_name = f'"{database}"."{schema_name}"."{policy_name}"'
+        roles_list = ", ".join(f"'{r}'" for r in visible_roles)
+
+        if mask_type == "partial_mask":
+            mask_expr = "CONCAT(LEFT(val, 2), REPEAT('*', GREATEST(LENGTH(val) - 4, 0)), RIGHT(val, 2))"
+        elif mask_type == "hash":
+            mask_expr = "SHA2(val, 256)"
+        elif mask_type == "custom" and custom_expression:
+            mask_expr = custom_expression
+        else:
+            mask_expr = "'***MASKED***'"
+
+        sql = (
+            f"CREATE OR REPLACE MASKING POLICY {qualified_name}\n"
+            f"  AS (val {data_type})\n"
+            f"  RETURNS {data_type} ->\n"
+            f"    CASE\n"
+            f"      WHEN CURRENT_ROLE() IN ({roles_list}) THEN val\n"
+            f"      ELSE {mask_expr}\n"
+            f"    END"
+        )
+
+        if comment:
+            sql += f"\n  COMMENT = '{comment.replace(chr(39), chr(39)+chr(39))}'"
+
+        sql += ";"
+
+        self.execute_query(sql)
+
+        return {
+            "status": "success",
+            "sql": sql,
+            "policy_name": policy_name,
+            "qualified_name": qualified_name,
+        }
+
+    # ─── Time Travel ──────────────────────────────────────────────────────────
+
+    def build_time_travel_clause(self, time_offset: str) -> str:  # satisfies abstract base
+        """Build a Snowflake Time Travel AT(...) clause from a time_offset value.
+
+        Supports three formats:
+          - Numeric offset (seconds): e.g. "-3600"          → AT(OFFSET => -3600)
+          - Timestamp:                e.g. "2024-01-15 …"   → AT(TIMESTAMP => '...'::TIMESTAMP)
+          - Statement ID (UUID):      e.g. "01c4cd58-…"     → AT(STATEMENT => '...')
+
+        Args:
+            time_offset: The user-provided time offset string. Empty/None returns "".
+
+        Returns:
+            A Snowflake AT(...) clause string (with leading space), or "".
+        """
+        if not time_offset:
+            return ""
+
+        stripped = time_offset.strip()
+        if not stripped:
+            return ""
+
+        # Numeric offset (negative integer = seconds in the past)
+        try:
+            offset_val = int(stripped)
+            return f" AT(OFFSET => {offset_val})"
+        except ValueError:
+            pass
+
+        # UUID / statement ID: hex chars + dashes, length >= 20
+        if len(stripped) >= 20 and all(c in "0123456789abcdef-" for c in stripped.lower()):
+            return f" AT(STATEMENT => '{stripped}')"
+
+        # Otherwise treat as a timestamp
+        return f" AT(TIMESTAMP => '{stripped}'::TIMESTAMP)"
+
+
+# ── Module-level helper (for callers that don't hold a provider instance) ────
+
+def build_time_travel_clause(time_offset: str) -> str:
+    """Standalone wrapper around SnowflakeRuntimeProvider.build_time_travel_clause.
+
+    Callers that resolve a provider at runtime should call
+    ``provider.build_time_travel_clause(time_offset)`` directly.
+    This function exists for callers that need the Snowflake implementation
+    without constructing a full provider (e.g. SQL builders).
+    """
+    return SnowflakeRuntimeProvider({}).build_time_travel_clause(time_offset)
