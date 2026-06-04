@@ -1555,6 +1555,8 @@ class TemporalPipelineService:
             # ← Single ordered plan (used by updated workflow)
             "execution_plan": execution_plan,
             "sorted_node_ids": sorted_node_ids,
+            # ← Execution tree for parallel branch support
+            "execution_tree": graph.build_execution_tree(),
             "is_dry_run": is_dry_run,
             "dry_run_row_limit": dry_run_row_limit,
         }

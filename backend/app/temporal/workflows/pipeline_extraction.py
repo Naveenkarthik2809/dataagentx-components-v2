@@ -20,6 +20,7 @@ Key features:
 
 from __future__ import annotations
 
+import asyncio
 import re
 from datetime import timedelta
 from typing import Any
@@ -108,124 +109,206 @@ class PipelineExtractionWorkflow:
         ]
         _counters: dict[str, int] = {}
 
-        # ─── Execute all steps in topological order ───────────────────────
-        for step in execution_plan:
-            if self._cancelled or has_failure:
-                break
+        # ─── Check for execution_tree (parallel branch support) ───────────
+        execution_tree = params.get("execution_tree")
 
-            step_type = step.get("step_type", "sql")
-            node_id = step["node_id"]
+        if execution_tree:
+            # V3: Tree-based parallel execution
+            self._log(
+                "parallel_mode",
+                "Executing with parallel branch support enabled",
+            )
+            # Build step lookup from execution_plan
+            steps_by_node_id: dict[str, dict[str, Any]] = {
+                s["node_id"]: s for s in execution_plan
+            }
+            tree_result = await self._execute_tree(
+                tree_node=execution_tree,
+                steps_by_node_id=steps_by_node_id,
+                node_results=node_results,
+                runtime_type=runtime_type,
+                runtime_config=runtime_config,
+                pipeline_id=pipeline_id,
+                use_v2=use_v2,
+                source_node_ids=_source_node_ids,
+                stage_name_ref={"value": _stage_name},
+                counters=_counters,
+            )
+            has_failure = tree_result.get("has_failure", False)
+        else:
+            # Legacy: flat sequential execution
+            # ─── Execute all steps in topological order ───────────────────
+            for step in execution_plan:
+                if self._cancelled or has_failure:
+                    break
 
-            # ── SOURCE ────────────────────────────────────────────────────
-            if step_type == "source":
-                try:
-                    result = await self._execute_source_node(
-                        step, runtime_type, runtime_config, pipeline_id, use_v2
-                    )
-                    node_results[node_id] = result
-                    if result.get("stage_name"):
-                        _stage_name = result["stage_name"]
-                    elif step.get("stage_name"):
-                        _stage_name = _stage_name or step["stage_name"]
-                    rows = result.get("rows_extracted", 0)
-                    self._log(
-                        "source_complete",
-                        f"{self._node_label(step)} — Extraction complete "
-                        f"({self._format_count(rows)} rows)",
-                        node_name=step.get("node_name"),
-                        node_id=node_id,
-                    )
-                except Exception as e:
-                    has_failure = True
-                    error_desc, full_error = self._format_error(str(e), step)
-                    node_results[node_id] = {"status": "failed", "error": str(e)}
-                    self._log(
-                        "source_failed",
-                        f"{self._node_label(step)} — Failed: {error_desc}",
-                        level="error",
-                        node_name=step.get("node_name"),
-                        node_id=node_id,
-                        error=full_error,
-                    )
-                continue
+                step_type = step.get("step_type", "sql")
+                node_id = step["node_id"]
 
-            # ── CODE EXECUTION (SQL, Python, Java, etc.) ──────────────────
-            if step_type in ("sql", "python_snowpark", "python", "java", "scala", "code"):
-                node_name = step.get("node_name") or node_id
-                language = step.get("language", "sql")
-                _counters[language] = _counters.get(language, -1) + 1
-                activity_name = f"{node_name} [{language}] #{_counters[language]}"
-
-                # Log bridge steps if present
-                for bridge_step in step.get("bridge_steps", []):
-                    role = bridge_step.get("role", "")
-                    name = bridge_step.get("name", "")
-                    ref = bridge_step.get("ref", "")
-                    if role == "source":
-                        self._log("bridge_read", f"{name} — Reading from {ref}", node_name=name)
-                    elif role == "transform":
-                        self._log("bridge_transform", f"{name} — Applying transform", node_name=name)
-                    elif role == "sink":
-                        self._log("bridge_write", f"{name} — Writing to {ref}", node_name=name)
-
-                # Log individual sub-pipeline component steps (merged CTE chain)
-                sub_node_steps = step.get("sub_node_steps", [])
-
-                self._log(
-                    "sql_start",
-                    f'"{node_name}" — Running...',
-                    node_name=node_name,
-                    node_id=node_id,
-                )
-
-                if sub_node_steps:
-                    for sub_step in sub_node_steps:
-                        sub_name = sub_step.get("node_name", "")
-                        sub_id = sub_step.get("node_id", "")
+                # ── SOURCE ────────────────────────────────────────────────
+                if step_type == "source":
+                    try:
+                        result = await self._execute_source_node(
+                            step, runtime_type, runtime_config, pipeline_id, use_v2
+                        )
+                        node_results[node_id] = result
+                        if result.get("stage_name"):
+                            _stage_name = result["stage_name"]
+                        elif step.get("stage_name"):
+                            _stage_name = _stage_name or step["stage_name"]
+                        rows = result.get("rows_extracted", 0)
                         self._log(
-                            "sql_start",
-                            f'"{sub_name}" — Running...',
-                            node_name=sub_name,
-                            node_id=sub_id,
+                            "source_complete",
+                            f"{self._node_label(step)} — Extraction complete "
+                            f"({self._format_count(rows)} rows)",
+                            node_name=step.get("node_name"),
+                            node_id=node_id,
                         )
-
-                try:
-                    if use_v2:
-                        # V2: unified execution via execute_node_code
-                        result = await workflow.execute_activity(
-                            "execute_node_code",
-                            {
-                                "node_id": node_id,
-                                "node_name": node_name,
-                                "code": step["code"],
-                                "language": language,
-                                "runtime_type": runtime_type,
-                                "runtime_config": runtime_config,
-                                "source_table": step.get("source_table", ""),
-                                "target_table": step.get("target_table", ""),
-                                "write_mode": step.get("write_mode", "overwrite"),
-                                "post_processing": step.get("post_processing", {}),
-                                "timeout_seconds": step.get("timeout_seconds", 60),
-                                "s3_credential_id": step.get("s3_credential_id", ""),
-                            },
-                            activity_id=activity_name,
-                            start_to_close_timeout=timedelta(minutes=30),
-                            retry_policy=RetryPolicy(maximum_attempts=2),
-                        )
-                    else:
-                        # V1 legacy: dispatch to old per-language activities
-                        result = await self._execute_code_legacy(
-                            step, node_id, node_name, language,
-                            runtime_type, runtime_config, activity_name,
-                        )
-
-                    node_results[node_id] = result
-
-                    # Check if the activity returned a failure status (error caught internally)
-                    if result.get("status") == "failed":
+                    except Exception as e:
                         has_failure = True
-                        error_msg = result.get("error", "Unknown error")
-                        error_desc, full_error = self._format_error(error_msg, step)
+                        error_desc, full_error = self._format_error(str(e), step)
+                        node_results[node_id] = {"status": "failed", "error": str(e)}
+                        self._log(
+                            "source_failed",
+                            f"{self._node_label(step)} — Failed: {error_desc}",
+                            level="error",
+                            node_name=step.get("node_name"),
+                            node_id=node_id,
+                            error=full_error,
+                        )
+                    continue
+
+                # ── CODE EXECUTION (SQL, Python, Java, etc.) ──────────────
+                if step_type in ("sql", "python_snowpark", "python", "java", "scala", "code"):
+                    node_name = step.get("node_name") or node_id
+                    language = step.get("language", "sql")
+                    _counters[language] = _counters.get(language, -1) + 1
+                    activity_name = f"{node_name} [{language}] #{_counters[language]}"
+
+                    # Log bridge steps if present
+                    for bridge_step in step.get("bridge_steps", []):
+                        role = bridge_step.get("role", "")
+                        name = bridge_step.get("name", "")
+                        ref = bridge_step.get("ref", "")
+                        if role == "source":
+                            self._log("bridge_read", f"{name} — Reading from {ref}", node_name=name)
+                        elif role == "transform":
+                            self._log("bridge_transform", f"{name} — Applying transform", node_name=name)
+                        elif role == "sink":
+                            self._log("bridge_write", f"{name} — Writing to {ref}", node_name=name)
+
+                    # Log individual sub-pipeline component steps (merged CTE chain)
+                    sub_node_steps = step.get("sub_node_steps", [])
+
+                    self._log(
+                        "sql_start",
+                        f'"{node_name}" — Running...',
+                        node_name=node_name,
+                        node_id=node_id,
+                    )
+
+                    if sub_node_steps:
+                        for sub_step in sub_node_steps:
+                            sub_name = sub_step.get("node_name", "")
+                            sub_id = sub_step.get("node_id", "")
+                            self._log(
+                                "sql_start",
+                                f'"{sub_name}" — Running...',
+                                node_name=sub_name,
+                                node_id=sub_id,
+                            )
+
+                    try:
+                        if use_v2:
+                            # V2: unified execution via execute_node_code
+                            result = await workflow.execute_activity(
+                                "execute_node_code",
+                                {
+                                    "node_id": node_id,
+                                    "node_name": node_name,
+                                    "code": step["code"],
+                                    "language": language,
+                                    "runtime_type": runtime_type,
+                                    "runtime_config": runtime_config,
+                                    "source_table": step.get("source_table", ""),
+                                    "target_table": step.get("target_table", ""),
+                                    "write_mode": step.get("write_mode", "overwrite"),
+                                    "post_processing": step.get("post_processing", {}),
+                                    "timeout_seconds": step.get("timeout_seconds", 60),
+                                    "s3_credential_id": step.get("s3_credential_id", ""),
+                                },
+                                activity_id=activity_name,
+                                start_to_close_timeout=timedelta(minutes=30),
+                                retry_policy=RetryPolicy(maximum_attempts=2),
+                            )
+                        else:
+                            # V1 legacy: dispatch to old per-language activities
+                            result = await self._execute_code_legacy(
+                                step, node_id, node_name, language,
+                                runtime_type, runtime_config, activity_name,
+                            )
+
+                        node_results[node_id] = result
+
+                        # Check if the activity returned a failure status (error caught internally)
+                        if result.get("status") == "failed":
+                            has_failure = True
+                            error_msg = result.get("error", "Unknown error")
+                            error_desc, full_error = self._format_error(error_msg, step)
+                            self._log(
+                                "sql_failed",
+                                f'"{node_name}" — Failed: {error_desc}',
+                                level="error",
+                                node_name=node_name,
+                                node_id=node_id,
+                                error=full_error,
+                            )
+                            continue
+
+                        # Log variable results if present
+                        var_results = result.get("variable_results", {})
+                        if var_results:
+                            var_summary = ", ".join(
+                                f"{k}=[{len(v)} rows]" if isinstance(v, list)
+                                else f"{k}={v.get('value', '?') if isinstance(v, dict) else v}"
+                                for k, v in var_results.items()
+                            )
+                            self._log(
+                                "post_processing",
+                                f'"{node_name}" — Variables: {var_summary}',
+                                node_name=node_name,
+                                node_id=node_id,
+                            )
+                        # Log rows written for DataFrame nodes
+                        rows_written = result.get("rows_written", 0)
+                        if rows_written:
+                            self._log(
+                                "post_processing",
+                                f'"{node_name}" — {rows_written:,} rows written',
+                                node_name=node_name,
+                                node_id=node_id,
+                            )
+                        self._log(
+                            "sql_complete",
+                            f'"{node_name}" — Completed successfully',
+                            node_name=node_name,
+                            node_id=node_id,
+                        )
+                        # Log completion for individual sub-pipeline components
+                        if sub_node_steps:
+                            for sub_step in sub_node_steps:
+                                sub_name = sub_step.get("node_name", "")
+                                sub_id = sub_step.get("node_id", "")
+                                self._log(
+                                    "sql_complete",
+                                    f'"{sub_name}" — Completed successfully',
+                                    node_name=sub_name,
+                                    node_id=sub_id,
+                                )
+                    except Exception as e:
+                        has_failure = True
+                        error_desc, full_error = self._format_error(str(e), step)
+                        node_results[node_id] = {"status": "failed", "error": str(e)}
                         self._log(
                             "sql_failed",
                             f'"{node_name}" — Failed: {error_desc}',
@@ -234,124 +317,76 @@ class PipelineExtractionWorkflow:
                             node_id=node_id,
                             error=full_error,
                         )
-                        continue
-
-                    # Log variable results if present
-                    var_results = result.get("variable_results", {})
-                    if var_results:
-                        var_summary = ", ".join(
-                            f"{k}=[{len(v)} rows]" if isinstance(v, list)
-                            else f"{k}={v.get('value', '?') if isinstance(v, dict) else v}"
-                            for k, v in var_results.items()
-                        )
-                        self._log(
-                            "post_processing",
-                            f'"{node_name}" — Variables: {var_summary}',
-                            node_name=node_name,
-                            node_id=node_id,
-                        )
-                    # Log rows written for DataFrame nodes
-                    rows_written = result.get("rows_written", 0)
-                    if rows_written:
-                        self._log(
-                            "post_processing",
-                            f'"{node_name}" — {rows_written:,} rows written',
-                            node_name=node_name,
-                            node_id=node_id,
-                        )
-                    self._log(
-                        "sql_complete",
-                        f'"{node_name}" — Completed successfully',
-                        node_name=node_name,
-                        node_id=node_id,
-                    )
-                    # Log completion for individual sub-pipeline components
-                    if sub_node_steps:
-                        for sub_step in sub_node_steps:
-                            sub_name = sub_step.get("node_name", "")
-                            sub_id = sub_step.get("node_id", "")
-                            self._log(
-                                "sql_complete",
-                                f'"{sub_name}" — Completed successfully',
-                                node_name=sub_name,
-                                node_id=sub_id,
-                            )
-                except Exception as e:
-                    has_failure = True
-                    error_desc, full_error = self._format_error(str(e), step)
-                    node_results[node_id] = {"status": "failed", "error": str(e)}
-                    self._log(
-                        "sql_failed",
-                        f'"{node_name}" — Failed: {error_desc}',
-                        level="error",
-                        node_name=node_name,
-                        node_id=node_id,
-                        error=full_error,
-                    )
-                continue
-
-            # ── MAPPING ───────────────────────────────────────────────────
-            if step_type == "mapping":
-                node_name = step.get("node_name", node_id)
-                target_table = step.get("target_table", "")
-                column_mappings = step.get("column_mappings", [])
-
-                if not target_table:
-                    self._log(
-                        "mapping_skipped",
-                        f"{self._node_label(step)} — No target_table configured",
-                        level="warning",
-                        node_name=node_name,
-                        node_id=node_id,
-                    )
                     continue
 
-                self._log(
-                    "mapping_start",
-                    f'"{node_name}" — Loading data into {target_table}...',
-                    node_name=node_name,
-                    node_id=node_id,
-                )
+                # ── MAPPING ───────────────────────────────────────────────
+                if step_type == "mapping":
+                    node_name = step.get("node_name", node_id)
+                    target_table = step.get("target_table", "")
+                    column_mappings = step.get("column_mappings", [])
 
-                try:
-                    result = await self._execute_mapping_node(
-                        step, node_id, node_name, target_table, column_mappings,
-                        runtime_type, runtime_config, _stage_name,
-                        _source_node_ids, node_results, execution_plan,
-                    )
-                    node_results[node_id] = result
-                    rows_loaded = result.get("rows_loaded", 0)
+                    if not target_table:
+                        self._log(
+                            "mapping_skipped",
+                            f"{self._node_label(step)} — No target_table configured",
+                            level="warning",
+                            node_name=node_name,
+                            node_id=node_id,
+                        )
+                        continue
+
                     self._log(
-                        "mapping_complete",
-                        f'"{node_name}" — Completed successfully '
-                        f"({self._format_count(rows_loaded)} rows loaded)",
+                        "mapping_start",
+                        f'"{node_name}" — Loading data into {target_table}...',
                         node_name=node_name,
                         node_id=node_id,
                     )
-                except Exception as e:
-                    has_failure = True
-                    error_msg = str(
-                        getattr(e, "cause", None)
-                        or getattr(e, "message", None)
-                        or e
-                    )
-                    error_desc, full_error = self._format_error(error_msg, step)
-                    node_results[node_id] = {"status": "failed", "error": error_msg}
-                    self._log(
-                        "mapping_failed",
-                        f'"{node_name}" — Failed: {error_desc}',
-                        level="error",
-                        node_name=node_name,
-                        node_id=node_id,
-                        error=full_error,
-                    )
-                continue
+
+                    try:
+                        result = await self._execute_mapping_node(
+                            step, node_id, node_name, target_table, column_mappings,
+                            runtime_type, runtime_config, _stage_name,
+                            _source_node_ids, node_results, execution_plan,
+                        )
+                        node_results[node_id] = result
+                        rows_loaded = result.get("rows_loaded", 0)
+                        self._log(
+                            "mapping_complete",
+                            f'"{node_name}" — Completed successfully '
+                            f"({self._format_count(rows_loaded)} rows loaded)",
+                            node_name=node_name,
+                            node_id=node_id,
+                        )
+                    except Exception as e:
+                        has_failure = True
+                        error_msg = str(
+                            getattr(e, "cause", None)
+                            or getattr(e, "message", None)
+                            or e
+                        )
+                        error_desc, full_error = self._format_error(error_msg, step)
+                        node_results[node_id] = {"status": "failed", "error": error_msg}
+                        self._log(
+                            "mapping_failed",
+                            f'"{node_name}" — Failed: {error_desc}',
+                            level="error",
+                            node_name=node_name,
+                            node_id=node_id,
+                            error=full_error,
+                        )
+                    continue
 
         # ─── Update TransferRun status ────────────────────────────────────
         if self._cancelled:
             final_status = "cancelled"
         elif has_failure:
-            final_status = "failed"
+            # Check if some branches succeeded (partial failure)
+            if execution_tree and any(
+                r.get("status") == "success" for r in node_results.values()
+            ):
+                final_status = "partial_failure"
+            else:
+                final_status = "failed"
         elif is_dry_run:
             final_status = "success"
         else:
@@ -401,6 +436,518 @@ class PipelineExtractionWorkflow:
             + [{"step_type": "mapping", **c} for c in mapping_nodes]
             + [{"step_type": "sql", "language": "sql", **c} for c in post_mapping_sql_nodes]
         )
+
+    # ─── Parallel Branch Execution (Tree-based) ──────────────────────────
+
+    async def _execute_tree(
+        self,
+        tree_node: dict[str, Any],
+        steps_by_node_id: dict[str, dict[str, Any]],
+        node_results: dict[str, Any],
+        runtime_type: str,
+        runtime_config: dict[str, Any],
+        pipeline_id: str,
+        use_v2: bool,
+        source_node_ids: list[str],
+        stage_name_ref: dict[str, str],
+        counters: dict[str, int],
+        branch_id: str = "root",
+    ) -> dict[str, Any]:
+        """
+        Recursively execute the pipeline tree with parallel branch support.
+
+        Tree node types:
+          - "step": Execute a single pipeline node
+          - "sequential": Execute children one after another (stop on failure)
+          - "parallel": Execute all branches concurrently (failures are isolated)
+
+        Args:
+            tree_node: The tree structure dict with "type" key.
+            steps_by_node_id: Lookup from node_id → step config dict.
+            node_results: Shared dict accumulating results per node.
+            runtime_type: Runtime type string (e.g. "snowflake").
+            runtime_config: Runtime connection config dict.
+            pipeline_id: Pipeline UUID string.
+            use_v2: Whether to use V2 unified execution.
+            source_node_ids: List of source node IDs for stage resolution.
+            stage_name_ref: Mutable ref dict {"value": "..."} for stage_name sharing.
+            counters: Mutable language counters for activity naming.
+            branch_id: Identifier for this branch (for logging).
+
+        Returns:
+            {"has_failure": bool, "status": "success"|"failed"|"partial_failure"}
+        """
+        node_type = tree_node.get("type", "")
+
+        if node_type == "step":
+            return await self._execute_tree_step(
+                tree_node=tree_node,
+                steps_by_node_id=steps_by_node_id,
+                node_results=node_results,
+                runtime_type=runtime_type,
+                runtime_config=runtime_config,
+                pipeline_id=pipeline_id,
+                use_v2=use_v2,
+                source_node_ids=source_node_ids,
+                stage_name_ref=stage_name_ref,
+                counters=counters,
+                branch_id=branch_id,
+            )
+
+        elif node_type == "sequential":
+            return await self._execute_tree_sequential(
+                tree_node=tree_node,
+                steps_by_node_id=steps_by_node_id,
+                node_results=node_results,
+                runtime_type=runtime_type,
+                runtime_config=runtime_config,
+                pipeline_id=pipeline_id,
+                use_v2=use_v2,
+                source_node_ids=source_node_ids,
+                stage_name_ref=stage_name_ref,
+                counters=counters,
+                branch_id=branch_id,
+            )
+
+        elif node_type == "parallel":
+            return await self._execute_tree_parallel(
+                tree_node=tree_node,
+                steps_by_node_id=steps_by_node_id,
+                node_results=node_results,
+                runtime_type=runtime_type,
+                runtime_config=runtime_config,
+                pipeline_id=pipeline_id,
+                use_v2=use_v2,
+                source_node_ids=source_node_ids,
+                stage_name_ref=stage_name_ref,
+                counters=counters,
+                branch_id=branch_id,
+            )
+
+        else:
+            self._log(
+                "tree_warning",
+                f"Unknown tree node type: {node_type}",
+                level="warning",
+            )
+            return {"has_failure": False, "status": "success"}
+
+    async def _execute_tree_sequential(
+        self,
+        tree_node: dict[str, Any],
+        steps_by_node_id: dict[str, dict[str, Any]],
+        node_results: dict[str, Any],
+        runtime_type: str,
+        runtime_config: dict[str, Any],
+        pipeline_id: str,
+        use_v2: bool,
+        source_node_ids: list[str],
+        stage_name_ref: dict[str, str],
+        counters: dict[str, int],
+        branch_id: str,
+    ) -> dict[str, Any]:
+        """Execute children sequentially. Stop this branch on failure."""
+        steps = tree_node.get("steps", [])
+
+        for i, child in enumerate(steps):
+            if self._cancelled:
+                return {"has_failure": True, "status": "cancelled"}
+
+            result = await self._execute_tree(
+                tree_node=child,
+                steps_by_node_id=steps_by_node_id,
+                node_results=node_results,
+                runtime_type=runtime_type,
+                runtime_config=runtime_config,
+                pipeline_id=pipeline_id,
+                use_v2=use_v2,
+                source_node_ids=source_node_ids,
+                stage_name_ref=stage_name_ref,
+                counters=counters,
+                branch_id=f"{branch_id}.{i}",
+            )
+
+            if result.get("has_failure"):
+                # Stop this branch — but don't affect sibling branches
+                return result
+
+        return {"has_failure": False, "status": "success"}
+
+    async def _execute_tree_parallel(
+        self,
+        tree_node: dict[str, Any],
+        steps_by_node_id: dict[str, dict[str, Any]],
+        node_results: dict[str, Any],
+        runtime_type: str,
+        runtime_config: dict[str, Any],
+        pipeline_id: str,
+        use_v2: bool,
+        source_node_ids: list[str],
+        stage_name_ref: dict[str, str],
+        counters: dict[str, int],
+        branch_id: str,
+    ) -> dict[str, Any]:
+        """
+        Execute all branches concurrently.
+
+        Each branch is independent — a failure in one does NOT stop others.
+        Uses asyncio.gather to run branches in parallel within the workflow.
+        """
+        branches = tree_node.get("branches", [])
+
+        if not branches:
+            return {"has_failure": False, "status": "success"}
+
+        num_branches = len(branches)
+        self._log(
+            "parallel_fork",
+            f"Forking into {num_branches} parallel branch{'es' if num_branches > 1 else ''}",
+        )
+
+        # Create a coroutine for each branch
+        async def _run_branch(idx: int, branch: dict[str, Any]) -> dict[str, Any]:
+            b_id = f"{branch_id}/branch-{idx}"
+            self._log(
+                "branch_start",
+                f"Branch {idx + 1}/{num_branches} started",
+                node_id=b_id,
+            )
+            try:
+                result = await self._execute_tree(
+                    tree_node=branch,
+                    steps_by_node_id=steps_by_node_id,
+                    node_results=node_results,
+                    runtime_type=runtime_type,
+                    runtime_config=runtime_config,
+                    pipeline_id=pipeline_id,
+                    use_v2=use_v2,
+                    source_node_ids=source_node_ids,
+                    stage_name_ref=stage_name_ref,
+                    counters=counters,
+                    branch_id=b_id,
+                )
+                if result.get("has_failure"):
+                    self._log(
+                        "branch_failed",
+                        f"Branch {idx + 1}/{num_branches} failed",
+                        level="error",
+                        node_id=b_id,
+                    )
+                else:
+                    self._log(
+                        "branch_complete",
+                        f"Branch {idx + 1}/{num_branches} completed successfully",
+                        node_id=b_id,
+                    )
+                return result
+            except Exception as e:
+                self._log(
+                    "branch_failed",
+                    f"Branch {idx + 1}/{num_branches} failed: {str(e)[:200]}",
+                    level="error",
+                    node_id=b_id,
+                )
+                return {"has_failure": True, "status": "failed", "error": str(e)}
+
+        # Execute all branches concurrently
+        branch_results = await asyncio.gather(
+            *[_run_branch(i, b) for i, b in enumerate(branches)],
+            return_exceptions=False,
+        )
+
+        # Aggregate results
+        failed_count = sum(1 for r in branch_results if r.get("has_failure"))
+        success_count = num_branches - failed_count
+
+        if failed_count == 0:
+            self._log(
+                "parallel_join",
+                f"All {num_branches} branches completed successfully",
+            )
+            return {"has_failure": False, "status": "success"}
+        elif success_count > 0:
+            self._log(
+                "parallel_join",
+                f"Parallel execution done: {success_count}/{num_branches} branches succeeded, "
+                f"{failed_count}/{num_branches} failed",
+                level="warning",
+            )
+            return {"has_failure": True, "status": "partial_failure"}
+        else:
+            self._log(
+                "parallel_join",
+                f"All {num_branches} branches failed",
+                level="error",
+            )
+            return {"has_failure": True, "status": "failed"}
+
+    async def _execute_tree_step(
+        self,
+        tree_node: dict[str, Any],
+        steps_by_node_id: dict[str, dict[str, Any]],
+        node_results: dict[str, Any],
+        runtime_type: str,
+        runtime_config: dict[str, Any],
+        pipeline_id: str,
+        use_v2: bool,
+        source_node_ids: list[str],
+        stage_name_ref: dict[str, str],
+        counters: dict[str, int],
+        branch_id: str,
+    ) -> dict[str, Any]:
+        """Execute a single node step within the tree."""
+        node_id = tree_node.get("node_id", "")
+        step = steps_by_node_id.get(node_id)
+
+        if not step:
+            # Node not in execution plan (e.g. logic node, skipped)
+            self._log(
+                "step_skipped",
+                f"Node {node_id[:8]} skipped (not in execution plan)",
+                node_id=node_id,
+            )
+            return {"has_failure": False, "status": "skipped"}
+
+        if self._cancelled:
+            return {"has_failure": True, "status": "cancelled"}
+
+        step_type = step.get("step_type", "sql")
+
+        # ── SOURCE ────────────────────────────────────────────────────────
+        if step_type == "source":
+            try:
+                result = await self._execute_source_node(
+                    step, runtime_type, runtime_config, pipeline_id, use_v2
+                )
+                node_results[node_id] = result
+                if result.get("stage_name"):
+                    stage_name_ref["value"] = result["stage_name"]
+                elif step.get("stage_name"):
+                    stage_name_ref["value"] = stage_name_ref["value"] or step["stage_name"]
+                rows = result.get("rows_extracted", 0)
+                self._log(
+                    "source_complete",
+                    f"{self._node_label(step)} — Extraction complete "
+                    f"({self._format_count(rows)} rows)",
+                    node_name=step.get("node_name"),
+                    node_id=node_id,
+                )
+                return {"has_failure": False, "status": "success"}
+            except Exception as e:
+                error_desc, full_error = self._format_error(str(e), step)
+                node_results[node_id] = {"status": "failed", "error": str(e)}
+                self._log(
+                    "source_failed",
+                    f"{self._node_label(step)} — Failed: {error_desc}",
+                    level="error",
+                    node_name=step.get("node_name"),
+                    node_id=node_id,
+                    error=full_error,
+                )
+                return {"has_failure": True, "status": "failed"}
+
+        # ── CODE EXECUTION (SQL, Python, Java, etc.) ──────────────────────
+        if step_type in ("sql", "python_snowpark", "python", "java", "scala", "code"):
+            node_name = step.get("node_name") or node_id
+            language = step.get("language", "sql")
+            counters[language] = counters.get(language, -1) + 1
+            activity_name = f"{node_name} [{language}] #{counters[language]}"
+
+            # Log bridge steps if present
+            for bridge_step in step.get("bridge_steps", []):
+                role = bridge_step.get("role", "")
+                name = bridge_step.get("name", "")
+                ref = bridge_step.get("ref", "")
+                if role == "source":
+                    self._log("bridge_read", f"{name} — Reading from {ref}", node_name=name)
+                elif role == "transform":
+                    self._log("bridge_transform", f"{name} — Applying transform", node_name=name)
+                elif role == "sink":
+                    self._log("bridge_write", f"{name} — Writing to {ref}", node_name=name)
+
+            sub_node_steps = step.get("sub_node_steps", [])
+
+            self._log(
+                "sql_start",
+                f'"{node_name}" — Running...',
+                node_name=node_name,
+                node_id=node_id,
+            )
+
+            if sub_node_steps:
+                for sub_step in sub_node_steps:
+                    sub_name = sub_step.get("node_name", "")
+                    sub_id = sub_step.get("node_id", "")
+                    self._log(
+                        "sql_start",
+                        f'"{sub_name}" — Running...',
+                        node_name=sub_name,
+                        node_id=sub_id,
+                    )
+
+            try:
+                if use_v2:
+                    result = await workflow.execute_activity(
+                        "execute_node_code",
+                        {
+                            "node_id": node_id,
+                            "node_name": node_name,
+                            "code": step["code"],
+                            "language": language,
+                            "runtime_type": runtime_type,
+                            "runtime_config": runtime_config,
+                            "source_table": step.get("source_table", ""),
+                            "target_table": step.get("target_table", ""),
+                            "write_mode": step.get("write_mode", "overwrite"),
+                            "post_processing": step.get("post_processing", {}),
+                            "timeout_seconds": step.get("timeout_seconds", 60),
+                            "s3_credential_id": step.get("s3_credential_id", ""),
+                        },
+                        activity_id=activity_name,
+                        start_to_close_timeout=timedelta(minutes=30),
+                        retry_policy=RetryPolicy(maximum_attempts=2),
+                    )
+                else:
+                    result = await self._execute_code_legacy(
+                        step, node_id, node_name, language,
+                        runtime_type, runtime_config, activity_name,
+                    )
+
+                node_results[node_id] = result
+
+                if result.get("status") == "failed":
+                    error_msg = result.get("error", "Unknown error")
+                    error_desc, full_error = self._format_error(error_msg, step)
+                    self._log(
+                        "sql_failed",
+                        f'"{node_name}" — Failed: {error_desc}',
+                        level="error",
+                        node_name=node_name,
+                        node_id=node_id,
+                        error=full_error,
+                    )
+                    return {"has_failure": True, "status": "failed"}
+
+                # Log variable results if present
+                var_results = result.get("variable_results", {})
+                if var_results:
+                    var_summary = ", ".join(
+                        f"{k}=[{len(v)} rows]" if isinstance(v, list)
+                        else f"{k}={v.get('value', '?') if isinstance(v, dict) else v}"
+                        for k, v in var_results.items()
+                    )
+                    self._log(
+                        "post_processing",
+                        f'"{node_name}" — Variables: {var_summary}',
+                        node_name=node_name,
+                        node_id=node_id,
+                    )
+                rows_written = result.get("rows_written", 0)
+                if rows_written:
+                    self._log(
+                        "post_processing",
+                        f'"{node_name}" — {rows_written:,} rows written',
+                        node_name=node_name,
+                        node_id=node_id,
+                    )
+                self._log(
+                    "sql_complete",
+                    f'"{node_name}" — Completed successfully',
+                    node_name=node_name,
+                    node_id=node_id,
+                )
+                if sub_node_steps:
+                    for sub_step in sub_node_steps:
+                        sub_name = sub_step.get("node_name", "")
+                        sub_id = sub_step.get("node_id", "")
+                        self._log(
+                            "sql_complete",
+                            f'"{sub_name}" — Completed successfully',
+                            node_name=sub_name,
+                            node_id=sub_id,
+                        )
+                return {"has_failure": False, "status": "success"}
+
+            except Exception as e:
+                error_desc, full_error = self._format_error(str(e), step)
+                node_results[node_id] = {"status": "failed", "error": str(e)}
+                self._log(
+                    "sql_failed",
+                    f'"{node_name}" — Failed: {error_desc}',
+                    level="error",
+                    node_name=node_name,
+                    node_id=node_id,
+                    error=full_error,
+                )
+                return {"has_failure": True, "status": "failed"}
+
+        # ── MAPPING ───────────────────────────────────────────────────────
+        if step_type == "mapping":
+            node_name = step.get("node_name", node_id)
+            target_table = step.get("target_table", "")
+            column_mappings = step.get("column_mappings", [])
+
+            if not target_table:
+                self._log(
+                    "mapping_skipped",
+                    f"{self._node_label(step)} — No target_table configured",
+                    level="warning",
+                    node_name=node_name,
+                    node_id=node_id,
+                )
+                return {"has_failure": False, "status": "skipped"}
+
+            self._log(
+                "mapping_start",
+                f'"{node_name}" — Loading data into {target_table}...',
+                node_name=node_name,
+                node_id=node_id,
+            )
+
+            try:
+                # Build a mini execution_plan for the mapping helper
+                execution_plan = list(steps_by_node_id.values())
+                result = await self._execute_mapping_node(
+                    step, node_id, node_name, target_table, column_mappings,
+                    runtime_type, runtime_config, stage_name_ref["value"],
+                    source_node_ids, node_results, execution_plan,
+                )
+                node_results[node_id] = result
+                rows_loaded = result.get("rows_loaded", 0)
+                self._log(
+                    "mapping_complete",
+                    f'"{node_name}" — Completed successfully '
+                    f"({self._format_count(rows_loaded)} rows loaded)",
+                    node_name=node_name,
+                    node_id=node_id,
+                )
+                return {"has_failure": False, "status": "success"}
+            except Exception as e:
+                error_msg = str(
+                    getattr(e, "cause", None)
+                    or getattr(e, "message", None)
+                    or e
+                )
+                error_desc, full_error = self._format_error(error_msg, step)
+                node_results[node_id] = {"status": "failed", "error": error_msg}
+                self._log(
+                    "mapping_failed",
+                    f'"{node_name}" — Failed: {error_desc}',
+                    level="error",
+                    node_name=node_name,
+                    node_id=node_id,
+                    error=full_error,
+                )
+                return {"has_failure": True, "status": "failed"}
+
+        # Unknown step_type — skip
+        self._log(
+            "step_skipped",
+            f"Node {node_id[:8]} has unknown step_type: {step_type}",
+            level="warning",
+            node_id=node_id,
+        )
+        return {"has_failure": False, "status": "skipped"}
 
     # ─── Source Node Execution (multi-batch) ──────────────────────────────
 
