@@ -14,10 +14,15 @@ import { toFileNameUnique, fromFileName } from "@/lib/pipeline-workspace/file-na
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { parseCode, generateCode } from "@/lib/pipeline-workspace/config-code-engine";
 import type { TemplateMode, NodeType, NodeConfig } from "@/lib/pipeline-workspace/types";
+import { apiClient } from "@/lib/api/client";
 import { usePipelineComponentsStore } from "@/stores/pipeline-components-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
+
+/** Per-node debounce timers for the business-rule SQL parse API call. */
+const _brParseTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const BR_PARSE_DEBOUNCE_MS = 1000;
 
 let idCounter = 0;
 
@@ -790,7 +795,39 @@ export const useFileSyncStore = create<FileSyncStore>((set, get) => ({
     const shouldParse = !language || language === "sql" || language === "python" || language === "snowsql";
 
     if (shouldParse) {
-      // Parse the content to extract config
+      // For business rule nodes, call the backend SQL parser API asynchronously.
+      // This gives accurate parsing for arbitrary SQL regardless of origin.
+      const nodeInStore = useWorkspaceStore.getState().nodes.find((n) => n.id === nodeId);
+      const isBusinessRuleNode = nodeInStore?.type === "rules";
+
+      if (isBusinessRuleNode && templateMode === "sql" && content.trim()) {
+        // Debounce: cancel any pending call for this node and schedule a new one.
+        const existing = _brParseTimers.get(nodeId);
+        if (existing) clearTimeout(existing);
+
+        const timer = setTimeout(() => {
+          _brParseTimers.delete(nodeId);
+          apiClient
+            .post<{ status: string; config: NodeConfig["ruleSet"]; warnings: string[]; errors: string[] }>(
+              "/code-generation/parse-business-rule-sql",
+              { sql: content, dialect: "postgres" },
+            )
+            .then((res) => {
+              if (res.success && res.data && res.data.status !== "unparseable" && res.data.config) {
+                withSyncLock(() => {
+                  useWorkspaceStore.getState().updateNodeConfig(nodeId, { ruleSet: res.data!.config });
+                });
+              }
+            })
+            .catch(() => {
+              // Silently fall through — frontend parser already synced basic config
+            });
+        }, BR_PARSE_DEBOUNCE_MS);
+
+        _brParseTimers.set(nodeId, timer);
+      }
+
+      // Parse the content to extract config (all node types; also acts as fallback for rules)
       const { config: parsedConfig, parseErrors } = parseCode(content, templateMode);
 
       // Only update node config if parsing succeeded

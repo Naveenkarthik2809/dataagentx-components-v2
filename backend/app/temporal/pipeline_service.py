@@ -877,6 +877,13 @@ class TemporalPipelineService:
                     source_table_ref = f"{bi_schema}.{bi_table}"
                 elif bi_table:
                     source_table_ref = bi_table
+
+                # Append Snowflake Time Travel clause if time_offset is configured
+                time_offset = (bi_cfg.get("time_offset") or "").strip()
+                if time_offset and source_table_ref:
+                    from app.services.pipelines.utils.time_travel import build_time_travel_clause
+                    source_table_ref = f"{source_table_ref}{build_time_travel_clause(time_offset)}"
+
                 break
 
             # 2. Resolve target table ref and write config from the first bridge output node

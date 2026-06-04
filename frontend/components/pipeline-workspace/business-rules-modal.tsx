@@ -4,6 +4,8 @@ import React, { useState, useCallback, useEffect } from "react";
 import { Icon } from "@/components/ui/icon";
 import { WorkspaceModal, ModalCancelButton, ModalPrimaryButton } from "./workspace-modal";
 import { CodeEditor, type EditorLanguage } from "@/components/ui/code-editor";
+import type { BusinessRuleParseResult } from "@/lib/pipeline-workspace/types";
+import { apiClient } from "@/lib/api/client";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -84,14 +86,63 @@ export function BusinessRulesModal({
 }: BusinessRulesModalProps) {
   const [config, setConfig] = useState<BusinessRulesConfig>(initialValue);
   const [mode, setMode] = useState<"visual" | "code">("visual");
+  const [parseResult, setParseResult] = useState<BusinessRuleParseResult | null>(null);
+  const [isParsing, setIsParsing] = useState(false);
 
   useEffect(() => {
     if (open) {
       setConfig(initialValue);
       setMode("visual");
+      setParseResult(null);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  const handleSwitchToVisual = useCallback(async () => {
+    if (mode !== "code") { setMode("visual"); return; }
+
+    const sql = config.customCode?.code ?? "";
+    if (!sql.trim()) { setMode("visual"); return; }
+
+    setIsParsing(true);
+    try {
+      const res = await apiClient.post<BusinessRuleParseResult>(
+        "/code-generation/parse-business-rule-sql",
+        { sql, dialect: "postgres" },
+      );
+      if (!res.success || !res.data) {
+        setParseResult({
+          status: "unparseable",
+          config: {},
+          parsed_count: 0,
+          warnings: [],
+          errors: [res.message ?? "Server error — could not parse SQL."],
+        });
+        return;
+      }
+      const result = res.data;
+      setParseResult(result);
+      if (result.status === "unparseable") return;
+      setConfig((prev) => ({
+        ...prev,
+        rules: result.config.rules ?? prev.rules,
+        combinator: result.config.combinator ?? prev.combinator,
+        failAction: result.config.failAction ?? prev.failAction,
+        outputColumn: result.config.outputColumn ?? prev.outputColumn,
+      }));
+      setMode("visual");
+    } catch {
+      setParseResult({
+        status: "unparseable",
+        config: {},
+        parsed_count: 0,
+        warnings: [],
+        errors: ["Network error — could not reach the parse service."],
+      });
+    } finally {
+      setIsParsing(false);
+    }
+  }, [mode, config]);
 
   const updateRules = useCallback((rules: BusinessRule[]) => {
     setConfig((prev) => ({ ...prev, rules }));
@@ -147,14 +198,16 @@ export function BusinessRulesModal({
         <div className="flex items-center gap-1 border border-outline-variant/50 rounded overflow-hidden">
           <button
             type="button"
-            onClick={() => setMode("visual")}
-            className={`px-3 py-1 text-xs font-medium transition-colors ${mode === "visual" ? "bg-primary text-on-primary" : "text-on-surface-variant hover:bg-surface-container-high"}`}
+            onClick={handleSwitchToVisual}
+            disabled={isParsing}
+            className={`flex items-center gap-1 px-3 py-1 text-xs font-medium transition-colors disabled:opacity-60 ${mode === "visual" ? "bg-primary text-on-primary" : "text-on-surface-variant hover:bg-surface-container-high"}`}
           >
+            {isParsing && <Icon name="progress_activity" size={12} className="animate-spin" />}
             Visual
           </button>
           <button
             type="button"
-            onClick={() => setMode("code")}
+            onClick={() => { setMode("code"); setParseResult(null); }}
             className={`px-3 py-1 text-xs font-medium transition-colors ${mode === "code" ? "bg-primary text-on-primary" : "text-on-surface-variant hover:bg-surface-container-high"}`}
           >
             Code
@@ -176,14 +229,22 @@ export function BusinessRulesModal({
             />
           </div>
         ) : (
-          <div className="h-[400px]">
-            <CodeEditor
-              value={config.customCode?.code ?? generateCodeFromRules(config)}
-              onChange={(val) => setConfig((p) => ({ ...p, customCode: { code: val, language: p.customCode?.language ?? "sql" } }))}
-              language={config.customCode?.language ?? "sql"}
-              height="100%"
-              className="border-0"
-            />
+          <div className="h-[400px] flex flex-col">
+            {parseResult && (
+              <ParseStatusBanner result={parseResult} onDismiss={() => setParseResult(null)} />
+            )}
+            <div className="flex-1 min-h-0">
+              <CodeEditor
+                value={config.customCode?.code ?? generateCodeFromRules(config)}
+                onChange={(val) => {
+                  setConfig((p) => ({ ...p, customCode: { code: val, language: p.customCode?.language ?? "sql" } }));
+                  setParseResult(null);
+                }}
+                language={config.customCode?.language ?? "sql"}
+                height="100%"
+                className="border-0"
+              />
+            </div>
           </div>
         )}
       </div>
@@ -202,6 +263,76 @@ export function BusinessRulesModal({
         </div>
       </div>
     </WorkspaceModal>
+  );
+}
+
+// ── Parse Status Banner ───────────────────────────────────────────────────────
+
+function ParseStatusBanner({
+  result,
+  onDismiss,
+}: {
+  result: BusinessRuleParseResult;
+  onDismiss: () => void;
+}) {
+  const { status, parsed_count, warnings, errors } = result;
+  const [expanded, setExpanded] = React.useState(false);
+
+  const variants = {
+    ok: {
+      bar: "bg-green-50 border-green-200 text-green-800",
+      icon: "check_circle",
+      iconCls: "text-green-600",
+      message: `Visual sync ready — ${parsed_count} rule${parsed_count !== 1 ? "s" : ""} configured`,
+    },
+    partial: {
+      bar: "bg-amber-50 border-amber-200 text-amber-800",
+      icon: "warning",
+      iconCls: "text-amber-500",
+      message: `Partial sync — ${parsed_count} rule${parsed_count !== 1 ? "s" : ""} configured, ${warnings.length} condition${warnings.length !== 1 ? "s" : ""} skipped`,
+    },
+    unparseable: {
+      bar: "bg-red-50 border-red-200 text-red-800",
+      icon: "error",
+      iconCls: "text-red-500",
+      message: errors[0] ?? "SQL could not be parsed — staying in Code mode.",
+    },
+  } as const;
+
+  const v = variants[status];
+  const details = status === "partial" ? warnings : errors;
+
+  return (
+    <div className={`border-b px-3 py-2 text-xs shrink-0 ${v.bar}`}>
+      <div className="flex items-start gap-2">
+        <Icon name={v.icon} size={14} className={`${v.iconCls} mt-0.5 shrink-0`} />
+        <span className="flex-1">{v.message}</span>
+        {details.length > 1 && (
+          <button
+            type="button"
+            onClick={() => setExpanded((p) => !p)}
+            className="underline text-[10px] shrink-0"
+          >
+            {expanded ? "hide" : "details"}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="shrink-0 hover:opacity-70 transition-opacity"
+          aria-label="Dismiss"
+        >
+          <Icon name="close" size={12} />
+        </button>
+      </div>
+      {expanded && details.length > 0 && (
+        <ul className="mt-1.5 ml-5 space-y-0.5 list-disc">
+          {details.map((d, i) => (
+            <li key={i} className="text-[10px] opacity-80">{d}</li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

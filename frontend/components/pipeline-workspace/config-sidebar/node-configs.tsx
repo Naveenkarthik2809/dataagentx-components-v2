@@ -746,6 +746,7 @@ export function TableInputConfig({ nodeId, label, currentConfig, onFieldChange, 
           <SidebarTextInput
             value={timeOffset}
             onChange={(v) => onFieldChange("time_offset", v)}
+            placeholder="e.g. -3600 (seconds) or 2024-01-15 10:00:00"
             icon="edit"
           />
         </SidebarField>

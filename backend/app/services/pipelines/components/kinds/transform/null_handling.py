@@ -105,13 +105,28 @@ class NullHandlingComponent(BasePipelineComponent):
             drop_cols = [it.get("column", "") for it in items if it.get("strategy") == "drop" and it.get("column")]
             fill_items = [(it.get("column", ""), it.get("fill_value", "")) for it in items if it.get("strategy") in ("fill", "default") and it.get("column")]
 
-            col_parts = []
-            for col, fv in fill_items:
-                col_parts.append(f'  COALESCE("{col}", \'{fv}\') AS "{col}"')
+            # For fill/default: use SELECT * REPLACE(...) to keep all columns
+            # For drop: use SELECT * with WHERE ... IS NOT NULL
+            if fill_items and not drop_cols:
+                # Only fill — use REPLACE syntax to keep all columns
+                replace_parts = [f'COALESCE("{col}", \'{fv}\') AS "{col}"' for col, fv in fill_items]
+                col_exprs = "  * REPLACE(\n  " + ",\n  ".join(replace_parts) + "\n)"
+                where_clause = ""
+            elif drop_cols and not fill_items:
+                # Only drop — SELECT * with WHERE
+                col_exprs = "  *"
+                where_parts = [f'"{c}" IS NOT NULL' for c in drop_cols]
+                where_clause = "WHERE " + " AND ".join(where_parts)
+            elif fill_items and drop_cols:
+                # Mixed: REPLACE for fills + WHERE for drops
+                replace_parts = [f'COALESCE("{col}", \'{fv}\') AS "{col}"' for col, fv in fill_items]
+                col_exprs = "  * REPLACE(\n  " + ",\n  ".join(replace_parts) + "\n)"
+                where_parts = [f'"{c}" IS NOT NULL' for c in drop_cols]
+                where_clause = "WHERE " + " AND ".join(where_parts)
+            else:
+                col_exprs = "  *"
+                where_clause = ""
 
-            col_exprs = ",\n".join(col_parts) if col_parts else "  *"
-            where_parts = [f'"{c}" IS NOT NULL' for c in drop_cols]
-            where_clause = "WHERE " + " AND ".join(where_parts) if where_parts else ""
             return {"column_expressions": col_exprs, "where_clause": where_clause}
         elif language == "python":
             drop_cols = [it.get("column", "") for it in items if it.get("strategy") == "drop" and it.get("column")]

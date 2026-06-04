@@ -56,6 +56,24 @@ export type TransformSubtype =
 
 export type ConnectionSide = "left" | "right";
 
+// ── Business Rule SQL Parser ─────────────────────────────────────────────────
+
+export type BusinessRuleParseStatus = "ok" | "partial" | "unparseable";
+
+export interface BusinessRuleParseResult {
+  status: BusinessRuleParseStatus;
+  /** Partial BusinessRulesConfig — apply only the fields present. */
+  config: {
+    rules?: import("@/components/pipeline-workspace/business-rules-modal").BusinessRule[];
+    combinator?: "and" | "or";
+    failAction?: string;
+    outputColumn?: string;
+  };
+  parsed_count: number;
+  warnings: string[];
+  errors: string[];
+}
+
 export interface Position {
   x: number;
   y: number;
@@ -251,6 +269,23 @@ export interface NodeConfig {
   // Run Transformation Config
   stateVariables?: Array<{ key: string; value: string }>;
   stateTables?: Array<{ columns: string[]; rows: string[][] }>;
+  // Business Rule Node
+  ruleSet?: {
+    rules: Array<{
+      id: string;
+      type: "rule" | "group";
+      column?: string;
+      operator?: string;
+      value?: string;
+      name?: string;
+      combinator?: "and" | "or";
+      children?: unknown[];
+    }>;
+    combinator: "and" | "or";
+    failAction: string;
+    outputColumn: string;
+    failMessage: string;
+  };
   // Generated code (persisted by forward-sync after template engine runs)
   generatedCode?: {
     sql: string;

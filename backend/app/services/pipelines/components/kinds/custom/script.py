@@ -10,7 +10,12 @@ from ...factory import register_component
 
 @register_component("custom:script")
 class ScriptComponent(BasePipelineComponent):
-    """Custom Script — executes a user-defined script in the target language."""
+    """Custom Script — executes a user-defined script in the target language.
+
+    The script node supports any language the runtime can execute.
+    For Snowflake: SQL runs directly, Python runs via Snowpark stored procedure.
+    The language is determined dynamically from the user's code editor selection.
+    """
 
     def get_component_type(self) -> str:
         return "custom:script"
@@ -22,6 +27,7 @@ class ScriptComponent(BasePipelineComponent):
         return "custom"
 
     def get_supported_languages(self) -> list[str]:
+        # Script nodes support SQL and Python — execution runtime handles the dispatch
         return ["sql", "python"]
 
     def get_supported_pipeline_types(self) -> list[str]:
@@ -47,7 +53,7 @@ class ScriptComponent(BasePipelineComponent):
 
     def get_default_config(self) -> dict[str, Any]:
         return {
-            "scriptCode": "",
+            "scriptCode": {"code": "", "language": "sql"},
             "timeout": 300,
             "environmentVariables": [],
         }
@@ -68,22 +74,65 @@ class ScriptComponent(BasePipelineComponent):
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
-        return {
-            "script": config.get("script", ""),
-        }
+        # Extract code from the scriptCode field (code-editor stores {code, language})
+        script_code = config.get("script_code") or config.get("scriptCode") or {}
+        if isinstance(script_code, dict):
+            code = script_code.get("code", "")
+        elif isinstance(script_code, str):
+            code = script_code
+        else:
+            code = ""
+
+        # Fallback: check for raw "code" or "script" fields
+        if not code:
+            code = config.get("code", "") or config.get("script", "")
+
+        return {"script": code}
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
-        if language not in self.get_supported_languages():
-            raise ValueError(
-                f"Language '{language}' not supported by {self.get_component_type()}. "
-                f"Supported: {self.get_supported_languages()}"
-            )
-        templates = self.get_templates()
-        placeholders = self.build_placeholders(config, language)
-        return self.interpolate_template(templates[language], placeholders)
+        """Return the user's script code directly — no template wrapping needed.
+
+        The language parameter determines how the code will be executed:
+        - sql: executed directly on the runtime
+        - python/snowpark: wrapped in a Snowpark stored procedure by the executor
+        """
+        # Extract code and language from scriptCode field
+        script_code = config.get("script_code") or config.get("scriptCode") or {}
+        if isinstance(script_code, dict):
+            code = script_code.get("code", "")
+            code_language = (script_code.get("language", "") or "").lower()
+        elif isinstance(script_code, str):
+            code = script_code
+            code_language = ""
+        else:
+            code = config.get("code", "") or config.get("script", "")
+            code_language = ""
+
+        if not code:
+            # Return a comment placeholder
+            return f"-- Script node ({language})\n-- No code configured"
+
+        # If the requested language matches the code's language, return as-is
+        # If mismatched (e.g. asking for SQL but code is Python), still return the code
+        # — the executor will handle wrapping for the target runtime
+        return code.strip()
 
     def code_to_config(self, code: str, language: str) -> dict[str, Any]:
         return {
-            "script": code.strip(),
-            "language": language,
+            "scriptCode": {"code": code.strip(), "language": language},
         }
+
+    def get_execution_language(self, config: dict[str, Any]) -> str:
+        """Determine the actual execution language from the scriptCode config.
+
+        This is used by the execution engine to decide how to run the code:
+        - "sql" → execute directly on runtime
+        - "python" → wrap in Snowpark stored procedure
+        """
+        script_code = config.get("script_code") or config.get("scriptCode") or {}
+        if isinstance(script_code, dict):
+            lang = (script_code.get("language", "") or "").lower()
+            if lang in ("python", "snowpark"):
+                return "python"
+            return "sql"
+        return "sql"
