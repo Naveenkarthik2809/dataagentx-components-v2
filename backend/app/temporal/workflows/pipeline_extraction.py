@@ -116,12 +116,28 @@ class PipelineExtractionWorkflow:
             # V3: Tree-based parallel execution
             self._log(
                 "parallel_mode",
-                "Executing with parallel branch support enabled",
+                f"Executing with parallel branch support enabled",
+            )
+            self._log(
+                "tree_structure",
+                f"Tree: {execution_tree}",
             )
             # Build step lookup from execution_plan
+            # Map both full IDs and base IDs (for synthetic IDs like "node-178::table-output")
             steps_by_node_id: dict[str, dict[str, Any]] = {
                 s["node_id"]: s for s in execution_plan
             }
+            # Also map base IDs → first matching step (for tree node lookup)
+            # Group all steps by their base node ID for multi-step execution
+            steps_by_base_id: dict[str, list[dict[str, Any]]] = {}
+            for s in execution_plan:
+                nid = s["node_id"]
+                base = nid.split("::")[0] if "::" in nid else nid
+                steps_by_base_id.setdefault(base, []).append(s)
+                # Also add direct ID mapping for base IDs that exist as-is
+                if base not in steps_by_node_id:
+                    steps_by_node_id[base] = s
+
             tree_result = await self._execute_tree(
                 tree_node=execution_tree,
                 steps_by_node_id=steps_by_node_id,
@@ -133,6 +149,7 @@ class PipelineExtractionWorkflow:
                 source_node_ids=_source_node_ids,
                 stage_name_ref={"value": _stage_name},
                 counters=_counters,
+                steps_by_base_id=steps_by_base_id,
             )
             has_failure = tree_result.get("has_failure", False)
         else:
@@ -452,6 +469,7 @@ class PipelineExtractionWorkflow:
         stage_name_ref: dict[str, str],
         counters: dict[str, int],
         branch_id: str = "root",
+        steps_by_base_id: dict[str, list[dict[str, Any]]] | None = None,
     ) -> dict[str, Any]:
         """
         Recursively execute the pipeline tree with parallel branch support.
@@ -492,6 +510,7 @@ class PipelineExtractionWorkflow:
                 stage_name_ref=stage_name_ref,
                 counters=counters,
                 branch_id=branch_id,
+                steps_by_base_id=steps_by_base_id,
             )
 
         elif node_type == "sequential":
@@ -507,6 +526,7 @@ class PipelineExtractionWorkflow:
                 stage_name_ref=stage_name_ref,
                 counters=counters,
                 branch_id=branch_id,
+                steps_by_base_id=steps_by_base_id,
             )
 
         elif node_type == "parallel":
@@ -522,6 +542,7 @@ class PipelineExtractionWorkflow:
                 stage_name_ref=stage_name_ref,
                 counters=counters,
                 branch_id=branch_id,
+                steps_by_base_id=steps_by_base_id,
             )
 
         else:
@@ -545,6 +566,7 @@ class PipelineExtractionWorkflow:
         stage_name_ref: dict[str, str],
         counters: dict[str, int],
         branch_id: str,
+        steps_by_base_id: dict[str, list[dict[str, Any]]] | None = None,
     ) -> dict[str, Any]:
         """Execute children sequentially. Stop this branch on failure."""
         steps = tree_node.get("steps", [])
@@ -565,6 +587,7 @@ class PipelineExtractionWorkflow:
                 stage_name_ref=stage_name_ref,
                 counters=counters,
                 branch_id=f"{branch_id}.{i}",
+                steps_by_base_id=steps_by_base_id,
             )
 
             if result.get("has_failure"):
@@ -586,6 +609,7 @@ class PipelineExtractionWorkflow:
         stage_name_ref: dict[str, str],
         counters: dict[str, int],
         branch_id: str,
+        steps_by_base_id: dict[str, list[dict[str, Any]]] | None = None,
     ) -> dict[str, Any]:
         """
         Execute all branches concurrently.
@@ -625,6 +649,7 @@ class PipelineExtractionWorkflow:
                     stage_name_ref=stage_name_ref,
                     counters=counters,
                     branch_id=b_id,
+                    steps_by_base_id=steps_by_base_id,
                 )
                 if result.get("has_failure"):
                     self._log(
@@ -650,10 +675,24 @@ class PipelineExtractionWorkflow:
                 return {"has_failure": True, "status": "failed", "error": str(e)}
 
         # Execute all branches concurrently
-        branch_results = await asyncio.gather(
+        # return_exceptions=True ensures a failed branch doesn't cancel siblings
+        raw_results = await asyncio.gather(
             *[_run_branch(i, b) for i, b in enumerate(branches)],
-            return_exceptions=False,
+            return_exceptions=True,
         )
+
+        # Convert exceptions to failure results
+        branch_results: list[dict[str, Any]] = []
+        for i, r in enumerate(raw_results):
+            if isinstance(r, Exception):
+                self._log(
+                    "branch_failed",
+                    f"Branch {i + 1}/{num_branches} raised exception: {str(r)[:200]}",
+                    level="error",
+                )
+                branch_results.append({"has_failure": True, "status": "failed", "error": str(r)})
+            else:
+                branch_results.append(r)
 
         # Aggregate results
         failed_count = sum(1 for r in branch_results if r.get("has_failure"))
@@ -694,10 +733,24 @@ class PipelineExtractionWorkflow:
         stage_name_ref: dict[str, str],
         counters: dict[str, int],
         branch_id: str,
+        steps_by_base_id: dict[str, list[dict[str, Any]]] | None = None,
     ) -> dict[str, Any]:
-        """Execute a single node step within the tree."""
+        """Execute a single node step within the tree.
+
+        If the node has multiple steps (e.g. a run-transformation with sub-pipeline
+        SQL merged into synthetic IDs like node-178::table-output), all steps for
+        that base node are executed sequentially.
+        """
         node_id = tree_node.get("node_id", "")
+
+        # Look up steps: try direct ID first, then base-ID multi-step lookup
         step = steps_by_node_id.get(node_id)
+        multi_steps: list[dict[str, Any]] | None = None
+
+        if not step and steps_by_base_id:
+            multi_steps = steps_by_base_id.get(node_id)
+            if multi_steps:
+                step = multi_steps[0]  # Use first for single-step path
 
         if not step:
             # Node not in execution plan (e.g. logic node, skipped)
@@ -707,6 +760,55 @@ class PipelineExtractionWorkflow:
                 node_id=node_id,
             )
             return {"has_failure": False, "status": "skipped"}
+
+        # If multiple steps exist for this base node, execute them all sequentially
+        if multi_steps and len(multi_steps) > 1:
+            for sub_step in multi_steps:
+                result = await self._execute_single_step(
+                    step=sub_step,
+                    node_results=node_results,
+                    runtime_type=runtime_type,
+                    runtime_config=runtime_config,
+                    pipeline_id=pipeline_id,
+                    use_v2=use_v2,
+                    source_node_ids=source_node_ids,
+                    stage_name_ref=stage_name_ref,
+                    counters=counters,
+                    steps_by_node_id=steps_by_node_id,
+                )
+                if result.get("has_failure"):
+                    return result
+            return {"has_failure": False, "status": "success"}
+
+        # Single step execution
+        return await self._execute_single_step(
+            step=step,
+            node_results=node_results,
+            runtime_type=runtime_type,
+            runtime_config=runtime_config,
+            pipeline_id=pipeline_id,
+            use_v2=use_v2,
+            source_node_ids=source_node_ids,
+            stage_name_ref=stage_name_ref,
+            counters=counters,
+            steps_by_node_id=steps_by_node_id,
+        )
+
+    async def _execute_single_step(
+        self,
+        step: dict[str, Any],
+        node_results: dict[str, Any],
+        runtime_type: str,
+        runtime_config: dict[str, Any],
+        pipeline_id: str,
+        use_v2: bool,
+        source_node_ids: list[str],
+        stage_name_ref: dict[str, str],
+        counters: dict[str, int],
+        steps_by_node_id: dict[str, dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Execute a single execution plan step."""
+        node_id = step["node_id"]
 
         if self._cancelled:
             return {"has_failure": True, "status": "cancelled"}
@@ -1036,12 +1138,28 @@ class PipelineExtractionWorkflow:
             if cursor_column:
                 partition_num = 2
 
+        # Pre-calculate estimated total batches for progress reporting
+        estimated_batches = max(1, (estimated_rows + batch_size - 1) // batch_size) if estimated_rows > 0 and batch_size > 0 else None
+
         batch_num = 0
         total_rows = 0
         total_bytes = 0
         pending_stage_task = None  # Pipelined: stage previous while extracting next
 
         while not self._cancelled:
+            # Emit progress log BEFORE the activity starts so the UI is never blank
+            progress_msg = f"Extracting batch {batch_num + 1}"
+            if estimated_batches and estimated_batches > 1:
+                progress_msg += f"/{estimated_batches}"
+            if total_rows > 0:
+                progress_msg += f" ({self._format_count(total_rows)} rows so far)"
+            self._log(
+                "batch_extracting",
+                progress_msg,
+                node_name=source_cfg.get("node_name"),
+                node_id=node_id,
+            )
+
             if use_v2:
                 # V2: Polars + ConnectorX extraction → Parquet → stage (pipelined)
                 file_result = await workflow.execute_activity(
@@ -1175,6 +1293,7 @@ class PipelineExtractionWorkflow:
             )
             self._progress.update({
                 "batch_num": batch_num,
+                "estimated_batches": estimated_batches,
                 "total_rows": total_rows,
                 "total_bytes": total_bytes,
             })

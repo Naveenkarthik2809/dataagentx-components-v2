@@ -12,7 +12,7 @@ Like the ref-project's CDCService:
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
@@ -1538,6 +1538,31 @@ class TemporalPipelineService:
              for s in execution_plan],
         )
 
+        # ← Execution tree for parallel branch support.
+        # Always build the tree — it handles linear pipelines as pure sequential,
+        # and correctly parallelizes multi-path pipelines.
+        _plan_base_ids: set[str] = set()
+        for _s in execution_plan:
+            _nid = _s["node_id"]
+            _plan_base_ids.add(_nid)
+            if "::" in _nid:
+                _plan_base_ids.add(_nid.split("::")[0])
+
+        _execution_tree = graph.build_execution_tree(only_node_ids=_plan_base_ids)
+
+        # If tree is empty or has no meaningful steps, fall back to None (flat loop)
+        _tree_steps = _execution_tree.get("steps", []) if _execution_tree else []
+        if not _tree_steps:
+            logger.warning(
+                "Execution tree is empty. node_set after filter: %s, graph nodes: %s, downstream: %s",
+                _plan_base_ids,
+                [n["id"][:12] for n in nodes],
+                {k[:12]: [v2[:12] for v2 in v] for k, v in graph._downstream.items()},
+            )
+            _execution_tree = None
+        else:
+            logger.info("Execution tree (%d top-level steps): %s", len(_tree_steps), _execution_tree)
+
         # ─── 5. Start Temporal workflow ───────────────────────────────────
         workflow_id = f"pipeline-{str(pipeline_id)[:8]}-run-{str(transfer_run.id)}"
 
@@ -1556,7 +1581,7 @@ class TemporalPipelineService:
             "execution_plan": execution_plan,
             "sorted_node_ids": sorted_node_ids,
             # ← Execution tree for parallel branch support
-            "execution_tree": graph.build_execution_tree(),
+            "execution_tree": _execution_tree,
             "is_dry_run": is_dry_run,
             "dry_run_row_limit": dry_run_row_limit,
         }
@@ -1590,6 +1615,116 @@ class TemporalPipelineService:
             "status": "running",
             "pipeline_id": str(pipeline_id),
         }
+
+    # ─── Single-Node Execution (via Temporal) ────────────────────────────
+
+    async def start_single_node_execution(
+        self,
+        db: Session,
+        pipeline_id: UUID,
+        workspace_id: UUID,
+        actor_id: UUID,
+        node_id: str,
+        node_name: str,
+        code: str,
+        language: str = "sql",
+    ) -> dict[str, Any]:
+        """
+        Start a single-node execution via Temporal workflow.
+
+        Creates a TransferRun (mode='node_run'), builds a 1-node execution plan,
+        and starts the PipelineExtractionWorkflow. Returns immediately with run_id.
+        Frontend uses SSE streaming to follow progress.
+        """
+        from app.models.data import TransferRun
+
+        # 1. Resolve runtime
+        orchestrator = self._build_orchestrator()
+        runtime = orchestrator._resolve_runtime(db, pipeline_id, workspace_id)
+
+        # 2. Create TransferRun
+        transfer_run = TransferRun(
+            workspace_id=workspace_id,
+            runner_type="pipeline",
+            runner_id=pipeline_id,
+            status="running",
+            mode="node_run",
+            triggered_by="manual",
+            started_at=datetime.now(timezone.utc),
+            metrics={"node_id": node_id, "node_name": node_name},
+            tasks=[],
+        )
+        db.add(transfer_run)
+        db.flush()
+
+        # 3. Build 1-node execution plan
+        execution_plan = [{
+            "step_type": "code" if language != "sql" else "sql",
+            "node_id": node_id,
+            "node_name": node_name,
+            "code": code,
+            "language": language,
+        }]
+
+        # 4. Build workflow params
+        workflow_id = f"node-run-{str(pipeline_id)[:8]}-{node_id[:8]}-{str(transfer_run.id)[:8]}"
+
+        workflow_params = {
+            "pipeline_id": str(pipeline_id),
+            "workspace_id": str(workspace_id),
+            "transfer_run_id": str(transfer_run.id),
+            "runtime_type": runtime.runtime_type,
+            "runtime_config": runtime.config,
+            "execution_plan": execution_plan,
+            "sorted_node_ids": [node_id],
+            "is_dry_run": False,
+        }
+
+        # 5. Start Temporal workflow
+        client = await get_temporal_client()
+
+        logger.info(
+            "Starting single-node workflow: workflow_id=%s, node=%s (%s)",
+            workflow_id, node_name, language,
+        )
+
+        await client.start_workflow(
+            PipelineExtractionWorkflow.run,
+            workflow_params,
+            id=workflow_id,
+            task_queue=PIPELINE_EXTRACTION_QUEUE,
+            execution_timeout=timedelta(minutes=30),
+            task_timeout=timedelta(seconds=120),
+        )
+
+        # 6. Update TransferRun with workflow info
+        transfer_run.metrics = {
+            **(transfer_run.metrics or {}),
+            "workflow_id": workflow_id,
+        }
+        db.flush()
+
+        return {
+            "run_id": str(transfer_run.id),
+            "workflow_id": workflow_id,
+            "status": "running",
+            "pipeline_id": str(pipeline_id),
+            "node_id": node_id,
+            "mode": "node_run",
+        }
+
+    def _build_orchestrator(self):
+        """Build an ExecutionOrchestrator for runtime resolution."""
+        from app.services.pipelines.code_merger import CodeMergerService
+        from app.services.pipelines.concurrency import ConcurrencyController
+        from app.services.pipelines.execution_orchestrator import ExecutionOrchestrator
+        from app.services.runtimes.session_pool import SessionPoolManager
+
+        return ExecutionOrchestrator(
+            code_merger=CodeMergerService(),
+            session_pool=SessionPoolManager(),
+            concurrency_controller=ConcurrencyController(),
+        )
 
     # ─── Query Methods (for log streaming) ────────────────────────────────
 

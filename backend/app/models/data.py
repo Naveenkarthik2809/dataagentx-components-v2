@@ -137,7 +137,7 @@ class TransferRun(Base, BaseModel):
             name="ck_transfer_runs_runner_type",
         ),
         CheckConstraint("status IN ('success', 'failed', 'running', 'cancelled', 'partial_failure')", name="ck_transfer_runs_status"),
-        CheckConstraint("mode IN ('run', 'dry_run')", name="ck_transfer_runs_mode"),
+        CheckConstraint("mode IN ('run', 'dry_run', 'node_run')", name="ck_transfer_runs_mode"),
         CheckConstraint(
             "phase IS NULL OR phase IN ('initialization', 'running', 'completed', 'failed')",
             name="ck_transfer_runs_phase",
