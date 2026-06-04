@@ -486,23 +486,25 @@ export function SourceConfigWizard({
           <DynamicFormRenderer key={`${connectorId}-${selectedMethodId}`} ref={formRef} fields={activeMethod.fields} onSubmit={handleAuthFormChange} defaultValues={authConfig} />
         )}
 
-        <div className="pt-2 space-y-2">
-          <button type="button" onClick={handleTestConnection} disabled={testLoading || Object.keys(authConfig).length === 0} className="flex items-center gap-2 px-3 py-1.5 text-xs font-label border border-outline-variant text-on-surface hover:bg-surface-container-high disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
-            {testLoading ? <Icon name="sync" size={14} className="animate-spin" /> : <Icon name="cable" size={14} />}
-            <span>Test Connection</span>
-          </button>
-          {testResult && (
-            <div className={`flex items-center gap-2 px-3 py-2 text-xs ${testResult.success ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800"}`}>
-              <Icon name={testResult.success ? "check_circle" : "error"} size={14} />
-              <span>{testResult.success ? `Connected (${testResult.latency_ms}ms)` : testResult.message}</span>
-            </div>
-          )}
-          {testError && (
-            <div className="flex items-center gap-2 px-3 py-2 text-xs bg-red-50 text-red-800">
-              <Icon name="error" size={14} />
-              <span>{testError}</span>
-            </div>
-          )}
+        <div className="pt-2">
+          <div className="flex flex-nowrap items-center gap-3">
+            <button type="button" onClick={handleTestConnection} disabled={testLoading || Object.keys(authConfig).length === 0} className="flex items-center gap-2 px-3 py-1.5 text-xs font-label border border-outline-variant text-on-surface hover:bg-surface-container-high disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0 whitespace-nowrap">
+              {testLoading ? <Icon name="sync" size={14} className="animate-spin" /> : <Icon name="cable" size={14} />}
+              <span>{testLoading ? "Testing..." : "Test Connection"}</span>
+            </button>
+            {testResult && !testLoading && (
+              <span className={`inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap ${testResult.success ? "text-green-700" : "text-red-700"}`}>
+                <Icon name={testResult.success ? "check_circle" : "error"} size={14} className="shrink-0" />
+                {testResult.success ? `Connected (${testResult.latency_ms}ms)` : testResult.message}
+              </span>
+            )}
+            {testError && !testLoading && (
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-red-700 whitespace-nowrap">
+                <Icon name="error" size={14} className="shrink-0" />
+                {testError}
+              </span>
+            )}
+          </div>
         </div>
       </div>
     );
