@@ -56,9 +56,20 @@ export function PipelineProjectCard({ project, onOpen, onDelete }: PipelineProje
         <h3 className="font-headline text-sm font-semibold text-on-surface leading-tight truncate flex-1 min-w-0">
           {project.name}
         </h3>
-        <span className={`text-[10px] font-semibold rounded-md px-1.5 py-0.5 shrink-0 ${statusBadge}`}>
-          {statusLabel}
-        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {project.execution_status?.status === "running" && (
+            <span className="flex items-center gap-1 text-[10px] font-semibold rounded-md px-1.5 py-0.5 bg-primary/10 text-primary border border-primary/20">
+              <span className="relative flex h-1.5 w-1.5">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75" />
+                <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-primary" />
+              </span>
+              Running
+            </span>
+          )}
+          <span className={`text-[10px] font-semibold rounded-md px-1.5 py-0.5 ${statusBadge}`}>
+            {statusLabel}
+          </span>
+        </div>
       </div>
 
       {/* Description */}

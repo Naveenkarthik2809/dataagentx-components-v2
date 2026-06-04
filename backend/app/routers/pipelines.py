@@ -409,6 +409,11 @@ async def cancel_pipeline_run(
     if transfer_run.started_at:
         duration = (transfer_run.completed_at - transfer_run.started_at).total_seconds()
         transfer_run.duration_ms = int(duration * 1000)
+
+    # Clear PipelineProject.execution_status → idle
+    from app.services.pipelines.execution_status import set_execution_idle
+    set_execution_idle(db, pipeline_id=UUID(id), workspace_id=ctx.workspace_id)
+
     db.commit()
 
     return success_response(data={

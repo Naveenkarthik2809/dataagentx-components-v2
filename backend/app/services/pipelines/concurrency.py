@@ -72,6 +72,9 @@ class ConcurrencyController:
             zombie.completed_at = now
 
         if zombie_runs:
+            # Clear execution_status for any zombie runs
+            from app.services.pipelines.execution_status import set_execution_idle
+            set_execution_idle(db, pipeline_id=pipeline_id, workspace_id=workspace_id)
             db.flush()
 
         # --- Step 2: Check per-pipeline concurrency ---

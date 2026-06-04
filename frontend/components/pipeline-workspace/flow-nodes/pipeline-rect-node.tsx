@@ -39,6 +39,9 @@ function PipelineRectNodeComponent({
   const [hovered, setHovered] = useState(false);
   const [ddlRunning, setDdlRunning] = useState(false);
 
+  // Per-node execution status for canvas visualization
+  const execStatus = usePipelineExecutionStore((s) => s.nodeExecutionStatus[canvasNode.id]);
+
   // DDL nodes always accept connections regardless of stored nodeMode
   const nodeMode: NodeMode =
     canvasNode.type === "ddl"
@@ -343,6 +346,8 @@ function PipelineRectNodeComponent({
           borderRadius: 18,
           border: selected
             ? "2px solid var(--color-primary)"
+            : execStatus === "pending"
+            ? "2px dashed color-mix(in srgb, var(--color-outline-variant) 60%, transparent)"
             : "1.5px solid color-mix(in srgb, var(--color-outline-variant) 50%, transparent)",
           background: "var(--color-surface-container-lowest)",
           boxShadow: selected
@@ -350,8 +355,83 @@ function PipelineRectNodeComponent({
             : "0 1px 3px rgba(0,0,0,0.08)",
           overflow: "hidden",
           position: "relative",
+          opacity: execStatus === "pending" ? 0.65 : 1,
+          transition: "border 0.3s, opacity 0.3s, outline-color 0.3s",
+          outline: execStatus === "running"
+            ? "2.5px solid var(--color-primary)"
+            : execStatus === "completed"
+            ? "2.5px solid #22c55e"
+            : execStatus === "failed"
+            ? "2.5px solid var(--color-error)"
+            : "2.5px solid transparent",
+          outlineOffset: execStatus && execStatus !== "pending" ? "3px" : "0px",
+          animation: execStatus === "running" ? "pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite" : undefined,
         }}
       >
+        {/* Execution status badge */}
+        {execStatus === "running" && (
+          <div
+            style={{
+              position: "absolute",
+              top: -10,
+              right: -10,
+              width: 20,
+              height: 20,
+              borderRadius: "50%",
+              background: "var(--color-primary)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 30,
+              boxShadow: "0 2px 6px rgba(0,0,0,0.25)",
+            }}
+          >
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" style={{ animation: "spin 1s linear infinite" }}>
+              <circle opacity="0.25" cx="12" cy="12" r="10" stroke="white" strokeWidth="4" />
+              <path opacity="0.75" fill="white" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+            </svg>
+          </div>
+        )}
+        {execStatus === "completed" && (
+          <div
+            style={{
+              position: "absolute",
+              top: -10,
+              right: -10,
+              width: 20,
+              height: 20,
+              borderRadius: "50%",
+              background: "#22c55e",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 30,
+              boxShadow: "0 2px 6px rgba(0,0,0,0.25)",
+            }}
+          >
+            <Icon name="check" size={12} className="text-white" />
+          </div>
+        )}
+        {execStatus === "failed" && (
+          <div
+            style={{
+              position: "absolute",
+              top: -10,
+              right: -10,
+              width: 20,
+              height: 20,
+              borderRadius: "50%",
+              background: "var(--color-error)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 30,
+              boxShadow: "0 2px 6px rgba(0,0,0,0.25)",
+            }}
+          >
+            <Icon name="close" size={12} className="text-white" />
+          </div>
+        )}
         {/* Saved/Unsaved indicator dot */}
         {canvasNode.type !== "start" && (
           <div

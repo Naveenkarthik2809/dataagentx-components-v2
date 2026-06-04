@@ -69,6 +69,9 @@ class RunLifecycle:
                             "Cleaned up stale TransferRun %s (workflow %s is %s)",
                             stale_run.id, wf_id, status_info.get("status"),
                         )
+                        # Clear execution_status since stale run is now dead
+                        from app.services.pipelines.execution_status import set_execution_idle
+                        set_execution_idle(db, pipeline_id=pipeline_id, workspace_id=workspace_id)
                 except Exception as e:
                     logger.warning("Failed to verify workflow %s status: %s", wf_id, e)
 
@@ -92,6 +95,18 @@ class RunLifecycle:
         )
         db.add(transfer_run)
         db.flush()
+
+        # Update PipelineProject.execution_status → running
+        from app.services.pipelines.execution_status import set_execution_running
+        set_execution_running(
+            db,
+            pipeline_id=pipeline_id,
+            workspace_id=workspace_id,
+            run_id=transfer_run.id,
+            mode=mode,
+            triggered_by="manual",
+        )
+
         return transfer_run
 
     def finalize(

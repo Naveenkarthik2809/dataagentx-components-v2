@@ -96,6 +96,15 @@ class TransferRunService:
             transfer_run.metrics = metrics
             flag_modified(transfer_run, "metrics")
 
+            # Clear PipelineProject.execution_status → idle
+            if transfer_run.runner_type == "pipeline" and transfer_run.runner_id:
+                from app.services.pipelines.execution_status import set_execution_idle
+                set_execution_idle(
+                    db,
+                    pipeline_id=transfer_run.runner_id,
+                    workspace_id=transfer_run.workspace_id,
+                )
+
             db.commit()
             logger.info(
                 "TransferRun %s updated: status=%s", transfer_run_id, status
