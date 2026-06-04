@@ -3,6 +3,7 @@
 import { useCallback, useRef } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
+import { usePipelineExecutionStore } from "@/stores/pipeline-execution-store";
 import type { CanvasNode as CanvasNodeType, TransformSubtype, NodeMode } from "@/lib/pipeline-workspace/types";
 
 // ── Shape + color config per node type ──────────────────────────────────────
@@ -81,6 +82,9 @@ export function CanvasNodeComponent({ node, zoom }: CanvasNodeProps) {
     connectingFrom, addConnection,
     updateNodePosition, endDrag,
   } = useWorkspaceStore();
+
+  // Per-node execution status from the execution store
+  const execStatus = usePipelineExecutionStore((s) => s.nodeExecutionStatus[node.id]);
 
   const dragRef = useRef<{ startX: number; startY: number; nodeX: number; nodeY: number } | null>(null);
 
@@ -174,15 +178,50 @@ export function CanvasNodeComponent({ node, zoom }: CanvasNodeProps) {
         <div
           className={`relative flex items-center justify-center transition-all ${
             node.selected ? "ring-2 ring-primary ring-offset-1 ring-offset-surface" : ""
+          } ${
+            execStatus === "running" ? "animate-pulse" : ""
           }`}
           style={{
             width: 96,
             height: 96,
             borderRadius: 18,
-            border: node.selected ? "2px solid var(--color-primary)" : "2px solid color-mix(in srgb, var(--color-outline-variant) 50%, transparent)",
+            border: node.selected
+              ? "2px solid var(--color-primary)"
+              : execStatus === "pending"
+              ? "2px dashed color-mix(in srgb, var(--color-outline-variant) 60%, transparent)"
+              : "2px solid color-mix(in srgb, var(--color-outline-variant) 50%, transparent)",
             background: "var(--color-surface-container-lowest)",
+            opacity: execStatus === "pending" ? 0.65 : 1,
+            outline: execStatus === "running"
+              ? "2.5px solid var(--color-primary)"
+              : execStatus === "completed"
+              ? "2.5px solid #22c55e"
+              : execStatus === "failed"
+              ? "2.5px solid var(--color-error)"
+              : "2.5px solid transparent",
+            outlineOffset: execStatus && execStatus !== "pending" ? "3px" : "0px",
+            transition: "outline-color 0.3s, outline-offset 0.3s, opacity 0.3s",
           }}
         >
+          {/* Execution status badge */}
+          {execStatus === "running" && (
+            <div className="absolute -top-2.5 -right-2.5 w-5 h-5 bg-primary text-on-primary rounded-full flex items-center justify-center z-30 shadow-md">
+              <svg className="animate-spin" width="12" height="12" viewBox="0 0 24 24" fill="none">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+              </svg>
+            </div>
+          )}
+          {execStatus === "completed" && (
+            <div className="absolute -top-2.5 -right-2.5 w-5 h-5 rounded-full flex items-center justify-center z-30 shadow-md" style={{ background: "#22c55e" }}>
+              <Icon name="check" size={12} className="text-white" />
+            </div>
+          )}
+          {execStatus === "failed" && (
+            <div className="absolute -top-2.5 -right-2.5 w-5 h-5 bg-error text-on-error rounded-full flex items-center justify-center z-30 shadow-md">
+              <Icon name="close" size={12} />
+            </div>
+          )}
           {/* Left connector */}
           {showLeftConnector && (
             <div

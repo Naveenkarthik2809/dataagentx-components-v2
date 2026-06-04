@@ -51,6 +51,8 @@ interface PipelineExecutionState {
   executionMetrics: ExecutionMetrics | null;
   dataPreview: { columns: string[]; rows: Record<string, unknown>[]; totalCount: number; offset: number; limit: number; hasMore: boolean } | null;
   nodeRunResult: NodeRunResult | null;
+  /** Per-node execution status for canvas visualization */
+  nodeExecutionStatus: Record<string, "pending" | "running" | "completed" | "failed">;
   loading: boolean;
   error: string | null;
 }
@@ -88,6 +90,7 @@ const initialState: PipelineExecutionState = {
   executionMetrics: null,
   dataPreview: null,
   nodeRunResult: null,
+  nodeExecutionStatus: {},
   loading: false,
   error: null,
 };
@@ -277,7 +280,52 @@ function startLogStream(
               node_id: parsed.node_id ?? undefined,
               node_name: parsed.node_name ?? undefined,
             };
-            set((state) => ({ logs: [...state.logs, logLine] }));
+            set((state) => {
+              const updates: Partial<PipelineExecutionState> = { logs: [...state.logs, logLine] };
+
+              // Update per-node execution status based on the log stage
+              const nodeId: string = parsed.node_id;
+              const stage: string = parsed.stage ?? parsed.state ?? "";
+              if (nodeId && stage) {
+                let nodeStatus: "running" | "completed" | "failed" | null = null;
+                if (stage.endsWith("_start") || stage === "bridge_read" || stage === "bridge_transform" || stage === "bridge_write") {
+                  nodeStatus = "running";
+                } else if (stage.endsWith("_complete") || stage.endsWith("_done") || stage === "load_complete") {
+                  nodeStatus = "completed";
+                } else if (stage.endsWith("_failed")) {
+                  nodeStatus = "failed";
+                }
+                if (nodeStatus) {
+                  const newStatus = { ...state.nodeExecutionStatus, [nodeId]: nodeStatus };
+
+                  // Handle compound node IDs from inlined sub-pipelines (format: "parentId::subId")
+                  // Mark the parent run-transformation node as well
+                  if (nodeId.includes("::")) {
+                    const parentId = nodeId.split("::")[0];
+                    if (parentId) {
+                      // Parent should be "running" if any sub-node is running,
+                      // only "completed" if it was previously running and this sub is completing,
+                      // "failed" if any sub fails
+                      if (nodeStatus === "failed") {
+                        newStatus[parentId] = "failed";
+                      } else if (nodeStatus === "running") {
+                        newStatus[parentId] = "running";
+                      } else if (nodeStatus === "completed") {
+                        // Only mark parent as completed if it's not already failed
+                        // and no other sub-nodes are still running
+                        if (state.nodeExecutionStatus[parentId] !== "failed") {
+                          newStatus[parentId] = "completed";
+                        }
+                      }
+                    }
+                  }
+
+                  updates.nodeExecutionStatus = newStatus;
+                }
+              }
+
+              return updates;
+            });
           } catch {
             // Non-JSON line
             set((state) => ({
@@ -332,7 +380,7 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
   ...initialState,
 
   executePipeline: async (id, options = {}) => {
-    set({ loading: true, error: null, logs: [], executionMetrics: null, dataPreview: null });
+    set({ loading: true, error: null, logs: [], executionMetrics: null, dataPreview: null, nodeExecutionStatus: {} });
 
     try {
       // Save all progress (drafts + components) before execution to ensure
@@ -439,6 +487,22 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
           },
           loading: false,
         });
+
+        // Set all pipeline nodes to "pending" for canvas visualization
+        // Start node is marked as "completed" since it triggered the run
+        try {
+          const { useWorkspaceStore } = require("@/lib/pipeline-workspace/workspace-store");
+          const wsNodes = useWorkspaceStore.getState().nodes;
+          const statusMap: Record<string, "pending" | "completed"> = {};
+          for (const n of wsNodes) {
+            if (n.type === "start") {
+              statusMap[n.id] = "completed";
+            } else {
+              statusMap[n.id] = "pending";
+            }
+          }
+          set({ nodeExecutionStatus: statusMap });
+        } catch { /* workspace store not available */ }
 
         // Optimistically mark project as running
         patchProjectExecutionStatus(id, "running", {
@@ -548,7 +612,7 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
   },
 
   retryRun: async (id, runId) => {
-    set({ loading: true, error: null, logs: [], executionMetrics: null, dataPreview: null });
+    set({ loading: true, error: null, logs: [], executionMetrics: null, dataPreview: null, nodeExecutionStatus: {} });
 
     try {
       // Save all progress (drafts + components) before retry to ensure
