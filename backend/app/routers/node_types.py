@@ -167,9 +167,15 @@ async def get_palette():
 async def get_config_schema(node_type: str):
     """Get the config schema for a specific node type.
 
-    Returns 404 if the node type is not registered.
+    Returns an empty schema for structural/no-config nodes (e.g. 'start').
+    Returns 404 if the node type is not registered and has no known empty schema.
     Supports base-type lookups (e.g. 'source-table' matches 'source-table:postgresql').
     """
+    # Structural nodes that intentionally have no configurable fields
+    NO_CONFIG_TYPES = {"start"}
+    if node_type in NO_CONFIG_TYPES:
+        return success_response(data={"node_type": node_type, "fields": []})
+
     try:
         component = build_component(node_type)
     except ValueError:

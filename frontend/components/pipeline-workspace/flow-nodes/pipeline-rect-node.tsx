@@ -109,7 +109,8 @@ function PipelineRectNodeComponent({
           primaryKeys: (cfg.primaryKeys as string) || undefined,
           clusteringKeys: (cfg.clusteringKeys as string) || undefined,
           dataRetention: cfg.dataRetention ? Number(cfg.dataRetention) : undefined,
-          comment: (cfg.tableComment as string) || undefined,
+          comment: (cfg.tableComment as string) || (cfg.comment as string) || undefined,
+          maskingPolicy: (cfg.maskingPolicy as string) || undefined,
         },
         discoveryContext,
       );

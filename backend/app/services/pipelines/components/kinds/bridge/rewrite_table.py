@@ -44,11 +44,19 @@ class RewriteTableComponent(BasePipelineComponent):
                 {"name": "schema", "type": "string", "required": True, "label": "Schema"},
                 {"name": "table", "type": "string", "required": True, "label": "Table"},
                 {"name": "columns", "type": "array", "required": False, "default": [], "label": "Columns"},
+                {
+                    "name": "order_by",
+                    "type": "string",
+                    "required": False,
+                    "default": "",
+                    "label": "Order By",
+                    "description": "Optional ORDER BY clause, e.g. created_at DESC",
+                },
             ]
         }
 
     def get_default_config(self) -> dict[str, Any]:
-        return {"database": "", "schema": "", "table": "", "columns": []}
+        return {"database": "", "schema": "", "table": "", "columns": [], "order_by": ""}
 
     def get_capabilities(self) -> ComponentCapabilities:
         return ComponentCapabilities(
@@ -63,7 +71,7 @@ class RewriteTableComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "CREATE OR REPLACE TABLE {{database}}.{{schema}}.{{table}} AS\nSELECT {{columns}} FROM source_data;",
+            "sql": "CREATE OR REPLACE TABLE {{database}}.{{schema}}.{{table}} AS\nSELECT {{columns}} FROM source_data{{order_by_clause}};",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
@@ -72,11 +80,14 @@ class RewriteTableComponent(BasePipelineComponent):
         table = config.get("table", "")
         columns = config.get("columns", [])
         columns_str = ", ".join(columns) if columns else "*"
+        order_by = (config.get("order_by") or config.get("orderBy") or "").strip()
+        order_by_clause = f"\nORDER BY {order_by}" if order_by else ""
         return {
             "database": database,
             "schema": schema,
             "table": table,
             "columns": columns_str,
+            "order_by_clause": order_by_clause,
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -107,4 +118,6 @@ class RewriteTableComponent(BasePipelineComponent):
                     config["columns"] = [c.strip() for c in cols_str.split(",")]
                 else:
                     config["columns"] = []
+            order_match = re.search(r"ORDER\s+BY\s+(.+?)(?:;|\s*$)", code, re.IGNORECASE)
+            config["order_by"] = order_match.group(1).strip() if order_match else ""
         return config

@@ -253,8 +253,10 @@ def _parse_flag_mode(
                 continue
             rule = _walk_condition(condition_node, warnings)
             if rule is not None:
-                if alias and len(ifs) > 1:
+                if alias:
                     rule["name"] = alias
+                    rule["outputColumn"] = alias
+                rule["failAction"] = "flag"
                 rules.append(rule)
 
     return rules, output_column
@@ -282,10 +284,17 @@ def _parse_reject_mode(
         errors.append("Could not parse WHERE clause conditions.")
         return [], "and", "rule_result"
 
-    if root.get("type") == "group":
-        return root.get("children", []), root.get("combinator", "and"), "rule_result"
+    def _tag_reject(rule: dict[str, Any]) -> dict[str, Any]:
+        rule["failAction"] = "reject"
+        for child in rule.get("children", []):
+            _tag_reject(child)
+        return rule
 
-    return [root], "and", "rule_result"
+    if root.get("type") == "group":
+        children = [_tag_reject(c) for c in root.get("children", [])]
+        return children, root.get("combinator", "and"), "rule_result"
+
+    return [_tag_reject(root)], "and", "rule_result"
 
 
 # ── Public API ────────────────────────────────────────────────────────────────

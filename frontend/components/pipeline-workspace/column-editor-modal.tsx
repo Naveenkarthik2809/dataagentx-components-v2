@@ -46,9 +46,13 @@ export interface ColumnEditorModalProps {
   columns: ColumnDef[];
   onSave: (columns: ColumnDef[]) => void;
   onClose: () => void;
+  /** Available masking policies fetched from the runtime */
+  maskingPolicies?: Array<{ name: string; qualified_name?: string }>;
+  /** Callback to open the create masking policy UI */
+  onCreatePolicy?: () => void;
 }
 
-export function ColumnEditorModal({ open, columns, onSave, onClose }: ColumnEditorModalProps) {
+export function ColumnEditorModal({ open, columns, onSave, onClose, maskingPolicies, onCreatePolicy }: ColumnEditorModalProps) {
   const [rows, setRows] = useState<ModalColumn[]>(() => toModalColumns(columns));
   const [editingNameIdx, setEditingNameIdx] = useState<number | null>(null);
   const [editingNameVal, setEditingNameVal] = useState("");
@@ -281,9 +285,26 @@ export function ColumnEditorModal({ open, columns, onSave, onClose }: ColumnEdit
                     className="w-full border border-outline-variant bg-surface-container-lowest px-2 py-1 text-sm text-on-surface focus:border-primary focus:outline-none min-w-[100px]"
                   >
                     <option value="">None</option>
-                    <option value="full_mask">Full Mask</option>
-                    <option value="partial_mask">Partial Mask</option>
+                    {maskingPolicies && maskingPolicies.length > 0 ? (
+                      maskingPolicies.map((p) => (
+                        <option key={p.name} value={p.name}>{p.name}</option>
+                      ))
+                    ) : (
+                      <>
+                        <option value="full_mask">Full Mask</option>
+                        <option value="partial_mask">Partial Mask</option>
+                      </>
+                    )}
                   </select>
+                  {onCreatePolicy && (!maskingPolicies || maskingPolicies.length === 0) && (
+                    <button
+                      type="button"
+                      onClick={onCreatePolicy}
+                      className="mt-1 text-[10px] text-primary hover:underline"
+                    >
+                      + Create policy
+                    </button>
+                  )}
                 </td>
 
                 {/* Remove */}

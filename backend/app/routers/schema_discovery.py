@@ -1181,3 +1181,196 @@ async def infer_stage_schema(
                 provider.close_session()
         except Exception:
             pass
+
+
+# ─── Masking Policy Discovery & Creation ──────────────────────────────────────
+
+
+class MaskingPoliciesRequest(SchemaDiscoveryRequest):
+    """Request to list masking policies from the runtime."""
+    database: Optional[str] = Field(None, description="Database to scope policy listing")
+    schema_name: Optional[str] = Field(None, alias="schema", description="Schema to scope policy listing")
+    model_config = {"populate_by_name": True}
+
+
+class MaskingPolicyInfo(BaseModel):
+    """Information about a single masking policy."""
+    name: str
+    database_name: str = ""
+    schema_name: str = ""
+    kind: str = ""  # MASKING_POLICY
+    return_type: str = ""
+    comment: str = ""
+
+
+class MaskingPoliciesResponse(BaseModel):
+    """Response listing available masking policies."""
+    policies: list[MaskingPolicyInfo] = Field(default_factory=list)
+    runtime_type: str
+    resolution_mode: str
+
+
+class CreateMaskingPolicyRequest(BaseModel):
+    """Request to create a new masking policy."""
+    runtime_id: Optional[str] = Field(None, description="System runtime ID")
+    database: str = Field(..., description="Database for the policy")
+    schema_name: str = Field(..., alias="schema", description="Schema for the policy")
+    policy_name: str = Field(..., description="Name of the masking policy")
+    mask_type: str = Field(
+        default="full_mask",
+        description="Mask type: full_mask, partial_mask, hash, custom",
+    )
+    data_type: str = Field(default="STRING", description="Input/return data type for the policy")
+    visible_roles: list[str] = Field(
+        default_factory=lambda: ["ACCOUNTADMIN", "SYSADMIN"],
+        description="Roles that can see unmasked data",
+    )
+    custom_expression: Optional[str] = Field(
+        None,
+        description="Custom SQL expression for the ELSE branch (only used when mask_type='custom')",
+    )
+    comment: Optional[str] = Field(None, description="Policy comment")
+    model_config = {"populate_by_name": True}
+
+
+class CreateMaskingPolicyResponse(BaseModel):
+    """Response from masking policy creation."""
+    status: str
+    sql: str
+    policy_name: str
+    qualified_name: str
+    runtime_type: str
+    resolution_mode: str
+    error: Optional[str] = None
+
+
+@router.post("/masking-policies", response_model=MaskingPoliciesResponse)
+async def list_masking_policies(
+    body: MaskingPoliciesRequest,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """List available masking policies from the Snowflake runtime.
+
+    Runs SHOW MASKING POLICIES and returns parsed results.
+    """
+    try:
+        provider, runtime_type, resolution_mode = _resolve_runtime_provider(
+            db, ctx.workspace_id, body.runtime_id
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to resolve runtime provider for masking policies: %s", e)
+        raise HTTPException(status_code=500, detail=f"Failed to connect to runtime: {str(e)}")
+
+    try:
+        policies: list[MaskingPolicyInfo] = []
+
+        # Build SHOW MASKING POLICIES query
+        if body.database and body.schema_name:
+            show_sql = f'SHOW MASKING POLICIES IN SCHEMA "{body.database}"."{body.schema_name}"'
+        elif body.database:
+            show_sql = f'SHOW MASKING POLICIES IN DATABASE "{body.database}"'
+        else:
+            show_sql = "SHOW MASKING POLICIES IN ACCOUNT"
+
+        rows = provider.execute_query_to_rows(show_sql)
+        for row in rows:
+            policies.append(MaskingPolicyInfo(
+                name=row.get("name", ""),
+                database_name=row.get("database_name", ""),
+                schema_name=row.get("schema_name", ""),
+                kind=row.get("kind", "MASKING_POLICY"),
+                return_type=row.get("return_type", ""),
+                comment=row.get("comment", ""),
+            ))
+
+        return MaskingPoliciesResponse(
+            policies=policies,
+            runtime_type=runtime_type,
+            resolution_mode=resolution_mode,
+        )
+
+    except Exception as e:
+        logger.error("Masking policy listing failed: %s", e)
+        raise HTTPException(status_code=500, detail=f"Masking policy listing failed: {str(e)}")
+    finally:
+        try:
+            if hasattr(provider, "close_session"):
+                provider.close_session()
+        except Exception:
+            pass
+
+
+@router.post("/create-masking-policy", response_model=CreateMaskingPolicyResponse)
+async def create_masking_policy(
+    body: CreateMaskingPolicyRequest,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Create a new masking policy on the Snowflake runtime.
+
+    Generates and executes a CREATE MASKING POLICY statement based on the
+    selected mask_type. Supports: full_mask, partial_mask, hash, custom.
+    """
+    try:
+        provider, runtime_type, resolution_mode = _resolve_runtime_provider(
+            db, ctx.workspace_id, body.runtime_id
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to resolve runtime provider for create-masking-policy: %s", e)
+        raise HTTPException(status_code=500, detail=f"Failed to connect to runtime: {str(e)}")
+
+    try:
+        qualified_name = f'"{body.database}"."{body.schema_name}"."{body.policy_name}"'
+        roles_list = ", ".join(f"'{r}'" for r in body.visible_roles)
+
+        # Build the mask expression based on mask_type
+        if body.mask_type == "partial_mask":
+            mask_expr = f"CONCAT(LEFT(val, 2), REPEAT('*', GREATEST(LENGTH(val) - 4, 0)), RIGHT(val, 2))"
+        elif body.mask_type == "hash":
+            mask_expr = "SHA2(val, 256)"
+        elif body.mask_type == "custom" and body.custom_expression:
+            mask_expr = body.custom_expression
+        else:
+            # full_mask (default)
+            mask_expr = "'***MASKED***'"
+
+        sql = (
+            f"CREATE OR REPLACE MASKING POLICY {qualified_name}\n"
+            f"  AS (val {body.data_type})\n"
+            f"  RETURNS {body.data_type} ->\n"
+            f"    CASE\n"
+            f"      WHEN CURRENT_ROLE() IN ({roles_list}) THEN val\n"
+            f"      ELSE {mask_expr}\n"
+            f"    END"
+        )
+
+        if body.comment:
+            sql += f"\n  COMMENT = '{body.comment.replace(chr(39), chr(39)+chr(39))}'"
+
+        sql += ";"
+
+        provider.execute_query(sql)
+
+        return CreateMaskingPolicyResponse(
+            status="success",
+            sql=sql,
+            policy_name=body.policy_name,
+            qualified_name=qualified_name,
+            runtime_type=runtime_type,
+            resolution_mode=resolution_mode,
+        )
+
+    except Exception as e:
+        logger.error("Create masking policy failed: %s", e)
+        raise HTTPException(status_code=500, detail=f"Create masking policy failed: {str(e)}")
+    finally:
+        try:
+            if hasattr(provider, "close_session"):
+                provider.close_session()
+        except Exception:
+            pass

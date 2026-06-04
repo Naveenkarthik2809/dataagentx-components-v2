@@ -948,30 +948,32 @@ export function DynamicConfigSidebar() {
           })}
         </div>
 
-        {/* Variable Bindings — collapsible section */}
-        <div className="mt-6 border-t border-outline/20 pt-4">
-          <button
-            type="button"
-            onClick={() => setVariableBindingsOpen((prev) => !prev)}
-            className="flex w-full items-center justify-between text-left"
-            aria-expanded={variableBindingsOpen}
-            aria-controls="variable-bindings-section"
-          >
-            <span className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant">
-              Variable Bindings
-            </span>
-            <Icon
-              name={variableBindingsOpen ? "expand_less" : "expand_more"}
-              size={18}
-              className="text-on-surface-variant/60"
-            />
-          </button>
-          {variableBindingsOpen && (
-            <div id="variable-bindings-section" className="mt-3">
-              <NodeVariablePanel nodeId={selectedNodeId} />
-            </div>
-          )}
-        </div>
+        {/* Variable Bindings — collapsible section (hidden for start node) */}
+        {selectedNode?.type !== "start" && (
+          <div className="mt-6 border-t border-outline/20 pt-4">
+            <button
+              type="button"
+              onClick={() => setVariableBindingsOpen((prev) => !prev)}
+              className="flex w-full items-center justify-between text-left"
+              aria-expanded={variableBindingsOpen}
+              aria-controls="variable-bindings-section"
+            >
+              <span className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant">
+                Variable Bindings
+              </span>
+              <Icon
+                name={variableBindingsOpen ? "expand_less" : "expand_more"}
+                size={18}
+                className="text-on-surface-variant/60"
+              />
+            </button>
+            {variableBindingsOpen && (
+              <div id="variable-bindings-section" className="mt-3">
+                <NodeVariablePanel nodeId={selectedNodeId} />
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Save button at the bottom */}

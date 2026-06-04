@@ -1399,6 +1399,7 @@ class TemporalPipelineService:
                                 write_mode="overwrite",
                                 target=target_table_ref,
                                 select_sql=_make_select(),
+                                order_by=output_order_by,
                             )
                             for ws in write_stmts:
                                 transformation_sql_nodes.append({

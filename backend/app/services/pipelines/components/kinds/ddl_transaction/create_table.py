@@ -165,10 +165,26 @@ class CreateTableComponent(BasePipelineComponent):
                 parts_col.append(f"COMMENT '{safe_col_comment}'")
 
             # Column masking policy
+            # Priority: column-level > table-level default
             col_mask = col.get("maskingPolicy") or col.get("masking_policy", "")
-            if col_mask:
-                safe_col_mask = self._sanitize_identifier(col_mask)
-                parts_col.append(f"WITH MASKING POLICY {safe_col_mask}")
+            # If column has no explicit masking but table-level masking_policy is set,
+            # apply it to all string-type columns as the default
+            if not col_mask or col_mask.lower() in ("", "none"):
+                if masking_policy and masking_policy.lower() not in ("", "none"):
+                    # Apply table-level policy to string-like columns
+                    col_type_upper = col_type.upper().split("(")[0]
+                    if col_type_upper in ("VARCHAR", "CHAR", "TEXT", "STRING"):
+                        col_mask = masking_policy
+
+            if col_mask and col_mask.lower() not in ("", "none"):
+                # Build qualified policy name — always quote to handle spaces/special chars
+                if database and schema:
+                    qualified_policy = f'"{database}"."{schema}"."{col_mask}"'
+                elif schema:
+                    qualified_policy = f'"{schema}"."{col_mask}"'
+                else:
+                    qualified_policy = f'"{col_mask}"'
+                parts_col.append(f"WITH MASKING POLICY {qualified_policy}")
 
             col_lines.append(" ".join(parts_col))
 
@@ -199,13 +215,12 @@ class CreateTableComponent(BasePipelineComponent):
             safe_comment = self._sanitize_string_literal(comment)
             stmt_parts.append(f"COMMENT = '{safe_comment}'")
 
-        # Table masking policy
-        if masking_policy:
-            stmt_parts.append(f"WITH ROW ACCESS POLICY {masking_policy}")
+        create_table_sql = "\n".join(stmt_parts) + ";"
 
-        create_statement = "\n".join(stmt_parts) + ";"
+        create_statement = create_table_sql
 
         return {"create_statement": create_statement}
+
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
         if language not in self.get_supported_languages():

@@ -1295,7 +1295,18 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
                 if col.get("unique"):
                     col_def += " UNIQUE"
                 if col.get("masking_policy"):
-                    col_def += f' WITH MASKING POLICY {definition.get("database", "")}.{definition.get("schema", "")}.{col["masking_policy"]}'
+                    mp_db = definition.get("database", "")
+                    mp_schema = definition.get("schema", "")
+                    mp_name = col["masking_policy"]
+                    col_def += f' WITH MASKING POLICY "{mp_db}"."{mp_schema}"."{mp_name}"'
+                elif definition.get("masking_policy"):
+                    # Table-level masking policy applies to all string columns as default
+                    base_upper = data_type.upper().split("(")[0]
+                    if base_upper in ("VARCHAR", "CHAR", "TEXT", "STRING"):
+                        mp_db = definition.get("database", "")
+                        mp_schema = definition.get("schema", "")
+                        mp_name = definition["masking_policy"]
+                        col_def += f' WITH MASKING POLICY "{mp_db}"."{mp_schema}"."{mp_name}"'
                 col_defs.append(col_def)
 
             cols_sql = ", ".join(col_defs)
@@ -1328,9 +1339,8 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
             comment = definition.get("comment", "")
             if comment:
                 sql += f" COMMENT = '{comment.replace(chr(39), chr(39)+chr(39))}'"
-            masking_policy = definition.get("masking_policy", "")
-            if masking_policy:
-                sql += f" WITH MASKING POLICY {masking_policy}"
+            # masking_policy is applied at column level (not table level)
+            # — handled in the column loop above
 
             return sql
         else:
