@@ -312,19 +312,15 @@ class MappingComponent(BasePipelineComponent):
                 metrics={"mode": "pass_through", "reason": "no_target_table"},
             )
 
-        if target_database and target_schema:
-            fq_target = f"{target_database}.{target_schema}.{target_table}"
-        elif target_schema:
-            fq_target = f"{target_schema}.{target_table}"
-        else:
-            fq_target = target_table
-
         # ── 4. Connect to runtime ─────────────────────────────────────────
         try:
             provider = get_runtime_provider(context.runtime_type, context.runtime_config)
             create_provider_session(provider, context.runtime_config)
         except Exception as e:
             return ComponentResult.failed(f"Failed to connect to runtime: {e}")
+
+        # Build target table ref using provider (runtime-agnostic)
+        fq_target = provider.build_table_ref(target_database, target_schema, target_table)
 
         # ── 5. Stage the parquet file ─────────────────────────────────────
         stage_name = context.stage_name or f"pipeline_{context.pipeline_id[:8]}_stage"

@@ -130,17 +130,17 @@ class TableInputComponent(BasePipelineComponent):
         It passes the fully qualified table reference as an artifact so downstream
         components (Filter, Mapping, Table Output) can operate on it directly.
 
-        Output artifact format: "table_ref::<DATABASE>.<SCHEMA>.<TABLE>"
-        Downstream components detect the "table_ref::" prefix and use SQL on the
-        runtime instead of reading a local parquet file.
+        Output artifact format: "table_ref::<fully_qualified_table>"
 
         Config keys expected:
         - database: database name
         - schema: schema name
         - table: table name
-        - columns: column selection (stored for downstream use)
+        - columns: column selection (stored in metadata for downstream use)
         """
         from app.pipeline.component_context import ComponentResult
+        from app.services.runtimes.factory import get_runtime_provider
+        from app.temporal.activities._session import create_provider_session
         import time
 
         start_time = time.perf_counter()
@@ -154,20 +154,14 @@ class TableInputComponent(BasePipelineComponent):
         if not table:
             return ComponentResult.failed("Table Input requires 'table' in config")
 
-        # Build fully qualified table reference (quoted to preserve case)
-        def _quote(name: str) -> str:
-            if not name:
-                return name
-            if name.startswith('"') and name.endswith('"'):
-                return name
-            return f'"{name}"'
+        # Get provider for runtime-agnostic identifier quoting
+        try:
+            provider = get_runtime_provider(context.runtime_type, context.runtime_config)
+        except Exception as e:
+            return ComponentResult.failed(f"Failed to resolve runtime provider: {e}")
 
-        if database and schema:
-            table_ref = f"{_quote(database)}.{_quote(schema)}.{_quote(table)}"
-        elif schema:
-            table_ref = f"{_quote(schema)}.{_quote(table)}"
-        else:
-            table_ref = _quote(table)
+        # Build table reference using provider (runtime-agnostic)
+        table_ref = provider.build_table_ref(database, schema, table)
 
         # Handle columns config
         columns = config.get("columns", [])
@@ -186,9 +180,6 @@ class TableInputComponent(BasePipelineComponent):
         )
 
         # ── 2. Return table reference as artifact ─────────────────────────
-        # Format: "table_ref::<fully_qualified_table>"
-        # Downstream components detect this prefix and execute SQL on runtime
-        # instead of reading local parquet.
         artifact = f"table_ref::{table_ref}"
 
         return ComponentResult.success(
