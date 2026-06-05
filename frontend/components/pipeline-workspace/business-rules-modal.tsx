@@ -20,6 +20,8 @@ export interface BusinessRule {
   /** Per-rule optional output config */
   outputColumn?: string;
   failAction?: string;
+  /** Preserved raw SQL for complex conditions (functions, casts, etc.) */
+  rawSql?: string;
   /** For type === "group" */
   combinator?: "and" | "or";
   children?: BusinessRule[];
@@ -629,6 +631,9 @@ function rulesToSQL(rules: BusinessRule[], combinator: "and" | "or"): string {
 }
 
 function ruleToSQL(rule: BusinessRule): string {
+  // If the rule has preserved raw SQL (complex expression like LENGTH, DATEDIFF, etc.), use it directly
+  if (rule.rawSql) return rule.rawSql;
+
   const col = `"${rule.column || "column"}"`;
   const val = rule.value ?? "";
   const opMap: Record<string, string> = {

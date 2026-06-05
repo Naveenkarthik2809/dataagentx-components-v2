@@ -189,16 +189,16 @@ _DATE_PART_KEYWORDS = frozenset({
 })
 
 
-def _walk_condition(node: exp.Expression, warnings: list[str]) -> dict[str, Any] | None:
+def _walk_condition(node: exp.Expression, warnings: list[str], write_dialect: str = "snowflake") -> dict[str, Any] | None:
     """Recursively convert a sqlglot expression node into a BusinessRule dict."""
     # Unwrap parentheses
     if isinstance(node, exp.Paren):
-        return _walk_condition(node.this, warnings)
+        return _walk_condition(node.this, warnings, write_dialect)
 
     if isinstance(node, exp.And):
         children = [c for c in [
-            _walk_condition(node.left, warnings),
-            _walk_condition(node.right, warnings),
+            _walk_condition(node.left, warnings, write_dialect),
+            _walk_condition(node.right, warnings, write_dialect),
         ] if c is not None]
         if not children:
             return None
@@ -208,8 +208,8 @@ def _walk_condition(node: exp.Expression, warnings: list[str]) -> dict[str, Any]
 
     if isinstance(node, exp.Or):
         children = [c for c in [
-            _walk_condition(node.left, warnings),
-            _walk_condition(node.right, warnings),
+            _walk_condition(node.left, warnings, write_dialect),
+            _walk_condition(node.right, warnings, write_dialect),
         ] if c is not None]
         if not children:
             return None
@@ -228,13 +228,80 @@ def _walk_condition(node: exp.Expression, warnings: list[str]) -> dict[str, Any]
         return None
 
     operator, value = mapped
-    return {"id": _gen_id(), "type": "rule", "column": column, "operator": operator, "value": value}
+
+    # Determine if this is a "complex" condition (function-wrapped, multi-column, etc.)
+    # that can't be faithfully reconstructed from just column+operator+value.
+    # If so, preserve the raw SQL so code generation can emit the exact expression.
+    raw_sql = None
+    if _is_complex_condition(node):
+        raw_sql = node.sql(dialect=write_dialect)
+
+    rule: dict[str, Any] = {
+        "id": _gen_id(), "type": "rule",
+        "column": column, "operator": operator, "value": value,
+    }
+    if raw_sql:
+        rule["rawSql"] = raw_sql
+    return rule
 
 
 def _count_leaf_rules(rule: dict[str, Any]) -> int:
     if rule.get("type") == "rule":
         return 1
     return sum(_count_leaf_rules(c) for c in rule.get("children", []))
+
+
+def _is_complex_condition(node: exp.Expression) -> bool:
+    """Return True if the condition uses functions, casts, or math on the column,
+    OR if the right-hand value is not a simple literal (e.g. CURRENT_DATE, functions).
+
+    Simple conditions like "col" > 1000, "col" IS NULL, "col" LIKE '%x%' are NOT complex.
+    Complex conditions like LENGTH("col") > 5, DATEDIFF(year, "col", ...) >= 18,
+    "col" <= CURRENT_DATE, "col" = INITCAP("col") ARE complex.
+    RLIKE/REGEXP_LIKE is always complex (regex escaping is fragile).
+    """
+    # RLIKE/REGEXP_LIKE is always complex — regex patterns have escaping that
+    # doesn't survive a round-trip through plain string storage
+    if isinstance(node, (exp.RegexpLike, exp.RegexpILike)):
+        return True
+
+    if isinstance(node, exp.Not):
+        inner = node.this
+        # NOT col IS NULL → simple; NOT col LIKE ... → simple
+        if isinstance(inner, (exp.RegexpLike, exp.RegexpILike)):
+            return True
+        left = getattr(inner, "this", None)
+        if isinstance(left, exp.Column):
+            return False
+        return True
+
+    left = getattr(node, "this", None)
+    if left is None:
+        return True
+
+    # Check left side
+    left_is_simple = False
+    if isinstance(left, exp.Column):
+        # But check if it's a date-part keyword masquerading as column
+        ident = left.this
+        if isinstance(ident, exp.Identifier) and not ident.quoted:
+            if ident.name.lower() in _DATE_PART_KEYWORDS:
+                return True
+        left_is_simple = True
+    else:
+        # Function call, Cast, arithmetic, etc. on the left = complex
+        return True
+
+    # Left is a simple column — now check right side.
+    # If the right-hand value is a function, column ref, or expression (not a plain Literal),
+    # mark as complex to avoid mis-quoting things like CURRENT_DATE, INITCAP("col"), etc.
+    right = getattr(node, "expression", None) or getattr(node, "right", None)
+    if right is not None and not isinstance(right, exp.Literal):
+        # The right side is not a plain literal — it's a function, column, or expression
+        # This would not survive a round-trip through simple value quoting
+        return True
+
+    return False
 
 
 def _has_case_pass_fail(statement: exp.Expression) -> bool:
@@ -250,6 +317,7 @@ def _parse_flag_mode(
     statement: exp.Select,
     warnings: list[str],
     errors: list[str],
+    write_dialect: str = "snowflake",
 ) -> tuple[list[dict], str]:
     """Extract rules from CASE WHEN … THEN 'pass'/'fail' END AS alias columns."""
     rules: list[dict] = []
@@ -273,7 +341,7 @@ def _parse_flag_mode(
             condition_node = when_clause.args.get("this")
             if condition_node is None:
                 continue
-            rule = _walk_condition(condition_node, warnings)
+            rule = _walk_condition(condition_node, warnings, write_dialect)
             if rule is not None:
                 if alias:
                     rule["name"] = alias
@@ -288,6 +356,7 @@ def _parse_reject_mode(
     statement: exp.Select,
     warnings: list[str],
     errors: list[str],
+    write_dialect: str = "snowflake",
 ) -> tuple[list[dict], str, str]:
     """Extract rules from the WHERE clause."""
     where = statement.args.get("where")
@@ -295,7 +364,7 @@ def _parse_reject_mode(
         errors.append("REJECT mode detected but WHERE clause is missing.")
         return [], "and", "rule_result"
 
-    root = _walk_condition(where.this, warnings)
+    root = _walk_condition(where.this, warnings, write_dialect)
     if root is None:
         errors.append("Could not parse WHERE clause conditions.")
         return [], "and", "rule_result"
@@ -336,13 +405,20 @@ def parse_sql_to_business_rules(
     warnings: list[str] = []
     errors: list[str] = []
 
+    # Use snowflake as the read dialect for best Snowflake SQL compatibility.
+    # Fall back to the provided dialect if snowflake parse fails.
+    read_dialect = "snowflake"
     try:
-        statement = sqlglot.parse_one(sql, read=dialect)
-    except Exception as exc:
-        return BusinessRuleParseResult(
-            status="unparseable", config={}, parsed_count=0,
-            errors=[f"SQL syntax error: {exc}"],
-        )
+        statement = sqlglot.parse_one(sql, read=read_dialect)
+    except Exception:
+        try:
+            statement = sqlglot.parse_one(sql, read=dialect)
+            read_dialect = dialect
+        except Exception as exc:
+            return BusinessRuleParseResult(
+                status="unparseable", config={}, parsed_count=0,
+                errors=[f"SQL syntax error: {exc}"],
+            )
 
     if not isinstance(statement, exp.Select):
         return BusinessRuleParseResult(
@@ -350,14 +426,17 @@ def parse_sql_to_business_rules(
             errors=["Only SELECT statements are supported for Visual sync."],
         )
 
+    # Always write rawSql in snowflake dialect since that's the execution target
+    write_dialect = "snowflake"
+
     has_case = _has_case_pass_fail(statement)
     fail_action = "flag" if has_case else "reject"
 
     if has_case:
-        rules, output_column = _parse_flag_mode(statement, warnings, errors)
+        rules, output_column = _parse_flag_mode(statement, warnings, errors, write_dialect)
         combinator = "and"
     else:
-        rules, combinator, output_column = _parse_reject_mode(statement, warnings, errors)
+        rules, combinator, output_column = _parse_reject_mode(statement, warnings, errors, write_dialect)
         output_column = "rule_result"
 
     if not rules and errors:
@@ -535,7 +614,12 @@ class BusinessRuleComponent(BasePipelineComponent):
                 return ""
             return f"({f' {group_combinator} '.join(child_conditions)})"
 
-        # Leaf rule
+        # If the rule has rawSql preserved (complex expression), use it directly
+        raw_sql = rule.get("rawSql") or rule.get("raw_sql")
+        if raw_sql:
+            return raw_sql
+
+        # Leaf rule — build simple comparison
         field_name = rule.get("field") or rule.get("column", "")
         operator = rule.get("operator", "eq")
         value = rule.get("value", "")
