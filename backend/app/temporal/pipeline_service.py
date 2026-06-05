@@ -1907,8 +1907,36 @@ class TemporalPipelineService:
             # If no code from fallback chain, try code generation from config
             if not code or "{{" in code:
                 try:
-                    _merged = {**comp_cfg, **node_cfg}
-                    _gen_component = build_component(node_type)
+                    _merged = {**comp_cfg, **node_cfg, **(node_data.get("config") or {})}
+
+                    # Resolve full component type: "ddl" + subtype "create-table" → "ddl:create-table"
+                    _component_type = node_type
+                    _subtype = _merged.get("subtype") or node_data.get("subtype") or ""
+                    if _subtype and ":" not in _component_type:
+                        _component_type = f"{_component_type}:{_subtype}"
+
+                    # Normalize config keys for component compatibility
+                    # Frontend uses camelCase, components expect snake_case
+                    if "createTableColumns" in _merged:
+                        _merged["columns"] = _merged["createTableColumns"]
+                    if "tableName" in _merged and not _merged.get("table_name"):
+                        _merged["table_name"] = _merged["tableName"]
+                    if "tableType" in _merged and not _merged.get("table_type"):
+                        _merged["table_type"] = _merged["tableType"]
+                    if "ifNotExists" in _merged and "if_not_exists" not in _merged:
+                        _merged["if_not_exists"] = _merged["ifNotExists"]
+                    if "primaryKeys" in _merged and not _merged.get("primary_keys"):
+                        _merged["primary_keys"] = _merged["primaryKeys"]
+                    if "clusteringKeys" in _merged and not _merged.get("clustering_keys"):
+                        _merged["clustering_keys"] = _merged["clusteringKeys"]
+                    if "dataRetention" in _merged and not _merged.get("data_retention"):
+                        _merged["data_retention"] = _merged["dataRetention"]
+                    if "maskingPolicy" in _merged and not _merged.get("masking_policy"):
+                        _merged["masking_policy"] = _merged["maskingPolicy"]
+                    if "schemaName" in _merged and not _merged.get("schema"):
+                        _merged["schema"] = _merged["schemaName"]
+
+                    _gen_component = build_component(_component_type)
                     _generated = _gen_component.config_to_code(_merged, language if language == "sql" else "sql").strip()
                     if _generated and "No template" not in _generated and "{{" not in _generated and "SELECT 1" not in _generated:
                         code = _generated

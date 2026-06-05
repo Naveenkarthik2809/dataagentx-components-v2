@@ -575,6 +575,8 @@ class DDLColumnDef(BaseModel):
 class CreateTableRequest(BaseModel):
     """Request to create a table on the runtime."""
     runtime_id: Optional[str] = Field(None, description="System runtime ID — omit to use workspace default")
+    pipeline_id: Optional[str] = Field(None, description="Pipeline ID — when set, routes through single-node executor")
+    node_id: Optional[str] = Field(None, description="Node ID — when set with pipeline_id, uses Temporal workflow execution")
     database: str = Field(..., description="Database name")
     schema_name: str = Field(..., alias="schema", description="Schema name")
     table_name: str = Field(..., description="Table name to create")
@@ -592,11 +594,13 @@ class CreateTableRequest(BaseModel):
 
 class DDLResponse(BaseModel):
     """Response from DDL execution."""
-    status: str = Field(..., description="Execution status: success, failed, dry_run")
+    status: str = Field(..., description="Execution status: success, failed, running, dry_run")
     sql: str = Field(..., description="The generated SQL that was executed")
     runtime_type: str
     resolution_mode: str
     error: Optional[str] = Field(None, description="Error message if failed")
+    run_id: Optional[str] = Field(None, description="Transfer run ID (when routed through Temporal)")
+    workflow_id: Optional[str] = Field(None, description="Temporal workflow ID (when routed through Temporal)")
 
 
 @router.post("/execute-ddl", response_model=DDLResponse)
@@ -607,9 +611,44 @@ async def execute_ddl(
 ):
     """Execute a CREATE TABLE DDL on the runtime.
 
-    Used by the Create Table wizard when user clicks "Save Table to Schema"
-    to actually create the table on the selected runtime (e.g., Snowflake).
+    When pipeline_id and node_id are provided, routes through the single-node
+    Temporal workflow executor for consistency with pipeline execution.
+    Otherwise, executes directly on the runtime (schema wizard path).
     """
+    # ── Pipeline node execution path (via Temporal) ───────────────────────
+    if body.pipeline_id and body.node_id:
+        from uuid import UUID
+        from app.temporal.pipeline_service import TemporalPipelineService
+
+        service = TemporalPipelineService()
+        try:
+            result = await service.start_single_node_execution(
+                db=db,
+                pipeline_id=UUID(body.pipeline_id),
+                workspace_id=ctx.workspace_id,
+                actor_id=ctx.user.user_id,
+                node_id=body.node_id,
+            )
+            db.commit()
+        except HTTPException:
+            db.commit()
+            raise
+        except Exception as e:
+            db.commit()
+            logger.error("Single-node DDL execution failed: %s", e)
+            raise HTTPException(status_code=500, detail=f"DDL execution failed: {str(e)}")
+
+        return DDLResponse(
+            status="running",
+            sql="",
+            runtime_type="temporal",
+            resolution_mode="pipeline_node",
+            error=None,
+            run_id=result.get("run_id"),
+            workflow_id=result.get("workflow_id"),
+        )
+
+    # ── Direct execution path (schema wizard) ─────────────────────────────
     try:
         provider, runtime_type, resolution_mode = _resolve_runtime_provider(
             db, ctx.workspace_id, body.runtime_id

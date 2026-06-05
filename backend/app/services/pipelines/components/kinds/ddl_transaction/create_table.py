@@ -130,7 +130,7 @@ class CreateTableComponent(BasePipelineComponent):
             name = col.get("name", "")
             if not name:
                 continue
-            col_type = col.get("type", "VARCHAR")
+            col_type = col.get("type") or col.get("data_type", "VARCHAR")
 
             # Precision/Scale
             size = col.get("size", "")
@@ -165,16 +165,8 @@ class CreateTableComponent(BasePipelineComponent):
                 parts_col.append(f"COMMENT '{safe_col_comment}'")
 
             # Column masking policy
-            # Priority: column-level > table-level default
+            # Only apply if explicitly set on this specific column
             col_mask = col.get("maskingPolicy") or col.get("masking_policy", "")
-            # If column has no explicit masking but table-level masking_policy is set,
-            # apply it to all string-type columns as the default
-            if not col_mask or col_mask.lower() in ("", "none"):
-                if masking_policy and masking_policy.lower() not in ("", "none"):
-                    # Apply table-level policy to string-like columns
-                    col_type_upper = col_type.upper().split("(")[0]
-                    if col_type_upper in ("VARCHAR", "CHAR", "TEXT", "STRING"):
-                        col_mask = masking_policy
 
             if col_mask and col_mask.lower() not in ("", "none"):
                 # Build qualified policy name — always quote to handle spaces/special chars
