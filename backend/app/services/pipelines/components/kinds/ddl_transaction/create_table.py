@@ -302,6 +302,8 @@ class CreateTableComponent(BasePipelineComponent):
 
         # Generate DDL via provider (runtime-specific dialect)
         try:
+            logger.info("[create-table] node=%s — config keys: %s", node_id[:8], list(config.keys()))
+            logger.info("[create-table] node=%s — columns: %s", node_id[:8], str(config.get("columns", config.get("createTableColumns", [])))[:200])
             ddl_sql = provider.build_create_table_ddl(config)
         except NotImplementedError:
             # Fallback: use component's own config_to_code (less agnostic but functional)
@@ -313,6 +315,11 @@ class CreateTableComponent(BasePipelineComponent):
             return ComponentResult.failed(f"Failed to generate DDL: {e}")
 
         if not ddl_sql or "no columns defined" in ddl_sql:
+            # Log why DDL is invalid
+            logger.warning(
+                "[create-table] node=%s — DDL invalid: %r",
+                node_id[:8], ddl_sql[:100] if ddl_sql else "empty",
+            )
             return ComponentResult.failed("Create Table: no valid DDL generated from config")
 
         logger.info("[create-table] node=%s — executing DDL: %s", node_id[:8], ddl_sql[:200])

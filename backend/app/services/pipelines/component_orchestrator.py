@@ -558,6 +558,25 @@ class ComponentOrchestrator:
             subtype = config.get("subtype") or "business-rule"
             return f"rules:{subtype}"
 
+        # DDL nodes
+        if raw_type == "ddl":
+            subtype = config.get("subtype") or ""
+            if subtype:
+                return f"ddl:{subtype}"
+            return raw_type
+
+        # Transform pipeline nodes
+        if raw_type == "transform":
+            subtype = (
+                config.get("transformType")
+                or config.get("transform_type")
+                or config.get("subtype")
+                or ""
+            )
+            if subtype:
+                return f"transform:{subtype}"
+            return raw_type
+
         # Domain models
         if raw_type == "domain-model":
             subtype = config.get("subtype", "")

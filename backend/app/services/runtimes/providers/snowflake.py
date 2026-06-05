@@ -1032,7 +1032,7 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
         database = config.get("database", "")
         schema = config.get("schema", "")
         table_name = config.get("table_name") or config.get("tableName", "")
-        columns = config.get("columns") or config.get("create_table_columns", [])
+        columns = config.get("columns") or config.get("create_table_columns") or config.get("createTableColumns") or []
         if_not_exists = config.get("if_not_exists") if config.get("if_not_exists") is not None else config.get("ifNotExists", True)
         table_type = config.get("table_type") or config.get("tableType", "permanent")
         clustering_keys = config.get("clustering_keys") or config.get("clusteringKeys", "")
