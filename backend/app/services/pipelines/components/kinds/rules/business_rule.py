@@ -552,7 +552,7 @@ class BusinessRuleComponent(BasePipelineComponent):
             combinator = "AND"
 
         _empty = {
-            "rule_expressions": f"  CASE WHEN 1=1 THEN 'pass' ELSE 'fail' END AS \"{output_column}\"",
+            "rule_expressions": "",
             "where_clause": "",
         }
 
@@ -685,6 +685,9 @@ class BusinessRuleComponent(BasePipelineComponent):
                 f"Supported: {self.get_supported_languages()}"
             )
         placeholders = self.build_placeholders(config, language)
+        # No rules — return empty string instead of a skeleton query
+        if not placeholders.get("rule_expressions") and not placeholders.get("where_clause"):
+            return ""
         return self.interpolate_template(self.get_templates()[language], placeholders)
 
     # ── SQL → Config (reverse parsing) ───────────────────────────────────────

@@ -104,11 +104,79 @@ export function BusinessRulesModal({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  const [isGenerating, setIsGenerating] = useState(false);
+
+  const handleSwitchToCode = useCallback(async () => {
+    if (mode === "code") return;
+
+    // No rules — show empty code editor, skip API call
+    if (!config.rules || config.rules.length === 0) {
+      setConfig((prev) => ({
+        ...prev,
+        customCode: { code: "", language: prev.customCode?.language ?? "sql" },
+      }));
+      setMode("code");
+      setParseResult(null);
+      return;
+    }
+
+    setIsGenerating(true);
+    try {
+      const res = await apiClient.post<{ sql: string }>(
+        "/code-generation/generate",
+        {
+          node_type: "rules:business-rule",
+          node_label: "Business Rules",
+          config: {
+            ruleSet: {
+              rules: config.rules,
+              combinator: config.combinator,
+              failAction: config.failAction ?? "flag",
+              outputColumn: config.outputColumn ?? "rule_result",
+            },
+          },
+          pipeline_variables: {},
+        },
+      );
+      const sql =
+        res.success && res.data
+          ? (res.data as Record<string, string>).sql ?? generateCodeFromRules(config)
+          : generateCodeFromRules(config);
+
+      setConfig((prev) => ({
+        ...prev,
+        customCode: { code: sql, language: prev.customCode?.language ?? "sql" },
+      }));
+    } catch {
+      // Fallback to frontend generation if API fails
+      setConfig((prev) => ({
+        ...prev,
+        customCode: { code: generateCodeFromRules(prev), language: prev.customCode?.language ?? "sql" },
+      }));
+    } finally {
+      setIsGenerating(false);
+      setMode("code");
+      setParseResult(null);
+    }
+  }, [mode, config]);
+
   const handleSwitchToVisual = useCallback(async () => {
     if (mode !== "code") { setMode("visual"); return; }
 
     const sql = config.customCode?.code ?? "";
-    if (!sql.trim()) { setMode("visual"); return; }
+
+    if (!sql.trim()) {
+      // Nothing to parse — just switch to visual with empty config
+      setConfig((prev) => ({
+        ...prev,
+        rules: [],
+        combinator: prev.combinator,
+        customCode: undefined,
+      }));
+      setParseResult(null);
+      setMode("visual");
+      return;
+    }
 
     setIsParsing(true);
     try {
@@ -189,17 +257,11 @@ export function BusinessRulesModal({
           </button>
           <button
             type="button"
-            onClick={() => {
-              // Regenerate SQL from current visual state when switching to code
-              setConfig((prev) => ({
-                ...prev,
-                customCode: { code: generateCodeFromRules(prev), language: prev.customCode?.language ?? "sql" },
-              }));
-              setMode("code");
-              setParseResult(null);
-            }}
-            className={`px-3 py-1 text-xs font-medium transition-colors ${mode === "code" ? "bg-primary text-on-primary" : "text-on-surface-variant hover:bg-surface-container-high"}`}
+            onClick={handleSwitchToCode}
+            disabled={isGenerating}
+            className={`flex items-center gap-1 px-3 py-1 text-xs font-medium transition-colors disabled:opacity-60 ${mode === "code" ? "bg-primary text-on-primary" : "text-on-surface-variant hover:bg-surface-container-high"}`}
           >
+            {isGenerating && <Icon name="progress_activity" size={12} className="animate-spin" />}
             Code
           </button>
         </div>
