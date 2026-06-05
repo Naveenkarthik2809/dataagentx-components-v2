@@ -6,10 +6,17 @@ Run as a separate process:
 
 The worker registers all workflows and activities, then listens
 on the pipeline-extraction task queue for work.
+
+Configuration via environment variables:
+    WORKER_MAX_CONCURRENT_ACTIVITIES   — max parallel activities per worker (default: 20)
+    WORKER_MAX_CONCURRENT_WORKFLOWS    — max parallel workflow tasks per worker (default: 50)
+    WORKER_ACTIVITY_THREAD_POOL_SIZE   — thread pool size for blocking activities (default: 20)
+    WORKER_MAX_CACHED_WORKFLOWS        — cached workflow state to reduce replays (default: 200)
 """
 
 import asyncio
 import logging
+import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
@@ -34,6 +41,12 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# ─── Worker configuration from environment ────────────────────────────────────
+MAX_CONCURRENT_ACTIVITIES = int(os.getenv("WORKER_MAX_CONCURRENT_ACTIVITIES", "20"))
+MAX_CONCURRENT_WORKFLOWS = int(os.getenv("WORKER_MAX_CONCURRENT_WORKFLOWS", "50"))
+ACTIVITY_THREAD_POOL_SIZE = int(os.getenv("WORKER_ACTIVITY_THREAD_POOL_SIZE", "20"))
+MAX_CACHED_WORKFLOWS = int(os.getenv("WORKER_MAX_CACHED_WORKFLOWS", "200"))
+
 
 async def main():
     """Start the Temporal worker."""
@@ -41,6 +54,10 @@ async def main():
     logger.info("   Temporal host: %s", TEMPORAL_HOST)
     logger.info("   Namespace: %s", TEMPORAL_NAMESPACE)
     logger.info("   Task queue: %s", PIPELINE_EXTRACTION_QUEUE)
+    logger.info("   Max concurrent activities: %d", MAX_CONCURRENT_ACTIVITIES)
+    logger.info("   Max concurrent workflow tasks: %d", MAX_CONCURRENT_WORKFLOWS)
+    logger.info("   Activity thread pool size: %d", ACTIVITY_THREAD_POOL_SIZE)
+    logger.info("   Max cached workflows: %d", MAX_CACHED_WORKFLOWS)
 
     # Connect to Temporal server
     client = await Client.connect(TEMPORAL_HOST, namespace=TEMPORAL_NAMESPACE)
@@ -48,7 +65,7 @@ async def main():
     # Each activity (especially extract_batch_to_file) runs synchronous blocking I/O
     # (psycopg2, file writes). A dedicated thread pool isolates them from the asyncio
     # event loop so workflow task processing is never starved.
-    activity_thread_pool = ThreadPoolExecutor(max_workers=20)
+    activity_thread_pool = ThreadPoolExecutor(max_workers=ACTIVITY_THREAD_POOL_SIZE)
 
     # Create worker with all workflows and activities
     worker = Worker(
@@ -58,8 +75,9 @@ async def main():
         activities=ALL_ACTIVITIES,
         # Limit concurrent activities so the event loop is never fully consumed
         # by blocking I/O, leaving capacity for workflow task processing.
-        max_concurrent_activities=20,
-        max_concurrent_workflow_tasks=20,
+        max_concurrent_activities=MAX_CONCURRENT_ACTIVITIES,
+        max_concurrent_workflow_tasks=MAX_CONCURRENT_WORKFLOWS,
+        max_cached_workflows=MAX_CACHED_WORKFLOWS,
         activity_executor=activity_thread_pool,
     )
 

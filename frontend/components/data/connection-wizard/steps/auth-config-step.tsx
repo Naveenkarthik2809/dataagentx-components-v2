@@ -162,24 +162,51 @@ export function AuthConfigStep() {
       )}
 
       {/* Test Connection */}
-      <div className="mt-4 flex items-center gap-3">
+      <div className="mt-4 flex flex-nowrap items-center gap-3">
         <button
           type="button"
           onClick={() => useConnectionWizardStore.getState().testCurrentConnection()}
           disabled={testLoading}
-          className="px-4 py-2 text-sm font-medium rounded-md border border-gray-300 hover:bg-gray-50 disabled:opacity-50"
+          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-md border border-gray-300 hover:bg-gray-50 disabled:opacity-50 transition-colors shrink-0 whitespace-nowrap"
         >
+          {testLoading && (
+            <svg className="animate-spin h-4 w-4 text-primary" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+            </svg>
+          )}
+          {!testLoading && (
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+              <path fillRule="evenodd" d="M11.3 1.046A1 1 0 0112 2v5h4a1 1 0 01.82 1.573l-7 10A1 1 0 018 18v-5H4a1 1 0 01-.82-1.573l7-10a1 1 0 011.12-.38z" clipRule="evenodd" />
+            </svg>
+          )}
           {testLoading ? "Testing..." : "Test Connection"}
         </button>
-        {testResult && (
-          <span className={testResult.success ? "text-green-600 text-sm" : "text-red-600 text-sm"}>
+
+        {/* Result shown inline to the right */}
+        {testResult && !testLoading && (
+          <span className={`inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap ${testResult.success ? "text-green-600" : "text-red-600"}`}>
+            {testResult.success ? (
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 shrink-0" viewBox="0 0 20 20" fill="currentColor">
+                <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
+              </svg>
+            ) : (
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 shrink-0" viewBox="0 0 20 20" fill="currentColor">
+                <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd" />
+              </svg>
+            )}
             {testResult.success
-              ? `✓ Connected (${testResult.latency_ms}ms)`
-              : `✗ ${testResult.message}`}
+              ? `Connected (${testResult.latency_ms}ms)`
+              : testResult.message}
           </span>
         )}
-        {testError && (
-          <span className="text-red-600 text-sm">✗ {testError}</span>
+        {testError && !testLoading && (
+          <span className="inline-flex items-center gap-1.5 text-sm font-medium text-red-600 whitespace-nowrap">
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 shrink-0" viewBox="0 0 20 20" fill="currentColor">
+              <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd" />
+            </svg>
+            {testError}
+          </span>
         )}
       </div>
     </div>

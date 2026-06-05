@@ -29,3 +29,20 @@ spec:
           envFrom:
             - secretRef:
                 name: dataagentx-secret
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "512Mi"
+            limits:
+              cpu: "1500m"
+              memory: "1536Mi"
+          livenessProbe:
+            exec:
+              command: ["python", "-c", "import os; os._exit(0)"]
+            initialDelaySeconds: 30
+            periodSeconds: 60
+          readinessProbe:
+            exec:
+              command: ["python", "-c", "import os; os._exit(0)"]
+            initialDelaySeconds: 10
+            periodSeconds: 30
