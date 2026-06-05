@@ -120,125 +120,75 @@ class ComponentOrchestrator:
             db=db,
         )
 
-        # ── 5. Execute nodes in topological order ─────────────────────────
+        # ── 5. Execute nodes with parallel branch support ───────────────
+        # Instead of flat sequential execution, group nodes into levels.
+        # Nodes at the same level have no dependencies between them → run in parallel.
         artifacts: dict[str, list[str]] = {}
         node_results: dict[str, ComponentResult] = {}
 
-        for node_id in sorted_node_ids:
-            node_def = graph.nodes_by_id.get(node_id)
-            if not node_def:
+        execution_levels = self._build_execution_levels(sorted_node_ids, graph)
+
+        for level_nodes in execution_levels:
+            # Filter out non-executable nodes
+            executable = [nid for nid in level_nodes if graph.nodes_by_id.get(nid, {}).get("type", "") not in ("start",)]
+
+            if not executable:
                 continue
 
-            node_type = node_def.get("type", "")
-
-            # Skip non-executable nodes
-            if node_type in ("start",):
-                continue
-
-            # ── Resolve component ─────────────────────────────────────────
-            # Node types in the draft may be bare (e.g. "source-table") without
-            # the connector qualifier. Resolve the fully qualified type using
-            # persisted component config or node config.
-            persisted = component_map.get(node_id)
-            node_cfg = node_def.get("config", {}) or {}
-            node_data_cfg = node_def.get("data", {}).get("config", {}) or {}
-            comp_cfg = (persisted.config or {}) if persisted else {}
-            merged_config = {**comp_cfg, **node_data_cfg, **node_cfg}
-
-            resolved_type = self._resolve_node_type(node_type, merged_config, persisted)
-
-            try:
-                component = build_component(resolved_type)
-            except ValueError as e:
-                total_duration = int((time.perf_counter() - start_time) * 1000)
-                error = f"Component '{resolved_type}' not registered: {e}"
-                logger.error("[orchestrator] node=%s — %s", node_id[:8], error)
-                return OrchestrationResult(
-                    status="failed",
-                    node_results=node_results,
-                    total_duration_ms=total_duration,
-                    failed_node_id=node_id,
-                    error=error,
+            if len(executable) == 1:
+                # Single node — execute sequentially (no overhead)
+                node_id = executable[0]
+                result = await self._execute_node(
+                    node_id, graph, component_map, base_context, artifacts, node_results,
+                    on_node_start, on_node_complete,
+                )
+                if result and result.is_failed:
+                    total_duration = int((time.perf_counter() - start_time) * 1000)
+                    return OrchestrationResult(
+                        status="failed",
+                        node_results=node_results,
+                        total_duration_ms=total_duration,
+                        failed_node_id=node_id,
+                        error=result.error,
+                    )
+            else:
+                # Multiple nodes at same level — run in parallel
+                logger.info(
+                    "[orchestrator] Executing %d nodes in parallel: %s",
+                    len(executable), [nid[:8] for nid in executable],
                 )
 
-            # ── Finalize config ────────────────────────────────────────────
-            merged_config["node_id"] = node_id
+                tasks = [
+                    self._execute_node(
+                        nid, graph, component_map, base_context, artifacts, node_results,
+                        on_node_start, on_node_complete,
+                    )
+                    for nid in executable
+                ]
+                results = await asyncio.gather(*tasks, return_exceptions=True)
 
-            # ── Gather input artifacts from upstream ──────────────────────
-            upstream_ids = graph.get_upstream_ids(node_id)
-            input_artifacts: list[str] = []
-            for uid in upstream_ids:
-                input_artifacts.extend(artifacts.get(uid, []))
-
-            # ── Build node-specific context ───────────────────────────────
-            node_name = self._resolve_node_name(node_def, persisted)
-            node_context = ComponentExecutionContext(
-                pipeline_id=base_context.pipeline_id,
-                run_id=base_context.run_id,
-                workspace_id=base_context.workspace_id,
-                runtime_type=base_context.runtime_type,
-                runtime_config=base_context.runtime_config,
-                intermediate_dir=base_context.intermediate_dir,
-                input_artifacts=input_artifacts,
-                db=db,
-                is_dry_run=base_context.is_dry_run,
-                dry_run_row_limit=base_context.dry_run_row_limit,
-                stage_name=base_context.stage_name,
-                node_id=node_id,
-                node_name=node_name,
-            )
-
-            # ── Execute component ─────────────────────────────────────────
-            if on_node_start:
-                on_node_start(node_id, node_name)
-
-            logger.info(
-                "[orchestrator] Executing node=%s name=%r type=%s inputs=%d",
-                node_id[:8], node_name, node_type, len(input_artifacts),
-            )
-
-            try:
-                result = await component.execute(merged_config, node_context)
-            except NotImplementedError:
-                result = ComponentResult.failed(
-                    f"Component '{node_type}' has not implemented execute(). "
-                    f"All components must implement execute() for pipeline execution."
-                )
-            except Exception as e:
-                result = ComponentResult.failed(f"Unexpected error: {e}")
-                logger.exception(
-                    "[orchestrator] node=%s — execute() raised exception", node_id[:8]
-                )
-
-            node_results[node_id] = result
-
-            if on_node_complete:
-                on_node_complete(node_id, node_name, result)
-
-            # ── Handle result ─────────────────────────────────────────────
-            if result.is_failed:
-                logger.error(
-                    "[orchestrator] node=%s name=%r FAILED: %s",
-                    node_id[:8], node_name, result.error,
-                )
-                total_duration = int((time.perf_counter() - start_time) * 1000)
-                return OrchestrationResult(
-                    status="failed",
-                    node_results=node_results,
-                    total_duration_ms=total_duration,
-                    failed_node_id=node_id,
-                    error=result.error,
-                )
-
-            # Store output artifacts for downstream nodes
-            if result.output_artifacts:
-                artifacts[node_id] = result.output_artifacts
-
-            logger.info(
-                "[orchestrator] node=%s name=%r completed — status=%s outputs=%d metrics=%s",
-                node_id[:8], node_name, result.status,
-                len(result.output_artifacts), result.metrics,
-            )
+                # Check for failures
+                for i, r in enumerate(results):
+                    if isinstance(r, Exception):
+                        node_id = executable[i]
+                        node_results[node_id] = ComponentResult.failed(f"Unexpected error: {r}")
+                        total_duration = int((time.perf_counter() - start_time) * 1000)
+                        return OrchestrationResult(
+                            status="failed",
+                            node_results=node_results,
+                            total_duration_ms=total_duration,
+                            failed_node_id=node_id,
+                            error=str(r),
+                        )
+                    if r and r.is_failed:
+                        total_duration = int((time.perf_counter() - start_time) * 1000)
+                        return OrchestrationResult(
+                            status="failed",
+                            node_results=node_results,
+                            total_duration_ms=total_duration,
+                            failed_node_id=executable[i],
+                            error=r.error,
+                        )
 
         # ── 6. All nodes completed successfully ───────────────────────────
         total_duration = int((time.perf_counter() - start_time) * 1000)
@@ -475,6 +425,137 @@ class ComponentOrchestrator:
             artifacts[node_id] = result.output_artifacts
 
         return {"has_failure": False}
+
+    async def _execute_node(
+        self,
+        node_id: str,
+        graph: PipelineGraph,
+        component_map: dict[str, PipelineComponent],
+        base_context: ComponentExecutionContext,
+        artifacts: dict[str, list[str]],
+        node_results: dict[str, ComponentResult],
+        on_node_start: Optional[Any] = None,
+        on_node_complete: Optional[Any] = None,
+    ) -> ComponentResult:
+        """Execute a single node. Used by both sequential and parallel paths."""
+        node_def = graph.nodes_by_id.get(node_id, {})
+        node_type = node_def.get("type", "")
+
+        # Resolve component
+        persisted = component_map.get(node_id)
+        node_cfg = node_def.get("config", {}) or {}
+        node_data_cfg = node_def.get("data", {}).get("config", {}) or {}
+        comp_cfg = (persisted.config or {}) if persisted else {}
+        merged_config = {**comp_cfg, **node_data_cfg, **node_cfg}
+
+        resolved_type = self._resolve_node_type(node_type, merged_config, persisted)
+
+        try:
+            component = build_component(resolved_type)
+        except ValueError as e:
+            result = ComponentResult.failed(f"Component '{resolved_type}' not registered: {e}")
+            node_results[node_id] = result
+            return result
+
+        merged_config["node_id"] = node_id
+
+        # Gather input artifacts from upstream
+        upstream_ids = graph.get_upstream_ids(node_id)
+        input_artifacts: list[str] = []
+        for uid in upstream_ids:
+            input_artifacts.extend(artifacts.get(uid, []))
+
+        # Build context
+        node_name = self._resolve_node_name(node_def, persisted)
+        node_context = ComponentExecutionContext(
+            pipeline_id=base_context.pipeline_id,
+            run_id=base_context.run_id,
+            workspace_id=base_context.workspace_id,
+            runtime_type=base_context.runtime_type,
+            runtime_config=base_context.runtime_config,
+            intermediate_dir=base_context.intermediate_dir,
+            input_artifacts=input_artifacts,
+            db=base_context.db,
+            is_dry_run=base_context.is_dry_run,
+            dry_run_row_limit=base_context.dry_run_row_limit,
+            stage_name=base_context.stage_name,
+            node_id=node_id,
+            node_name=node_name,
+        )
+
+        if on_node_start:
+            on_node_start(node_id, node_name)
+
+        logger.info(
+            "[orchestrator] Executing node=%s name=%r type=%s inputs=%d",
+            node_id[:8], node_name, node_type, len(input_artifacts),
+        )
+
+        try:
+            result = await component.execute(merged_config, node_context)
+        except NotImplementedError:
+            result = ComponentResult.failed(
+                f"Component '{resolved_type}' has not implemented execute()."
+            )
+        except Exception as e:
+            result = ComponentResult.failed(f"Unexpected error: {e}")
+            logger.exception("[orchestrator] node=%s — execute() raised", node_id[:8])
+
+        node_results[node_id] = result
+
+        if on_node_complete:
+            on_node_complete(node_id, node_name, result)
+
+        if result.is_failed:
+            logger.error("[orchestrator] node=%s FAILED: %s", node_id[:8], result.error)
+        else:
+            if result.output_artifacts:
+                artifacts[node_id] = result.output_artifacts
+            logger.info(
+                "[orchestrator] node=%s completed — outputs=%d",
+                node_id[:8], len(result.output_artifacts),
+            )
+
+        return result
+
+    @staticmethod
+    def _build_execution_levels(
+        sorted_node_ids: list[str],
+        graph: PipelineGraph,
+    ) -> list[list[str]]:
+        """
+        Group topologically sorted nodes into execution levels.
+
+        Nodes at the same level have all their upstream dependencies in previous levels,
+        meaning they can execute in parallel.
+
+        Returns list of levels, each level is a list of node_ids that can run concurrently.
+        """
+        node_to_level: dict[str, int] = {}
+        levels: list[list[str]] = []
+
+        for node_id in sorted_node_ids:
+            upstream_ids = graph.get_upstream_ids(node_id)
+
+            if not upstream_ids:
+                # No dependencies — level 0
+                level = 0
+            else:
+                # Level = max(upstream levels) + 1
+                max_upstream_level = 0
+                for uid in upstream_ids:
+                    if uid in node_to_level:
+                        max_upstream_level = max(max_upstream_level, node_to_level[uid])
+                level = max_upstream_level + 1
+
+            node_to_level[node_id] = level
+
+            # Ensure levels list is long enough
+            while len(levels) <= level:
+                levels.append([])
+            levels[level].append(node_id)
+
+        return levels
 
     @staticmethod
     def _resolve_node_type(

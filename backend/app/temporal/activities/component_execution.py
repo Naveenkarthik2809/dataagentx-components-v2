@@ -283,7 +283,15 @@ async def resolve_component_execution_plan(params: dict[str, Any]) -> dict[str, 
                 "upstream_ids": upstream_ids,
             })
 
-        return {"steps": steps}
+        # Build execution levels for parallel support
+        from app.services.pipelines.component_orchestrator import ComponentOrchestrator
+        execution_levels = ComponentOrchestrator._build_execution_levels(
+            [s["node_id"] for s in steps], graph
+        )
+        # Convert to list of lists of node_ids
+        level_ids = [[nid for nid in level] for level in execution_levels]
+
+        return {"steps": steps, "execution_levels": level_ids}
 
     except Exception as e:
         activity.logger.exception("Failed to resolve execution plan")
