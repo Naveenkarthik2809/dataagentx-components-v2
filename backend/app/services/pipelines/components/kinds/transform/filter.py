@@ -187,9 +187,18 @@ class FilterComponent(BasePipelineComponent):
 
         # ── 1. Validate input ─────────────────────────────────────────────
         if not context.input_artifacts:
-            return ComponentResult.failed("Filter requires at least one input artifact (parquet file)")
+            return ComponentResult.failed("Filter requires at least one input artifact")
 
         input_path = context.input_artifacts[0]
+
+        # ── 2. Detect artifact type: table_ref or parquet file ────────────
+        is_table_ref = input_path.startswith("table_ref::")
+
+        if is_table_ref:
+            # Execute filter as SQL on the runtime directly
+            return await self._execute_on_runtime(config, context, input_path, node_id, start_time)
+
+        # ── Parquet path: local Polars filter ─────────────────────────────
         if not os.path.exists(input_path):
             return ComponentResult.failed(f"Input artifact not found: {input_path}")
 
@@ -317,3 +326,109 @@ class FilterComponent(BasePipelineComponent):
             combined = combined & expr
 
         return combined
+
+    async def _execute_on_runtime(
+        self,
+        config: dict[str, Any],
+        context: "Any",
+        input_artifact: str,
+        node_id: str,
+        start_time: float,
+    ) -> "Any":
+        """
+        Execute filter on the runtime: creates a staging table with filtered data.
+
+        Materializes the filtered result into a temp table for fault tolerance.
+        Downstream components read from this staging table.
+        """
+        from app.pipeline.component_context import ComponentResult
+        from app.services.runtimes.factory import get_runtime_provider
+        from app.temporal.activities._session import create_provider_session
+        import time
+
+        # Extract source table reference
+        source_ref = input_artifact.replace("table_ref::", "")
+
+        # Build WHERE clause from filter config
+        transform_config = config.get("transform_config") or config.get("transformConfig") or {}
+        items = transform_config.get("items", []) if isinstance(transform_config, dict) else []
+
+        if not items:
+            col = config.get("filter_column", "")
+            op = config.get("filter_operator", "eq")
+            val = config.get("filter_value", "")
+            if col:
+                items = [{"column": col, "operator": op, "value": val}]
+
+        if not items:
+            # No filter — pass through
+            duration_ms = int((time.perf_counter() - start_time) * 1000)
+            logger.info("[filter] node=%s — no filter conditions, pass-through", node_id[:8])
+            return ComponentResult.success(
+                output_artifacts=[input_artifact],
+                metrics={"duration_ms": duration_ms, "mode": "pass_through"},
+            )
+
+        # Connect to runtime
+        try:
+            provider = get_runtime_provider(context.runtime_type, context.runtime_config)
+            create_provider_session(provider, context.runtime_config)
+        except Exception as e:
+            return ComponentResult.failed(f"Failed to connect to runtime: {e}")
+
+        # Build WHERE conditions using provider's quote_identifier
+        op_map_sql = {"eq": "=", "neq": "!=", "gt": ">", "lt": "<", "gte": ">=", "lte": "<="}
+        conditions = []
+        for item in items:
+            col_name = item.get("column", "")
+            operator = item.get("operator", "eq")
+            value = item.get("value", "")
+            if not col_name:
+                continue
+            sql_op = op_map_sql.get(operator, "=")
+            quoted_col = provider.quote_identifier(col_name)
+            try:
+                float(value)
+                conditions.append(f"{quoted_col} {sql_op} {value}")
+            except (ValueError, TypeError):
+                conditions.append(f"{quoted_col} {sql_op} '{value}'")
+
+        if not conditions:
+            duration_ms = int((time.perf_counter() - start_time) * 1000)
+            return ComponentResult.success(
+                output_artifacts=[input_artifact],
+                metrics={"duration_ms": duration_ms, "mode": "pass_through"},
+            )
+
+        where_clause = " AND ".join(conditions)
+        select_sql = f"SELECT * FROM {source_ref} WHERE {where_clause}"
+
+        # Create staging table with filtered data
+        safe_node_id = node_id.replace("-", "_").replace("::", "_")[:20]
+        staging_name = f"__stage_{context.run_id.replace('-', '')[:8]}_{safe_node_id}"
+
+        try:
+            result = provider.create_staging_table(staging_name, select_sql)
+            row_count = result.get("row_count", 0)
+        except Exception as e:
+            return ComponentResult.failed(f"Filter staging failed: {e}")
+
+        # Return reference to the staging table (unquoted — provider quotes when needed)
+        output_artifact = f"table_ref::{staging_name}"
+
+        duration_ms = int((time.perf_counter() - start_time) * 1000)
+        logger.info(
+            "[filter] node=%s — filtered to %d rows, staged as %s in %dms",
+            node_id[:8], row_count, staging_name, duration_ms,
+        )
+
+        return ComponentResult.success(
+            output_artifacts=[output_artifact],
+            metrics={
+                "row_count": row_count,
+                "duration_ms": duration_ms,
+                "mode": "runtime_staging",
+                "filter_conditions": len(conditions),
+                "staging_table": staging_name,
+            },
+        )

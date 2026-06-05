@@ -251,11 +251,9 @@ class MappingComponent(BasePipelineComponent):
 
         # ── 1. Validate input ─────────────────────────────────────────────
         if not context.input_artifacts:
-            return ComponentResult.failed("Mapping requires at least one input artifact (parquet file)")
+            return ComponentResult.failed("Mapping requires at least one input artifact")
 
         input_path = context.input_artifacts[0]
-        if not os.path.exists(input_path):
-            return ComponentResult.failed(f"Input artifact not found: {input_path}")
 
         # ── 2. Extract mapping configuration ──────────────────────────────
         mapping_config = config.get("mappingConfig") or config.get("mapping_config") or {}
@@ -274,7 +272,6 @@ class MappingComponent(BasePipelineComponent):
             node_id[:8], mapping_config,
         )
         if not mappings:
-            # Try all possible mapping key variations
             possible_keys = [
                 "mappingConfig", "mapping_config", "columnMappings",
                 "column_mappings", "columnMappingPairs", "column_mapping_pairs",
@@ -284,6 +281,17 @@ class MappingComponent(BasePipelineComponent):
                 val = config.get(key)
                 if val:
                     logger.info("[mapping] node=%s — found config[%s]=%s", node_id[:8], key, str(val)[:200])
+
+        # ── 3. Detect artifact type: table_ref or parquet file ────────────
+        is_table_ref = input_path.startswith("table_ref::")
+
+        if is_table_ref:
+            # Execute mapping as SQL on the runtime (INSERT INTO ... SELECT col AS target FROM source)
+            return await self._execute_on_runtime(config, context, input_path, node_id, mappings, start_time)
+
+        # ── Parquet path: stage and load with column mapping ──────────────
+        if not os.path.exists(input_path):
+            return ComponentResult.failed(f"Input artifact not found: {input_path}")
 
 
         # ── 3. Resolve target table ───────────────────────────────────────
@@ -418,5 +426,100 @@ class MappingComponent(BasePipelineComponent):
                 "duration_ms": duration_ms,
                 "mappings_applied": len(sf_column_mappings),
                 "mode": "stage_and_load",
+            },
+        )
+
+    async def _execute_on_runtime(
+        self,
+        config: dict[str, Any],
+        context: "Any",
+        input_artifact: str,
+        node_id: str,
+        mappings: list[dict],
+        start_time: float,
+    ) -> "Any":
+        """
+        Execute mapping as SQL on the runtime using provider methods.
+
+        Uses provider.insert_into_table() for runtime-agnostic execution.
+        """
+        from app.pipeline.component_context import ComponentResult
+        from app.services.runtimes.factory import get_runtime_provider
+        from app.temporal.activities._session import create_provider_session
+        import time
+
+        # Extract source table reference
+        source_ref = input_artifact.replace("table_ref::", "")
+
+        # Resolve target table
+        target_database = config.get("targetDatabase") or config.get("target_database") or ""
+        target_schema = config.get("targetSchema") or config.get("target_schema") or ""
+        target_table = config.get("targetTable") or config.get("target_table") or ""
+
+        if not target_table:
+            return ComponentResult.success(
+                output_artifacts=[input_artifact],
+                metrics={"mode": "pass_through", "reason": "no_target_table"},
+            )
+
+        # Connect to runtime
+        try:
+            provider = get_runtime_provider(context.runtime_type, context.runtime_config)
+            create_provider_session(provider, context.runtime_config)
+        except Exception as e:
+            return ComponentResult.failed(f"Failed to connect to runtime: {e}")
+
+        # Quote source ref if it's a staging table name (not already quoted or a subquery)
+        if not source_ref.startswith("(") and not source_ref.startswith('"'):
+            source_ref = provider.quote_identifier(source_ref)
+
+        # Build fully qualified target using provider
+        fq_target = provider.build_table_ref(target_database, target_schema, target_table)
+
+        # Build SELECT with column mapping
+        select_exprs = []
+        target_cols = []
+        for m in mappings:
+            source_col = m.get("sourceColumn") or m.get("source", "")
+            target_col = m.get("targetColumn") or m.get("target", "") or source_col
+            if source_col and target_col:
+                quoted_src = provider.quote_identifier(source_col)
+                quoted_tgt = provider.quote_identifier(target_col)
+                select_exprs.append(f"{quoted_src} AS {quoted_tgt}")
+                target_cols.append(quoted_tgt)
+
+        if select_exprs:
+            select_sql = f"SELECT {', '.join(select_exprs)} FROM {source_ref}"
+        else:
+            select_sql = f"SELECT * FROM {source_ref}"
+            target_cols = []
+
+        # Execute using provider's insert_into_table
+        logger.info("[mapping] node=%s — runtime SQL: INSERT INTO %s ... FROM %s", node_id[:8], fq_target, source_ref[:50])
+
+        try:
+            provider.insert_into_table(
+                target_table=fq_target,
+                select_sql=select_sql,
+                target_columns=target_cols if target_cols else None,
+                write_mode="append",
+            )
+        except Exception as e:
+            return ComponentResult.failed(f"Mapping SQL failed: {e}")
+
+        duration_ms = int((time.perf_counter() - start_time) * 1000)
+
+        logger.info(
+            "[mapping] node=%s — executed mapping to %s (mappings=%d) in %dms",
+            node_id[:8], fq_target, len(select_exprs), duration_ms,
+        )
+
+        return ComponentResult.success(
+            output_artifacts=[],
+            metrics={
+                "target_table": fq_target,
+                "duration_ms": duration_ms,
+                "mappings_applied": len(select_exprs),
+                "mode": "runtime_sql",
             },
         )

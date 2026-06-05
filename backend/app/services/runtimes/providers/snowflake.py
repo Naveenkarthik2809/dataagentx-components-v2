@@ -881,6 +881,140 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
                 "error": str(e),
             }
 
+    # ─── Component Orchestration Methods ──────────────────────────────────────
+
+    def create_staging_table(
+        self,
+        staging_table_name: str,
+        select_sql: str,
+    ) -> dict[str, Any]:
+        """Create a Snowflake TRANSIENT TABLE from a SELECT statement.
+        
+        Uses TRANSIENT (not TEMPORARY) so the table persists across sessions
+        within the same pipeline run. Cleaned up after pipeline completes.
+        """
+        self._ensure_session()
+        quoted_name = self.quote_identifier(staging_table_name)
+        sql = f"CREATE OR REPLACE TRANSIENT TABLE {quoted_name} AS {select_sql}"
+        try:
+            self._session.sql(sql).collect()
+            # Get row count
+            count_result = self._session.sql(f"SELECT COUNT(*) AS cnt FROM {quoted_name}").collect()
+            row_count = int(count_result[0][0]) if count_result else 0
+            logger.info("Created staging table %s (%d rows)", staging_table_name, row_count)
+            return {"status": "ok", "table_name": staging_table_name, "row_count": row_count}
+        except Exception as e:
+            logger.error("Failed to create staging table %s: %s", staging_table_name, e)
+            raise
+
+    def drop_staging_table(self, staging_table_name: str) -> None:
+        """Drop a Snowflake temporary staging table."""
+        self._ensure_session()
+        quoted_name = self.quote_identifier(staging_table_name)
+        try:
+            self._session.sql(f"DROP TABLE IF EXISTS {quoted_name}").collect()
+            logger.info("Dropped staging table %s", staging_table_name)
+        except Exception as e:
+            logger.warning("Failed to drop staging table %s: %s", staging_table_name, e)
+
+    def insert_into_table(
+        self,
+        target_table: str,
+        select_sql: str,
+        target_columns: list[str] | None = None,
+        write_mode: str = "append",
+    ) -> dict[str, Any]:
+        """
+        Insert into a Snowflake table from a SELECT statement.
+
+        Handles write modes:
+        - "append": INSERT INTO target SELECT ...
+        - "overwrite": CREATE OR REPLACE TABLE target AS SELECT ...
+        - "truncate": TRUNCATE + INSERT
+        """
+        self._ensure_session()
+
+        if write_mode == "overwrite":
+            sql = f"CREATE OR REPLACE TABLE {target_table} AS {select_sql}"
+        elif write_mode == "truncate":
+            self._session.sql(f"TRUNCATE TABLE IF EXISTS {target_table}").collect()
+            if target_columns:
+                cols = ", ".join(target_columns)
+                sql = f"INSERT INTO {target_table} ({cols}) {select_sql}"
+            else:
+                sql = f"INSERT INTO {target_table} {select_sql}"
+        else:
+            # append
+            if target_columns:
+                cols = ", ".join(target_columns)
+                sql = f"INSERT INTO {target_table} ({cols}) {select_sql}"
+            else:
+                sql = f"INSERT INTO {target_table} {select_sql}"
+
+        try:
+            self._session.sql(sql).collect()
+            logger.info("insert_into_table: %s (mode=%s) executed", target_table, write_mode)
+            return {"status": "ok", "rows_affected": 0}  # Snowflake doesn't easily return affected rows here
+        except Exception as e:
+            logger.error("insert_into_table failed for %s: %s", target_table, e)
+            raise
+
+    def recreate_table_from_parquet(
+        self,
+        target_table: str,
+        parquet_path: str,
+        stage_name: str,
+    ) -> dict[str, Any]:
+        """
+        Drop and recreate a Snowflake table from parquet schema, then COPY INTO.
+
+        Infers column types from the parquet file and creates the table with
+        appropriate Snowflake types.
+        """
+        import polars as pl
+
+        self._ensure_session()
+
+        df_schema = pl.read_parquet_schema(parquet_path)
+
+        type_map = {
+            pl.Int8: "NUMBER", pl.Int16: "NUMBER", pl.Int32: "NUMBER",
+            pl.Int64: "NUMBER", pl.UInt8: "NUMBER", pl.UInt16: "NUMBER",
+            pl.UInt32: "NUMBER", pl.UInt64: "NUMBER",
+            pl.Float32: "FLOAT", pl.Float64: "FLOAT",
+            pl.Boolean: "BOOLEAN",
+            pl.Date: "DATE",
+            pl.Datetime: "TIMESTAMP_NTZ", pl.Duration: "VARCHAR",
+            pl.Time: "TIME",
+            pl.Utf8: "VARCHAR", pl.String: "VARCHAR",
+            pl.Binary: "BINARY",
+        }
+
+        col_defs = []
+        for col_name, col_type in df_schema.items():
+            sf_type = type_map.get(col_type, "VARCHAR")
+            col_defs.append(f'{self.quote_identifier(col_name)} {sf_type}')
+
+        self._session.sql(f"DROP TABLE IF EXISTS {target_table}").collect()
+        create_sql = f"CREATE TABLE {target_table} ({', '.join(col_defs)})"
+        self._session.sql(create_sql).collect()
+
+        logger.info("recreate_table_from_parquet: created %s (%d cols)", target_table, len(col_defs))
+
+        if not stage_name.startswith("@"):
+            stage_name = f"@{stage_name}"
+
+        copy_sql = (
+            f"COPY INTO {target_table} FROM {stage_name} "
+            f"FILE_FORMAT=(TYPE='PARQUET') "
+            f"MATCH_BY_COLUMN_NAME=CASE_INSENSITIVE "
+            f"ON_ERROR='ABORT_STATEMENT'"
+        )
+        self._session.sql(copy_sql).collect()
+        logger.info("recreate_table_from_parquet: loaded data into %s", target_table)
+
+        return {"status": "ok", "rows_loaded": 0, "columns_created": len(col_defs)}
+
     # ─── Python/DataFrame Execution ───────────────────────────────────────────
 
     def get_python_execution_context(self) -> dict[str, Any]:

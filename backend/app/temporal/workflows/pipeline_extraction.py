@@ -556,7 +556,8 @@ class PipelineExtractionWorkflow:
         # ── Execute each node as a separate activity ──────────────────────
         # This allows the workflow to emit logs between each activity call,
         # enabling real-time SSE streaming.
-        artifacts: dict[str, list[str]] = {}  # node_id → output parquet paths
+        artifacts: dict[str, list[str]] = {}  # node_id → output artifact paths
+        staging_tables: list[str] = []  # track staging tables for cleanup
         has_failure = False
         failed_error = ""
         failed_node_id = ""
@@ -652,6 +653,10 @@ class PipelineExtractionWorkflow:
             # Store output artifacts for downstream
             if output_artifacts:
                 artifacts[node_id] = output_artifacts
+                # Track staging tables for cleanup
+                for art in output_artifacts:
+                    if art.startswith("table_ref::__stage_"):
+                        staging_tables.append(art.replace("table_ref::", ""))
 
             # Log completion with metrics
             row_count = metrics.get("row_count", "")
@@ -737,6 +742,21 @@ class PipelineExtractionWorkflow:
             )
         except Exception:
             pass
+
+        # Cleanup staging tables on the runtime
+        if staging_tables:
+            try:
+                await workflow.execute_activity(
+                    "cleanup_staging_tables",
+                    {
+                        "runtime_type": runtime_type,
+                        "runtime_config": runtime_config,
+                        "staging_tables": staging_tables,
+                    },
+                    start_to_close_timeout=timedelta(seconds=60),
+                )
+            except Exception:
+                pass
 
         return {
             "status": "success",

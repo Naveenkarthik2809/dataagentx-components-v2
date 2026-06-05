@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 @register_component("table-output")
 class TableOutputComponent(BasePipelineComponent):
-    """Bridge output component — generates INSERT/MERGE with write_mode."""
+    """Bridge output component — writes data to a target table on the runtime."""
 
     def get_component_type(self) -> str:
         return "table-output"
@@ -103,7 +103,6 @@ class TableOutputComponent(BasePipelineComponent):
                 f"INSERT INTO {target} ({columns_str})\nSELECT {columns_str} FROM source_data;"
             )
         else:
-            # Default: insert
             statement = (
                 f"INSERT INTO {target} ({columns_str})\nSELECT {columns_str} FROM source_data;"
             )
@@ -123,7 +122,6 @@ class TableOutputComponent(BasePipelineComponent):
     def code_to_config(self, code: str, language: str) -> dict[str, Any]:
         config: dict[str, Any] = {}
         if language == "sql":
-            # Detect write mode
             if "MERGE INTO" in code.upper():
                 config["write_mode"] = "merge"
                 match = re.search(r"MERGE\s+INTO\s+(\w+)\.(\w+)\.(\w+)", code, re.IGNORECASE)
@@ -148,11 +146,10 @@ class TableOutputComponent(BasePipelineComponent):
                     config["columns"] = []
         return config
 
-
     # ─── Component Execution ──────────────────────────────────────────────
 
     def get_input_contract(self) -> dict[str, Any]:
-        return {"requires_parquet": True, "min_inputs": 1}
+        return {"requires_parquet": False, "min_inputs": 1}
 
     def get_output_contract(self) -> dict[str, Any]:
         return {"produces_parquet": False}
@@ -163,17 +160,12 @@ class TableOutputComponent(BasePipelineComponent):
         context: "Any",
     ) -> "Any":
         """
-        Load upstream Parquet file(s) into the target warehouse table.
+        Load data into the target table. Handles two input types:
 
-        Stages parquet files to the runtime's staging area, then bulk loads
-        into the target table using the runtime provider's native COPY mechanism.
+        - table_ref:: → data is already on runtime, use provider.insert_into_table()
+        - parquet file → stage file, then provider.load_from_stage()
 
-        Config keys expected:
-        - database: target database
-        - schema: target schema
-        - table: target table name
-        - write_mode: "insert" | "merge" | "truncate" (default: "insert")
-        - columns: optional list of target columns
+        Fully runtime-agnostic — all SQL dialect handled by the provider.
         """
         from app.pipeline.component_context import ComponentResult
         from app.services.runtimes.factory import get_runtime_provider
@@ -186,14 +178,12 @@ class TableOutputComponent(BasePipelineComponent):
 
         # ── 1. Validate input ─────────────────────────────────────────────
         if not context.input_artifacts:
-            return ComponentResult.failed("Table Output requires input artifacts (parquet files) from upstream")
+            return ComponentResult.failed("Table Output requires input artifacts from upstream")
 
-        # Validate all input files exist
-        for artifact in context.input_artifacts:
-            if not os.path.exists(artifact):
-                return ComponentResult.failed(f"Input artifact not found: {artifact}")
+        input_artifact = context.input_artifacts[0]
+        is_table_ref = input_artifact.startswith("table_ref::")
 
-        # ── 2. Build target table reference ───────────────────────────────
+        # ── 2. Resolve target table config ────────────────────────────────
         database = config.get("database", "")
         schema = config.get("schema", "")
         table = config.get("table", "")
@@ -201,128 +191,180 @@ class TableOutputComponent(BasePipelineComponent):
         if not table:
             return ComponentResult.failed("Table Output requires 'table' in config")
 
-        if database and schema:
-            target_table = f"{database}.{schema}.{table}"
-        elif schema:
-            target_table = f"{schema}.{table}"
-        else:
-            target_table = table
+        write_mode = config.get("write_mode") or config.get("writeMode") or "append"
 
-        write_mode = config.get("write_mode") or config.get("writeMode") or "insert"
-
-        # ── 3. Get runtime provider with active session ───────────────────
+        # ── 3. Connect to runtime ─────────────────────────────────────────
         try:
             provider = get_runtime_provider(context.runtime_type, context.runtime_config)
             create_provider_session(provider, context.runtime_config)
         except Exception as e:
-            return ComponentResult.failed(f"Failed to get runtime provider: {e}")
+            return ComponentResult.failed(f"Failed to connect to runtime: {e}")
 
-        # ── 4. Ensure staging area ────────────────────────────────────────
-        stage_name = context.stage_name or f"pipeline_{context.pipeline_id[:8]}_stage"
+        # Build target table reference using provider (runtime-agnostic quoting)
+        target_table = provider.build_table_ref(database, schema, table)
 
-        try:
-            provider.ensure_staging_area(stage_name)
-        except Exception as e:
-            logger.warning("[table-output] node=%s — stage creation warning: %s", node_id[:8], e)
+        # ── 4. Execute based on artifact type ─────────────────────────────
+        if is_table_ref:
+            # Data is on the runtime — use provider.insert_into_table()
+            source_ref = input_artifact.replace("table_ref::", "")
+            if not source_ref.startswith("(") and not source_ref.startswith('"'):
+                source_ref = provider.quote_identifier(source_ref)
 
-        # ── 5. Stage all input parquet files ──────────────────────────────
-        staged_files = []
-        total_size = 0
-        for artifact_path in context.input_artifacts:
+            # Build SELECT with column mapping if configured
+            column_mappings = self._resolve_column_mappings(config)
+            if column_mappings:
+                select_exprs = [
+                    f"{provider.quote_identifier(m['source'])} AS {provider.quote_identifier(m['target'])}"
+                    for m in column_mappings
+                ]
+                target_cols = [provider.quote_identifier(m["target"]) for m in column_mappings]
+                select_sql = f"SELECT {', '.join(select_exprs)} FROM {source_ref}"
+            else:
+                select_sql = f"SELECT * FROM {source_ref}"
+                target_cols = None
+
+            logger.info(
+                "[table-output] node=%s — %s INTO %s (mode=%s, mappings=%d)",
+                node_id[:8], write_mode.upper(), target_table,
+                write_mode, len(column_mappings),
+            )
+
             try:
-                file_name = os.path.basename(artifact_path)
-                provider.stage_file(
-                    local_path=artifact_path,
-                    stage_name=stage_name,
-                    overwrite=True,
+                provider.insert_into_table(
+                    target_table=target_table,
+                    select_sql=select_sql,
+                    target_columns=target_cols,
+                    write_mode=write_mode,
                 )
-                staged_files.append(file_name)
-                total_size += os.path.getsize(artifact_path)
             except Exception as e:
-                return ComponentResult.failed(f"Failed to stage file {artifact_path}: {e}")
+                return ComponentResult.failed(f"Table Output failed: {e}")
 
-        # ── 6. Load from stage to target table ────────────────────────────
-        try:
-            # Build column mappings for COPY INTO.
-            # Maps parquet source columns to target table columns.
-            # column_mapping_pairs format: [{source: "src_col", target: "tgt_col"}, ...]
-            column_mapping_pairs = (
-                config.get("column_mapping_pairs")
-                or config.get("columnMappingPairs")
-                or []
-            )
-            configured_columns = config.get("columns", [])
+        else:
+            # Parquet file — stage and load via provider
+            for artifact in context.input_artifacts:
+                if not os.path.exists(artifact):
+                    return ComponentResult.failed(f"Input artifact not found: {artifact}")
 
-            sf_column_mappings = []
-            if column_mapping_pairs:
-                # Explicit source → target mapping
-                for pair in column_mapping_pairs:
-                    src = pair.get("source", "")
-                    tgt = pair.get("target", "") or src
-                    if src and tgt:
-                        sf_column_mappings.append({
-                            "sourceColumn": src,
-                            "destinationColumn": tgt,
-                            "mapped": True,
-                        })
-            elif configured_columns:
-                # Column list (same name source and target)
-                for col in configured_columns:
-                    col_name = col if isinstance(col, str) else col.get("name", "")
-                    if col_name:
-                        sf_column_mappings.append({
-                            "sourceColumn": col_name,
-                            "destinationColumn": col_name,
-                            "mapped": True,
-                        })
+            stage_name = context.stage_name or f"pipeline_{context.pipeline_id[:8]}_stage"
 
-            load_result = provider.load_from_stage(
-                stage_name=stage_name,
-                target_table=target_table,
-                file_format={"type": "PARQUET"},
-                options={
-                    "column_mappings": sf_column_mappings if sf_column_mappings else [],
-                },
-            )
-        except Exception as e:
-            return ComponentResult.failed(f"Failed to load from stage to {target_table}: {e}")
-
-        # ── 7. Cleanup staged files ───────────────────────────────────────
-        try:
-            provider.cleanup_stage(stage_name)
-        except Exception:
-            pass  # Non-critical — files will be overwritten on next run
-
-        # ── 8. Cleanup local intermediate files ───────────────────────────
-        for artifact_path in context.input_artifacts:
             try:
-                if os.path.exists(artifact_path):
-                    os.remove(artifact_path)
+                provider.ensure_staging_area(stage_name)
+            except Exception as e:
+                logger.warning("[table-output] node=%s — stage warning: %s", node_id[:8], e)
+
+            # Stage all parquet files
+            for artifact_path in context.input_artifacts:
+                try:
+                    provider.stage_file(
+                        local_path=artifact_path,
+                        stage_name=stage_name,
+                        overwrite=True,
+                    )
+                except Exception as e:
+                    return ComponentResult.failed(f"Failed to stage file: {e}")
+
+            # Load from stage using provider with column mappings
+            column_mappings = self._resolve_column_mappings(config)
+            options: dict[str, Any] = {}
+            if column_mappings:
+                options["column_mappings"] = [
+                    {"sourceColumn": m["source"], "destinationColumn": m["target"], "mapped": True}
+                    for m in column_mappings
+                ]
+
+            try:
+                load_result = provider.load_from_stage(
+                    stage_name=stage_name,
+                    target_table=provider.build_table_ref(database, schema, table).replace('"', ''),
+                    file_format={"type": "PARQUET"},
+                    options=options,
+                )
+            except Exception as e:
+                return ComponentResult.failed(f"Failed to load to {target_table}: {e}")
+
+            # Check load status
+            if isinstance(load_result, dict) and load_result.get("status") == "failed":
+                return ComponentResult.failed(
+                    f"Load failed: {load_result.get('error', 'Unknown')}"
+                )
+
+            # Cleanup
+            try:
+                provider.cleanup_stage(stage_name)
             except Exception:
                 pass
+            for artifact_path in context.input_artifacts:
+                try:
+                    if os.path.exists(artifact_path):
+                        os.remove(artifact_path)
+                except Exception:
+                    pass
 
-        # ── 9. Return result ──────────────────────────────────────────────
+            logger.info(
+                "[table-output] node=%s — staged and loaded to %s",
+                node_id[:8], target_table,
+            )
+
+        # ── 5. Return result ──────────────────────────────────────────────
         duration_ms = int((time.perf_counter() - start_time) * 1000)
 
-        rows_loaded = 0
-        if isinstance(load_result, dict):
-            rows_loaded = load_result.get("rows_loaded", 0)
-        elif hasattr(load_result, "rows_loaded"):
-            rows_loaded = load_result.rows_loaded
-
         logger.info(
-            "[table-output] node=%s — loaded %d rows to %s (mode=%s) in %dms",
-            node_id[:8], rows_loaded, target_table, write_mode, duration_ms,
+            "[table-output] node=%s — completed to %s (mode=%s) in %dms",
+            node_id[:8], target_table, write_mode, duration_ms,
         )
 
         return ComponentResult.success(
-            output_artifacts=[],  # Sink — no downstream parquet
+            output_artifacts=[],
             metrics={
-                "rows_loaded": rows_loaded,
                 "target_table": target_table,
                 "write_mode": write_mode,
-                "staged_files": len(staged_files),
-                "total_size_bytes": total_size,
                 "duration_ms": duration_ms,
+                "mode": "runtime_sql" if is_table_ref else "stage_and_load",
             },
         )
+
+    @staticmethod
+    def _resolve_column_mappings(config: dict[str, Any]) -> list[dict[str, str]]:
+        """
+        Resolve column mappings from config.
+
+        Supports multiple config formats:
+        - column_mapping_pairs / columnMappingPairs: [{source, target}, ...]
+        - columns: ["col1", "col2"] (same name source and target)
+        - mappingConfig.mappings: [{sourceColumn, targetColumn}, ...]
+
+        Returns list of {"source": ..., "target": ...} dicts.
+        """
+        # Explicit pairs
+        pairs = config.get("column_mapping_pairs") or config.get("columnMappingPairs") or []
+        if pairs:
+            return [
+                {"source": p.get("source", ""), "target": p.get("target", "") or p.get("source", "")}
+                for p in pairs if p.get("source")
+            ]
+
+        # From mappingConfig (if table-output has one)
+        mapping_config = config.get("mappingConfig") or config.get("mapping_config") or {}
+        mappings = mapping_config.get("mappings", [])
+        if mappings:
+            return [
+                {
+                    "source": m.get("sourceColumn") or m.get("source", ""),
+                    "target": m.get("targetColumn") or m.get("target", "") or m.get("sourceColumn") or m.get("source", ""),
+                }
+                for m in mappings if m.get("sourceColumn") or m.get("source")
+            ]
+
+        # Column list (same name for source and target)
+        columns = config.get("columns", [])
+        if columns:
+            if isinstance(columns, str):
+                columns = [c.strip() for c in columns.split(",") if c.strip()]
+            result = []
+            for col in columns:
+                col_name = col if isinstance(col, str) else col.get("name", "")
+                if col_name:
+                    result.append({"source": col_name, "target": col_name})
+            return result
+
+        return []

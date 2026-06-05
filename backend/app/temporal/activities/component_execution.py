@@ -450,3 +450,41 @@ async def execute_component_pipeline(params: dict[str, Any]) -> dict[str, Any]:
         }
     finally:
         db.close()
+
+
+
+@activity.defn(name="cleanup_staging_tables")
+async def cleanup_staging_tables(params: dict[str, Any]) -> dict[str, Any]:
+    """
+    Drop all transient staging tables created during a pipeline run.
+
+    Called after pipeline completion (success or failure) to clean up.
+
+    Input:
+        runtime_type: str
+        runtime_config: dict
+        staging_tables: list[str] — table names to drop
+    """
+    from app.services.runtimes.factory import get_runtime_provider
+    from app.temporal.activities._session import create_provider_session
+
+    staging_tables = params.get("staging_tables", [])
+    if not staging_tables:
+        return {"status": "ok", "tables_dropped": 0}
+
+    try:
+        provider = get_runtime_provider(params["runtime_type"], params["runtime_config"])
+        create_provider_session(provider, params["runtime_config"])
+    except Exception as e:
+        activity.logger.warning("Could not connect to runtime for cleanup: %s", e)
+        return {"status": "warning", "error": str(e), "tables_dropped": 0}
+
+    dropped = 0
+    for table_name in staging_tables:
+        try:
+            provider.drop_staging_table(table_name)
+            dropped += 1
+        except Exception as e:
+            activity.logger.warning("Failed to drop staging table %s: %s", table_name, e)
+
+    return {"status": "ok", "tables_dropped": dropped}

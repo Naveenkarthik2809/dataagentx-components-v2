@@ -38,6 +38,7 @@ from app.temporal.activities.component_execution import (
     execute_component_pipeline,
     cleanup_intermediate_artifacts,
     resolve_component_execution_plan,
+    cleanup_staging_tables,
 )
 
 # ─── Legacy activities (backward compat for in-flight workflows) ──────────────
@@ -74,6 +75,7 @@ ALL_ACTIVITIES = [
     execute_component_pipeline,
     cleanup_intermediate_artifacts,
     resolve_component_execution_plan,
+    cleanup_staging_tables,
     # Persistence (DB-driven)
     resolve_source_connection,
     update_transfer_run,
@@ -97,6 +99,7 @@ __all__ = [
     "execute_component_pipeline",
     "cleanup_intermediate_artifacts",
     "resolve_component_execution_plan",
+    "cleanup_staging_tables",
     "resolve_source_connection",
     "update_transfer_run",
     # Legacy

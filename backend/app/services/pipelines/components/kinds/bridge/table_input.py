@@ -116,7 +116,7 @@ class TableInputComponent(BasePipelineComponent):
         return {"requires_parquet": False, "min_inputs": 0}
 
     def get_output_contract(self) -> dict[str, Any]:
-        return {"produces_parquet": True}
+        return {"produces_parquet": False, "produces_table_ref": True}
 
     async def execute(
         self,
@@ -124,26 +124,29 @@ class TableInputComponent(BasePipelineComponent):
         context: "Any",
     ) -> "Any":
         """
-        Read data from a runtime warehouse table → write Parquet to intermediate area.
+        Return a table reference for downstream components to use.
 
-        Uses the runtime provider to execute a SELECT query on the target warehouse
-        (Snowflake, Databricks, etc.) and materializes the result as a local Parquet file.
+        Table Input reads from a table already on the runtime — no extraction needed.
+        It passes the fully qualified table reference as an artifact so downstream
+        components (Filter, Mapping, Table Output) can operate on it directly.
+
+        Output artifact format: "table_ref::<DATABASE>.<SCHEMA>.<TABLE>"
+        Downstream components detect the "table_ref::" prefix and use SQL on the
+        runtime instead of reading a local parquet file.
 
         Config keys expected:
-        - database: target database name
-        - schema: target schema name
-        - table: table name to read from
-        - columns: list of column names (empty = all)
+        - database: database name
+        - schema: schema name
+        - table: table name
+        - columns: column selection (stored for downstream use)
         """
         from app.pipeline.component_context import ComponentResult
-        from app.services.runtimes.factory import get_runtime_provider
-        from app.temporal.activities._session import create_provider_session
         import time
 
         start_time = time.perf_counter()
         node_id = config.get("node_id", context.node_id)
 
-        # ── 1. Build SELECT query from config ─────────────────────────────
+        # ── 1. Resolve table reference ────────────────────────────────────
         database = config.get("database", "")
         schema = config.get("schema", "")
         table = config.get("table", "")
@@ -151,92 +154,53 @@ class TableInputComponent(BasePipelineComponent):
         if not table:
             return ComponentResult.failed("Table Input requires 'table' in config")
 
-        columns = config.get("columns", [])
-        columns_str = ", ".join(columns) if columns else "*"
+        # Build fully qualified table reference (quoted to preserve case)
+        def _quote(name: str) -> str:
+            if not name:
+                return name
+            if name.startswith('"') and name.endswith('"'):
+                return name
+            return f'"{name}"'
 
-        # Build fully qualified table reference
         if database and schema:
-            table_ref = f"{database}.{schema}.{table}"
+            table_ref = f"{_quote(database)}.{_quote(schema)}.{_quote(table)}"
         elif schema:
-            table_ref = f"{schema}.{table}"
+            table_ref = f"{_quote(schema)}.{_quote(table)}"
         else:
-            table_ref = table
+            table_ref = _quote(table)
 
-        query = f"SELECT {columns_str} FROM {table_ref}"
+        # Handle columns config
+        columns = config.get("columns", [])
+        if isinstance(columns, str):
+            columns = [c.strip() for c in columns.split(",") if c.strip()]
+        elif isinstance(columns, list):
+            columns = [c.strip() for c in columns if c and str(c).strip()]
+        else:
+            columns = []
 
-        # Apply dry-run limit
-        if context.is_dry_run:
-            query = f"{query} LIMIT {context.dry_run_row_limit}"
-
-        # ── 2. Execute query on runtime and write to Parquet ──────────────
-        output_path = context.output_path(node_id)
-
-        try:
-            provider = get_runtime_provider(context.runtime_type, context.runtime_config)
-            create_provider_session(provider, context.runtime_config)
-
-            # Execute query and get result as rows + columns
-            result = provider.execute_query(query)
-
-            # Convert to Polars DataFrame and write Parquet
-            import polars as pl
-
-            if hasattr(result, "rows") and hasattr(result, "columns"):
-                # Result is a structured object with rows and columns
-                rows = result.rows
-                col_names = result.columns
-            elif isinstance(result, dict):
-                rows = result.get("rows", [])
-                col_names = result.get("columns", [])
-            else:
-                # Attempt to treat as list of tuples with description
-                rows = result if isinstance(result, list) else []
-                col_names = []
-
-            if not rows:
-                # Write empty parquet with schema for consistency
-                df = pl.DataFrame()
-                df.write_parquet(output_path, compression="snappy")
-                return ComponentResult.success(
-                    output_artifacts=[output_path],
-                    metrics={"row_count": 0, "is_empty": True},
-                )
-
-            # Build DataFrame from rows
-            if col_names and rows:
-                if isinstance(rows[0], (list, tuple)):
-                    # Columnar transpose
-                    columns_data = list(zip(*rows))
-                    data = {col_names[i]: list(columns_data[i]) for i in range(len(col_names))}
-                    df = pl.DataFrame(data)
-                elif isinstance(rows[0], dict):
-                    df = pl.DataFrame(rows)
-                else:
-                    df = pl.DataFrame(rows)
-            else:
-                df = pl.DataFrame(rows)
-
-            df.write_parquet(output_path, compression="snappy")
-
-        except Exception as e:
-            return ComponentResult.failed(f"Table Input query execution failed: {e}")
-
-        # ── 3. Return result ──────────────────────────────────────────────
         duration_ms = int((time.perf_counter() - start_time) * 1000)
-        import os
-        size_bytes = os.path.getsize(output_path) if os.path.exists(output_path) else 0
 
         logger.info(
-            "[table-input] node=%s — read %d rows from %s in %dms",
-            node_id[:8], len(df), table_ref, duration_ms,
+            "[table-input] node=%s — table_ref=%s columns=%s",
+            node_id[:8], table_ref, columns or "*",
         )
 
+        # ── 2. Return table reference as artifact ─────────────────────────
+        # Format: "table_ref::<fully_qualified_table>"
+        # Downstream components detect this prefix and execute SQL on runtime
+        # instead of reading local parquet.
+        artifact = f"table_ref::{table_ref}"
+
         return ComponentResult.success(
-            output_artifacts=[output_path],
+            output_artifacts=[artifact],
             metrics={
-                "row_count": len(df),
-                "size_bytes": size_bytes,
                 "duration_ms": duration_ms,
                 "source_table": table_ref,
+                "columns": columns,
+            },
+            metadata={
+                "artifact_type": "table_ref",
+                "table_ref": table_ref,
+                "columns": columns,
             },
         )

@@ -129,7 +129,7 @@ class RewriteTableComponent(BasePipelineComponent):
     # ─── Component Execution ──────────────────────────────────────────────
 
     def get_input_contract(self) -> dict[str, Any]:
-        return {"requires_parquet": True, "min_inputs": 1}
+        return {"requires_parquet": False, "min_inputs": 1}
 
     def get_output_contract(self) -> dict[str, Any]:
         return {"produces_parquet": False}
@@ -140,17 +140,16 @@ class RewriteTableComponent(BasePipelineComponent):
         context: "Any",
     ) -> "Any":
         """
-        Load upstream Parquet file(s) into target table with CREATE OR REPLACE semantics.
+        Rewrite (replace) a target table with incoming data.
 
-        Stages parquet files, then bulk loads with overwrite mode — the target table
-        is completely replaced with the new data.
+        Handles two input types:
+        - table_ref:: → uses CREATE OR REPLACE TABLE AS SELECT on the runtime
+        - parquet file → stages and loads with schema from parquet
 
         Config keys expected:
         - database: target database
         - schema: target schema
         - table: target table name
-        - columns: optional list of target columns
-        - order_by: optional ORDER BY clause
         """
         from app.pipeline.component_context import ComponentResult
         from app.services.runtimes.factory import get_runtime_provider
@@ -163,11 +162,10 @@ class RewriteTableComponent(BasePipelineComponent):
 
         # ── 1. Validate input ─────────────────────────────────────────────
         if not context.input_artifacts:
-            return ComponentResult.failed("Rewrite Table requires input artifacts (parquet files) from upstream")
+            return ComponentResult.failed("Rewrite Table requires input artifacts from upstream")
 
-        for artifact in context.input_artifacts:
-            if not os.path.exists(artifact):
-                return ComponentResult.failed(f"Input artifact not found: {artifact}")
+        input_artifact = context.input_artifacts[0]
+        is_table_ref = input_artifact.startswith("table_ref::")
 
         # ── 2. Build target table reference ───────────────────────────────
         database = config.get("database", "")
@@ -177,13 +175,6 @@ class RewriteTableComponent(BasePipelineComponent):
         if not table:
             return ComponentResult.failed("Rewrite Table requires 'table' in config")
 
-        if database and schema:
-            target_table = f"{database}.{schema}.{table}"
-        elif schema:
-            target_table = f"{schema}.{table}"
-        else:
-            target_table = table
-
         # ── 3. Get runtime provider with active session ───────────────────
         try:
             provider = get_runtime_provider(context.runtime_type, context.runtime_config)
@@ -191,117 +182,91 @@ class RewriteTableComponent(BasePipelineComponent):
         except Exception as e:
             return ComponentResult.failed(f"Failed to get runtime provider: {e}")
 
-        # ── 4. Ensure staging area ────────────────────────────────────────
-        stage_name = context.stage_name or f"pipeline_{context.pipeline_id[:8]}_stage"
+        # Build target using provider
+        target_table = provider.build_table_ref(database, schema, table)
 
-        try:
-            provider.ensure_staging_area(stage_name)
-        except Exception as e:
-            logger.warning("[rewrite-table] node=%s — stage creation warning: %s", node_id[:8], e)
+        # ── 4. Execute based on artifact type ─────────────────────────────
+        if is_table_ref:
+            # Data is on the runtime — use CREATE OR REPLACE TABLE AS SELECT
+            source_ref = input_artifact.replace("table_ref::", "")
+            if not source_ref.startswith("(") and not source_ref.startswith('"'):
+                source_ref = provider.quote_identifier(source_ref)
 
-        # ── 5. Stage all input parquet files ──────────────────────────────
-        staged_files = []
-        total_size = 0
-        for artifact_path in context.input_artifacts:
-            try:
-                file_name = os.path.basename(artifact_path)
-                provider.stage_file(
-                    local_path=artifact_path,
-                    stage_name=stage_name,
-                    overwrite=True,
-                )
-                staged_files.append(file_name)
-                total_size += os.path.getsize(artifact_path)
-            except Exception as e:
-                return ComponentResult.failed(f"Failed to stage file {artifact_path}: {e}")
-
-        # ── 6. Load from stage to target table (overwrite mode) ───────────
-        # Rewrite = DROP + CREATE table from parquet schema, then load all data.
-        # The target table is completely replaced with parquet columns and data.
-        try:
-            import polars as pl
-
-            # Read parquet to get column names and build CREATE TABLE
-            input_path = context.input_artifacts[0]
-            df_schema = pl.read_parquet_schema(input_path)
-
-            # Build column definitions from parquet schema
-            type_map = {
-                pl.Int8: "NUMBER", pl.Int16: "NUMBER", pl.Int32: "NUMBER",
-                pl.Int64: "NUMBER", pl.UInt8: "NUMBER", pl.UInt16: "NUMBER",
-                pl.UInt32: "NUMBER", pl.UInt64: "NUMBER",
-                pl.Float32: "FLOAT", pl.Float64: "FLOAT",
-                pl.Boolean: "BOOLEAN",
-                pl.Date: "DATE",
-                pl.Datetime: "TIMESTAMP_NTZ", pl.Duration: "VARCHAR",
-                pl.Time: "TIME",
-                pl.Utf8: "VARCHAR", pl.String: "VARCHAR",
-                pl.Binary: "BINARY",
-            }
-
-            col_defs = []
-            for col_name, col_type in df_schema.items():
-                sf_type = type_map.get(col_type, "VARCHAR")
-                col_defs.append(f'"{col_name}" {sf_type}')
-
-            # DROP and CREATE the target table with parquet schema
-            drop_sql = f"DROP TABLE IF EXISTS {target_table}"
-            create_sql = f"CREATE TABLE {target_table} ({', '.join(col_defs)})"
-
-            provider.execute_query(drop_sql)
-            provider.execute_query(create_sql)
+            select_sql = f"SELECT * FROM {source_ref}"
 
             logger.info(
-                "[rewrite-table] node=%s — recreated %s with %d columns",
-                node_id[:8], target_table, len(col_defs),
+                "[rewrite-table] node=%s — CREATE OR REPLACE %s FROM %s",
+                node_id[:8], target_table, source_ref[:50],
             )
 
-            # Now load data using MATCH_BY_COLUMN_NAME
-            load_result = provider.load_from_stage(
-                stage_name=stage_name,
-                target_table=target_table,
-                file_format={"type": "PARQUET"},
-                options={},
-            )
-        except Exception as e:
-            return ComponentResult.failed(f"Failed to load from stage to {target_table}: {e}")
-
-        # ── 7. Cleanup staged files ───────────────────────────────────────
-        try:
-            provider.cleanup_stage(stage_name)
-        except Exception:
-            pass
-
-        # ── 8. Cleanup local intermediate files ───────────────────────────
-        for artifact_path in context.input_artifacts:
             try:
-                if os.path.exists(artifact_path):
-                    os.remove(artifact_path)
+                provider.insert_into_table(
+                    target_table=target_table,
+                    select_sql=select_sql,
+                    write_mode="overwrite",
+                )
+            except Exception as e:
+                return ComponentResult.failed(f"Rewrite Table failed: {e}")
+
+        else:
+            # Parquet file — stage and load (original path)
+            if not os.path.exists(input_artifact):
+                return ComponentResult.failed(f"Input artifact not found: {input_artifact}")
+
+            stage_name = context.stage_name or f"pipeline_{context.pipeline_id[:8]}_stage"
+
+            try:
+                provider.ensure_staging_area(stage_name)
+            except Exception as e:
+                logger.warning("[rewrite-table] node=%s — stage warning: %s", node_id[:8], e)
+
+            # Stage files
+            for artifact_path in context.input_artifacts:
+                try:
+                    provider.stage_file(
+                        local_path=artifact_path,
+                        stage_name=stage_name,
+                        overwrite=True,
+                    )
+                except Exception as e:
+                    return ComponentResult.failed(f"Failed to stage file: {e}")
+
+            # Recreate table from parquet schema and load data (provider handles DDL + types)
+            try:
+                provider.recreate_table_from_parquet(
+                    target_table=target_table,
+                    parquet_path=input_artifact,
+                    stage_name=stage_name,
+                )
+            except Exception as e:
+                return ComponentResult.failed(f"Failed to recreate table: {e}")
+
+            # Cleanup
+            try:
+                provider.cleanup_stage(stage_name)
             except Exception:
                 pass
+            for artifact_path in context.input_artifacts:
+                try:
+                    if os.path.exists(artifact_path):
+                        os.remove(artifact_path)
+                except Exception:
+                    pass
 
-        # ── 9. Return result ──────────────────────────────────────────────
+        # ── 5. Return result ──────────────────────────────────────────────
         duration_ms = int((time.perf_counter() - start_time) * 1000)
 
-        rows_loaded = 0
-        if isinstance(load_result, dict):
-            rows_loaded = load_result.get("rows_loaded", 0)
-        elif hasattr(load_result, "rows_loaded"):
-            rows_loaded = load_result.rows_loaded
-
         logger.info(
-            "[rewrite-table] node=%s — replaced %s with %d rows in %dms",
-            node_id[:8], target_table, rows_loaded, duration_ms,
+            "[rewrite-table] node=%s — replaced %s in %dms",
+            node_id[:8], target_table, duration_ms,
         )
 
         return ComponentResult.success(
-            output_artifacts=[],  # Sink — no downstream parquet
+            output_artifacts=[],
             metrics={
-                "rows_loaded": rows_loaded,
                 "target_table": target_table,
                 "write_mode": "overwrite",
-                "staged_files": len(staged_files),
-                "total_size_bytes": total_size,
                 "duration_ms": duration_ms,
+                "mode": "runtime_sql" if is_table_ref else "stage_and_load",
             },
         )
