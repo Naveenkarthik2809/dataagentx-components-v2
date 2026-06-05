@@ -78,13 +78,28 @@ def _resolve_node_language(node_cfg: dict, comp_cfg: dict) -> str:
 
     Priority: node draft config > component config > default 'sql'.
     Normalises common aliases (Python, py → python; SQL, sql → sql).
+    Also checks scriptCode.language for custom:script nodes.
     """
     raw = (
         node_cfg.get("codeLanguage") or node_cfg.get("language")
         or comp_cfg.get("codeLanguage") or comp_cfg.get("language")
-        or "sql"
+        or ""
     ).lower().strip()
-    return "python" if raw in ("python", "py") else "sql"
+
+    # Check scriptCode.language (custom:script nodes store language there)
+    if not raw:
+        for cfg in (node_cfg, comp_cfg):
+            script_code = cfg.get("scriptCode") or cfg.get("script_code") or {}
+            if isinstance(script_code, dict):
+                script_lang = (script_code.get("language") or "").lower().strip()
+                if script_lang:
+                    raw = script_lang
+                    break
+
+    if not raw:
+        raw = "sql"
+
+    return "python" if raw in ("python", "py", "snowpark") else "sql"
 
 
 def _resolve_node_code(
@@ -98,8 +113,10 @@ def _resolve_node_code(
     Priority (highest first):
       1. component.code when code_modified=True — user hand-edited code in Files view
       2. component.config["code"]  — user-typed code saved via the sidebar
-      3. node draft config["code"] / config["sql"]
-      4. component.code            — auto-generated or file-editor code
+      3. component.config["scriptCode"]["code"] — custom:script nodes
+      4. node draft config["code"] / config["sql"]
+      5. node draft config["scriptCode"]["code"] — custom:script nodes
+      6. component.code            — auto-generated or file-editor code
                                      (rejected if it's a known SQL stub AND
                                       expected_language is 'python')
 
@@ -119,12 +136,20 @@ def _resolve_node_code(
     if code and not _is_sql_stub(code):
         return code
 
-    # 3. Draft node config inline code
+    # 3. scriptCode.code in component config (custom:script nodes)
+    for cfg in (comp_cfg, node_cfg):
+        script_code = cfg.get("scriptCode") or cfg.get("script_code") or {}
+        if isinstance(script_code, dict):
+            sc_code = (script_code.get("code") or "").strip()
+            if sc_code and not _is_sql_stub(sc_code):
+                return sc_code
+
+    # 4. Draft node config inline code
     code = (node_cfg.get("code") or node_cfg.get("sql") or "").strip()
     if code and not _is_sql_stub(code):
         return code
 
-    # 4. component.code (files view / auto-generated)
+    # 5. component.code (files view / auto-generated)
     comp_code = (getattr(component, "code", None) or "").strip()
     if comp_code:
         # Reject SQL stubs when the node is expected to contain Python
@@ -141,7 +166,7 @@ def _is_python_node(node_def: dict, component: Any) -> bool:
     Return True when a node should execute as Python/Snowpark rather than SQL.
 
     Detects Python by:
-      1. Explicit codeLanguage / language field set to 'python'
+      1. Explicit codeLanguage / language / scriptCode.language set to 'python'
       2. Saved code contains Snowpark API patterns (df.with_column, etc.)
     """
     node_cfg = node_def.get("config", {}) if node_def else {}
@@ -150,12 +175,20 @@ def _is_python_node(node_def: dict, component: Any) -> bool:
     if _resolve_node_language(node_cfg, comp_cfg) == "python":
         return True
 
-    # Heuristic: detect Snowpark patterns in any saved code
-    for source in (
+    # Collect all possible code sources (including scriptCode.code for Script nodes)
+    code_sources = [
         comp_cfg.get("code", ""),
         node_cfg.get("code", ""),
         getattr(component, "code", "") or "",
-    ):
+    ]
+    # Also check scriptCode.code for custom:script nodes
+    for cfg in (node_cfg, comp_cfg):
+        script_code = cfg.get("scriptCode") or cfg.get("script_code") or {}
+        if isinstance(script_code, dict):
+            code_sources.append(script_code.get("code", ""))
+
+    # Heuristic: detect Snowpark patterns in any saved code
+    for source in code_sources:
         if source and any(pat in source for pat in _SNOWPARK_CALL_PATTERNS):
             return True
 
