@@ -143,6 +143,12 @@ def _is_python_code(code: str, merged_cfg: dict) -> bool:
     lang = (merged_cfg.get("codeLanguage") or merged_cfg.get("language") or "").lower()
     if lang == "python":
         return True
+    # Check scriptCode.language for custom:script nodes
+    script_code = merged_cfg.get("scriptCode") or merged_cfg.get("script_code") or {}
+    if isinstance(script_code, dict):
+        script_lang = (script_code.get("language") or "").lower()
+        if script_lang == "python":
+            return True
     return bool(code and any(p in code for p in _SNOWPARK_PATTERNS))
 
 
@@ -161,8 +167,65 @@ def _resolve_code(
       2. merged_cfg["code"] / ["sql"]
       3. code generator (auto-persist on success)
 
+    For rules: and transform-pipeline: nodes, always regenerate from config
+    to ensure code reflects current visual config (not stale persisted code).
+
     Returns empty string if nothing usable is found.
     """
+    # For rules/transform-pipeline nodes: always regenerate from config
+    # (visual config may have changed without re-running the pipeline directly)
+    _is_user_modified = t_comp and getattr(t_comp, "code_modified", False)
+    if t_type.startswith(("rules", "transform-pipeline")) and not _is_user_modified:
+        try:
+            from app.services.pipelines.components import build_component
+
+            resolved_type = t_type
+            if t_type == "transform-pipeline":
+                tt = (
+                    t_merged_cfg.get("transformType")
+                    or t_merged_cfg.get("transform_type")
+                    or t_merged_cfg.get("subtype")
+                )
+                if tt:
+                    resolved_type = f"transform-pipeline:{tt}"
+            elif t_type == "rules":
+                # Bare "rules" → resolve to qualified type
+                st = t_merged_cfg.get("subtype") or "business-rule"
+                resolved_type = f"rules:{st}"
+
+            _component = build_component(resolved_type)
+            _normalized = _component.normalize_config(t_merged_cfg)
+            generated = _component.config_to_code(_normalized, "sql")
+            gen_ok = (
+                bool(generated)
+                and "No template" not in generated
+                and "{{" not in generated
+                and not _is_unusable_for_cte(generated, t_merged_cfg)
+            )
+            if gen_ok:
+                logger.info(
+                    "[sub-pipeline-inline] sub-node %s (type=%s) — regenerated from config (len=%d)",
+                    t_nid[:8], t_type, len(generated),
+                )
+                # Persist updated code
+                try:
+                    if t_comp:
+                        t_comp.code = generated
+                        db.add(t_comp)
+                        db.commit()
+                except Exception as _save_err:
+                    db.rollback()
+                    logger.warning(
+                        "[sub-pipeline-inline] failed to persist regenerated code for %s: %s",
+                        t_nid[:8], _save_err,
+                    )
+                return generated
+        except Exception as _regen_err:
+            logger.warning(
+                "[sub-pipeline-inline] regeneration failed for %s (type=%s): %s — falling back",
+                t_nid[:8], t_type, _regen_err,
+            )
+
     # Step 1: saved component code
     raw = (t_comp.code or "").strip() if t_comp else ""
     code = "" if _is_unusable_for_cte(raw, t_merged_cfg) else raw
@@ -337,7 +400,7 @@ def inline_sub_pipeline(
     )
 
     # ── 4. Topological sort ───────────────────────────────────────────────────
-    t_ids = [n["id"] for n in t_nodes if n.get("type") != "start"]
+    t_ids = [n["id"] for n in t_nodes if (n.get("type", "") or n.get("data", {}).get("node_type", "")) != "start"]
     t_edges = [
         (c.get("source") or c.get("source_node", ""), c.get("target") or c.get("target_node", ""))
         for c in t_conns
@@ -345,11 +408,12 @@ def inline_sub_pipeline(
     ]
     t_sorted = code_merger._topological_sort(t_ids, t_edges)
 
-    t_node_type_map = {n["id"]: n.get("type", "") for n in t_nodes}
+    t_node_type_map = {n["id"]: (n.get("type", "") or n.get("data", {}).get("node_type", "")) for n in t_nodes}
 
     # ── 5. Resolve source_table_ref from bridge input node ────────────────────
     for t_node in t_nodes:
-        if t_node.get("type") not in BRIDGE_INPUT_TYPES:
+        _node_type = t_node.get("type", "") or t_node.get("data", {}).get("node_type", "")
+        if _node_type not in BRIDGE_INPUT_TYPES:
             continue
         t_cfg = {**(t_node.get("config") or {})}
         t_comp = t_comp_map.get(t_node["id"])
@@ -368,7 +432,7 @@ def inline_sub_pipeline(
 
     # ── 6. Resolve target_table_ref + output config from bridge output node ───
     for t_node in t_nodes:
-        t_type = t_node.get("type", "")
+        t_type = t_node.get("type", "") or t_node.get("data", {}).get("node_type", "")
         if t_type not in BRIDGE_OUTPUT_TYPES:
             continue
         result.output_node_type = t_type
@@ -412,6 +476,13 @@ def inline_sub_pipeline(
         # Skip mapping nodes identified by component config
         if t_comp_cfg.get("mappingConfig"):
             continue
+
+        logger.info(
+            "[sub-pipeline-inline] processing node %s type=%r comp_code_len=%d config_keys=%s",
+            t_nid[:8], t_type,
+            len(t_comp.code or "") if t_comp else 0,
+            list(t_comp_cfg.keys())[:10],
+        )
 
         # Skip source connector nodes identified by component config
         if t_comp_cfg.get("connection_id") or t_comp_cfg.get("connectionId"):
@@ -481,5 +552,14 @@ def inline_sub_pipeline(
             "[sub-pipeline-inline] inlined %s (len=%d) preview=%r",
             t_nid[:8], len(code), code[:80],
         )
+
+    logger.info(
+        "[sub-pipeline-inline] FINAL RESULT: sql_nodes=%d python_nodes=%d "
+        "source=%r target=%r output_type=%r node_names=%s",
+        len(result.sql_nodes), len(result.python_nodes),
+        result.source_table_ref, result.target_table_ref,
+        result.output_node_type,
+        [sn["node_name"] for sn in result.sql_nodes],
+    )
 
     return result

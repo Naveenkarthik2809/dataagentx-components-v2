@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
 
 from ...base import BasePipelineComponent, ComponentCapabilities
 from ...factory import register_component
+
+logger = logging.getLogger(__name__)
 
 
 @register_component("mapping")
@@ -207,3 +210,213 @@ class MappingComponent(BasePipelineComponent):
                 mapping_config["mappings"].append({"source": src, "target": src})
             config["mappingConfig"] = mapping_config
         return config
+
+
+    # ─── Component Execution ──────────────────────────────────────────────
+
+    def get_input_contract(self) -> dict[str, Any]:
+        return {"requires_parquet": True, "min_inputs": 1}
+
+    def get_output_contract(self) -> dict[str, Any]:
+        return {"produces_parquet": False}
+
+    async def execute(
+        self,
+        config: dict[str, Any],
+        context: "Any",
+    ) -> "Any":
+        """
+        Stage upstream parquet and load into target table with column mapping.
+
+        Flow:
+        1. Take upstream parquet as-is (source column names)
+        2. Stage to runtime
+        3. COPY INTO target table using column mapping in the SQL
+           (maps source parquet columns to target table columns)
+
+        Config keys expected:
+        - mappingConfig.mappings: list of {source, target} dicts
+        - targetDatabase / target_database
+        - targetSchema / target_schema
+        - targetTable / target_table
+        """
+        from app.pipeline.component_context import ComponentResult
+        from app.services.runtimes.factory import get_runtime_provider
+        from app.temporal.activities._session import create_provider_session
+        import os
+        import time
+
+        start_time = time.perf_counter()
+        node_id = config.get("node_id", context.node_id)
+
+        # ── 1. Validate input ─────────────────────────────────────────────
+        if not context.input_artifacts:
+            return ComponentResult.failed("Mapping requires at least one input artifact (parquet file)")
+
+        input_path = context.input_artifacts[0]
+        if not os.path.exists(input_path):
+            return ComponentResult.failed(f"Input artifact not found: {input_path}")
+
+        # ── 2. Extract mapping configuration ──────────────────────────────
+        mapping_config = config.get("mappingConfig") or config.get("mapping_config") or {}
+        mappings = mapping_config.get("mappings", [])
+
+        if not mappings:
+            mappings = config.get("column_mappings") or config.get("column_mapping_pairs") or []
+
+        # Debug: log full config keys to understand what the frontend sends
+        logger.info(
+            "[mapping] node=%s — config keys: %s",
+            node_id[:8], list(config.keys()),
+        )
+        logger.info(
+            "[mapping] node=%s — mappingConfig=%s",
+            node_id[:8], mapping_config,
+        )
+        if not mappings:
+            # Try all possible mapping key variations
+            possible_keys = [
+                "mappingConfig", "mapping_config", "columnMappings",
+                "column_mappings", "columnMappingPairs", "column_mapping_pairs",
+                "mappings", "columns", "pairs",
+            ]
+            for key in possible_keys:
+                val = config.get(key)
+                if val:
+                    logger.info("[mapping] node=%s — found config[%s]=%s", node_id[:8], key, str(val)[:200])
+
+
+        # ── 3. Resolve target table ───────────────────────────────────────
+        target_database = (
+            config.get("targetDatabase") or config.get("target_database") or ""
+        )
+        target_schema = (
+            config.get("targetSchema") or config.get("target_schema") or ""
+        )
+        target_table = (
+            config.get("targetTable") or config.get("target_table") or ""
+        )
+
+        if not target_table:
+            # No target — pass through parquet for downstream component
+            return ComponentResult.success(
+                output_artifacts=[input_path],
+                metrics={"mode": "pass_through", "reason": "no_target_table"},
+            )
+
+        if target_database and target_schema:
+            fq_target = f"{target_database}.{target_schema}.{target_table}"
+        elif target_schema:
+            fq_target = f"{target_schema}.{target_table}"
+        else:
+            fq_target = target_table
+
+        # ── 4. Connect to runtime ─────────────────────────────────────────
+        try:
+            provider = get_runtime_provider(context.runtime_type, context.runtime_config)
+            create_provider_session(provider, context.runtime_config)
+        except Exception as e:
+            return ComponentResult.failed(f"Failed to connect to runtime: {e}")
+
+        # ── 5. Stage the parquet file ─────────────────────────────────────
+        stage_name = context.stage_name or f"pipeline_{context.pipeline_id[:8]}_stage"
+
+        try:
+            provider.ensure_staging_area(stage_name)
+        except Exception as e:
+            logger.warning("[mapping] node=%s — stage warning: %s", node_id[:8], e)
+
+        try:
+            provider.stage_file(
+                local_path=input_path,
+                stage_name=stage_name,
+                overwrite=True,
+            )
+        except Exception as e:
+            return ComponentResult.failed(f"Failed to stage parquet: {e}")
+
+        # ── 6. COPY INTO with column mapping ──────────────────────────────
+        # Build column mappings for load_from_stage.
+        # sourceColumn = column name in the parquet file (original source names)
+        # destinationColumn = column name in the target table
+        sf_column_mappings = []
+        if mappings:
+            for m in mappings:
+                source_col = m.get("sourceColumn") or m.get("source", "")
+                target_col = m.get("targetColumn") or m.get("target", "") or source_col
+                if source_col and target_col:
+                    sf_column_mappings.append({
+                        "sourceColumn": source_col,
+                        "destinationColumn": target_col,
+                        "mapped": True,
+                    })
+
+        # Debug: log parquet columns and mapping details
+        import polars as pl
+        try:
+            parquet_cols = pl.read_parquet_schema(input_path)
+            logger.info(
+                "[mapping] node=%s — parquet columns: %s",
+                node_id[:8], list(parquet_cols.keys()),
+            )
+        except Exception:
+            pass
+
+        logger.info(
+            "[mapping] node=%s — sf_column_mappings: %s",
+            node_id[:8], sf_column_mappings,
+        )
+        logger.info(
+            "[mapping] node=%s — target_table=%s, stage=%s",
+            node_id[:8], fq_target, stage_name,
+        )
+
+        try:
+            load_result = provider.load_from_stage(
+                stage_name=stage_name,
+                target_table=fq_target,
+                file_format={"type": "PARQUET"},
+                options={
+                    "column_mappings": sf_column_mappings if sf_column_mappings else [],
+                },
+            )
+        except Exception as e:
+            return ComponentResult.failed(f"Failed to load to {fq_target}: {e}")
+
+        # Check if load actually succeeded
+        if isinstance(load_result, dict) and load_result.get("status") == "failed":
+            error_msg = load_result.get("error", "Unknown load error")
+            return ComponentResult.failed(
+                f"Failed to load to {fq_target}: {error_msg}"
+            )
+
+        # ── 7. Cleanup ────────────────────────────────────────────────────
+        try:
+            provider.cleanup_stage(stage_name)
+        except Exception:
+            pass
+
+        # ── 8. Return result ──────────────────────────────────────────────
+        duration_ms = int((time.perf_counter() - start_time) * 1000)
+
+        rows_loaded = 0
+        if isinstance(load_result, dict):
+            rows_loaded = load_result.get("rows_loaded", 0)
+        elif hasattr(load_result, "rows_loaded"):
+            rows_loaded = load_result.rows_loaded
+
+        logger.info(
+            "[mapping] node=%s — loaded %d rows to %s (mappings=%d) in %dms",
+            node_id[:8], rows_loaded, fq_target, len(sf_column_mappings), duration_ms,
+        )
+
+        return ComponentResult.success(
+            output_artifacts=[],
+            metrics={
+                "row_count": rows_loaded,
+                "target_table": fq_target,
+                "duration_ms": duration_ms,
+                "mappings_applied": len(sf_column_mappings),
+                "mode": "stage_and_load",
+            },
+        )

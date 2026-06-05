@@ -730,8 +730,12 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
                 f'"{_get_target_col(m)}"' for m in active_mappings
                 if _get_target_col(m)
             )
+            # For Parquet: $1:"col_name" accesses the column as VARIANT.
+            # Snowflake auto-converts VARIANT to the target column type.
+            # If data types are incompatible, ABORT_STATEMENT stops the pipeline
+            # with a clear error instead of silently loading NULLs.
             source_exprs = ", ".join(
-                f'$1:"{m["sourceColumn"]}"::VARCHAR' for m in active_mappings
+                f'$1:"{m["sourceColumn"]}"' for m in active_mappings
                 if _get_target_col(m)
             )
 
@@ -740,7 +744,7 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
                     f"COPY INTO {quoted_target} ({target_cols}) "
                     f"FROM (SELECT {source_exprs} FROM {stage_name}) "
                     f"FILE_FORMAT=(TYPE='{fmt_type}') "
-                    f"ON_ERROR='{on_error}'"
+                    f"ON_ERROR='ABORT_STATEMENT'"
                 )
             else:
                 # Fallback if no valid mappings resolved

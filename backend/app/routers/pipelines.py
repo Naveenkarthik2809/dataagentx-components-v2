@@ -1279,7 +1279,7 @@ async def stream_pipeline_run_logs(
         execution_mode = (transfer_run.metrics or {}).get("execution_mode")
         workflow_id = (transfer_run.metrics or {}).get("workflow_id")
 
-        if execution_mode == "temporal" and workflow_id:
+        if execution_mode in ("temporal", "component_orchestrator") and workflow_id:
             # Stream logs from Temporal workflow queries (real-time)
             async def _stream_temporal_logs():
                 import asyncio

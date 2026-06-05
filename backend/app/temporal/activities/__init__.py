@@ -32,6 +32,14 @@ from app.temporal.activities.persistence import (
     update_transfer_run,
 )
 
+# ─── Component-driven execution activities ────────────────────────────────────
+from app.temporal.activities.component_execution import (
+    execute_component,
+    execute_component_pipeline,
+    cleanup_intermediate_artifacts,
+    resolve_component_execution_plan,
+)
+
 # ─── Legacy activities (backward compat for in-flight workflows) ──────────────
 # Only activities with UNIQUE Temporal names that don't exist in the new files.
 # These will be removed after all old workflows drain.
@@ -61,6 +69,11 @@ ALL_ACTIVITIES = [
     cleanup_stage,
     # Execution (language-agnostic)
     execute_node_code,
+    # Component-driven execution (v4)
+    execute_component,
+    execute_component_pipeline,
+    cleanup_intermediate_artifacts,
+    resolve_component_execution_plan,
     # Persistence (DB-driven)
     resolve_source_connection,
     update_transfer_run,
@@ -80,6 +93,10 @@ __all__ = [
     "load_to_target",
     "cleanup_stage",
     "execute_node_code",
+    "execute_component",
+    "execute_component_pipeline",
+    "cleanup_intermediate_artifacts",
+    "resolve_component_execution_plan",
     "resolve_source_connection",
     "update_transfer_run",
     # Legacy

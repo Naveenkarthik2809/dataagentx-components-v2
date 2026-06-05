@@ -80,6 +80,14 @@ class PipelineExtractionWorkflow:
         is_dry_run = params.get("is_dry_run", False)
         mode_label = "DRY RUN" if is_dry_run else "RUN"
 
+        # ─── V4: Component Orchestrator mode ──────────────────────────────
+        # When the pipeline service detects all nodes support execute(),
+        # it passes execution_mode="component_orchestrator" and the workflow
+        # dispatches each node via the execute_component activity.
+        execution_mode = params.get("execution_mode", "")
+        if execution_mode == "component_orchestrator":
+            return await self._run_component_orchestration(params)
+
         # Use v2 unified execution when available
         use_v2 = workflow.patched("v2-unified-execution")
 
@@ -194,17 +202,19 @@ class PipelineExtractionWorkflow:
                     _counters[language] = _counters.get(language, -1) + 1
                     activity_name = f"{node_name} [{language}] #{_counters[language]}"
 
-                    # Log bridge steps if present
-                    for bridge_step in step.get("bridge_steps", []):
+                    # Log bridge steps if present (per-component start events)
+                    bridge_steps = step.get("bridge_steps", [])
+                    for bridge_step in bridge_steps:
                         role = bridge_step.get("role", "")
                         name = bridge_step.get("name", "")
+                        b_node_id = bridge_step.get("node_id", "")
                         ref = bridge_step.get("ref", "")
                         if role == "source":
-                            self._log("bridge_read", f"{name} — Reading from {ref}", node_name=name)
+                            self._log("bridge_read", f"{name} — Reading from {ref}", node_name=name, node_id=b_node_id)
                         elif role == "transform":
-                            self._log("bridge_transform", f"{name} — Applying transform", node_name=name)
+                            self._log("bridge_transform", f"{name} — Applying transform", node_name=name, node_id=b_node_id)
                         elif role == "sink":
-                            self._log("bridge_write", f"{name} — Writing to {ref}", node_name=name)
+                            self._log("bridge_write", f"{name} — Writing to {ref}", node_name=name, node_id=b_node_id)
 
                     # Log individual sub-pipeline component steps (merged CTE chain)
                     sub_node_steps = step.get("sub_node_steps", [])
@@ -272,6 +282,19 @@ class PipelineExtractionWorkflow:
                                 node_id=node_id,
                                 error=full_error,
                             )
+                            # Log failure for bridge component nodes
+                            if bridge_steps:
+                                for bridge_step in bridge_steps:
+                                    b_name = bridge_step.get("name", "")
+                                    b_node_id = bridge_step.get("node_id", "")
+                                    self._log(
+                                        "bridge_failed",
+                                        f"{b_name} — Failed: {error_desc}",
+                                        level="error",
+                                        node_name=b_name,
+                                        node_id=b_node_id,
+                                        error=full_error,
+                                    )
                             continue
 
                         # Log variable results if present
@@ -314,6 +337,34 @@ class PipelineExtractionWorkflow:
                                     node_name=sub_name,
                                     node_id=sub_id,
                                 )
+                        # Log completion for bridge component nodes (input/output/transform)
+                        if bridge_steps:
+                            for bridge_step in bridge_steps:
+                                role = bridge_step.get("role", "")
+                                b_name = bridge_step.get("name", "")
+                                b_node_id = bridge_step.get("node_id", "")
+                                b_ref = bridge_step.get("ref", "")
+                                if role == "source":
+                                    self._log(
+                                        "bridge_read_complete",
+                                        f"{b_name} — Read from {b_ref} completed",
+                                        node_name=b_name,
+                                        node_id=b_node_id,
+                                    )
+                                elif role == "transform":
+                                    self._log(
+                                        "bridge_transform_complete",
+                                        f"{b_name} — Transform completed",
+                                        node_name=b_name,
+                                        node_id=b_node_id,
+                                    )
+                                elif role == "sink":
+                                    self._log(
+                                        "bridge_write_complete",
+                                        f"{b_name} — Write to {b_ref} completed",
+                                        node_name=b_name,
+                                        node_id=b_node_id,
+                                    )
                     except Exception as e:
                         has_failure = True
                         error_desc, full_error = self._format_error(str(e), step)
@@ -326,6 +377,19 @@ class PipelineExtractionWorkflow:
                             node_id=node_id,
                             error=full_error,
                         )
+                        # Log failure for bridge component nodes
+                        if bridge_steps:
+                            for bridge_step in bridge_steps:
+                                b_name = bridge_step.get("name", "")
+                                b_node_id = bridge_step.get("node_id", "")
+                                self._log(
+                                    "bridge_failed",
+                                    f"{b_name} — Failed: {error_desc}",
+                                    level="error",
+                                    node_name=b_name,
+                                    node_id=b_node_id,
+                                    error=full_error,
+                                )
                     continue
 
                 # ── MAPPING ───────────────────────────────────────────────
@@ -422,6 +486,263 @@ class PipelineExtractionWorkflow:
             "status": final_status,
             "node_results": node_results,
             "transfer_run_id": transfer_run_id,
+        }
+
+    # ─── V4: Component Orchestrator Execution ─────────────────────────────
+
+    async def _run_component_orchestration(self, params: dict[str, Any]) -> dict[str, Any]:
+        """
+        V4: Execute pipeline using component-driven orchestration.
+
+        Dispatches each node as an individual execute_component activity
+        so the workflow can emit real-time logs between each node execution.
+        """
+        pipeline_id = params["pipeline_id"]
+        transfer_run_id = params["transfer_run_id"]
+        workspace_id = params.get("workspace_id", "")
+        runtime_type = params["runtime_type"]
+        runtime_config = params["runtime_config"]
+        is_dry_run = params.get("is_dry_run", False)
+        dry_run_row_limit = params.get("dry_run_row_limit", 1)
+        stage_name = params.get("stage_name", "")
+
+        mode_label = "DRY RUN" if is_dry_run else "RUN"
+        self._log(
+            "start",
+            f"Pipeline {mode_label} started — Component Orchestration mode",
+        )
+
+        # ── Resolve execution plan (node order + configs) ─────────────────
+        try:
+            plan_result = await workflow.execute_activity(
+                "resolve_component_execution_plan",
+                {
+                    "pipeline_id": pipeline_id,
+                    "workspace_id": workspace_id,
+                    "run_id": transfer_run_id,
+                    "runtime_type": runtime_type,
+                    "runtime_config": runtime_config,
+                    "is_dry_run": is_dry_run,
+                    "dry_run_row_limit": dry_run_row_limit,
+                    "stage_name": stage_name,
+                },
+                start_to_close_timeout=timedelta(seconds=60),
+            )
+        except Exception as e:
+            self._log("error", f"Failed to resolve execution plan: {e}", level="error")
+            return {
+                "status": "failed",
+                "error": str(e),
+                "pipeline_id": pipeline_id,
+                "transfer_run_id": transfer_run_id,
+            }
+
+        steps = plan_result.get("steps", [])
+        if not steps:
+            self._log("complete", "Pipeline has no executable components")
+            return {
+                "status": "success",
+                "pipeline_id": pipeline_id,
+                "transfer_run_id": transfer_run_id,
+                "total_duration_ms": 0,
+                "node_count": 0,
+            }
+
+        self._log(
+            "plan",
+            f"Execution plan: {len(steps)} components to execute",
+        )
+
+        # ── Execute each node as a separate activity ──────────────────────
+        # This allows the workflow to emit logs between each activity call,
+        # enabling real-time SSE streaming.
+        artifacts: dict[str, list[str]] = {}  # node_id → output parquet paths
+        has_failure = False
+        failed_error = ""
+        failed_node_id = ""
+        node_count = 0
+
+        for step in steps:
+            if self._cancelled:
+                self._log("cancel", "Execution cancelled by user")
+                break
+
+            node_id = step["node_id"]
+            node_name = step.get("node_name", node_id[:8])
+            node_type = step["node_type"]
+            config = step["config"]
+            upstream_ids = step.get("upstream_ids", [])
+
+            # Gather input artifacts from upstream nodes
+            input_artifacts: list[str] = []
+            for uid in upstream_ids:
+                input_artifacts.extend(artifacts.get(uid, []))
+
+            # Log start
+            self._log(
+                "component_start",
+                f'"{node_name}" — Running...',
+                node_name=node_name,
+                node_id=node_id,
+            )
+
+            # Execute this node
+            try:
+                result = await workflow.execute_activity(
+                    "execute_component",
+                    {
+                        "node_id": node_id,
+                        "node_type": node_type,
+                        "config": config,
+                        "context": {
+                            "pipeline_id": pipeline_id,
+                            "run_id": transfer_run_id,
+                            "workspace_id": workspace_id,
+                            "runtime_type": runtime_type,
+                            "runtime_config": runtime_config,
+                            "intermediate_dir": "/tmp/dataagentx_intermediate",
+                            "input_artifacts": input_artifacts,
+                            "is_dry_run": is_dry_run,
+                            "dry_run_row_limit": dry_run_row_limit,
+                            "stage_name": stage_name,
+                            "node_name": node_name,
+                        },
+                    },
+                    start_to_close_timeout=timedelta(hours=1),
+                    heartbeat_timeout=timedelta(minutes=5),
+                    retry_policy=RetryPolicy(
+                        maximum_attempts=2,
+                        initial_interval=timedelta(seconds=5),
+                    ),
+                )
+            except Exception as e:
+                self._log(
+                    "component_failed",
+                    f'"{node_name}" — Failed: {str(e)[:200]}',
+                    level="error",
+                    node_name=node_name,
+                    node_id=node_id,
+                    error=str(e)[:500],
+                )
+                has_failure = True
+                failed_error = str(e)[:500]
+                failed_node_id = node_id
+                break
+
+            # Process result
+            status = result.get("status", "failed")
+            output_artifacts = result.get("output_artifacts", [])
+            metrics = result.get("metrics", {})
+            error = result.get("error", "")
+
+            if status == "failed":
+                self._log(
+                    "component_failed",
+                    f'"{node_name}" — Failed: {error[:200]}',
+                    level="error",
+                    node_name=node_name,
+                    node_id=node_id,
+                    error=error,
+                )
+                has_failure = True
+                failed_error = error
+                failed_node_id = node_id
+                break
+
+            # Store output artifacts for downstream
+            if output_artifacts:
+                artifacts[node_id] = output_artifacts
+
+            # Log completion with metrics
+            row_count = metrics.get("row_count", "")
+            duration_ms = metrics.get("duration_ms", "")
+            size_bytes = metrics.get("size_bytes", 0)
+
+            details = []
+            if row_count != "":
+                details.append(f"{row_count:,} rows" if isinstance(row_count, int) else f"{row_count} rows")
+            if duration_ms:
+                details.append(f"{duration_ms}ms")
+            if size_bytes:
+                size_mb = size_bytes / (1024 * 1024)
+                if size_mb >= 1:
+                    details.append(f"{size_mb:.1f} MB")
+                else:
+                    details.append(f"{size_bytes / 1024:.0f} KB")
+
+            detail_str = f" ({', '.join(details)})" if details else ""
+            self._log(
+                "component_complete",
+                f'"{node_name}" — Completed{detail_str}',
+                node_name=node_name,
+                node_id=node_id,
+            )
+            node_count += 1
+
+        # ── Final status ──────────────────────────────────────────────────
+        if has_failure:
+            self._log(
+                "error",
+                f"Pipeline failed at node {failed_node_id[:8]}: {failed_error}",
+                level="error",
+            )
+            # Update TransferRun
+            try:
+                await workflow.execute_activity(
+                    "update_transfer_run",
+                    {
+                        "transfer_run_id": transfer_run_id,
+                        "status": "failed",
+                        "error": failed_error[:500],
+                    },
+                    start_to_close_timeout=timedelta(seconds=30),
+                )
+            except Exception:
+                pass
+
+            return {
+                "status": "failed",
+                "error": failed_error,
+                "pipeline_id": pipeline_id,
+                "transfer_run_id": transfer_run_id,
+            }
+
+        self._log(
+            "complete",
+            f"Pipeline completed — {node_count} components executed",
+        )
+
+        # Update TransferRun to success
+        try:
+            await workflow.execute_activity(
+                "update_transfer_run",
+                {
+                    "transfer_run_id": transfer_run_id,
+                    "status": "success",
+                },
+                start_to_close_timeout=timedelta(seconds=30),
+            )
+        except Exception:
+            pass
+
+        # Cleanup
+        try:
+            await workflow.execute_activity(
+                "cleanup_intermediate_artifacts",
+                {
+                    "run_id": transfer_run_id,
+                    "intermediate_dir": "/tmp/dataagentx_intermediate",
+                },
+                start_to_close_timeout=timedelta(seconds=60),
+            )
+        except Exception:
+            pass
+
+        return {
+            "status": "success",
+            "pipeline_id": pipeline_id,
+            "transfer_run_id": transfer_run_id,
+            "node_count": node_count,
         }
 
     # ─── Build Execution Plan ─────────────────────────────────────────────

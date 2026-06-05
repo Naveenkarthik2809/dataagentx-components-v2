@@ -313,6 +313,24 @@ class TemporalPipelineService:
         nodes = active_draft.get("nodes", [])
         connections = active_draft.get("connections", [])
 
+        # ─── Component Orchestrator (default execution path) ─────────────
+        # All pipelines use the component-driven orchestration.
+        logger.info(
+            "[pipeline-service] Pipeline %s — using ComponentOrchestrator",
+            str(pipeline_id)[:8],
+        )
+        return await self._start_component_orchestration(
+            db=db,
+            pipeline_id=pipeline_id,
+            workspace_id=workspace_id,
+            transfer_run=transfer_run,
+            runtime=runtime,
+            is_dry_run=is_dry_run,
+            dry_run_row_limit=dry_run_row_limit,
+        )
+
+        # ─── Legacy orchestration (kept for reference, unreachable) ───────
+
         logger.debug(
             "Pipeline %s: drafts=%d, nodes=%d, types=%s",
             str(pipeline_id)[:8], len(pipeline.drafts or []), len(nodes),
@@ -617,7 +635,25 @@ class TemporalPipelineService:
                         node_id[:8], node_type_from_data, cfg.get("transformType"),
                     )
                     try:
-                        _component = build_component(node_type_from_data)
+                        # Resolve qualified component type from config subtype
+                        _resolved_type = node_type_from_data
+                        if node_type_from_data == "transform-pipeline":
+                            _tt = (
+                                cfg.get("transformType")
+                                or cfg.get("transform_type")
+                                or cfg.get("subtype")
+                            )
+                            if _tt:
+                                _resolved_type = f"transform-pipeline:{_tt}"
+                        elif node_type_from_data == "custom":
+                            _action = cfg.get("action")
+                            if _action:
+                                _resolved_type = f"custom:{_action}"
+                        elif node_type_from_data == "rules":
+                            _st = cfg.get("subtype") or "business-rule"
+                            _resolved_type = f"rules:{_st}"
+
+                        _component = build_component(_resolved_type)
                         _d_sql = _component.config_to_code(cfg, "sql").strip()
                         logger.info(
                             "[transform-direct] node=%s generated SQL len=%d preview=%r",
@@ -783,10 +819,24 @@ class TemporalPipelineService:
             # code-generator improvements (e.g. quoted identifiers) apply immediately.
             # Skip only when the user explicitly hand-edited the code (code_modified flag).
             _is_user_modified = component and getattr(component, "code_modified", False)
-            if node_type.startswith(("rules:", "transform-pipeline:")) and not _is_user_modified:
+            if node_type.startswith(("rules", "transform-pipeline")) and not _is_user_modified:
                 try:
                     _merged_cfg = {**(component.config or {}), **node_cfg, **comp_cfg}
-                    _regen_comp = build_component(node_type)
+                    # Resolve qualified type
+                    _regen_type = node_type
+                    if node_type == "transform-pipeline":
+                        _tt = (
+                            _merged_cfg.get("transformType")
+                            or _merged_cfg.get("transform_type")
+                            or _merged_cfg.get("subtype")
+                        )
+                        if _tt:
+                            _regen_type = f"transform-pipeline:{_tt}"
+                    elif node_type == "rules":
+                        _st = _merged_cfg.get("subtype") or "business-rule"
+                        _regen_type = f"rules:{_st}"
+
+                    _regen_comp = build_component(_regen_type)
                     _fresh = _regen_comp.config_to_code(_merged_cfg, "sql").strip()
                     if _fresh and "No template" not in _fresh and "{{" not in _fresh:
                         node_sql_code = _fresh
@@ -821,7 +871,25 @@ class TemporalPipelineService:
             if not node_sql_code or "{{" in node_sql_code:
                 try:
                     _merged = {**comp_cfg, **node_cfg}
-                    _gen_component = build_component(node_type)
+                    # Resolve qualified type from config subtype
+                    _resolved_node_type = node_type
+                    if node_type == "transform-pipeline":
+                        _tt = (
+                            _merged.get("transformType")
+                            or _merged.get("transform_type")
+                            or _merged.get("subtype")
+                        )
+                        if _tt:
+                            _resolved_node_type = f"transform-pipeline:{_tt}"
+                    elif node_type == "custom":
+                        _action = _merged.get("action")
+                        if _action:
+                            _resolved_node_type = f"custom:{_action}"
+                    elif node_type == "rules":
+                        _st = _merged.get("subtype") or "business-rule"
+                        _resolved_node_type = f"rules:{_st}"
+
+                    _gen_component = build_component(_resolved_node_type)
                     _generated = _gen_component.config_to_code(_merged, "sql").strip()
                     if (
                         _generated
@@ -968,34 +1036,42 @@ class TemporalPipelineService:
             )
             if sql_node_configs:
                 logger.info("[bridge] transform SQL[0] (before replace):\n%s", sql_node_configs[0]["code"][:400])
+                logger.info(
+                    "[bridge] ALL sql_node_configs (%d): %s",
+                    len(sql_node_configs),
+                    [(sc.get("node_name", "?"), len(sc.get("code", ""))) for sc in sql_node_configs],
+                )
 
             if source_table_ref and target_table_ref:
-                # 3a. Separate Python/Snowpark nodes from SQL nodes before CTE assembly
-                _bridge_py_nodes: list[dict] = []
-                _pure_sql_nodes:  list[dict] = []
+                # 3a. Split nodes into ordered segments: consecutive SQL nodes form
+                # a CTE chain, Python nodes break the chain. Each segment executes
+                # in pipeline graph order.
+                segments: list[dict] = []  # {"type": "sql"|"python", "nodes": [...]}
                 for _cfg in sql_node_configs:
                     if _cfg.get("step_type") == "python_snowpark":
-                        # Patch source/target now that we know both refs
-                        _bridge_py_nodes.append({
-                            **_cfg,
-                            "source_table": source_table_ref,
-                            "target_table": target_table_ref,
-                        })
-                        logger.info(
-                            "[bridge-assembly] Python node %r queued for Snowpark "
-                            "(source=%r target=%r)",
-                            _cfg.get("node_id", "?")[:16], source_table_ref, target_table_ref,
-                        )
+                        segments.append({"type": "python", "nodes": [_cfg]})
                     else:
-                        _pure_sql_nodes.append(_cfg)
+                        # Append to last SQL segment or create new one
+                        if segments and segments[-1]["type"] == "sql":
+                            segments[-1]["nodes"].append(_cfg)
+                        else:
+                            segments.append({"type": "sql", "nodes": [_cfg]})
 
-                # Replace sql_node_configs with SQL-only nodes for CTE building
-                sql_node_configs[:] = _pure_sql_nodes
+                logger.info(
+                    "[bridge-assembly] Split into %d segments: %s",
+                    len(segments),
+                    [(s["type"], len(s["nodes"]), [n.get("node_name", "?") for n in s["nodes"]]) for s in segments],
+                )
 
-                # 3b. Replace 'source_data' placeholders in SQL transforms
-                for cfg_entry in sql_node_configs:
-                    if "source_data" in cfg_entry["code"] and source_table_ref:
-                        cfg_entry["code"] = cfg_entry["code"].replace("source_data", source_table_ref)
+                # Clear sql_node_configs — we'll rebuild it with ordered steps
+                sql_node_configs.clear()
+
+                # 3b. Replace 'source_data' placeholders in all SQL nodes
+                for seg in segments:
+                    if seg["type"] == "sql":
+                        for cfg_entry in seg["nodes"]:
+                            if "source_data" in cfg_entry["code"] and source_table_ref:
+                                cfg_entry["code"] = cfg_entry["code"].replace("source_data", source_table_ref)
 
                 # 4. Build SELECT clause (column mapping if configured, else *)
                 if output_col_mapping:
@@ -1006,21 +1082,75 @@ class TemporalPipelineService:
                     ) or "*"
                 else:
                     select_cols = "*"
-                # 5. Wrap SQL transform nodes into a CTE chain
-                raw_transform_nodes = list(sql_node_configs)
-                sql_node_configs.clear()
 
-                cte_block, final_sel = build_cte_chain(
-                    raw_transform_nodes, source_table_ref, select_cols, cte_prefix="__step"
-                )
+                # 5. Build execution steps respecting segment order.
+                # Each SQL segment becomes a CTE chain → write to target.
+                # Each Python segment reads from target, transforms, writes back.
+                # After the first SQL write, subsequent SQL segments read from target.
+                _current_source = source_table_ref
+                _all_sql_nodes_for_bridge_steps: list[dict] = []
 
-                if is_dry_run:
-                    # For rewrite-table, the LIMIT goes inside the CTE select, not on CREATE TABLE
-                    final_sel += f" LIMIT {dry_run_row_limit}"
+                for seg_i, seg in enumerate(segments):
+                    if seg["type"] == "sql":
+                        _all_sql_nodes_for_bridge_steps.extend(seg["nodes"])
+                        # Build CTE from this segment's SQL nodes
+                        cte_block, final_sel = build_cte_chain(
+                            seg["nodes"], _current_source, select_cols, cte_prefix=f"__step"
+                        )
 
-                def _write_sql(where: str = "") -> str:
-                    base = f"{cte_block}\n{final_sel}" if cte_block else final_sel
-                    return f"{base}{' ' + where if where else ''}"
+                        if is_dry_run and seg_i == len(segments) - 1:
+                            final_sel += f" LIMIT {dry_run_row_limit}"
+
+                        def _make_write_sql(cte=cte_block, sel=final_sel):
+                            return f"{cte}\n{sel}" if cte else sel
+
+                        # Generate write statement
+                        write_stmts = _build_write_sql(
+                            _bridge_runtime_provider,
+                            output_type=output_node_type,
+                            write_mode=output_write_mode,
+                            target=target_table_ref,
+                            select_sql=_make_write_sql(),
+                            order_by=output_order_by if seg_i == len(segments) - 1 else "",
+                        )
+                        # Use component names for this segment (not "Rewrite Table")
+                        _seg_node_names = [n.get("node_name", "?") for n in seg["nodes"]]
+                        _seg_display_name = _seg_node_names[0] if len(_seg_node_names) == 1 else _seg_node_names[-1]
+                        for ws in write_stmts:
+                            sql_node_configs.append({
+                                "node_id": ws["id"],
+                                "node_name": _seg_display_name,
+                                "code": ws["code"],
+                                "target_table": target_table_ref,
+                                "post_processing": {},
+                            })
+
+                        # After first write, subsequent segments read from target
+                        _current_source = target_table_ref
+                        # After first CREATE OR REPLACE, subsequent writes should also replace
+                        output_write_mode = "overwrite"
+
+                    elif seg["type"] == "python":
+                        for _py_cfg in seg["nodes"]:
+                            _py_synthetic_id = f"bridge_py::{seg_i}::{_py_cfg['node_id']}"
+                            sql_node_configs.append({
+                                **_py_cfg,
+                                "node_id":      _py_synthetic_id,
+                                "step_type":    "python_snowpark",
+                                "source_table": target_table_ref,
+                                "target_table": target_table_ref,
+                            })
+                            logger.info(
+                                "[bridge-assembly] Python node %r in position %d "
+                                "(source=target=%r)",
+                                _py_cfg.get("node_name", "?"), seg_i, target_table_ref,
+                            )
+                        # After Python writes to target, next SQL reads from target
+                        _current_source = target_table_ref
+                        output_write_mode = "overwrite"
+
+                # Collect postProcessing and set bridge_steps on the first step
+                raw_transform_nodes = _all_sql_nodes_for_bridge_steps
 
                 # Collect postProcessing config from the bridge output node
                 bo_post_proc: dict = {}
@@ -1031,61 +1161,37 @@ class TemporalPipelineService:
                     break
 
                 # 6. Collect names of inlined transform nodes for display in live logs
-                transform_names = [t["node_name"] for t in raw_transform_nodes if t.get("node_name")]
+                transform_names = [
+                    {"name": t["node_name"], "node_id": t["node_id"]}
+                    for t in raw_transform_nodes if t.get("node_name")
+                ]
                 source_node_name = next(
                     (self._resolve_node_name(n, n.get("type", ""), component_map.get(n["id"]))
                      for n in direct_bridge_input.values()),
                     "Table Input",
                 )
+                source_node_id = next(iter(direct_bridge_input.keys()), "")
+                output_node_id = next(iter(direct_bridge_output.keys()), "")
 
-                # 7. Generate runtime-appropriate write statement(s)
-                write_stmts = _build_write_sql(
-                    _bridge_runtime_provider,
-                    output_type=output_node_type,
-                    write_mode=output_write_mode,
-                    target=target_table_ref,
-                    select_sql=_write_sql(),
-                    order_by=output_order_by,
+                # 7. Set bridge_steps metadata and postProcessing on the first SQL step
+                if sql_node_configs:
+                    # Only show source and sink in bridge_steps — individual components
+                    # emit their own Running/Completed logs during execution
+                    sql_node_configs[0]["bridge_steps"] = [
+                        {"role": "source", "name": source_node_name, "node_id": source_node_id, "ref": source_table_ref},
+                        {"role": "sink", "name": output_node_name, "node_id": output_node_id, "ref": target_table_ref},
+                    ]
+                    # Last step gets post_processing
+                    sql_node_configs[-1]["post_processing"] = bo_post_proc
+
+                logger.info(
+                    "[bridge] Execution plan: %d steps — %s",
+                    len(sql_node_configs),
+                    [(sc.get("node_name", "?"), sc.get("step_type", "sql"), len(sc.get("code", ""))) for sc in sql_node_configs],
                 )
-                for i, ws in enumerate(write_stmts):
-                    sql_node_configs.append({
-                        "node_id": ws["id"],
-                        "node_name": output_node_name,
-                        "code": ws["code"],
-                        "target_table": target_table_ref,
-                        # Only last statement gets post_processing (variable capture)
-                        "post_processing": bo_post_proc if i == len(write_stmts) - 1 else {},
-                        # Metadata for live-log display — not used in execution
-                        "bridge_steps": [
-                            {"role": "source", "name": source_node_name, "ref": source_table_ref},
-                            *[{"role": "transform", "name": n} for n in transform_names],
-                            {"role": "sink", "name": output_node_name, "ref": target_table_ref},
-                        ] if i == 0 else [],
-                    })
-
-                # 8. Append Python/Snowpark nodes AFTER the SQL write step.
-                # IMPORTANT: use a synthetic node_id prefixed with "bridge_py::" so
-                # these nodes are NOT found in sorted_node_ids (which would place them
-                # before bridge::rewrite in the execution plan topological sort).
-                # The execution plan fallback loop appends them in sql_node_configs order,
-                # so they naturally come after bridge::rewrite.
-                for _py_i, _py in enumerate(_bridge_py_nodes):
-                    _py_synthetic_id = f"bridge_py::{_py_i}::{_py['node_id']}"
-                    sql_node_configs.append({
-                        **_py,
-                        "node_id":      _py_synthetic_id,   # not in sorted_node_ids
-                        "step_type":    "python_snowpark",
-                        "source_table": target_table_ref,   # reads from freshly-written target
-                        "target_table": target_table_ref,   # overwrites same table
-                    })
-                    logger.info(
-                        "[bridge] Python/Snowpark node %r appended after SQL write "
-                        "(source=target=%r)",
-                        _py.get("node_id", "?")[:16], target_table_ref,
-                    )
-
-                final_sql = sql_node_configs[0]["code"] if sql_node_configs else ""
-                logger.info("[bridge] Final SQL:\n%s", final_sql[:800])
+                if sql_node_configs:
+                    final_sql = sql_node_configs[0]["code"]
+                    logger.info("[bridge] Final SQL (step 0):\n%s", final_sql[:800])
 
         # Collect mapping node configs (need stage_name from source extraction)
         mapping_node_configs = []
@@ -1437,6 +1543,14 @@ class TemporalPipelineService:
                                 base = final_select
                             return f"{base}{' ' + where if where else ''}"
 
+                        logger.info(
+                            "Run Transformation: output_node_type=%r target=%r "
+                            "write_mode=%r sql_nodes=%d cte_preview=%r",
+                            output_node_type, target_table_ref,
+                            output_write_mode, len(_this_node_sql_nodes),
+                            (_make_select())[:200],
+                        )
+
                         if output_node_type == "rewrite-table":
                             write_stmts = _build_write_sql(
                                 _bridge_runtime_provider,
@@ -1452,6 +1566,11 @@ class TemporalPipelineService:
                                     "node_name": node_name,
                                     "code": ws["code"],
                                     "sub_node_steps": sub_node_steps,
+                                    "bridge_steps": [
+                                        {"role": "source", "name": node_name, "node_id": node_id, "ref": source_table_ref},
+                                        *[{"role": "transform", "name": sn["node_name"], "node_id": sn["node_id"]} for sn in sub_node_steps],
+                                        {"role": "sink", "name": node_name, "node_id": f"{node_id}::table-output", "ref": target_table_ref},
+                                    ],
                                 })
                         else:
                             write_stmts = _build_write_sql(
@@ -1467,6 +1586,11 @@ class TemporalPipelineService:
                                     "node_name": node_name,
                                     "code": ws["code"],
                                     "sub_node_steps": sub_node_steps,
+                                    "bridge_steps": [
+                                        {"role": "source", "name": node_name, "node_id": node_id, "ref": source_table_ref},
+                                        *[{"role": "transform", "name": sn["node_name"], "node_id": sn["node_id"]} for sn in sub_node_steps],
+                                        {"role": "sink", "name": node_name, "node_id": f"{node_id}::{ws['id']}", "ref": target_table_ref},
+                                    ],
                                 })
 
                     # ── 5. Append Python/Snowpark nodes AFTER the SQL write step ──
@@ -1906,9 +2030,9 @@ class TemporalPipelineService:
                         "post_processing": {},
                         "sub_node_steps": sub_node_steps,
                         "bridge_steps": [
-                            {"role": "source", "name": node_name, "ref": source_table_ref},
-                            *[{"role": "transform", "name": sn["node_name"]} for sn in sub_node_steps],
-                            {"role": "sink", "name": node_name, "ref": target_table_ref},
+                            {"role": "source", "name": node_name, "node_id": node_id, "ref": source_table_ref},
+                            *[{"role": "transform", "name": sn["node_name"], "node_id": sn["node_id"]} for sn in sub_node_steps],
+                            {"role": "sink", "name": node_name, "node_id": f"{node_id}::table-output", "ref": target_table_ref},
                         ],
                     })
 
@@ -2327,6 +2451,120 @@ class TemporalPipelineService:
         except Exception as e:
             logger.error("Failed to cancel workflow %s: %s", workflow_id, e)
             return {"status": "cancel_failed", "error": str(e)}
+
+    # ─── Component Orchestrator Integration ───────────────────────────────
+
+    async def _start_component_orchestration(
+        self,
+        db: Session,
+        pipeline_id: UUID,
+        workspace_id: UUID,
+        transfer_run: Any,
+        runtime: Any,
+        is_dry_run: bool = False,
+        dry_run_row_limit: int = 1,
+    ) -> dict[str, Any]:
+        """
+        Execute pipeline via ComponentOrchestrator (new component-driven path).
+
+        Starts a Temporal workflow that uses the execute_component activity
+        for each node, with parquet files as intermediate handoff.
+        """
+        from app.services.pipelines.component_orchestrator import ComponentOrchestrator
+
+        run_id = str(transfer_run.id)
+        stage_name = f"pipeline_{str(pipeline_id)[:8]}_stage"
+
+        # Build workflow params for the component orchestration workflow
+        workflow_params = {
+            "pipeline_id": str(pipeline_id),
+            "workspace_id": str(workspace_id),
+            "transfer_run_id": run_id,
+            "runtime_type": runtime.runtime_type if runtime else "",
+            "runtime_config": runtime.config if runtime else {},
+            "is_dry_run": is_dry_run,
+            "dry_run_row_limit": dry_run_row_limit,
+            "stage_name": stage_name,
+            "execution_mode": "component_orchestrator",
+        }
+
+        # Start Temporal workflow
+        workflow_id = f"component-pipeline-{pipeline_id}-{run_id[:8]}"
+
+        try:
+            client = await get_temporal_client()
+            handle = await client.start_workflow(
+                PipelineExtractionWorkflow.run,
+                workflow_params,
+                id=workflow_id,
+                task_queue=PIPELINE_EXTRACTION_QUEUE,
+                execution_timeout=timedelta(hours=4),
+                run_timeout=timedelta(hours=4),
+            )
+
+            # Update TransferRun with workflow ID
+            transfer_run.metrics = {
+                **(transfer_run.metrics or {}),
+                "workflow_id": workflow_id,
+                "execution_mode": "component_orchestrator",
+            }
+            db.flush()
+
+            logger.info(
+                "[component-orchestration] Started workflow %s for pipeline %s",
+                workflow_id, str(pipeline_id)[:8],
+            )
+
+            return {
+                "run_id": run_id,
+                "transfer_run_id": run_id,
+                "workflow_id": workflow_id,
+                "status": "running",
+                "execution_mode": "component_orchestrator",
+            }
+
+        except Exception as e:
+            logger.error(
+                "[component-orchestration] Failed to start workflow: %s", e
+            )
+            # Fall back: execute directly (non-durable) for development/testing
+            logger.info(
+                "[component-orchestration] Falling back to direct execution"
+            )
+            comp_orchestrator = ComponentOrchestrator()
+            result = await comp_orchestrator.execute_pipeline(
+                db=db,
+                pipeline_id=pipeline_id,
+                workspace_id=workspace_id,
+                run_id=run_id,
+                runtime_type=runtime.runtime_type if runtime else "",
+                runtime_config=runtime.config if runtime else {},
+                is_dry_run=is_dry_run,
+                dry_run_row_limit=dry_run_row_limit,
+                stage_name=stage_name,
+            )
+
+            # Update TransferRun status
+            from datetime import datetime, timezone
+            transfer_run.status = "success" if result.is_success else "failed"
+            transfer_run.completed_at = datetime.now(timezone.utc)
+            transfer_run.metrics = {
+                **(transfer_run.metrics or {}),
+                "execution_mode": "component_orchestrator_direct",
+                "total_duration_ms": result.total_duration_ms,
+                "node_count": len(result.node_results),
+            }
+            if result.error:
+                transfer_run.error = result.error
+            db.flush()
+
+            return {
+                "run_id": run_id,
+                "transfer_run_id": run_id,
+                "status": result.status,
+                "execution_mode": "component_orchestrator_direct",
+                "duration_ms": result.total_duration_ms,
+            }
 
     # ─── Private Helpers ──────────────────────────────────────────────────
 
