@@ -417,7 +417,11 @@ class PipelineGraph:
 
     # ── Execution Tree Builder ────────────────────────────────────────────────
 
-    def build_execution_tree(self, exclude_types: set[str] | None = None) -> dict:
+    def build_execution_tree(
+        self,
+        exclude_types: set[str] | None = None,
+        only_node_ids: set[str] | None = None,
+    ) -> dict:
         """
         Build a nested execution tree that represents parallel branches.
 
@@ -425,6 +429,12 @@ class PipelineGraph:
         parallel. Each branch is independent — a failure in one branch does
         NOT affect sibling branches. Sub-branches within a branch are also
         handled recursively.
+
+        Args:
+            exclude_types: Node types to exclude (defaults to {"start"}).
+            only_node_ids: If provided, only include these node IDs in the tree.
+                           Nodes not in this set are skipped (e.g. inlined nodes
+                           that don't have their own step in the execution plan).
 
         Returns a nested dict structure:
             {"type": "sequential", "steps": [...]}
@@ -459,6 +469,10 @@ class PipelineGraph:
         node_set = {
             n["id"] for n in self.nodes if n.get("type") not in exclude
         }
+
+        # If only_node_ids is specified, further restrict to those
+        if only_node_ids is not None:
+            node_set = node_set & only_node_ids
 
         # Find root nodes (no upstream within our node set)
         root_ids: list[str] = []

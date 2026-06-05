@@ -540,7 +540,16 @@ class TemporalPipelineService:
             is_run_transform = classification.is_sub_pipeline
             _nd_cfg = config_resolver.merge(node_def.get("config"), node_data.get("config"))
             if not is_run_transform:
-                # Also detect by transformationPipelineId in config
+                # Also detect "action" nodes that are run-transformations
+                is_run_transform = (
+                    node_type_from_data == "action"
+                    and (
+                        config_resolver.get(_nd_cfg, "transformation_pipeline_id")
+                        or config_resolver.get(comp_cfg, "transformation_pipeline_id")
+                    )
+                )
+            if not is_run_transform:
+                # Also detect by transformationPipelineId in config (any node type)
                 is_run_transform = bool(
                     config_resolver.get(_nd_cfg, "transformation_pipeline_id")
                     or config_resolver.get(comp_cfg, "transformation_pipeline_id")
@@ -1287,16 +1296,19 @@ class TemporalPipelineService:
             is_run_transform = node_type_from_data in ("run-transformation", "transform-pipeline")
             _nd_cfg2 = {**node_def.get("config", {}), **node_data.get("config", {})}
             if not is_run_transform:
-                # Also detect "custom" nodes with action="run-transformation"
+                # Also detect "custom" or "action" nodes with action="run-transformation"
                 is_run_transform = (
-                    node_type_from_data == "custom"
+                    node_type_from_data in ("custom", "action")
                     and _nd_cfg2.get("action") == "run-transformation"
                 )
             if not is_run_transform:
+                # Fallback: detect by transformationPipelineId in config
                 _comp_cfg2 = component.config if component else {}
                 is_run_transform = bool(
                     _nd_cfg2.get("transformationPipelineId")
                     or (_comp_cfg2 or {}).get("transformationPipelineId")
+                    or _nd_cfg2.get("transformation_pipeline_id")
+                    or (_comp_cfg2 or {}).get("transformation_pipeline_id")
                 )
 
             # Log all non-start, non-bridge nodes for debugging
@@ -1344,7 +1356,10 @@ class TemporalPipelineService:
                     output_node_type = _inlined.output_node_type
                     _sub_py_nodes: list[dict] = _inlined.python_nodes
 
-                    transformation_sql_nodes.extend(_inlined.sql_nodes)
+                    # Build this node's output independently — do NOT mutate
+                    # the shared transformation_sql_nodes list mid-iteration.
+                    # Each run-transformation node produces its own CTE chain.
+                    _this_node_sql_nodes = list(_inlined.sql_nodes)
                     logger.info(
                         "Run Transformation: loaded %d SQL + %d Python nodes from pipeline %s",
                         len(_inlined.sql_nodes), len(_sub_py_nodes), transform_pipeline_id[:8],
@@ -1366,15 +1381,12 @@ class TemporalPipelineService:
                         # Collect sub-node names for per-node logging in the workflow
                         sub_node_steps = [
                             {"node_id": sn["node_id"], "node_name": sn["node_name"]}
-                            for sn in transformation_sql_nodes
+                            for sn in _this_node_sql_nodes
                         ]
 
                         # ── Build a CTE chain from standalone transform SELECTs ──
-                        raw_transform_nodes = list(transformation_sql_nodes)
-                        transformation_sql_nodes.clear()
-
                         cte_block, final_select = build_cte_chain(
-                            raw_transform_nodes, source_table_ref, select_cols,
+                            _this_node_sql_nodes, source_table_ref, select_cols,
                             order_by=output_order_by, cte_prefix="__transform"
                         )
 
@@ -1531,37 +1543,30 @@ class TemporalPipelineService:
                 execution_plan.append({"step_type": "mapping", **_mc})
                 _used_mapping.add(_mc["node_id"])
 
-        logger.info(
-            "Execution plan (%d steps): %s",
-            len(execution_plan),
-            [(s["step_type"], s.get("node_name", s.get("node_id", "?"))[:20])
-             for s in execution_plan],
-        )
-
-        # ← Execution tree for parallel branch support.
-        # Always build the tree — it handles linear pipelines as pure sequential,
-        # and correctly parallelizes multi-path pipelines.
-        _plan_base_ids: set[str] = set()
+        # ── Build execution tree for parallel branch support ─────────────────
+        _plan_node_ids: set[str] = set()
         for _s in execution_plan:
             _nid = _s["node_id"]
-            _plan_base_ids.add(_nid)
-            if "::" in _nid:
-                _plan_base_ids.add(_nid.split("::")[0])
+            base = _nid.split("::")[0] if "::" in _nid else _nid
+            _plan_node_ids.add(base)
 
-        _execution_tree = graph.build_execution_tree(only_node_ids=_plan_base_ids)
+        _execution_tree: dict | None = graph.build_execution_tree(
+            exclude_types={"start"},
+            only_node_ids=_plan_node_ids,
+        )
 
-        # If tree is empty or has no meaningful steps, fall back to None (flat loop)
-        _tree_steps = _execution_tree.get("steps", []) if _execution_tree else []
-        if not _tree_steps:
-            logger.warning(
-                "Execution tree is empty. node_set after filter: %s, graph nodes: %s, downstream: %s",
-                _plan_base_ids,
-                [n["id"][:12] for n in nodes],
-                {k[:12]: [v2[:12] for v2 in v] for k, v in graph._downstream.items()},
-            )
+        def _tree_has_parallel(tree: dict | None) -> bool:
+            if not tree:
+                return False
+            if tree.get("type") == "parallel":
+                return True
+            for child in tree.get("steps", []) + tree.get("branches", []):
+                if _tree_has_parallel(child):
+                    return True
+            return False
+
+        if not _execution_tree or not _tree_has_parallel(_execution_tree):
             _execution_tree = None
-        else:
-            logger.info("Execution tree (%d top-level steps): %s", len(_tree_steps), _execution_tree)
 
         # ─── 5. Start Temporal workflow ───────────────────────────────────
         workflow_id = f"pipeline-{str(pipeline_id)[:8]}-run-{str(transfer_run.id)}"

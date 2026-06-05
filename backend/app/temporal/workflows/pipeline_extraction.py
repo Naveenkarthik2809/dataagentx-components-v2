@@ -114,14 +114,6 @@ class PipelineExtractionWorkflow:
 
         if execution_tree:
             # V3: Tree-based parallel execution
-            self._log(
-                "parallel_mode",
-                f"Executing with parallel branch support enabled",
-            )
-            self._log(
-                "tree_structure",
-                f"Tree: {execution_tree}",
-            )
             # Build step lookup from execution_plan
             # Map both full IDs and base IDs (for synthetic IDs like "node-178::table-output")
             steps_by_node_id: dict[str, dict[str, Any]] = {
@@ -623,19 +615,36 @@ class PipelineExtractionWorkflow:
             return {"has_failure": False, "status": "success"}
 
         num_branches = len(branches)
+
+        # Resolve user-friendly names for each branch from the step lookup
+        def _branch_label(branch: dict[str, Any]) -> str:
+            """Get the first node's name in a branch for display."""
+            steps = branch.get("steps", [])
+            if not steps:
+                return "Unknown"
+            first = steps[0]
+            if first.get("type") == "step":
+                nid = first.get("node_id", "")
+                step = steps_by_node_id.get(nid)
+                if not step and steps_by_base_id:
+                    multi = steps_by_base_id.get(nid, [])
+                    step = multi[0] if multi else None
+                if step:
+                    return step.get("node_name") or nid[:12]
+                return nid[:12]
+            return "Group"
+
+        branch_labels = [_branch_label(b) for b in branches]
+
         self._log(
-            "parallel_fork",
-            f"Forking into {num_branches} parallel branch{'es' if num_branches > 1 else ''}",
+            "parallel_start",
+            f"Running {num_branches} steps in parallel: {', '.join(branch_labels)}",
         )
 
         # Create a coroutine for each branch
         async def _run_branch(idx: int, branch: dict[str, Any]) -> dict[str, Any]:
             b_id = f"{branch_id}/branch-{idx}"
-            self._log(
-                "branch_start",
-                f"Branch {idx + 1}/{num_branches} started",
-                node_id=b_id,
-            )
+            label = branch_labels[idx]
             try:
                 result = await self._execute_tree(
                     tree_node=branch,
@@ -653,22 +662,16 @@ class PipelineExtractionWorkflow:
                 )
                 if result.get("has_failure"):
                     self._log(
-                        "branch_failed",
-                        f"Branch {idx + 1}/{num_branches} failed",
+                        "parallel_branch_failed",
+                        f'"{label}" — Failed',
                         level="error",
-                        node_id=b_id,
-                    )
-                else:
-                    self._log(
-                        "branch_complete",
-                        f"Branch {idx + 1}/{num_branches} completed successfully",
                         node_id=b_id,
                     )
                 return result
             except Exception as e:
                 self._log(
-                    "branch_failed",
-                    f"Branch {idx + 1}/{num_branches} failed: {str(e)[:200]}",
+                    "parallel_branch_failed",
+                    f'"{label}" — Failed: {str(e)[:200]}',
                     level="error",
                     node_id=b_id,
                 )
@@ -686,8 +689,8 @@ class PipelineExtractionWorkflow:
         for i, r in enumerate(raw_results):
             if isinstance(r, Exception):
                 self._log(
-                    "branch_failed",
-                    f"Branch {i + 1}/{num_branches} raised exception: {str(r)[:200]}",
+                    "parallel_branch_failed",
+                    f'"{branch_labels[i]}" — Failed: {str(r)[:200]}',
                     level="error",
                 )
                 branch_results.append({"has_failure": True, "status": "failed", "error": str(r)})
@@ -700,22 +703,27 @@ class PipelineExtractionWorkflow:
 
         if failed_count == 0:
             self._log(
-                "parallel_join",
-                f"All {num_branches} branches completed successfully",
+                "parallel_complete",
+                f"All {num_branches} parallel steps completed successfully",
             )
             return {"has_failure": False, "status": "success"}
         elif success_count > 0:
+            failed_labels = [
+                branch_labels[i]
+                for i, r in enumerate(branch_results)
+                if r.get("has_failure")
+            ]
             self._log(
-                "parallel_join",
-                f"Parallel execution done: {success_count}/{num_branches} branches succeeded, "
-                f"{failed_count}/{num_branches} failed",
+                "parallel_complete",
+                f"Parallel execution done — {failed_count} of {num_branches} "
+                f"step{'s' if failed_count > 1 else ''} failed: {', '.join(failed_labels)}",
                 level="warning",
             )
             return {"has_failure": True, "status": "partial_failure"}
         else:
             self._log(
-                "parallel_join",
-                f"All {num_branches} branches failed",
+                "parallel_complete",
+                f"All {num_branches} parallel steps failed",
                 level="error",
             )
             return {"has_failure": True, "status": "failed"}

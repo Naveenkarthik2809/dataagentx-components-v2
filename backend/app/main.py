@@ -9,12 +9,20 @@ Architecture:
 """
 
 import logging
+import sys
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config.settings import settings
 from app.core.exceptions import register_exception_handlers
+
+# ── Configure root logger so all app.* loggers emit to stdout ──
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+    stream=sys.stdout,
+)
 
 logger = logging.getLogger(__name__)
 
