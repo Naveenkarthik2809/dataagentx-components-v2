@@ -131,6 +131,9 @@ export function BusinessRulesModal({
         ...prev,
         rules: result.config.rules ?? prev.rules,
         combinator: result.config.combinator ?? prev.combinator,
+        failAction: result.config.failAction ?? prev.failAction,
+        outputColumn: result.config.outputColumn ?? prev.outputColumn,
+        customCode: undefined, // Clear so Visual→Code regenerates fresh SQL
       }));
       setMode("visual");
     } catch {
@@ -184,7 +187,15 @@ export function BusinessRulesModal({
           </button>
           <button
             type="button"
-            onClick={() => { setMode("code"); setParseResult(null); }}
+            onClick={() => {
+              // Regenerate SQL from current visual state when switching to code
+              setConfig((prev) => ({
+                ...prev,
+                customCode: { code: generateCodeFromRules(prev), language: prev.customCode?.language ?? "sql" },
+              }));
+              setMode("code");
+              setParseResult(null);
+            }}
             className={`px-3 py-1 text-xs font-medium transition-colors ${mode === "code" ? "bg-primary text-on-primary" : "text-on-surface-variant hover:bg-surface-container-high"}`}
           >
             Code
@@ -563,34 +574,41 @@ function generateCodeFromRules(config: BusinessRulesConfig): string {
   const { rules, combinator } = config;
   if (rules.length === 0) return "-- No rules defined";
 
-  // Rules with outputColumn → individual CASE WHEN per rule (FLAG mode)
-  const perRuleOutputRules = rules.filter((r) => r.type === "rule" && r.outputColumn);
-  // Rules without outputColumn → combined into WHERE clause (REJECT mode)
-  const combinedRules = rules.filter((r) => !r.outputColumn);
+  // Separate rules by their fail action mode:
+  // - Flag rules get individual CASE WHEN expressions
+  // - Reject rules go into a WHERE clause
+  const flagRules: BusinessRule[] = [];
+  const rejectRules: BusinessRule[] = [];
+
+  for (const rule of rules) {
+    const action = rule.failAction ?? "flag";
+    if (action === "reject") {
+      rejectRules.push(rule);
+    } else {
+      flagRules.push(rule);
+    }
+  }
 
   const lines: string[] = ["SELECT *"];
 
-  // Per-rule CASE WHEN expressions
-  for (const rule of perRuleOutputRules) {
-    const condition = ruleToSQL(rule);
-    const failAction = rule.failAction ?? "flag";
-    if (failAction === "flag") {
-      lines.push(`  CASE WHEN ${condition} THEN 'pass' ELSE 'fail' END AS ${rule.outputColumn}`);
+  // Flag mode: each rule becomes a CASE WHEN expression
+  for (const rule of flagRules) {
+    if (rule.type === "group") {
+      const condition = rulesToSQL(rule.children ?? [], rule.combinator ?? "and");
+      const alias = rule.outputColumn || rule.name || "rule_result";
+      lines.push(`  CASE WHEN (${condition}) THEN 'pass' ELSE 'fail' END AS "${alias}"`);
+    } else {
+      const condition = ruleToSQL(rule);
+      const alias = rule.outputColumn || rule.name || `${rule.column || "rule"}_result`;
+      lines.push(`  CASE WHEN (${condition}) THEN 'pass' ELSE 'fail' END AS "${alias}"`);
     }
   }
 
   lines.push("FROM source_data");
 
-  // Combined rules as WHERE clause
-  if (combinedRules.length > 0) {
-    const rejectRules = combinedRules.filter((r) => r.failAction === "reject");
-    if (rejectRules.length > 0) {
-      lines.push(`WHERE ${rulesToSQL(rejectRules, combinator)}`);
-    } else {
-      // No explicit failAction → default combined WHERE
-      const whereExpr = rulesToSQL(combinedRules, combinator);
-      if (whereExpr !== "1=1") lines.push(`WHERE ${whereExpr}`);
-    }
+  // Reject mode: combined into WHERE clause
+  if (rejectRules.length > 0) {
+    lines.push(`WHERE ${rulesToSQL(rejectRules, combinator)}`);
   }
 
   return lines.join(",\n").replace(",\nFROM", "\nFROM").replace(",\nWHERE", "\nWHERE") + ";";
@@ -614,8 +632,8 @@ function ruleToSQL(rule: BusinessRule): string {
   const col = `"${rule.column || "column"}"`;
   const val = rule.value ?? "";
   const opMap: Record<string, string> = {
-    eq: `${col} = '${val}'`,
-    neq: `${col} != '${val}'`,
+    eq: `${col} = ${isNaN(Number(val)) ? `'${val}'` : val}`,
+    neq: `${col} != ${isNaN(Number(val)) ? `'${val}'` : val}`,
     gt: `${col} > ${isNaN(Number(val)) ? `'${val}'` : val}`,
     lt: `${col} < ${isNaN(Number(val)) ? `'${val}'` : val}`,
     gte: `${col} >= ${isNaN(Number(val)) ? `'${val}'` : val}`,
@@ -624,14 +642,24 @@ function ruleToSQL(rule: BusinessRule): string {
     not_contains: `${col} NOT LIKE '%${val}%'`,
     starts_with: `${col} LIKE '${val}%'`,
     ends_with: `${col} LIKE '%${val}'`,
-    in: `${col} IN (${val})`,
-    not_in: `${col} NOT IN (${val})`,
+    in: `${col} IN (${formatInValues(val)})`,
+    not_in: `${col} NOT IN (${formatInValues(val)})`,
     is_null: `${col} IS NULL`,
     is_not_null: `${col} IS NOT NULL`,
     between: `${col} BETWEEN ${val}`,
     regex: `${col} RLIKE '${val}'`,
   };
   return opMap[rule.operator ?? "eq"] ?? `${col} = '${val}'`;
+}
+
+/** Format comma-separated values for IN clause, adding quotes around non-numeric values. */
+function formatInValues(val: string): string {
+  return val
+    .split(",")
+    .map((v) => v.trim())
+    .filter(Boolean)
+    .map((v) => (isNaN(Number(v)) ? `'${v}'` : v))
+    .join(", ");
 }
 
 // ── Default Config ───────────────────────────────────────────────────────────

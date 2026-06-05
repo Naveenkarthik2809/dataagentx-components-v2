@@ -111,16 +111,90 @@ def _map_operator(node: exp.Expression) -> tuple[str, str] | None:
 
 
 def _extract_column(node: exp.Expression) -> str | None:
-    """Pull the column name from the left side of a binary/unary expression."""
+    """Pull the column name from a condition expression.
+
+    Handles:
+    - Simple binary:  "id" > 1000  (node.this is Column)
+    - Function-wrapped: LENGTH("name") >= 2  (Column inside function args)
+    - NOT expressions: NOT "x" IS NULL  (Column inside inner expr)
+    - Modulo/math:  "id" % 2 = 0  (Column inside left-hand math expr)
+    """
+    # For NOT, descend into the inner expression
     if isinstance(node, exp.Not):
-        left = getattr(node.this, "this", None)
-    else:
-        left = getattr(node, "this", None)
-    return left.name if isinstance(left, exp.Column) else None
+        inner = node.this
+        # NOT col IS NULL  →  inner is Is(this=Column, ...)
+        # NOT col LIKE ... →  inner is Like(this=Column, ...)
+        # NOT col IN (...)  → inner is In(this=Column, ...)
+        col = _find_first_column(inner)
+        return col
+
+    # For binary expressions (EQ, GT, LT, GTE, LTE, NEQ, Like, etc.)
+    # check left-hand side first, then fall back to full subtree search
+    left = getattr(node, "this", None)
+    if isinstance(left, exp.Column):
+        # Guard against unquoted date-part keywords parsed as Column
+        ident = left.this
+        if isinstance(ident, exp.Identifier) and not ident.quoted:
+            if ident.name.lower() in _DATE_PART_KEYWORDS:
+                # Skip this pseudo-column and search deeper in the whole node
+                col = _find_first_column(node)
+                return col
+        return left.name
+
+    # Left side might be a function call or math expression wrapping a column
+    col = _find_first_column(left) if left is not None else None
+    if col:
+        return col
+
+    # For In/Between/Is nodes, the target is in node.this
+    if isinstance(node, (exp.In, exp.Between, exp.Is)):
+        target = node.this
+        if isinstance(target, exp.Column):
+            return target.name
+        return _find_first_column(target)
+
+    return None
+
+
+def _find_first_column(node: exp.Expression | None) -> str | None:
+    """Recursively find the first real Column node in an expression subtree.
+
+    Skips unquoted identifiers that are date-part keywords (year, month, day, etc.)
+    which sqlglot may parse as Column nodes inside functions like DATEDIFF.
+    """
+    if node is None:
+        return None
+    if isinstance(node, exp.Column):
+        # Skip unquoted date-part keywords that masquerade as columns
+        ident = node.this
+        if isinstance(ident, exp.Identifier) and not ident.quoted:
+            name_lower = ident.name.lower()
+            if name_lower in _DATE_PART_KEYWORDS:
+                return None
+        return node.name
+    # Search children depth-first
+    for child in node.iter_expressions():
+        result = _find_first_column(child)
+        if result:
+            return result
+    return None
+
+
+# Date-part keywords that sqlglot may parse as Column nodes inside DATEDIFF etc.
+_DATE_PART_KEYWORDS = frozenset({
+    "year", "month", "day", "hour", "minute", "second",
+    "quarter", "week", "dayofweek", "dayofyear",
+    "microsecond", "millisecond", "nanosecond",
+    "epoch", "dow", "doy", "yy", "mm", "dd", "hh", "mi", "ss",
+})
 
 
 def _walk_condition(node: exp.Expression, warnings: list[str]) -> dict[str, Any] | None:
     """Recursively convert a sqlglot expression node into a BusinessRule dict."""
+    # Unwrap parentheses
+    if isinstance(node, exp.Paren):
+        return _walk_condition(node.this, warnings)
+
     if isinstance(node, exp.And):
         children = [c for c in [
             _walk_condition(node.left, warnings),
@@ -364,13 +438,17 @@ class BusinessRuleComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "SELECT *,\n  {{rule_expressions}}\nFROM source_data\n{{where_clause}};",
+            "sql": "SELECT *,\n{{rule_expressions}}\nFROM source_data\n{{where_clause}};",
         }
 
     # ── Config → SQL (code generation) ───────────────────────────────────────
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
         """Build SQL template placeholders from a BusinessRulesConfig dict.
+
+        Generates per-rule CASE WHEN expressions for flag mode, and a combined
+        WHERE clause for reject mode. This produces SQL that round-trips cleanly
+        through the parser (code → visual → code).
 
         Supports:
         - Frontend format: ruleSet = {rules, combinator, failAction, outputColumn, ...}
@@ -380,48 +458,131 @@ class BusinessRuleComponent(BasePipelineComponent):
 
         if isinstance(raw_rule_set, dict):
             rules = raw_rule_set.get("rules", [])
-            fail_action = raw_rule_set.get("failAction", config.get("fail_action", "reject"))
+            fail_action = raw_rule_set.get("failAction", config.get("fail_action", "flag"))
             output_column = raw_rule_set.get("outputColumn") or config.get("outputColumn") or "rule_result"
             combinator = (raw_rule_set.get("combinator") or "and").upper()
         elif isinstance(raw_rule_set, list):
             rules = raw_rule_set
-            fail_action = config.get("fail_action") or config.get("failAction", "reject")
+            fail_action = config.get("fail_action") or config.get("failAction", "flag")
             output_column = config.get("outputColumn") or "rule_result"
             combinator = "AND"
         else:
             rules = []
-            fail_action = config.get("fail_action") or config.get("failAction", "reject")
+            fail_action = config.get("fail_action") or config.get("failAction", "flag")
             output_column = config.get("outputColumn") or "rule_result"
             combinator = "AND"
 
         _empty = {
-            "rule_expressions": f"CASE WHEN 1=1 THEN 'pass' ELSE 'fail' END AS {output_column}",
+            "rule_expressions": f"  CASE WHEN 1=1 THEN 'pass' ELSE 'fail' END AS \"{output_column}\"",
             "where_clause": "",
         }
 
-        flat_rules = self._flatten_rules(rules)
-        if not flat_rules:
+        if not rules:
             return _empty
 
-        conditions = []
-        for rule in flat_rules:
-            field_name = rule.get("field") or rule.get("column", "")
-            operator = rule.get("operator", "eq")
-            value = rule.get("value", "")
-            if not field_name:
-                continue
-            col = self.column_ref(field_name, language)
-            val = self.literal(value, language)
-            conditions.append(self.comparison(col, operator, val, language))
+        # Separate rules by their fail action
+        flag_rules: list[dict[str, Any]] = []
+        reject_rules: list[dict[str, Any]] = []
 
-        if not conditions:
-            return _empty
+        for rule in rules:
+            rule_action = rule.get("failAction", fail_action)
+            if rule_action == "reject":
+                reject_rules.append(rule)
+            else:
+                flag_rules.append(rule)
 
-        joined = f" {combinator} ".join(conditions)
+        # Generate per-rule CASE WHEN expressions for flag rules
+        case_expressions: list[str] = []
+        for rule in flag_rules:
+            condition = self._rule_to_condition(rule, language, combinator)
+            alias = rule.get("outputColumn") or rule.get("name") or output_column
+            if condition:
+                case_expressions.append(
+                    f"  CASE WHEN ({condition}) THEN 'pass' ELSE 'fail' END AS \"{alias}\""
+                )
+
+        # Generate WHERE clause for reject rules
+        where_clause = ""
+        if reject_rules:
+            reject_conditions = []
+            for rule in reject_rules:
+                cond = self._rule_to_condition(rule, language, combinator)
+                if cond:
+                    reject_conditions.append(cond)
+            if reject_conditions:
+                where_clause = f"WHERE {f' {combinator} '.join(reject_conditions)}"
+
+        rule_expressions = ",\n".join(case_expressions) if case_expressions else _empty["rule_expressions"]
+
         return {
-            "rule_expressions": f"CASE WHEN {joined} THEN 'pass' ELSE 'fail' END AS {output_column}",
-            "where_clause": f"WHERE {joined}" if fail_action == "reject" else "",
+            "rule_expressions": rule_expressions,
+            "where_clause": where_clause,
         }
+
+    def _rule_to_condition(self, rule: dict[str, Any], language: str, combinator: str = "AND") -> str:
+        """Convert a single rule or group into a SQL condition string."""
+        rule_type = rule.get("type", "rule")
+
+        if rule_type == "group":
+            children = rule.get("children", [])
+            group_combinator = (rule.get("combinator") or "and").upper()
+            child_conditions = []
+            for child in children:
+                cond = self._rule_to_condition(child, language, group_combinator)
+                if cond:
+                    child_conditions.append(cond)
+            if not child_conditions:
+                return ""
+            return f"({f' {group_combinator} '.join(child_conditions)})"
+
+        # Leaf rule
+        field_name = rule.get("field") or rule.get("column", "")
+        operator = rule.get("operator", "eq")
+        value = rule.get("value", "")
+        if not field_name:
+            return ""
+        col = self.column_ref(field_name, language)
+        return self._build_comparison_sql(col, operator, value)
+
+    def _build_comparison_sql(self, col: str, operator: str, value: str) -> str:
+        """Generate a SQL comparison expression with full operator support."""
+        # For IN/NOT IN, wrap individual values in quotes if not numeric
+        in_vals = value
+        if operator in ("in", "not_in") and value:
+            parts = [v.strip() for v in value.split(",") if v.strip()]
+            in_vals = ", ".join(
+                v if v.replace(".", "", 1).lstrip("-").isdigit() else f"'{v}'"
+                for v in parts
+            )
+
+        op_map = {
+            "eq": f"{col} = {self._sql_val(value)}",
+            "neq": f"{col} != {self._sql_val(value)}",
+            "gt": f"{col} > {self._sql_val(value)}",
+            "lt": f"{col} < {self._sql_val(value)}",
+            "gte": f"{col} >= {self._sql_val(value)}",
+            "lte": f"{col} <= {self._sql_val(value)}",
+            "contains": f"{col} LIKE '%{value}%'",
+            "not_contains": f"{col} NOT LIKE '%{value}%'",
+            "starts_with": f"{col} LIKE '{value}%'",
+            "ends_with": f"{col} LIKE '%{value}'",
+            "in": f"{col} IN ({in_vals})",
+            "not_in": f"{col} NOT IN ({in_vals})",
+            "is_null": f"{col} IS NULL",
+            "is_not_null": f"{col} IS NOT NULL",
+            "between": f"{col} BETWEEN {value}",
+            "regex": f"{col} RLIKE '{value}'",
+        }
+        return op_map.get(operator, f"{col} = {self._sql_val(value)}")
+
+    @staticmethod
+    def _sql_val(value: str) -> str:
+        """Wrap value in quotes if non-numeric, leave numbers bare."""
+        if not value:
+            return "''"
+        if value.replace(".", "", 1).lstrip("-").isdigit():
+            return value
+        return f"'{value}'"
 
     def _flatten_rules(self, rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Flatten a nested rules tree into a flat list of leaf rule dicts."""
