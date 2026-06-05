@@ -76,24 +76,110 @@ function formatDateTime(iso: string | null): string {
   });
 }
 
-// ── Logs Modal ───────────────────────────────────────────────────────────────
+// ── Execution Detail Modal (Pipeline Runner Layout) ──────────────────────────
 
-type ModalTab = "logs" | "preview";
+type ModalTab = "logs" | "metrics" | "data-preview" | "variables";
 
 interface LogEntry {
   timestamp: string;
   tag: string;
   message: string;
   node_name?: string;
+  node_id?: string;
 }
 
+interface TaskItem {
+  id: string;
+  name: string;
+  status: "pending" | "running" | "success" | "failed" | "skipped";
+  duration?: string;
+}
+
+const taskStatusConfig: Record<string, { icon: string; color: string; label: string }> = {
+  pending:    { icon: "schedule",     color: "text-on-surface-variant", label: "Pending" },
+  running:    { icon: "sync",         color: "text-primary",            label: "Running" },
+  success:    { icon: "check_circle", color: "text-tertiary",           label: "Success" },
+  failed:     { icon: "error",        color: "text-error",              label: "Failed" },
+  skipped:    { icon: "skip_next",    color: "text-on-surface-variant", label: "Skipped" },
+  validated:  { icon: "check_circle", color: "text-tertiary",           label: "Validated" },
+  validation_failed: { icon: "error", color: "text-error",              label: "Failed" },
+};
+
+const tagColors: Record<string, string> = {
+  INFO: "text-accent",
+  SUCC: "text-tertiary",
+  WARN: "text-on-surface-variant",
+  WARNING: "text-on-surface-variant",
+  ERR: "text-error",
+  ERROR: "text-error",
+  DBT: "text-secondary",
+};
+
 function RunLogsModal({ run, pipelineName, projectName, onClose }: { run: PipelineRun; pipelineName: string; projectName: string; onClose: () => void }) {
-  const badgeStatus = statusToBadge[run.status] ?? "pending";
   const [activeTab, setActiveTab] = useState<ModalTab>("logs");
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [logsLoading, setLogsLoading] = useState(false);
-  const [preview, setPreview] = useState<{ columns: string[]; rows: Record<string, unknown>[] } | null>(null);
+  const [logFilter, setLogFilter] = useState("");
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ columns: string[]; rows: Record<string, unknown>[]; totalCount?: number } | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [apiMetrics, setApiMetrics] = useState<{ nodes: Array<{ node_id: string; node_name?: string; rows_produced?: number; duration_ms?: number; state?: string }>; aggregate?: { total_rows_produced?: number; total_bytes_scanned?: number; total_duration_ms?: number; node_count?: number; nodes_succeeded?: number; nodes_failed?: number } } | null>(null);
+
+  // Derive tasks from node_results in metrics
+  const tasks: TaskItem[] = useMemo(() => {
+    if (!run.metrics) return [];
+    const nodeResults = (run.metrics as Record<string, unknown>).node_results as Record<string, Record<string, unknown>> | undefined;
+    if (!nodeResults) return [];
+    return Object.entries(nodeResults).map(([nodeId, result]) => ({
+      id: nodeId,
+      name: (result.node_name as string) ?? nodeId.slice(0, 12),
+      status: (result.status as TaskItem["status"]) ?? "pending",
+      duration: result.duration_ms ? formatDuration(result.duration_ms as number) : undefined,
+    }));
+  }, [run.metrics]);
+
+  // Extract metrics — prefer API response, fall back to run.metrics
+  const metricsData = useMemo(() => {
+    if (apiMetrics) {
+      const agg = apiMetrics.aggregate;
+      return {
+        rowsExtracted: agg?.total_rows_produced ?? 0,
+        rowsTransformed: 0,
+        rowsLoaded: agg?.total_rows_produced ?? 0,
+        stepDurations: apiMetrics.nodes.map((n) => ({
+          step: n.node_name ?? n.node_id,
+          durationMs: n.duration_ms ?? 0,
+        })),
+      };
+    }
+    if (!run.metrics) return null;
+    const m = run.metrics as Record<string, unknown>;
+    return {
+      rowsExtracted: (m.rows_extracted ?? m.total_rows ?? 0) as number,
+      rowsTransformed: (m.rows_transformed ?? 0) as number,
+      rowsLoaded: (m.rows_loaded ?? 0) as number,
+      stepDurations: (m.step_durations ?? []) as Array<{ step: string; durationMs: number }>,
+    };
+  }, [run.metrics, apiMetrics]);
+
+  // Extract variable results from run.metrics
+  const variableResults = useMemo(() => {
+    if (!run.metrics) return null;
+    const m = run.metrics as Record<string, unknown>;
+    return (m.variable_results ?? null) as Record<string, unknown> | null;
+  }, [run.metrics]);
+
+  // Filtered logs
+  const filteredLogs = useMemo(() => {
+    if (!logFilter.trim()) return logs;
+    const q = logFilter.toLowerCase();
+    return logs.filter(
+      (l) =>
+        l.message.toLowerCase().includes(q) ||
+        (l.node_name ?? "").toLowerCase().includes(q) ||
+        l.tag.toLowerCase().includes(q)
+    );
+  }, [logs, logFilter]);
 
   // Fetch logs when modal opens
   useEffect(() => {
@@ -115,9 +201,26 @@ function RunLogsModal({ run, pipelineName, projectName, onClose }: { run: Pipeli
     fetchLogs();
   }, [run.id, run.runner_id]);
 
-  // Fetch data preview when tab switches
+  // Fetch execution metrics from dedicated endpoint
   useEffect(() => {
-    if (activeTab !== "preview" || preview !== null) return;
+    const fetchMetrics = async () => {
+      try {
+        const res = await apiClient.get<{ nodes: Array<{ node_id: string; node_name?: string; rows_produced?: number; duration_ms?: number; state?: string }>; aggregate?: { total_rows_produced?: number; total_bytes_scanned?: number; total_duration_ms?: number; node_count?: number; nodes_succeeded?: number; nodes_failed?: number }; variable_results?: Record<string, unknown> }>(
+          `/pipelines/${run.runner_id}/runs/${run.id}/metrics`,
+        );
+        if (res.success && res.data) {
+          setApiMetrics(res.data);
+        }
+      } catch {
+        // Fall back to run.metrics inline data
+      }
+    };
+    fetchMetrics();
+  }, [run.id, run.runner_id]);
+
+  // Fetch data preview on tab switch
+  useEffect(() => {
+    if (activeTab !== "data-preview" || preview !== null) return;
     const fetchPreview = async () => {
       setPreviewLoading(true);
       try {
@@ -127,7 +230,7 @@ function RunLogsModal({ run, pipelineName, projectName, onClose }: { run: Pipeli
           total_count: number;
         }>(`/pipelines/${run.runner_id}/runs/${run.id}/preview`);
         if (res.success && res.data) {
-          const { columns, rows } = res.data;
+          const { columns, rows, total_count } = res.data;
           const objectRows = rows.map((row) => {
             const obj: Record<string, unknown> = {};
             columns.forEach((col, idx) => {
@@ -135,7 +238,7 @@ function RunLogsModal({ run, pipelineName, projectName, onClose }: { run: Pipeli
             });
             return obj;
           });
-          setPreview({ columns, rows: objectRows });
+          setPreview({ columns, rows: objectRows, totalCount: total_count });
         }
       } catch {
         setPreview({ columns: [], rows: [] });
@@ -146,178 +249,395 @@ function RunLogsModal({ run, pipelineName, projectName, onClose }: { run: Pipeli
     fetchPreview();
   }, [activeTab, preview, run.id, run.runner_id]);
 
+  // Status
+  const isComplete = run.status === "success";
+  const isFailed = run.status === "failed";
+  const statusLabel = isComplete ? "Completed" : isFailed ? "Failed" : run.status === "running" ? "Running" : run.status;
+  const statusDot = isComplete ? "bg-tertiary" : isFailed ? "bg-error" : "bg-on-surface-variant";
+
   return (
     <WorkspaceModal
       open
       onClose={onClose}
-      title={`Execution Logs — ${pipelineName}`}
+      title="Run Logs"
       icon="receipt_long"
       iconColor="text-primary"
-      maxWidth="max-w-4xl"
+      maxWidth="max-w-6xl"
       footer={<ModalCancelButton onClick={onClose} />}
     >
-      {/* Run meta bar */}
-      <div className="flex flex-wrap items-center gap-4 px-4 py-3 bg-surface-container-low border-b border-outline-variant">
-        <StatusBadge status={badgeStatus} label={run.status} />
-        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest bg-surface-container-high ${run.mode === "dry_run" ? "text-on-surface-variant" : "text-primary"}`}>
-          <Icon name={run.mode === "dry_run" ? "science" : "play_arrow"} size={13} />
-          {run.mode === "dry_run" ? "Dry Run" : "Run"}
-        </span>
-        {projectName && (
-          <span className="flex items-center gap-1.5 text-sm text-on-surface-variant">
-            <Icon name="folder" size={13} />
-            {projectName}
-          </span>
-        )}
-        <span className="flex items-center gap-1.5 text-sm text-on-surface-variant">
+      {/* ── Header (Pipeline Runner style) ─────────────────────────── */}
+      <div className="flex items-center justify-between px-4 py-2 border-b border-outline/30 shrink-0">
+        <div className="flex items-center gap-3">
+          <Icon
+            name={isComplete ? "check_circle" : isFailed ? "error" : "schedule"}
+            size={20}
+            filled
+            className={isComplete ? "text-tertiary" : isFailed ? "text-error" : "text-on-surface-variant"}
+          />
+          <div>
+            <div className="flex items-center gap-2">
+              {projectName && (
+                <span className="font-medium text-xs text-on-surface-variant">{projectName}</span>
+              )}
+              {projectName && <span className="text-on-surface-variant/40">/</span>}
+              <span className="font-headline text-sm font-semibold text-on-surface">{pipelineName}</span>
+            </div>
+            <div className="flex items-center gap-2 mt-0.5">
+              <span className={`w-1.5 h-1.5 rounded-full ${statusDot}`} />
+              <span className="font-medium text-xs text-on-surface-variant">{statusLabel}</span>
+              <span className="text-on-surface-variant/40">·</span>
+              <span className="font-mono text-[10px] text-on-surface-variant">{run.id.slice(0, 12)}</span>
+              <span className="text-on-surface-variant/40">·</span>
+              <span className="font-mono text-[10px] text-on-surface-variant">{formatDuration(run.duration_ms)}</span>
+              {run.mode === "dry_run" && (
+                <>
+                  <span className="text-on-surface-variant/40">·</span>
+                  <span className="font-medium text-[10px] px-2 py-0.5 rounded-md text-on-surface-variant bg-surface-container-low">Dry Run</span>
+                </>
+              )}
+              {run.error && (
+                <>
+                  <span className="text-on-surface-variant/40">·</span>
+                  <span className="font-medium text-xs text-error">{run.error}</span>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 text-xs text-on-surface-variant">
           <Icon name="schedule" size={13} />
           {formatDateTime(run.started_at)}
-        </span>
-        <span className="flex items-center gap-1.5 text-sm text-on-surface font-mono">
-          <Icon name="timer" size={13} className="text-on-surface-variant" />
-          {formatDuration(run.duration_ms)}
-        </span>
-        {run.error && (
-          <span className="ml-auto flex items-center gap-1 text-sm text-error">
-            <Icon name="error" size={14} />
-            {run.error}
-          </span>
-        )}
-      </div>
-
-      {/* Metrics */}
-      {run.metrics && Object.keys(run.metrics).length > 0 && (
-        <div className="px-4 py-3 border-b border-outline-variant bg-surface-container-low flex flex-wrap gap-6">
-          {Object.entries(run.metrics).map(([key, val]) => (
-            <div key={key} className="flex flex-col">
-              <span className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
-                {key.replace(/_/g, " ")}
-              </span>
-              <span className="font-headline text-[length:var(--text-label-md)] text-on-surface">
-                {String(val)}
-              </span>
-            </div>
-          ))}
         </div>
-      )}
-
-      {/* Tabs: Logs | Data Preview */}
-      <div className="flex items-center gap-0 border-b border-outline-variant bg-surface-container-low px-4">
-        <button
-          type="button"
-          onClick={() => setActiveTab("logs")}
-          className={`px-4 py-2.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors border-b-2 ${
-            activeTab === "logs"
-              ? "border-primary text-primary"
-              : "border-transparent text-on-surface-variant hover:text-on-surface"
-          }`}
-        >
-          <span className="flex items-center gap-1.5">
-            <Icon name="terminal" size={13} />
-            Logs
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("preview")}
-          className={`px-4 py-2.5 font-label text-[length:var(--text-label-sm)] uppercase tracking-widest transition-colors border-b-2 ${
-            activeTab === "preview"
-              ? "border-primary text-primary"
-              : "border-transparent text-on-surface-variant hover:text-on-surface"
-          }`}
-        >
-          <span className="flex items-center gap-1.5">
-            <Icon name="table_chart" size={13} />
-            Data Preview
-          </span>
-        </button>
       </div>
 
-      {/* Tab content */}
-      <div className="max-h-[400px] overflow-auto">
-        {activeTab === "logs" && (
-          <div className="font-mono text-xs">
-            {logsLoading && (
-              <div className="px-4 py-6 text-center text-on-surface-variant">
-                <Icon name="hourglass_empty" size={16} className="animate-spin inline-block mr-2" />
-                Loading logs...
-              </div>
-            )}
-            {!logsLoading && logs.length === 0 && (
-              <div className="px-4 py-6 text-center text-on-surface-variant">
-                <Icon name="info" size={16} className="inline-block mr-2" />
-                No logs available for this run.
-              </div>
-            )}
-            {!logsLoading && logs.length > 0 && (
-              <div className="divide-y divide-outline-variant/30">
-                {logs.map((log, idx) => (
-                  <div key={idx} className="flex items-start gap-3 px-4 py-1.5 hover:bg-surface-container-low/50">
-                    <span className="text-on-surface-variant/60 shrink-0 w-[140px]">
-                      {new Date(log.timestamp).toLocaleTimeString(undefined, { hour12: false, fractionalSecondDigits: 3 })}
-                    </span>
-                    <span className={`shrink-0 w-[60px] uppercase font-semibold ${
-                      log.tag === "ERROR" ? "text-error" :
-                      log.tag === "WARN" || log.tag === "WARNING" ? "text-warning" :
-                      "text-on-surface-variant"
-                    }`}>
-                      {log.tag}
-                    </span>
-                    {log.node_name && (
-                      <span className="shrink-0 px-1.5 py-0.5 bg-primary/10 text-primary rounded text-[10px]">
-                        {log.node_name}
-                      </span>
+      {/* ── Progress bar ──────────────────────────────────────────── */}
+      <div className="h-0.5 bg-outline/20 shrink-0 relative">
+        <div
+          className={`h-full ${isComplete ? "bg-tertiary" : isFailed ? "bg-error" : "bg-on-surface-variant"}`}
+          style={{ width: "100%" }}
+        />
+      </div>
+
+      {/* ── Body: Task sidebar + Tabs ─────────────────────────────── */}
+      <div className="flex-1 flex overflow-hidden" style={{ minHeight: 400 }}>
+        {/* ── Left: Task Status sidebar ─────────────────────────── */}
+        {tasks.length > 0 && (
+          <div className="w-56 border-r border-outline/20 bg-surface-container-lowest flex flex-col shrink-0 overflow-y-auto">
+            <div className="px-3 py-2 border-b border-outline/20">
+              <span className="font-medium text-sm text-on-surface-variant">Task Status</span>
+            </div>
+            <div className="flex-1 py-1">
+              {tasks.map((task) => {
+                const cfg = taskStatusConfig[task.status] ?? taskStatusConfig.pending;
+                const isSelected = selectedTaskId === task.id;
+                return (
+                  <button
+                    key={task.id}
+                    type="button"
+                    onClick={() => setSelectedTaskId(task.id)}
+                    className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors border-l-2 ${
+                      isSelected
+                        ? "border-primary bg-primary/5"
+                        : "border-transparent hover:bg-surface-container-low"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Icon
+                        name={cfg.icon}
+                        size={16}
+                        filled={task.status === "success" || task.status === "failed"}
+                        className={`${cfg.color} shrink-0`}
+                      />
+                      <div className="min-w-0">
+                        <span className="font-headline text-sm text-on-surface block truncate">{task.name}</span>
+                        <span className={`font-medium text-sm ${cfg.color}`}>{cfg.label}</span>
+                      </div>
+                    </div>
+                    {task.duration && (
+                      <span className="font-mono text-[length:var(--text-label-sm)] text-on-surface-variant shrink-0 ml-2">{task.duration}</span>
                     )}
-                    <span className="text-on-surface break-all">{log.message}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* ── Right: Tabs panel ────────────────────────────────── */}
+        <div className="flex-1 flex flex-col overflow-hidden">
+          {/* Tab bar */}
+          <div className="flex items-center justify-between px-4 py-1.5 border-b border-outline/20 shrink-0">
+            <div className="flex items-center gap-1">
+              {(["logs", "metrics", "data-preview", "variables"] as ModalTab[]).map((tab) => {
+                const tabLabel = tab === "logs" ? "Live Logs" : tab === "metrics" ? "Metrics" : tab === "data-preview" ? "Data Preview" : "Variables";
+                const tabIcon = tab === "logs" ? "terminal" : tab === "metrics" ? "monitoring" : tab === "data-preview" ? "table_view" : "data_object";
+                return (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => setActiveTab(tab)}
+                    className={`flex items-center gap-1 px-3 py-1 font-medium text-sm transition-colors ${
+                      activeTab === tab
+                        ? "text-primary border-b-2 border-primary"
+                        : "text-on-surface-variant hover:text-on-surface"
+                    }`}
+                  >
+                    <Icon name={tabIcon} size={12} />
+                    {tabLabel}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Log toolbar */}
+            {activeTab === "logs" && (
+              <div className="flex items-center gap-2">
+                <div className="relative">
+                  <Icon name="filter_list" size={14} className="absolute left-1.5 top-1/2 -translate-y-1/2 text-on-surface-variant" />
+                  <input
+                    value={logFilter}
+                    onChange={(e) => setLogFilter(e.target.value)}
+                    placeholder="Filter logs..."
+                    aria-label="Filter log lines"
+                    className="pl-6 pr-2 py-0.5 w-36 bg-surface border border-outline/30 rounded text-xs text-on-surface placeholder:text-on-surface-variant/60 focus:border-primary focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const text = logs.map((l) => `${l.timestamp} [${l.tag}]${l.node_name ? ` ${l.node_name}` : ""} ${l.message}`).join("\n");
+                    navigator.clipboard.writeText(text);
+                  }}
+                  className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
+                  aria-label="Copy logs"
+                >
+                  <Icon name="download" size={14} />
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Tab content */}
+          <div className="flex-1 overflow-y-auto">
+            {/* ── Logs ─────────────────────────────────────────── */}
+            {activeTab === "logs" && (
+              <div className="font-mono text-xs leading-relaxed">
+                {logsLoading && (
+                  <div className="px-4 py-6 text-center text-on-surface-variant">
+                    <Icon name="hourglass_empty" size={16} className="animate-spin inline-block mr-2" />
+                    Loading logs...
+                  </div>
+                )}
+                {!logsLoading && filteredLogs.length === 0 && (
+                  <div className="px-4 py-6 text-center text-on-surface-variant">
+                    <Icon name="info" size={16} className="inline-block mr-2" />
+                    {logs.length === 0 ? "No logs available for this run." : "No logs match your filter."}
+                  </div>
+                )}
+                {!logsLoading && filteredLogs.map((line, i) => (
+                  <div
+                    key={i}
+                    className={`flex gap-3 px-4 py-0.5 hover:bg-surface-container-low/50 transition-colors ${
+                      line.tag === "DBT" ? "border-l-2 border-purple-500 bg-surface/30" : ""
+                    }`}
+                  >
+                    <span className="text-on-surface-variant shrink-0 select-none w-24">{line.timestamp}</span>
+                    <span className={`shrink-0 w-12 font-bold ${tagColors[line.tag] ?? "text-on-surface-variant"}`}>
+                      [{line.tag}]
+                    </span>
+                    <span className="shrink-0 w-36 truncate text-cyan-600 dark:text-cyan-400 font-medium">
+                      {line.node_name ?? ""}
+                    </span>
+                    <span className="text-on-surface">{line.message}</span>
                   </div>
                 ))}
               </div>
             )}
-          </div>
-        )}
 
-        {activeTab === "preview" && (
-          <div>
-            {previewLoading && (
-              <div className="px-4 py-6 text-center text-on-surface-variant">
-                <Icon name="hourglass_empty" size={16} className="animate-spin inline-block mr-2" />
-                Loading data preview...
+            {/* ── Metrics ──────────────────────────────────────── */}
+            {activeTab === "metrics" && (
+              <div className="p-4 space-y-4">
+                {metricsData ? (
+                  <>
+                    <div className="grid grid-cols-3 gap-3">
+                      <div className="border border-outline/20 rounded-lg p-3">
+                        <span className="font-medium text-sm text-on-surface-variant block mb-1">Rows Extracted</span>
+                        <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">{metricsData.rowsExtracted.toLocaleString()}</span>
+                      </div>
+                      <div className="border border-outline/20 rounded-lg p-3">
+                        <span className="font-medium text-sm text-on-surface-variant block mb-1">Rows Transformed</span>
+                        <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">{metricsData.rowsTransformed.toLocaleString()}</span>
+                      </div>
+                      <div className="border border-outline/20 rounded-lg p-3">
+                        <span className="font-medium text-sm text-on-surface-variant block mb-1">Rows Loaded</span>
+                        <span className="font-headline text-[length:var(--text-title-md)] text-on-surface">{metricsData.rowsLoaded.toLocaleString()}</span>
+                      </div>
+                    </div>
+
+                    {metricsData.stepDurations.length > 0 && (
+                      <div>
+                        <span className="font-medium text-sm text-on-surface-variant block mb-2">Per-Step Duration Breakdown</span>
+                        <div className="border border-outline/20 rounded-lg overflow-hidden">
+                          <div className="grid grid-cols-[1fr_120px_120px] gap-2 px-3 py-2 bg-surface-container-low border-b border-outline/20">
+                            <span className="font-medium text-sm text-on-surface-variant">Step</span>
+                            <span className="font-medium text-sm text-on-surface-variant text-right">Duration</span>
+                            <span className="font-medium text-sm text-on-surface-variant text-right">% of Total</span>
+                          </div>
+                          {metricsData.stepDurations.map((step, idx) => {
+                            const totalMs = metricsData.stepDurations.reduce((sum, s) => sum + (s.durationMs ?? 0), 0);
+                            const pct = totalMs > 0 ? (((step.durationMs ?? 0) / totalMs) * 100).toFixed(1) : "0.0";
+                            const durationSec = ((step.durationMs ?? 0) / 1000).toFixed(1);
+                            return (
+                              <div key={idx} className="grid grid-cols-[1fr_120px_120px] gap-2 px-3 py-2 border-b border-outline/20 last:border-b-0 items-center">
+                                <span className="text-sm text-on-surface">{step.step}</span>
+                                <span className="font-mono text-sm text-on-surface-variant text-right">{durationSec}s</span>
+                                <span className="font-mono text-sm text-on-surface-variant text-right">{pct}%</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between px-3 py-2 border border-outline/20 bg-surface-container-lowest">
+                      <span className="font-medium text-sm text-on-surface-variant">Total Elapsed</span>
+                      <span className="font-mono text-sm text-on-surface">{formatDuration(run.duration_ms)}</span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex items-center justify-center h-32 text-on-surface-variant">
+                    <div className="text-center">
+                      <Icon name="monitoring" size={32} className="mx-auto mb-2 text-on-surface-variant/50" />
+                      <span className="font-medium text-sm">No metrics available for this run.</span>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
-            {!previewLoading && preview && preview.columns.length === 0 && (
-              <div className="px-4 py-6 text-center text-on-surface-variant">
-                <Icon name="info" size={16} className="inline-block mr-2" />
-                No data preview available for this run.
+
+            {/* ── Data Preview ──────────────────────────────────── */}
+            {activeTab === "data-preview" && (
+              <div className="p-4">
+                {previewLoading && (
+                  <div className="flex items-center justify-center h-32 text-on-surface-variant">
+                    <Icon name="hourglass_empty" size={16} className="animate-spin mr-2" />
+                    Loading data preview...
+                  </div>
+                )}
+                {!previewLoading && preview && preview.columns.length === 0 && (
+                  <div className="flex items-center justify-center h-32 text-on-surface-variant">
+                    <div className="text-center">
+                      <Icon name="table_view" size={32} className="mx-auto mb-2 text-on-surface-variant/50" />
+                      <span className="font-medium text-sm">No data preview available.</span>
+                    </div>
+                  </div>
+                )}
+                {!previewLoading && preview && preview.columns.length > 0 && (
+                  <div className="border border-outline/20 rounded-lg overflow-hidden">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="bg-surface-container-low border-b border-outline/20">
+                            <th className="px-3 py-2 text-left font-medium text-sm text-on-surface-variant w-10">#</th>
+                            {preview.columns.map((col) => (
+                              <th key={col} className="px-3 py-2 text-left font-medium text-sm text-on-surface-variant">{col}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {preview.rows.map((row, idx) => (
+                            <tr key={idx} className="border-b border-outline/20 last:border-b-0 hover:bg-surface-container-low/50">
+                              <td className="px-3 py-1.5 font-mono text-xs text-on-surface-variant">{idx + 1}</td>
+                              {preview.columns.map((col) => (
+                                <td key={col} className="px-3 py-1.5 font-mono text-xs text-on-surface whitespace-nowrap">
+                                  {row[col] === null || row[col] === undefined
+                                    ? <span className="text-on-surface-variant/50 italic">NULL</span>
+                                    : typeof row[col] === "boolean"
+                                    ? <span className={row[col] ? "text-tertiary" : "text-error"}>{String(row[col])}</span>
+                                    : String(row[col])}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="px-3 py-2 bg-surface border-t border-outline/20 flex items-center justify-between">
+                      <span className="font-medium text-sm text-on-surface-variant">
+                        Showing 1–{preview.rows.length} of {preview.totalCount ?? preview.rows.length} rows · {preview.columns.length} columns
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
-            {!previewLoading && preview && preview.columns.length > 0 && (
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="bg-surface-container-high border-b border-outline-variant sticky top-0">
-                      {preview.columns.map((col) => (
-                        <th key={col} className="px-3 py-2 text-left font-label text-[10px] uppercase tracking-widest text-on-surface-variant whitespace-nowrap">
-                          {col}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-outline-variant/30">
-                    {preview.rows.map((row, idx) => (
-                      <tr key={idx} className="hover:bg-surface-container-low/50">
-                        {preview.columns.map((col) => (
-                          <td key={col} className="px-3 py-1.5 text-on-surface whitespace-nowrap max-w-[200px] truncate">
-                            {row[col] === null ? <span className="text-on-surface-variant/50 italic">null</span> : String(row[col])}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+
+            {/* ── Variables ──────────────────────────────────────── */}
+            {activeTab === "variables" && (
+              <div className="p-4 space-y-4 overflow-y-auto">
+                {variableResults && Object.keys(variableResults).length > 0 ? (
+                  Object.entries(variableResults).map(([varName, varValue]) => (
+                    <div key={varName} className="border border-outline/20 rounded-lg overflow-hidden">
+                      <div className="flex items-center justify-between px-3 py-2 bg-surface-container-low border-b border-outline/20">
+                        <div className="flex items-center gap-2">
+                          <Icon name={Array.isArray(varValue) ? "table_chart" : "data_object"} size={14} className="text-primary" />
+                          <span className="font-label text-[length:var(--text-label-sm)] uppercase tracking-widest text-on-surface font-semibold">{varName}</span>
+                        </div>
+                        <span className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant">
+                          {Array.isArray(varValue) ? `grid · ${varValue.length} rows` : "scalar"}
+                        </span>
+                      </div>
+                      <div className="px-3 py-2">
+                        {Array.isArray(varValue) && varValue.length > 0 ? (
+                          <div className="overflow-x-auto max-h-60">
+                            <table className="w-full text-sm">
+                              <thead>
+                                <tr className="bg-surface-container-low border-b border-outline/20">
+                                  <th className="px-3 py-1.5 text-left font-label text-[10px] uppercase tracking-widest text-on-surface-variant w-8">#</th>
+                                  {Object.keys(varValue[0] as Record<string, unknown>).map((col) => (
+                                    <th key={col} className="px-3 py-1.5 text-left font-label text-[10px] uppercase tracking-widest text-on-surface-variant">{col}</th>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {(varValue as Record<string, unknown>[]).slice(0, 50).map((row, idx) => (
+                                  <tr key={idx} className="border-b border-outline/20 last:border-b-0 hover:bg-surface-container-low/40">
+                                    <td className="px-3 py-1.5 font-mono text-xs text-on-surface-variant">{idx + 1}</td>
+                                    {Object.values(row).map((cell, ci) => (
+                                      <td key={ci} className="px-3 py-1.5 font-mono text-xs text-on-surface whitespace-nowrap">
+                                        {cell === null || cell === undefined
+                                          ? <span className="text-on-surface-variant/50 italic">NULL</span>
+                                          : String(cell)}
+                                      </td>
+                                    ))}
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        ) : Array.isArray(varValue) && varValue.length === 0 ? (
+                          <span className="text-on-surface-variant text-xs">No rows captured</span>
+                        ) : typeof varValue === "object" && varValue !== null && "error" in (varValue as Record<string, unknown>) ? (
+                          <span className="text-error text-xs">{String((varValue as Record<string, unknown>).error)}</span>
+                        ) : typeof varValue === "object" && varValue !== null && "value" in (varValue as Record<string, unknown>) ? (
+                          <span className="font-mono text-sm text-on-surface">{String((varValue as Record<string, unknown>).value)}</span>
+                        ) : (
+                          <span className="font-mono text-sm text-on-surface">{String(varValue)}</span>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <div className="flex flex-col items-center justify-center h-32 gap-2 text-on-surface-variant">
+                    <Icon name="data_object" size={24} className="opacity-40" />
+                    <span className="font-label text-[length:var(--text-label-sm)]">No variable results for this run.</span>
+                    <span className="font-label text-[10px] text-on-surface-variant/60">Variables are captured from post-processing configured on nodes.</span>
+                  </div>
+                )}
               </div>
             )}
           </div>
-        )}
+        </div>
       </div>
     </WorkspaceModal>
   );

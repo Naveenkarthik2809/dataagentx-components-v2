@@ -35,12 +35,12 @@ interface ExecuteResponse {
 }
 
 interface NodeExecuteResponse {
+  run_id: string;
+  workflow_id: string;
   status: string;
-  duration_ms: number;
-  columns?: string[];
-  rows?: Record<string, unknown>[];
-  row_count?: number;
-  error?: string;
+  pipeline_id: string;
+  node_id: string;
+  mode: string;
 }
 
 // ── State & Actions ─────────────────────────────────────────────────────────
@@ -51,6 +51,8 @@ interface PipelineExecutionState {
   executionMetrics: ExecutionMetrics | null;
   dataPreview: { columns: string[]; rows: Record<string, unknown>[]; totalCount: number; offset: number; limit: number; hasMore: boolean } | null;
   nodeRunResult: NodeRunResult | null;
+  /** Whether a single-node run is actively streaming (not a full pipeline run). */
+  nodeRunActive: boolean;
   /** Per-node execution status for canvas visualization */
   nodeExecutionStatus: Record<string, "pending" | "running" | "completed" | "failed">;
   loading: boolean;
@@ -90,6 +92,7 @@ const initialState: PipelineExecutionState = {
   executionMetrics: null,
   dataPreview: null,
   nodeRunResult: null,
+  nodeRunActive: false,
   nodeExecutionStatus: {},
   loading: false,
   error: null,
@@ -233,17 +236,73 @@ function startLogStream(
 
             // Check for completion event (includes dry_run_completed)
             if (parsed._event === "complete" || parsed.status === "dry_run_completed") {
-              set((state) => ({
-                currentExecution: state.currentExecution
-                  ? {
-                      ...state.currentExecution,
-                      phase: "completed",
-                      completedAt: new Date().toISOString(),
-                      // Preserve dry-run distinction for the UI badge
-                      ...(parsed.status === "dry_run_completed" ? { isDryRun: true } : {}),
-                    }
-                  : null,
-              }));
+              // Determine if this is a node-run by checking nodeRunActive flag
+              let isNodeRun = false;
+              set((state) => {
+                isNodeRun = state.nodeRunActive;
+                return {
+                  currentExecution: state.currentExecution
+                    ? {
+                        ...state.currentExecution,
+                        phase: "completed",
+                        completedAt: new Date().toISOString(),
+                        ...(parsed.status === "dry_run_completed" ? { isDryRun: true } : {}),
+                      }
+                    : null,
+                  ...(isNodeRun ? { nodeRunActive: false } : {}),
+                };
+              });
+
+              // For node-run: fetch preview data and populate nodeRunResult
+              if (isNodeRun) {
+                try {
+                  const previewRes = await apiClient.get<{
+                    columns: string[];
+                    rows: Record<string, unknown>[];
+                    row_count?: number;
+                  }>(`/pipelines/${pipelineId}/runs/${runId}/preview`);
+
+                  if (previewRes.success && previewRes.data) {
+                    const { columns, rows, row_count } = previewRes.data;
+                    set((state) => {
+                      // Calculate duration from logs
+                      const logs = state.logs;
+                      const firstTs = logs.length > 0 ? new Date(logs[0].timestamp).getTime() : 0;
+                      const lastTs = logs.length > 0 ? new Date(logs[logs.length - 1].timestamp).getTime() : 0;
+                      const durationMs = lastTs - firstTs;
+
+                      return {
+                        nodeRunResult: {
+                          columns: columns ?? [],
+                          rows: rows ?? [],
+                          rowCount: row_count ?? rows?.length ?? 0,
+                          executionTimeMs: durationMs > 0 ? durationMs : 0,
+                        },
+                      };
+                    });
+                  } else {
+                    set({
+                      nodeRunResult: {
+                        columns: [],
+                        rows: [],
+                        rowCount: 0,
+                        executionTimeMs: 0,
+                      },
+                    });
+                  }
+                } catch {
+                  // Preview fetch failed — show success without data
+                  set({
+                    nodeRunResult: {
+                      columns: [],
+                      rows: [],
+                      rowCount: 0,
+                      executionTimeMs: 0,
+                    },
+                  });
+                }
+              }
+
               // Optimistically mark project as idle
               patchProjectExecutionStatus(pipelineId, "idle");
               reader.cancel();
@@ -253,17 +312,35 @@ function startLogStream(
 
             // Check for error event
             if (parsed._event === "error") {
-              set({
-                error: parsed.message ?? "Execution failed",
-                currentExecution: {
-                  id: runId,
-                  phase: "failed",
-                  mode: "run",
-                  tasks: [],
-                  startedAt: new Date().toISOString(),
-                  error: parsed.message,
-                },
+              let isNodeRun = false;
+              set((state) => {
+                isNodeRun = state.nodeRunActive;
+                return { nodeRunActive: false };
               });
+
+              if (isNodeRun) {
+                set({
+                  nodeRunResult: {
+                    columns: [],
+                    rows: [],
+                    rowCount: 0,
+                    executionTimeMs: 0,
+                    error: parsed.message ?? "Node execution failed",
+                  },
+                });
+              } else {
+                set({
+                  error: parsed.message ?? "Execution failed",
+                  currentExecution: {
+                    id: runId,
+                    phase: "failed",
+                    mode: "run",
+                    tasks: [],
+                    startedAt: new Date().toISOString(),
+                    error: parsed.message,
+                  },
+                });
+              }
               // Optimistically mark project as idle
               patchProjectExecutionStatus(pipelineId, "idle");
               reader.cancel();
@@ -649,11 +726,49 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
   },
 
   executeNode: async (pipelineId, nodeId, options = {}) => {
-    set({ loading: true, error: null, nodeRunResult: null });
+    set({ loading: true, error: null, nodeRunResult: null, nodeRunActive: true });
 
     try {
       // Save all progress (drafts + components) before node execution
       await usePipelineBuilderStore.getState().saveAllProgress();
+
+      // Ensure the target node has component code generated and synced
+      try {
+        const { usePipelineComponentsStore } = await import("@/stores/pipeline-components-store");
+        const { useWorkspaceStore } = await import("@/lib/pipeline-workspace/workspace-store");
+        const { generateCode } = await import("@/lib/pipeline-workspace/config-code-engine");
+        const compStore = usePipelineComponentsStore.getState();
+        const ws = useWorkspaceStore.getState();
+
+        const node = ws.nodes.find((n) => n.id === nodeId);
+        if (node && node.type !== "start") {
+          const existing = compStore.componentsMap[pipelineId]?.[nodeId];
+          const hasCode = existing?.code && existing.code.trim().length > 0
+            && !existing.code.includes("SELECT 1")
+            && !existing.code.includes("{{");
+
+          if (!hasCode) {
+            const result = generateCode(node, "sql");
+            const generatedSql = (result.code || "").trim();
+            if (generatedSql && !generatedSql.includes("{{") && !generatedSql.includes("SELECT 1")) {
+              compStore.setComponent(nodeId, {
+                code: generatedSql,
+                language: "sql",
+                config: node.config as Record<string, unknown>,
+                nodeTimeoutMs: null,
+              }, pipelineId);
+            }
+          }
+
+          // Sync this node's component to backend
+          const updatedCompStore = usePipelineComponentsStore.getState();
+          if (updatedCompStore.componentsMap[pipelineId] && Object.keys(updatedCompStore.componentsMap[pipelineId]).length > 0) {
+            await updatedCompStore.syncToBackend(pipelineId);
+          }
+        }
+      } catch {
+        // Code generation/sync failed — proceed anyway, backend will return 422 if no code
+      }
 
       const res = await apiClient.post<NodeExecuteResponse>(
         `/pipelines/${pipelineId}/nodes/${nodeId}/execute`,
@@ -661,17 +776,24 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
       );
 
       if (res.success && res.data) {
-        const { status, duration_ms, columns, rows, row_count, error } = res.data;
+        const { run_id, status, node_id: executedNodeId } = res.data;
 
-        const result: NodeRunResult = {
-          columns: columns ?? [],
-          rows: rows ?? [],
-          rowCount: row_count ?? rows?.length ?? 0,
-          executionTimeMs: duration_ms,
-          error: status === "failed" ? (error ?? "Node execution failed") : undefined,
-        };
+        // Set execution state so the pipeline runner panel shows progress
+        set({
+          currentExecution: {
+            id: run_id,
+            phase: status === "running" ? "running" : "initialization",
+            mode: "run",
+            tasks: [],
+            startedAt: new Date().toISOString(),
+          },
+          loading: false,
+          nodeRunActive: true,
+          nodeExecutionStatus: { [executedNodeId]: "running" },
+        });
 
-        set({ nodeRunResult: result, loading: false });
+        // Start streaming logs for this node run
+        startLogStream(pipelineId, run_id, set);
       } else {
         set({
           nodeRunResult: {
@@ -835,6 +957,6 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
   },
 
   clearNodeRunResult: () => {
-    set({ nodeRunResult: null });
+    set({ nodeRunResult: null, nodeRunActive: false });
   },
 }));

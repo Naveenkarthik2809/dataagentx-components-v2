@@ -134,7 +134,7 @@ function PipelineRectNodeComponent({
 
     const pipelineId = usePipelineBuilderStore.getState().currentPipelineId;
     if (pipelineId) {
-      useWorkspaceStore.getState().openNodeRunDrawer(canvasNode.id);
+      useWorkspaceStore.getState().openRunner("run");
       usePipelineExecutionStore.getState().executeNode(pipelineId, canvasNode.id);
     }
   };

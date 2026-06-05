@@ -80,8 +80,8 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["created_by"], ["users.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["updated_by"], ["users.id"], ondelete="SET NULL"),
         sa.CheckConstraint("runner_type IN ('inbound', 'outbound', 'test', 'pipeline', 'agent')", name="ck_transfer_runs_runner_type"),
-        sa.CheckConstraint("status IN ('success', 'failed', 'running', 'cancelled')", name="ck_transfer_runs_status"),
-        sa.CheckConstraint("mode IN ('run', 'dry_run')", name="ck_transfer_runs_mode"),
+        sa.CheckConstraint("status IN ('success', 'failed', 'running', 'cancelled', 'partial_failure')", name="ck_transfer_runs_status"),
+        sa.CheckConstraint("mode IN ('run', 'dry_run', 'node_run')", name="ck_transfer_runs_mode"),
         sa.CheckConstraint("phase IS NULL OR phase IN ('initialization', 'running', 'completed', 'failed')", name="ck_transfer_runs_phase"),
         sa.CheckConstraint("triggered_by IN ('manual', 'schedule', 'api', 'pipeline')", name="ck_transfer_runs_triggered_by"),
     )

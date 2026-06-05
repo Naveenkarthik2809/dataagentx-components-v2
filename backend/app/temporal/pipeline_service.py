@@ -12,7 +12,7 @@ Like the ref-project's CDCService:
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
@@ -540,7 +540,16 @@ class TemporalPipelineService:
             is_run_transform = classification.is_sub_pipeline
             _nd_cfg = config_resolver.merge(node_def.get("config"), node_data.get("config"))
             if not is_run_transform:
-                # Also detect by transformationPipelineId in config
+                # Also detect "action" nodes that are run-transformations
+                is_run_transform = (
+                    node_type_from_data == "action"
+                    and (
+                        config_resolver.get(_nd_cfg, "transformation_pipeline_id")
+                        or config_resolver.get(comp_cfg, "transformation_pipeline_id")
+                    )
+                )
+            if not is_run_transform:
+                # Also detect by transformationPipelineId in config (any node type)
                 is_run_transform = bool(
                     config_resolver.get(_nd_cfg, "transformation_pipeline_id")
                     or config_resolver.get(comp_cfg, "transformation_pipeline_id")
@@ -1294,16 +1303,19 @@ class TemporalPipelineService:
             is_run_transform = node_type_from_data in ("run-transformation", "transform-pipeline")
             _nd_cfg2 = {**node_def.get("config", {}), **node_data.get("config", {})}
             if not is_run_transform:
-                # Also detect "custom" nodes with action="run-transformation"
+                # Also detect "custom" or "action" nodes with action="run-transformation"
                 is_run_transform = (
-                    node_type_from_data == "custom"
+                    node_type_from_data in ("custom", "action")
                     and _nd_cfg2.get("action") == "run-transformation"
                 )
             if not is_run_transform:
+                # Fallback: detect by transformationPipelineId in config
                 _comp_cfg2 = component.config if component else {}
                 is_run_transform = bool(
                     _nd_cfg2.get("transformationPipelineId")
                     or (_comp_cfg2 or {}).get("transformationPipelineId")
+                    or _nd_cfg2.get("transformation_pipeline_id")
+                    or (_comp_cfg2 or {}).get("transformation_pipeline_id")
                 )
 
             # Log all non-start, non-bridge nodes for debugging
@@ -1351,7 +1363,10 @@ class TemporalPipelineService:
                     output_node_type = _inlined.output_node_type
                     _sub_py_nodes: list[dict] = _inlined.python_nodes
 
-                    transformation_sql_nodes.extend(_inlined.sql_nodes)
+                    # Build this node's output independently — do NOT mutate
+                    # the shared transformation_sql_nodes list mid-iteration.
+                    # Each run-transformation node produces its own CTE chain.
+                    _this_node_sql_nodes = list(_inlined.sql_nodes)
                     logger.info(
                         "Run Transformation: loaded %d SQL + %d Python nodes from pipeline %s",
                         len(_inlined.sql_nodes), len(_sub_py_nodes), transform_pipeline_id[:8],
@@ -1373,15 +1388,12 @@ class TemporalPipelineService:
                         # Collect sub-node names for per-node logging in the workflow
                         sub_node_steps = [
                             {"node_id": sn["node_id"], "node_name": sn["node_name"]}
-                            for sn in transformation_sql_nodes
+                            for sn in _this_node_sql_nodes
                         ]
 
                         # ── Build a CTE chain from standalone transform SELECTs ──
-                        raw_transform_nodes = list(transformation_sql_nodes)
-                        transformation_sql_nodes.clear()
-
                         cte_block, final_select = build_cte_chain(
-                            raw_transform_nodes, source_table_ref, select_cols,
+                            _this_node_sql_nodes, source_table_ref, select_cols,
                             order_by=output_order_by, cte_prefix="__transform"
                         )
 
@@ -1539,12 +1551,30 @@ class TemporalPipelineService:
                 execution_plan.append({"step_type": "mapping", **_mc})
                 _used_mapping.add(_mc["node_id"])
 
-        logger.info(
-            "Execution plan (%d steps): %s",
-            len(execution_plan),
-            [(s["step_type"], s.get("node_name", s.get("node_id", "?"))[:20])
-             for s in execution_plan],
+        # ── Build execution tree for parallel branch support ─────────────────
+        _plan_node_ids: set[str] = set()
+        for _s in execution_plan:
+            _nid = _s["node_id"]
+            base = _nid.split("::")[0] if "::" in _nid else _nid
+            _plan_node_ids.add(base)
+
+        _execution_tree: dict | None = graph.build_execution_tree(
+            exclude_types={"start"},
+            only_node_ids=_plan_node_ids,
         )
+
+        def _tree_has_parallel(tree: dict | None) -> bool:
+            if not tree:
+                return False
+            if tree.get("type") == "parallel":
+                return True
+            for child in tree.get("steps", []) + tree.get("branches", []):
+                if _tree_has_parallel(child):
+                    return True
+            return False
+
+        if not _execution_tree or not _tree_has_parallel(_execution_tree):
+            _execution_tree = None
 
         # ─── 5. Start Temporal workflow ───────────────────────────────────
         workflow_id = f"pipeline-{str(pipeline_id)[:8]}-run-{str(transfer_run.id)}"
@@ -1563,6 +1593,8 @@ class TemporalPipelineService:
             # ← Single ordered plan (used by updated workflow)
             "execution_plan": execution_plan,
             "sorted_node_ids": sorted_node_ids,
+            # ← Execution tree for parallel branch support
+            "execution_tree": _execution_tree,
             "is_dry_run": is_dry_run,
             "dry_run_row_limit": dry_run_row_limit,
         }
@@ -1596,6 +1628,583 @@ class TemporalPipelineService:
             "status": "running",
             "pipeline_id": str(pipeline_id),
         }
+
+    # ─── Single-Node Execution (via Temporal) ────────────────────────────
+
+    async def start_single_node_execution(
+        self,
+        db: Session,
+        pipeline_id: UUID,
+        workspace_id: UUID,
+        actor_id: UUID,
+        node_id: str,
+    ) -> dict[str, Any]:
+        """
+        Start a single-node execution via Temporal workflow.
+
+        Dynamically resolves any node type (source, mapping, transform, SQL, etc.)
+        using the same resolution logic as start_pipeline_execution().
+
+        Creates a TransferRun (mode='node_run'), builds the appropriate execution
+        plan step(s), and starts the PipelineExtractionWorkflow.
+        Returns immediately with run_id.
+        """
+        from app.models.data import TransferRun
+        from app.services.pipelines.classifier import classify_node
+
+        # 1. Resolve runtime
+        orchestrator = self._build_orchestrator()
+        runtime = orchestrator._resolve_runtime(db, pipeline_id, workspace_id)
+
+        # 2. Load pipeline draft, node, and component
+        pipeline = (
+            db.query(Pipeline)
+            .filter(
+                Pipeline.id == pipeline_id,
+                Pipeline.workspace_id == workspace_id,
+                Pipeline.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if not pipeline:
+            raise HTTPException(status_code=404, detail="Pipeline not found")
+
+        active_draft = pipeline.drafts[-1] if pipeline.drafts else {}
+        nodes = active_draft.get("nodes", [])
+        connections = active_draft.get("connections", [])
+        node_def = next((n for n in nodes if n.get("id") == node_id), None)
+        if not node_def:
+            raise HTTPException(status_code=404, detail=f"Node '{node_id}' not found")
+
+        # Fetch component for this node
+        component = (
+            db.query(PipelineComponent)
+            .filter(
+                PipelineComponent.pipeline_id == pipeline_id,
+                PipelineComponent.node_id == node_id,
+                PipelineComponent.workspace_id == workspace_id,
+                PipelineComponent.deleted_at.is_(None),
+            )
+            .first()
+        )
+
+        # Fetch all components (needed for mapping/transform resolution)
+        all_components = (
+            db.query(PipelineComponent)
+            .filter(
+                PipelineComponent.pipeline_id == pipeline_id,
+                PipelineComponent.workspace_id == workspace_id,
+                PipelineComponent.deleted_at.is_(None),
+            )
+            .all()
+        )
+        component_map = {comp.node_id: comp for comp in all_components}
+
+        node_type = node_def.get("type", "")
+        node_data = node_def.get("data", {})
+        node_type_from_data = node_data.get("node_type", "") or node_type
+        node_name = self._resolve_node_name(node_def, node_type, component)
+        comp_cfg = (component.config or {}) if component else {}
+        node_cfg = node_def.get("config", {})
+
+        # Build graph for upstream/downstream resolution
+        graph = PipelineGraph(nodes, connections)
+
+        # Classify the node
+        classification = classify_node(
+            node_type=node_type,
+            component_language=component.language if component else "sql",
+            graph_role=graph.graph_role(node_id),
+            component_config=comp_cfg,
+        )
+
+        # 3. Build execution plan step(s) based on node type
+        #
+        # For source/mapping nodes, we auto-include the connected counterpart
+        # since source extraction alone is useless without loading (mapping),
+        # and mapping alone needs the upstream source extraction to have data.
+        execution_plan: list[dict[str, Any]] = []
+
+        # Helper: check if a node is a mapping node
+        def _is_mapping(n: dict) -> bool:
+            nid = n.get("id", "")
+            c = component_map.get(nid)
+            if n.get("type") == "mapping":
+                return True
+            return bool(c and c.config and c.config.get("mappingConfig"))
+
+        # Helper: check if a node is a source node
+        def _is_source(n: dict) -> bool:
+            nt = n.get("type", "")
+            return nt in ("source-table", "multi-table-input")
+
+        # ── SOURCE NODE ───────────────────────────────────────────────────
+        # When running a source node, also include its downstream mapping
+        # so the full extract → load flow completes end-to-end.
+        if classification.is_source or node_type in ("source-table",):
+            # Build source step
+            self._build_source_step(
+                execution_plan, node_id, node_name, node_def,
+                comp_cfg, node_cfg, db, workspace_id, pipeline_id, runtime,
+            )
+
+            # Find downstream mapping node and include it
+            downstream_mapping = graph.find_downstream(node_id, _is_mapping)
+            if downstream_mapping:
+                dm_id = downstream_mapping["id"]
+                dm_comp = component_map.get(dm_id)
+                dm_name = self._resolve_node_name(downstream_mapping, downstream_mapping.get("type", ""), dm_comp)
+                self._build_mapping_step(
+                    execution_plan, dm_id, dm_name, downstream_mapping,
+                    dm_comp, component_map, runtime, graph, nodes, connections,
+                )
+
+        # ── MAPPING NODE ──────────────────────────────────────────────────
+        # When running a mapping node, also include its upstream source
+        # so data is extracted first before the mapping loads it.
+        elif classification.is_mapping or node_type == "mapping":
+            # Find upstream source node and include it first
+            upstream_source = graph.find_upstream(node_id, _is_source)
+            if upstream_source:
+                us_id = upstream_source["id"]
+                us_comp = component_map.get(us_id)
+                us_name = self._resolve_node_name(upstream_source, upstream_source.get("type", ""), us_comp)
+                us_comp_cfg = (us_comp.config or {}) if us_comp else {}
+                us_node_cfg = upstream_source.get("config", {})
+                self._build_source_step(
+                    execution_plan, us_id, us_name, upstream_source,
+                    us_comp_cfg, us_node_cfg, db, workspace_id, pipeline_id, runtime,
+                )
+
+            # Build mapping step
+            self._build_mapping_step(
+                execution_plan, node_id, node_name, node_def,
+                component, component_map, runtime, graph, nodes, connections,
+            )
+
+        # ── RUN-TRANSFORMATION / SUB-PIPELINE NODE ────────────────────────
+        elif classification.is_sub_pipeline or self._is_run_transform_node(node_type_from_data, node_cfg, comp_cfg):
+            cfg = config_resolver.merge(comp_cfg, node_cfg, node_data.get("config"))
+            transform_pipeline_id = (
+                cfg.get("transformationPipelineId")
+                or cfg.get("pipelineId")
+                or ""
+            )
+
+            if not transform_pipeline_id:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Transformation node '{node_name}' has no pipeline configured",
+                )
+
+            # Inline the sub-pipeline
+            code_merger = CodeMergerService()
+            _inlined = inline_sub_pipeline(
+                db=db,
+                pipeline_id=transform_pipeline_id,
+                workspace_id=workspace_id,
+                parent_node_id=node_id,
+                parent_node_name=node_name,
+                code_merger=code_merger,
+                runtime_config=runtime.config if runtime else None,
+            )
+
+            source_table_ref = _inlined.source_table_ref
+            target_table_ref = _inlined.target_table_ref
+            output_write_mode = _inlined.output_write_mode
+            output_order_by = _inlined.output_order_by
+            output_col_mapping = _inlined.output_col_mapping
+            output_node_type = _inlined.output_node_type
+
+            if target_table_ref and source_table_ref:
+                if output_col_mapping:
+                    select_cols = ", ".join(
+                        f'{p["source"]} AS {p["target"]}'
+                        for p in output_col_mapping
+                        if p.get("source") and p.get("target")
+                    ) or "*"
+                else:
+                    select_cols = "*"
+
+                _this_node_sql_nodes = list(_inlined.sql_nodes)
+
+                # Collect sub-node names for per-node logging in the workflow
+                sub_node_steps = [
+                    {"node_id": sn["node_id"], "node_name": sn["node_name"]}
+                    for sn in _this_node_sql_nodes
+                ]
+
+                cte_block, final_select = build_cte_chain(
+                    _this_node_sql_nodes, source_table_ref, select_cols,
+                    order_by=output_order_by, cte_prefix="__transform"
+                )
+
+                def _make_select(where: str = "") -> str:
+                    if cte_block:
+                        base = f"{cte_block}\n{final_select}"
+                    else:
+                        base = final_select
+                    return f"{base}{' ' + where if where else ''}"
+
+                # Resolve runtime provider for write SQL
+                _rt_provider = None
+                if runtime:
+                    try:
+                        from app.services.runtimes.factory import get_runtime_provider as _get_rp
+                        _rt_provider = _get_rp(runtime.runtime_type, runtime.config)
+                    except Exception:
+                        pass
+
+                write_stmts = _build_write_sql(
+                    _rt_provider,
+                    output_type=output_node_type or "table-output",
+                    write_mode=output_write_mode,
+                    target=target_table_ref,
+                    select_sql=_make_select(),
+                    order_by=output_order_by,
+                )
+                for ws in write_stmts:
+                    execution_plan.append({
+                        "step_type": "sql",
+                        "language": "sql",
+                        "node_id": f"{node_id}::table-output",
+                        "node_name": node_name,
+                        "code": ws["code"],
+                        "post_processing": {},
+                        "sub_node_steps": sub_node_steps,
+                        "bridge_steps": [
+                            {"role": "source", "name": node_name, "ref": source_table_ref},
+                            *[{"role": "transform", "name": sn["node_name"]} for sn in sub_node_steps],
+                            {"role": "sink", "name": node_name, "ref": target_table_ref},
+                        ],
+                    })
+
+            # Append Python/Snowpark nodes
+            for _pyn in _inlined.python_nodes:
+                execution_plan.append({
+                    "step_type": "python_snowpark",
+                    "language": "python_snowpark",
+                    "node_id": _pyn["node_id"],
+                    "node_name": _pyn["node_name"],
+                    "code": _pyn["code"],
+                    "source_table": target_table_ref or "",
+                    "target_table": target_table_ref or "",
+                    "write_mode": "overwrite",
+                })
+
+        # ── SQL / CODE NODE (generic fallback) ────────────────────────────
+        else:
+            # Resolve code using same fallback chain as full pipeline run
+            expected_language = _resolve_node_language(node_cfg, comp_cfg)
+
+            if _is_python_node(node_def, component):
+                code = _resolve_node_code(node_def, component, expected_language="python")
+                language = "python_snowpark"
+            else:
+                code = _resolve_node_code(node_def, component, expected_language="sql")
+                language = expected_language
+
+            # If no code from fallback chain, try code generation from config
+            if not code or "{{" in code:
+                try:
+                    _merged = {**comp_cfg, **node_cfg}
+                    _gen_component = build_component(node_type)
+                    _generated = _gen_component.config_to_code(_merged, language if language == "sql" else "sql").strip()
+                    if _generated and "No template" not in _generated and "{{" not in _generated and "SELECT 1" not in _generated:
+                        code = _generated
+                except Exception:
+                    pass
+
+            if not code:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Node '{node_name}' has no executable code or configuration",
+                )
+
+            execution_plan.append({
+                "step_type": "python_snowpark" if language == "python_snowpark" else "sql",
+                "language": language,
+                "node_id": node_id,
+                "node_name": node_name,
+                "code": code,
+                "source_table": "",
+                "target_table": "",
+                "write_mode": "overwrite",
+                "post_processing": comp_cfg.get("postProcessing") or node_cfg.get("postProcessing") or {},
+            })
+
+        # 4. Create TransferRun
+        transfer_run = TransferRun(
+            workspace_id=workspace_id,
+            runner_type="pipeline",
+            runner_id=pipeline_id,
+            status="running",
+            mode="node_run",
+            triggered_by="manual",
+            started_at=datetime.now(timezone.utc),
+            metrics={"node_id": node_id, "node_name": node_name},
+            tasks=[],
+        )
+        db.add(transfer_run)
+        db.flush()
+
+        # 5. Build workflow params
+        workflow_id = f"node-run-{str(pipeline_id)[:8]}-{node_id[:8]}-{str(transfer_run.id)[:8]}"
+
+        workflow_params = {
+            "pipeline_id": str(pipeline_id),
+            "workspace_id": str(workspace_id),
+            "transfer_run_id": str(transfer_run.id),
+            "runtime_type": runtime.runtime_type,
+            "runtime_config": runtime.config,
+            "execution_plan": execution_plan,
+            "sorted_node_ids": [node_id],
+            "is_dry_run": False,
+        }
+
+        # 6. Start Temporal workflow
+        client = await get_temporal_client()
+
+        logger.info(
+            "Starting single-node workflow: workflow_id=%s, node=%s, steps=%d",
+            workflow_id, node_name, len(execution_plan),
+        )
+
+        await client.start_workflow(
+            PipelineExtractionWorkflow.run,
+            workflow_params,
+            id=workflow_id,
+            task_queue=PIPELINE_EXTRACTION_QUEUE,
+            execution_timeout=timedelta(minutes=30),
+            task_timeout=timedelta(seconds=120),
+        )
+
+        # 7. Update TransferRun with workflow info
+        transfer_run.metrics = {
+            **(transfer_run.metrics or {}),
+            "workflow_id": workflow_id,
+            "execution_mode": "temporal",
+        }
+        db.flush()
+
+        return {
+            "run_id": str(transfer_run.id),
+            "workflow_id": workflow_id,
+            "status": "running",
+            "pipeline_id": str(pipeline_id),
+            "node_id": node_id,
+            "mode": "node_run",
+        }
+
+    def _is_run_transform_node(self, node_type: str, node_cfg: dict, comp_cfg: dict) -> bool:
+        """Check if a node is a run-transformation type by its type or config."""
+        if node_type in ("run-transformation", "transform-pipeline"):
+            return True
+        if node_type in ("custom", "action") and node_cfg.get("action") == "run-transformation":
+            return True
+        return bool(
+            node_cfg.get("transformationPipelineId")
+            or comp_cfg.get("transformationPipelineId")
+            or node_cfg.get("transformation_pipeline_id")
+            or comp_cfg.get("transformation_pipeline_id")
+        )
+
+    def _build_source_step(
+        self,
+        execution_plan: list[dict],
+        node_id: str,
+        node_name: str,
+        node_def: dict,
+        comp_cfg: dict,
+        node_cfg: dict,
+        db: Session,
+        workspace_id: UUID,
+        pipeline_id: UUID,
+        runtime: Any,
+    ) -> None:
+        """Build a source extraction step and append to execution_plan."""
+        cfg = config_resolver.merge(comp_cfg, node_cfg)
+        connection_id = config_resolver.get(cfg, "connection_id")
+        inline_auth = config_resolver.get(cfg, "auth_config") or config_resolver.get(cfg, "authConfig")
+
+        if not connection_id and not inline_auth:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Source node '{node_name}' has no connection configured",
+            )
+
+        if connection_id:
+            source_config, connector_type = self._resolve_source(
+                db, UUID(connection_id), workspace_id
+            )
+        else:
+            source_config = inline_auth if isinstance(inline_auth, dict) else {}
+            node_type = node_def.get("type", "")
+            connector_type = node_type.split(":")[1] if ":" in node_type else "postgres"
+
+        stage_name = config_resolver.get(cfg, "stage_name") or STAGE_NAME_TEMPLATE.format(pipeline_id=str(pipeline_id)[:8])
+
+        # Resolve table info
+        table_name = config_resolver.get(cfg, "table_name")
+        if not table_name:
+            selected_tables = config_resolver.get_any(cfg, "selected_tables") or []
+            if selected_tables:
+                table_name = selected_tables[0] if isinstance(selected_tables[0], str) else ""
+            else:
+                table_name = ""
+
+        schema_name = config_resolver.get(cfg, "schema_name") or "public"
+        if table_name and "." in table_name:
+            parts = table_name.split(".", 1)
+            schema_name = parts[0]
+            table_name = parts[1]
+
+        # Resolve target table
+        target_table = config_resolver.get(cfg, "target_table")
+        target_database = config_resolver.get(cfg, "target_database")
+        target_schema = config_resolver.get(cfg, "target_schema")
+        if target_database and target_schema and target_table and "." not in target_table:
+            target_table = f"{target_database}.{target_schema}.{target_table}"
+
+        # Build extraction query
+        mode = config_resolver.get(cfg, "mode") or "basic"
+        load_type = config_resolver.get(cfg, "load_type") or "full_load"
+        data_selection = config_resolver.get(cfg, "data_selection")
+        data_source_filter = config_resolver.get(cfg, "data_source_filter")
+        row_limit = config_resolver.get(cfg, "row_limit")
+
+        if mode == "advanced":
+            custom_query = config_resolver.get(cfg, "sql_query")
+        else:
+            select_cols = data_selection if data_selection else "*"
+            from_table = f"{schema_name}.{table_name}" if schema_name and table_name else table_name
+            where_clause = f" WHERE {data_source_filter}" if data_source_filter else ""
+            limit_clause = f" LIMIT {row_limit}" if row_limit else ""
+            custom_query = f"SELECT {select_cols} FROM {from_table}{where_clause}{limit_clause}"
+
+        execution_plan.append({
+            "step_type": "source",
+            "node_id": node_id,
+            "node_name": node_name,
+            "connection_id": connection_id,
+            "connector_type": connector_type,
+            "source_config": source_config,
+            "schema_name": schema_name,
+            "table_name": table_name,
+            "target_table": target_table or "",
+            "batch_size": config_resolver.get_int(cfg, "batch_size", 1_000_000),
+            "cursor_column": config_resolver.get(cfg, "cursor_column") or None,
+            "file_format": config_resolver.get(cfg, "file_format") or "parquet",
+            "max_retries": config_resolver.get_int(cfg, "max_retries", 3),
+            "stage_name": stage_name,
+            "column_mappings": config_resolver.get_any(cfg, "column_mappings") or [],
+            "custom_query": custom_query,
+            "load_type": load_type,
+            "data_selection": data_selection,
+            "data_source_filter": data_source_filter,
+            "row_limit": row_limit,
+            "is_dry_run": False,
+            "dry_run_row_limit": 1,
+        })
+
+    def _build_mapping_step(
+        self,
+        execution_plan: list[dict],
+        node_id: str,
+        node_name: str,
+        node_def: dict,
+        component: Any,
+        component_map: dict,
+        runtime: Any,
+        graph: "PipelineGraph",
+        nodes: list[dict],
+        connections: list[dict],
+    ) -> None:
+        """Build a mapping step and append to execution_plan."""
+        comp_cfg = (component.config or {}) if component else {}
+        node_cfg = node_def.get("config", {})
+        node_data = node_def.get("data", {})
+        cfg = config_resolver.merge(comp_cfg, node_cfg, node_data.get("config"))
+
+        target_database = cfg.get("targetDatabase", "") or cfg.get("target_database", "")
+        target_schema = cfg.get("targetSchema", "") or cfg.get("target_schema", "")
+        target_table_name = cfg.get("targetTable", "") or cfg.get("target_table", "")
+
+        if target_database and target_schema and target_table_name:
+            full_target = f"{target_database}.{target_schema}.{target_table_name}"
+        elif target_schema and target_table_name:
+            full_target = f"{target_schema}.{target_table_name}"
+        else:
+            full_target = target_table_name
+
+        mapping_config = cfg.get("mappingConfig", {}) or {}
+        mappings = mapping_config.get("mappings", [])
+
+        # Resolve source table
+        source_schema_name = cfg.get("sourceSchemaName", "") or cfg.get("sourceSchema", "") or mapping_config.get("sourceSchema", "")
+        source_table_name = cfg.get("sourceTableName", "") or cfg.get("sourceTable", "")
+        source_database = cfg.get("sourceDatabase", "") or cfg.get("source_database", "")
+        if not source_database and runtime and runtime.config:
+            source_database = runtime.config.get("database", "")
+
+        if source_database and source_schema_name and source_table_name:
+            full_source = f"{source_database}.{source_schema_name}.{source_table_name}"
+        elif source_schema_name and source_table_name:
+            full_source = f"{source_schema_name}.{source_table_name}"
+        elif source_table_name:
+            full_source = source_table_name
+        else:
+            # Fallback: look for upstream source node's table
+            full_source = ""
+            for conn in connections:
+                conn_target = conn.get("target") or conn.get("target_node") or conn.get("targetNodeId", "")
+                conn_source = conn.get("source") or conn.get("source_node") or conn.get("sourceNodeId", "")
+                if conn_target == node_id and conn_source:
+                    upstream_node = next((n for n in nodes if n["id"] == conn_source), {})
+                    upstream_type = upstream_node.get("type", "")
+                    if upstream_type in ("source-table", "multi-table-input", "table-input"):
+                        upstream_cfg = upstream_node.get("config", {})
+                        upstream_comp = component_map.get(conn_source)
+                        if upstream_comp and upstream_comp.config:
+                            upstream_cfg = {**upstream_comp.config, **upstream_cfg}
+                        u_db = upstream_cfg.get("database", "")
+                        u_schema = upstream_cfg.get("schema", "")
+                        u_table = upstream_cfg.get("table", "")
+                        if u_db and u_schema and u_table:
+                            full_source = f"{u_db}.{u_schema}.{u_table}"
+                        elif u_schema and u_table:
+                            full_source = f"{u_schema}.{u_table}"
+                        elif u_table:
+                            full_source = u_table
+                        break
+
+        if not full_target:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Mapping node '{node_name}' has no target table configured",
+            )
+
+        execution_plan.append({
+            "step_type": "mapping",
+            "node_id": node_id,
+            "node_name": node_name,
+            "target_table": full_target,
+            "source_table": full_source,
+            "column_mappings": mappings,
+        })
+
+    def _build_orchestrator(self):
+        """Build an ExecutionOrchestrator for runtime resolution."""
+        from app.services.pipelines.code_merger import CodeMergerService
+        from app.services.pipelines.concurrency import ConcurrencyController
+        from app.services.pipelines.execution_orchestrator import ExecutionOrchestrator
+        from app.services.runtimes.session_pool import SessionPoolManager
+
+        return ExecutionOrchestrator(
+            code_merger=CodeMergerService(),
+            session_pool=SessionPoolManager(),
+            concurrency_controller=ConcurrencyController(),
+        )
 
     # ─── Query Methods (for log streaming) ────────────────────────────────
 

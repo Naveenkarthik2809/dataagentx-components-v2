@@ -415,6 +415,179 @@ class PipelineGraph:
         )
         return found is not None
 
+    # ── Execution Tree Builder ────────────────────────────────────────────────
+
+    def build_execution_tree(
+        self,
+        exclude_types: set[str] | None = None,
+        only_node_ids: set[str] | None = None,
+    ) -> dict:
+        """
+        Build a nested execution tree that represents parallel branches.
+
+        When a node has multiple downstream edges, those branches execute in
+        parallel. Each branch is independent — a failure in one branch does
+        NOT affect sibling branches. Sub-branches within a branch are also
+        handled recursively.
+
+        Args:
+            exclude_types: Node types to exclude (defaults to {"start"}).
+            only_node_ids: If provided, only include these node IDs in the tree.
+                           Nodes not in this set are skipped (e.g. inlined nodes
+                           that don't have their own step in the execution plan).
+
+        Returns a nested dict structure:
+            {"type": "sequential", "steps": [...]}
+            {"type": "parallel", "branches": [...]}
+            {"type": "step", "node_id": "..."}
+
+        Example output for:
+            A → B → [C, D, E]  where D → [F, G]
+
+            {
+                "type": "sequential",
+                "steps": [
+                    {"type": "step", "node_id": "A"},
+                    {"type": "step", "node_id": "B"},
+                    {"type": "parallel", "branches": [
+                        {"type": "sequential", "steps": [{"type": "step", "node_id": "C"}]},
+                        {"type": "sequential", "steps": [
+                            {"type": "step", "node_id": "D"},
+                            {"type": "parallel", "branches": [
+                                {"type": "sequential", "steps": [{"type": "step", "node_id": "F"}]},
+                                {"type": "sequential", "steps": [{"type": "step", "node_id": "G"}]},
+                            ]}
+                        ]},
+                        {"type": "sequential", "steps": [{"type": "step", "node_id": "E"}]},
+                    ]}
+                ]
+            }
+        """
+        exclude = exclude_types if exclude_types is not None else {"start"}
+
+        # Filter nodes
+        node_set = {
+            n["id"] for n in self.nodes if n.get("type") not in exclude
+        }
+
+        # If only_node_ids is specified, further restrict to those
+        if only_node_ids is not None:
+            node_set = node_set & only_node_ids
+
+        # Find root nodes (no upstream within our node set)
+        root_ids: list[str] = []
+        for nid in node_set:
+            upstream_in_set = [
+                uid for uid in self._upstream.get(nid, []) if uid in node_set
+            ]
+            if not upstream_in_set:
+                root_ids.append(nid)
+
+        if not root_ids:
+            # Fallback: use topological sort as a flat sequential plan
+            sorted_ids = self.topological_sort(exclude_types=exclude)
+            return {
+                "type": "sequential",
+                "steps": [{"type": "step", "node_id": nid} for nid in sorted_ids],
+            }
+
+        # Build the tree starting from roots
+        visited: set[str] = set()
+
+        def _build_branch(start_id: str) -> dict:
+            """Build a sequential branch starting from start_id, forking at multi-output nodes."""
+            steps: list[dict] = []
+            current_id: str | None = start_id
+
+            while current_id and current_id not in visited:
+                if current_id not in node_set:
+                    break
+
+                visited.add(current_id)
+                steps.append({"type": "step", "node_id": current_id})
+
+                # Get downstream within our node set
+                downstream_ids = [
+                    did for did in self._downstream.get(current_id, [])
+                    if did in node_set
+                ]
+
+                if len(downstream_ids) == 0:
+                    # Terminal node — end of branch
+                    break
+                elif len(downstream_ids) == 1:
+                    # Single path — continue sequentially
+                    next_id = downstream_ids[0]
+                    # Check if this node has multiple upstream (convergence point)
+                    # Only proceed if all its upstream are already visited
+                    upstream_of_next = [
+                        uid for uid in self._upstream.get(next_id, [])
+                        if uid in node_set
+                    ]
+                    if len(upstream_of_next) > 1:
+                        # Convergence node — only execute when ALL upstream are done
+                        # Don't include it in this branch; it'll be picked up
+                        # by the last branch to complete (handled at parallel level)
+                        all_upstream_visited = all(
+                            uid in visited for uid in upstream_of_next
+                        )
+                        if not all_upstream_visited:
+                            break
+                    current_id = next_id
+                else:
+                    # Fork — multiple downstream = parallel branches
+                    branches: list[dict] = []
+                    for did in downstream_ids:
+                        if did not in visited:
+                            branch = _build_branch(did)
+                            if branch["steps"]:
+                                branches.append(branch)
+
+                    if branches:
+                        if len(branches) == 1:
+                            # Only one viable branch — flatten
+                            steps.extend(branches[0]["steps"])
+                        else:
+                            steps.append({
+                                "type": "parallel",
+                                "branches": branches,
+                            })
+                    break
+
+            return {"type": "sequential", "steps": steps}
+
+        # Build from all roots
+        if len(root_ids) == 1:
+            tree = _build_branch(root_ids[0])
+        else:
+            # Multiple roots = parallel from the start
+            branches = []
+            for rid in root_ids:
+                if rid not in visited:
+                    branch = _build_branch(rid)
+                    if branch["steps"]:
+                        branches.append(branch)
+
+            if len(branches) == 1:
+                tree = branches[0]
+            else:
+                tree = {
+                    "type": "sequential",
+                    "steps": [{"type": "parallel", "branches": branches}],
+                }
+
+        # Pick up any unvisited nodes (disconnected or convergence nodes)
+        unvisited = node_set - visited
+        if unvisited:
+            # Try to build branches from unvisited nodes
+            for nid in list(unvisited):
+                if nid not in visited:
+                    branch = _build_branch(nid)
+                    if branch["steps"]:
+                        tree["steps"].extend(branch["steps"])
+
+        return tree
+
     # ── Debug / Introspection ─────────────────────────────────────────────────
 
     def summary(self) -> dict:

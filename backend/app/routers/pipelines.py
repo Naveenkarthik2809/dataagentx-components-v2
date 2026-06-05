@@ -241,12 +241,16 @@ async def execute_single_node(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
-    """Execute a single node in isolation, assuming upstream data exists.
+    """Execute a single node via Temporal workflow for durability and scalability.
 
-    Verifies the node_id exists in the pipeline's active draft, then executes
-    only that node's component code against the resolved runtime.
+    Handles ALL node types dynamically (source, mapping, transform, SQL, etc.)
+    using the same resolution logic as full pipeline execution.
+
+    Creates a TransferRun (mode='node_run'), resolves the node's execution plan,
+    starts a Temporal workflow, and returns the run_id immediately.
+    Frontend uses SSE log streaming to follow progress.
     """
-    import time as _time
+    from app.temporal.pipeline_service import TemporalPipelineService
 
     pipeline_id = UUID(id)
 
@@ -270,92 +274,31 @@ async def execute_single_node(
 
     active_draft = drafts[-1]
     nodes = active_draft.get("nodes", [])
-    node_exists = any(node.get("id") == node_id for node in nodes)
+    node_def = next((n for n in nodes if n.get("id") == node_id), None)
 
-    if not node_exists:
+    if node_def is None:
         raise HTTPException(status_code=404, detail=f"Node '{node_id}' not found in pipeline drafts")
 
-    # 3. Fetch the component code for this node
-    component = (
-        db.query(PipelineComponent)
-        .filter(
-            PipelineComponent.pipeline_id == pipeline_id,
-            PipelineComponent.node_id == node_id,
-            PipelineComponent.workspace_id == ctx.workspace_id,
-            PipelineComponent.deleted_at.is_(None),
-        )
-        .first()
-    )
-
-    if component is None or component.code is None:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Node '{node_id}' has no component code to execute",
-        )
-
-    # 4. Resolve runtime and execute the single node's code
-    start_time = _time.time()
+    # 3. Start single-node execution via Temporal (handles all node types)
+    service = TemporalPipelineService()
 
     try:
-        orchestrator = _build_execution_orchestrator()
-        runtime = orchestrator._resolve_runtime(db, pipeline_id, ctx.workspace_id)
-        provider = get_runtime_provider(runtime.runtime_type, runtime.config)
-
-        # Execute the single node's code
-        result = provider.execute_query(component.code)
-
-        duration_ms = int((_time.time() - start_time) * 1000)
-
-        # Extract query_id for output reference
-        query_ids = result.get("query_ids", {})
-        output_ref = query_ids.get(node_id) or (
-            list(query_ids.values())[0] if query_ids else None
+        result = await service.start_single_node_execution(
+            db=db,
+            pipeline_id=pipeline_id,
+            workspace_id=ctx.workspace_id,
+            actor_id=ctx.user.user_id,
+            node_id=node_id,
         )
-
-        # Attempt to get preview data if output_ref is available
-        columns: list[str] = []
-        column_types: list[str] = []
-        rows: list[list] = []
-        row_count: int | None = None
-
-        if output_ref:
-            try:
-                preview = provider.preview_results(
-                    query_id=output_ref, node_id=node_id, limit=100
-                )
-                columns = preview.get("columns", [])
-                column_types = preview.get("column_types", [])
-                rows = preview.get("rows", [])
-                row_count = len(rows)
-            except Exception:
-                # Preview is best-effort; don't fail the response
-                pass
-
-        return success_response(
-            data=SingleNodeExecutionResponse(
-                status="success",
-                duration_ms=duration_ms,
-                node_id=node_id,
-                output_ref=output_ref,
-                columns=columns,
-                column_types=column_types,
-                rows=rows,
-                row_count=row_count,
-            ).model_dump(mode="json")
-        )
-
+        db.commit()
     except HTTPException:
+        db.commit()
         raise
-    except Exception as e:
-        duration_ms = int((_time.time() - start_time) * 1000)
-        return success_response(
-            data=SingleNodeExecutionResponse(
-                status="failed",
-                duration_ms=duration_ms,
-                node_id=node_id,
-                error=str(e),
-            ).model_dump(mode="json")
-        )
+    except Exception:
+        db.commit()
+        raise
+
+    return success_response(data=result)
 
 
 @router.post("/{id}/runs/{run_id}/cancel")
@@ -1303,8 +1246,16 @@ async def stream_pipeline_run_logs(
                         status_info = {"is_running": True}
 
                     if not status_info.get("is_running", False):
+                        # Double-check: if status is NOT_FOUND or error, it might be
+                        # a transient gRPC issue. Only close if we got a definitive
+                        # terminal status from Temporal.
+                        wf_status = status_info.get("status", "UNKNOWN")
+                        if wf_status in ("NOT_FOUND", "UNKNOWN") and not status_info.get("close_time"):
+                            # Transient error — keep polling
+                            await asyncio.sleep(2)
+                            continue
+
                         # Workflow completed — emit final event
-                        wf_status = status_info.get("status", "COMPLETED")
                         # Refresh TransferRun from DB to get the latest status.
                         # Allow a brief window for the update_transfer_run activity to commit.
                         db.expire(transfer_run)
@@ -1313,21 +1264,23 @@ async def stream_pipeline_run_logs(
 
                         # If DB still shows "running" but Temporal is done,
                         # wait briefly for the activity to commit
-                        if db_status == "running" and "COMPLETED" in wf_status:
-                            await asyncio.sleep(2)
+                        if db_status == "running":
+                            await asyncio.sleep(3)
                             db.expire(transfer_run)
                             db.refresh(transfer_run)
                             db_status = transfer_run.status or ""
 
-                        if db_status in ("success",):
+                        if db_status in ("success", "partial_failure"):
                             event_type = "complete"
-                        elif "COMPLETED" in wf_status and db_status == "running":
-                            # Workflow completed but status not yet updated — treat as success
+                        elif db_status in ("failed", "cancelled"):
                             event_type = "complete"
                         elif "COMPLETED" in wf_status:
                             event_type = "complete"
+                        elif "FAILED" in wf_status:
+                            # Workflow threw an exception (unexpected) — still complete the stream
+                            event_type = "complete"
                         else:
-                            event_type = "error"
+                            event_type = "complete"
                         yield {
                             "event": event_type,
                             "data": _json3.dumps({

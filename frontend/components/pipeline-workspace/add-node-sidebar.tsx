@@ -15,17 +15,36 @@ const categoryColors: Record<string, string> = {
   "bridge": "text-blue-600",
   "input-output": "text-blue-600",
   "transform": "text-teal-600",
-  "prepare": "text-purple-600",
+  "prepare": "text-teal-600",
   "join-parse": "text-purple-600",
-  "logic": "text-blue-600",
-  "rules": "text-amber-600",
-  "ddl-transaction": "text-slate-600",
-  "action": "text-green-600",
+  "logic": "text-blue-700",
+  "rules": "text-orange-600",
+  "ddl-transaction": "text-blue-700",
+  "action": "text-pink-700",
   "report": "text-orange-600",
   "semantic-models": "text-indigo-600",
-  "domain-models": "text-rose-600",
-  "custom": "text-pink-600",
-  "load": "text-cyan-600",
+  "domain-models": "text-teal-800",
+  "custom": "text-pink-700",
+  "load": "text-blue-700",
+};
+
+/** Hex accent colors matching the canvas node icon strip (single source of truth) */
+const categoryAccentHex: Record<string, string> = {
+  "source-target": "#1e88e5",
+  "bridge": "#1e88e5",
+  "input-output": "#1e88e5",
+  "transform": "#00897b",
+  "prepare": "#00897b",
+  "join-parse": "#7b1fa2",
+  "logic": "#1565c0",
+  "rules": "#f57c00",
+  "ddl-transaction": "#0277bd",
+  "action": "#c2185b",
+  "report": "#e65100",
+  "semantic-models": "#7c4dff",
+  "domain-models": "#00695c",
+  "custom": "#c2185b",
+  "load": "#0277bd",
 };
 
 const categoryIcons: Record<string, string> = {
@@ -392,19 +411,28 @@ export function AddNodeSidebar() {
                   <button
                     key={`${card.nodeType}-${card.label}-${idx}`}
                     onClick={() => handleCardClick(card)}
-                    className={`flex flex-col items-start p-3 rounded-lg border text-left transition-colors duration-150 ${
+                    className={`flex items-stretch rounded-lg border text-left transition-colors duration-150 overflow-hidden ${
                       isCardHighlighted(card)
                         ? "border-blue-400 bg-blue-50 dark:bg-blue-900/20 dark:border-blue-500"
                         : "border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 hover:border-gray-300 dark:hover:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-750"
                     }`}
                   >
-                    <Icon name={card.icon} size={20} className={`${categoryColors[category.id] ?? "text-gray-500"} mb-1`} />
-                    <span className="text-xs font-medium text-gray-900 dark:text-gray-100 leading-tight">
-                      {card.label}
-                    </span>
-                    <span className="text-[10px] text-gray-500 dark:text-gray-400 mt-0.5 line-clamp-2 leading-tight">
-                      {card.description}
-                    </span>
+                    {/* Icon strip — matches canvas node style */}
+                    <div
+                      className="flex items-center justify-center w-10 min-w-[40px] rounded-l-lg"
+                      style={{ background: categoryAccentHex[category.id] ?? "#6b7280" }}
+                    >
+                      <Icon name={card.icon} size={20} className="text-white" />
+                    </div>
+                    {/* Label area */}
+                    <div className="flex flex-col justify-center py-2.5 px-2.5 min-w-0 flex-1">
+                      <span className="text-xs font-medium text-gray-900 dark:text-gray-100 leading-tight truncate">
+                        {card.label}
+                      </span>
+                      <span className="text-[10px] text-gray-500 dark:text-gray-400 mt-0.5 line-clamp-2 leading-tight">
+                        {card.description}
+                      </span>
+                    </div>
                   </button>
                 ))}
               </div>
