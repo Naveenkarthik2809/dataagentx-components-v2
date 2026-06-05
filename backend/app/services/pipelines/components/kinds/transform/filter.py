@@ -410,11 +410,13 @@ class FilterComponent(BasePipelineComponent):
         try:
             result = provider.create_staging_table(staging_name, select_sql)
             row_count = result.get("row_count", 0)
+            # Use the fully qualified table name returned by the provider
+            qualified_staging = result.get("table_name", staging_name)
         except Exception as e:
             return ComponentResult.failed(f"Filter staging failed: {e}")
 
-        # Return reference to the staging table (unquoted — provider quotes when needed)
-        output_artifact = f"table_ref::{staging_name}"
+        # Return reference to the staging table
+        output_artifact = f"table_ref::{qualified_staging}"
 
         duration_ms = int((time.perf_counter() - start_time) * 1000)
         logger.info(

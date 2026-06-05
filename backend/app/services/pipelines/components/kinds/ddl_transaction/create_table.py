@@ -266,3 +266,65 @@ class CreateTableComponent(BasePipelineComponent):
                         })
                 config["columns"] = columns
         return config
+
+
+    # ─── Component Execution ──────────────────────────────────────────────
+
+    def get_input_contract(self) -> dict[str, Any]:
+        return {"requires_parquet": False, "min_inputs": 0}
+
+    def get_output_contract(self) -> dict[str, Any]:
+        return {"produces_parquet": False}
+
+    async def execute(self, config: dict[str, Any], context: "Any") -> "Any":
+        """
+        Execute CREATE TABLE DDL on the runtime.
+
+        Generates DDL via config_to_code() (which handles dialect specifics)
+        and executes it on the runtime provider. Runtime-agnostic — the SQL
+        generation in config_to_code() is responsible for dialect correctness.
+        """
+        from app.pipeline.component_context import ComponentResult
+        from app.services.runtimes.factory import get_runtime_provider
+        from app.temporal.activities._session import create_provider_session
+        import time
+        import logging
+
+        logger = logging.getLogger(__name__)
+        start_time = time.perf_counter()
+        node_id = config.get("node_id", context.node_id)
+
+        # Generate DDL SQL from config
+        try:
+            ddl_sql = self.config_to_code(config, "sql").strip()
+        except Exception as e:
+            return ComponentResult.failed(f"Failed to generate DDL: {e}")
+
+        if not ddl_sql or ddl_sql == "-- no columns defined":
+            return ComponentResult.failed("Create Table: no valid DDL generated from config")
+
+        # Connect to runtime and execute
+        try:
+            provider = get_runtime_provider(context.runtime_type, context.runtime_config)
+            create_provider_session(provider, context.runtime_config)
+        except Exception as e:
+            return ComponentResult.failed(f"Failed to connect to runtime: {e}")
+
+        logger.info("[create-table] node=%s — executing DDL: %s", node_id[:8], ddl_sql[:200])
+
+        try:
+            provider.execute_query(ddl_sql)
+        except Exception as e:
+            return ComponentResult.failed(f"CREATE TABLE failed: {e}")
+
+        duration_ms = int((time.perf_counter() - start_time) * 1000)
+
+        # Pass through any upstream artifacts (DDL nodes don't transform data)
+        output_artifacts = context.input_artifacts if context.input_artifacts else []
+
+        logger.info("[create-table] node=%s — DDL executed in %dms", node_id[:8], duration_ms)
+
+        return ComponentResult.success(
+            output_artifacts=output_artifacts,
+            metrics={"duration_ms": duration_ms, "mode": "ddl"},
+        )

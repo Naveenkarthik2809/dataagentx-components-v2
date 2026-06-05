@@ -888,23 +888,35 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
         staging_table_name: str,
         select_sql: str,
     ) -> dict[str, Any]:
-        """Create a Snowflake TRANSIENT TABLE from a SELECT statement.
+        """Create a Snowflake TABLE from a SELECT statement.
         
-        Uses TRANSIENT (not TEMPORARY) so the table persists across sessions
-        within the same pipeline run. Cleaned up after pipeline completes.
+        Uses a regular table (not TEMPORARY) in the session's current schema
+        so it's accessible across sessions. Qualified with the configured
+        database/schema to avoid context-dependent resolution.
+        Cleaned up after pipeline completes via drop_staging_table().
         """
         self._ensure_session()
-        quoted_name = self.quote_identifier(staging_table_name)
-        sql = f"CREATE OR REPLACE TRANSIENT TABLE {quoted_name} AS {select_sql}"
+
+        # Fully qualify with the session's database/schema to ensure
+        # other sessions can find it regardless of their context
+        db = self.config.get("database", "")
+        schema = self.config.get("schema", "PUBLIC")
+        if db and schema:
+            qualified_name = f'{self.quote_identifier(db)}.{self.quote_identifier(schema)}.{self.quote_identifier(staging_table_name)}'
+        elif schema:
+            qualified_name = f'{self.quote_identifier(schema)}.{self.quote_identifier(staging_table_name)}'
+        else:
+            qualified_name = self.quote_identifier(staging_table_name)
+
+        sql = f"CREATE OR REPLACE TABLE {qualified_name} AS {select_sql}"
         try:
             self._session.sql(sql).collect()
-            # Get row count
-            count_result = self._session.sql(f"SELECT COUNT(*) AS cnt FROM {quoted_name}").collect()
+            count_result = self._session.sql(f"SELECT COUNT(*) AS cnt FROM {qualified_name}").collect()
             row_count = int(count_result[0][0]) if count_result else 0
-            logger.info("Created staging table %s (%d rows)", staging_table_name, row_count)
-            return {"status": "ok", "table_name": staging_table_name, "row_count": row_count}
+            logger.info("Created staging table %s (%d rows)", qualified_name, row_count)
+            return {"status": "ok", "table_name": qualified_name, "row_count": row_count}
         except Exception as e:
-            logger.error("Failed to create staging table %s: %s", staging_table_name, e)
+            logger.error("Failed to create staging table %s: %s", qualified_name, e)
             raise
 
     def drop_staging_table(self, staging_table_name: str) -> None:

@@ -136,3 +136,136 @@ class ScriptComponent(BasePipelineComponent):
                 return "python"
             return "sql"
         return "sql"
+
+
+    # ─── Component Execution ──────────────────────────────────────────────
+
+    def get_input_contract(self) -> dict[str, Any]:
+        return {"requires_parquet": False, "min_inputs": 0}
+
+    def get_output_contract(self) -> dict[str, Any]:
+        return {"produces_parquet": False, "produces_table_ref": True}
+
+    async def execute(self, config: dict[str, Any], context: "Any") -> "Any":
+        """
+        Execute user script on the runtime. Fully runtime-agnostic.
+
+        Handles both SQL and Python dynamically:
+        - SQL: executes via provider.execute_query()
+        - Python: executes via provider.get_python_execution_context()
+
+        The language is determined from the scriptCode config field.
+        If input is table_ref, replaces source_data in the code.
+        """
+        from app.pipeline.component_context import ComponentResult
+        from app.services.runtimes.factory import get_runtime_provider
+        from app.temporal.activities._session import create_provider_session
+        import logging
+        import time
+
+        logger = logging.getLogger(__name__)
+        start_time = time.perf_counter()
+        node_id = config.get("node_id", context.node_id)
+
+        # Determine execution language dynamically from config
+        exec_language = self.get_execution_language(config)
+
+        # Get the code
+        code = self.config_to_code(config, exec_language).strip()
+        if not code or code.startswith("-- Script node"):
+            return ComponentResult.success(
+                output_artifacts=context.input_artifacts or [],
+                metrics={"mode": "pass_through", "reason": "no_code"},
+            )
+
+        # Connect to runtime
+        try:
+            provider = get_runtime_provider(context.runtime_type, context.runtime_config)
+            create_provider_session(provider, context.runtime_config)
+        except Exception as e:
+            return ComponentResult.failed(f"Failed to connect to runtime: {e}")
+
+        # Replace source_data placeholder if input is a table reference
+        if context.input_artifacts:
+            input_artifact = context.input_artifacts[0]
+            if input_artifact.startswith("table_ref::"):
+                source_ref = input_artifact.replace("table_ref::", "")
+                if not source_ref.startswith("(") and not source_ref.startswith('"'):
+                    source_ref = provider.quote_identifier(source_ref)
+                code = code.replace("source_data", source_ref)
+
+        # Execute based on language
+        if exec_language == "sql":
+            # SQL: execute directly on runtime
+            logger.info("[script] node=%s — executing SQL (%d chars)", node_id[:8], len(code))
+
+            try:
+                provider.execute_query(code)
+            except Exception as e:
+                return ComponentResult.failed(f"Script SQL execution failed: {e}")
+
+            # If the SQL was a SELECT-producing query, create a staging table
+            # Otherwise (DDL, DML), just pass through
+            code_upper = code.upper().strip()
+            if code_upper.startswith("SELECT") or code_upper.startswith("WITH"):
+                safe_node = node_id.replace("-", "_").replace("::", "_")[:20]
+                staging_name = f"__stage_{context.run_id.replace('-', '')[:8]}_{safe_node}"
+                try:
+                    result = provider.create_staging_table(staging_name, code)
+                    row_count = result.get("row_count", 0)
+                    output = [f"table_ref::{staging_name}"]
+                except Exception:
+                    # If staging fails, it's likely a DML that already executed
+                    output = context.input_artifacts or []
+                    row_count = 0
+            else:
+                output = context.input_artifacts or []
+                row_count = 0
+
+        elif exec_language == "python":
+            # Python: execute via provider's Python execution context
+            logger.info("[script] node=%s — executing Python (%d chars)", node_id[:8], len(code))
+
+            try:
+                exec_context = provider.get_python_execution_context()
+                # Add input table reference to context if available
+                if context.input_artifacts:
+                    input_artifact = context.input_artifacts[0]
+                    if input_artifact.startswith("table_ref::"):
+                        source_ref = input_artifact.replace("table_ref::", "")
+                        exec_context["source_table"] = source_ref
+
+                # Execute the Python code
+                exec(code, exec_context)
+
+                # Check if the code produced a result DataFrame
+                result_df = exec_context.get("result") or exec_context.get("df")
+                if result_df is not None:
+                    # Write result to target table if configured
+                    target_table = config.get("target_table", "")
+                    if target_table:
+                        provider.write_dataframe_to_table(result_df, target_table, mode="overwrite")
+
+                output = context.input_artifacts or []
+                row_count = 0
+            except Exception as e:
+                return ComponentResult.failed(f"Script Python execution failed: {e}")
+        else:
+            return ComponentResult.failed(f"Unsupported script language: {exec_language}")
+
+        duration_ms = int((time.perf_counter() - start_time) * 1000)
+
+        logger.info(
+            "[script] node=%s — %s script executed in %dms",
+            node_id[:8], exec_language, duration_ms,
+        )
+
+        return ComponentResult.success(
+            output_artifacts=output,
+            metrics={
+                "duration_ms": duration_ms,
+                "language": exec_language,
+                "code_length": len(code),
+                "mode": "runtime_sql" if exec_language == "sql" else "runtime_python",
+            },
+        )
