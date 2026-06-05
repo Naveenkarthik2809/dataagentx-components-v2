@@ -1711,140 +1711,68 @@ class TemporalPipelineService:
         )
 
         # 3. Build execution plan step(s) based on node type
+        #
+        # For source/mapping nodes, we auto-include the connected counterpart
+        # since source extraction alone is useless without loading (mapping),
+        # and mapping alone needs the upstream source extraction to have data.
         execution_plan: list[dict[str, Any]] = []
 
+        # Helper: check if a node is a mapping node
+        def _is_mapping(n: dict) -> bool:
+            nid = n.get("id", "")
+            c = component_map.get(nid)
+            if n.get("type") == "mapping":
+                return True
+            return bool(c and c.config and c.config.get("mappingConfig"))
+
+        # Helper: check if a node is a source node
+        def _is_source(n: dict) -> bool:
+            nt = n.get("type", "")
+            return nt in ("source-table", "multi-table-input")
+
         # ── SOURCE NODE ───────────────────────────────────────────────────
+        # When running a source node, also include its downstream mapping
+        # so the full extract → load flow completes end-to-end.
         if classification.is_source or node_type in ("source-table",):
-            cfg = config_resolver.merge(comp_cfg, node_cfg)
-            connection_id = config_resolver.get(cfg, "connection_id")
-            inline_auth = config_resolver.get(cfg, "auth_config") or config_resolver.get(cfg, "authConfig")
+            # Build source step
+            self._build_source_step(
+                execution_plan, node_id, node_name, node_def,
+                comp_cfg, node_cfg, db, workspace_id, pipeline_id, runtime,
+            )
 
-            if not connection_id and not inline_auth:
-                raise HTTPException(
-                    status_code=422,
-                    detail=f"Source node '{node_name}' has no connection configured",
+            # Find downstream mapping node and include it
+            downstream_mapping = graph.find_downstream(node_id, _is_mapping)
+            if downstream_mapping:
+                dm_id = downstream_mapping["id"]
+                dm_comp = component_map.get(dm_id)
+                dm_name = self._resolve_node_name(downstream_mapping, downstream_mapping.get("type", ""), dm_comp)
+                self._build_mapping_step(
+                    execution_plan, dm_id, dm_name, downstream_mapping,
+                    dm_comp, component_map, runtime, graph, nodes, connections,
                 )
-
-            if connection_id:
-                source_config, connector_type = self._resolve_source(
-                    db, UUID(connection_id), workspace_id
-                )
-            else:
-                source_config = inline_auth if isinstance(inline_auth, dict) else {}
-                connector_type = node_type.split(":")[1] if ":" in node_type else "postgres"
-
-            stage_name = config_resolver.get(cfg, "stage_name") or STAGE_NAME_TEMPLATE.format(pipeline_id=str(pipeline_id)[:8])
-
-            # Resolve table info
-            table_name = config_resolver.get(cfg, "table_name")
-            if not table_name:
-                selected_tables = config_resolver.get_any(cfg, "selected_tables") or []
-                if selected_tables:
-                    table_name = selected_tables[0] if isinstance(selected_tables[0], str) else ""
-                else:
-                    table_name = ""
-
-            schema_name = config_resolver.get(cfg, "schema_name") or "public"
-            if table_name and "." in table_name:
-                parts = table_name.split(".", 1)
-                schema_name = parts[0]
-                table_name = parts[1]
-
-            # Resolve target table
-            target_table = config_resolver.get(cfg, "target_table")
-            target_database = config_resolver.get(cfg, "target_database")
-            target_schema = config_resolver.get(cfg, "target_schema")
-            if target_database and target_schema and target_table and "." not in target_table:
-                target_table = f"{target_database}.{target_schema}.{target_table}"
-
-            # Build extraction query
-            mode = config_resolver.get(cfg, "mode") or "basic"
-            load_type = config_resolver.get(cfg, "load_type") or "full_load"
-            data_selection = config_resolver.get(cfg, "data_selection")
-            data_source_filter = config_resolver.get(cfg, "data_source_filter")
-            row_limit = config_resolver.get(cfg, "row_limit")
-
-            if mode == "advanced":
-                custom_query = config_resolver.get(cfg, "sql_query")
-            else:
-                select_cols = data_selection if data_selection else "*"
-                from_table = f"{schema_name}.{table_name}" if schema_name and table_name else table_name
-                where_clause = f" WHERE {data_source_filter}" if data_source_filter else ""
-                limit_clause = f" LIMIT {row_limit}" if row_limit else ""
-                custom_query = f"SELECT {select_cols} FROM {from_table}{where_clause}{limit_clause}"
-
-            execution_plan.append({
-                "step_type": "source",
-                "node_id": node_id,
-                "node_name": node_name,
-                "connection_id": connection_id,
-                "connector_type": connector_type,
-                "source_config": source_config,
-                "schema_name": schema_name,
-                "table_name": table_name,
-                "target_table": target_table or "",
-                "batch_size": config_resolver.get_int(cfg, "batch_size", 1_000_000),
-                "cursor_column": config_resolver.get(cfg, "cursor_column") or None,
-                "file_format": config_resolver.get(cfg, "file_format") or "parquet",
-                "max_retries": config_resolver.get_int(cfg, "max_retries", 3),
-                "stage_name": stage_name,
-                "column_mappings": config_resolver.get_any(cfg, "column_mappings") or [],
-                "custom_query": custom_query,
-                "load_type": load_type,
-                "data_selection": data_selection,
-                "data_source_filter": data_source_filter,
-                "row_limit": row_limit,
-                "is_dry_run": False,
-                "dry_run_row_limit": 1,
-            })
 
         # ── MAPPING NODE ──────────────────────────────────────────────────
+        # When running a mapping node, also include its upstream source
+        # so data is extracted first before the mapping loads it.
         elif classification.is_mapping or node_type == "mapping":
-            cfg = config_resolver.merge(comp_cfg, node_cfg, node_data.get("config"))
-            target_database = cfg.get("targetDatabase", "") or cfg.get("target_database", "")
-            target_schema = cfg.get("targetSchema", "") or cfg.get("target_schema", "")
-            target_table_name = cfg.get("targetTable", "") or cfg.get("target_table", "")
-
-            if target_database and target_schema and target_table_name:
-                full_target = f"{target_database}.{target_schema}.{target_table_name}"
-            elif target_schema and target_table_name:
-                full_target = f"{target_schema}.{target_table_name}"
-            else:
-                full_target = target_table_name
-
-            mapping_config = cfg.get("mappingConfig", {}) or {}
-            mappings = mapping_config.get("mappings", [])
-
-            # Resolve source table
-            source_schema_name = cfg.get("sourceSchemaName", "") or cfg.get("sourceSchema", "") or mapping_config.get("sourceSchema", "")
-            source_table_name = cfg.get("sourceTableName", "") or cfg.get("sourceTable", "")
-            source_database = cfg.get("sourceDatabase", "") or cfg.get("source_database", "")
-            if not source_database and runtime and runtime.config:
-                source_database = runtime.config.get("database", "")
-
-            if source_database and source_schema_name and source_table_name:
-                full_source = f"{source_database}.{source_schema_name}.{source_table_name}"
-            elif source_schema_name and source_table_name:
-                full_source = f"{source_schema_name}.{source_table_name}"
-            elif source_table_name:
-                full_source = source_table_name
-            else:
-                full_source = ""
-
-            if not full_target:
-                raise HTTPException(
-                    status_code=422,
-                    detail=f"Mapping node '{node_name}' has no target table configured",
+            # Find upstream source node and include it first
+            upstream_source = graph.find_upstream(node_id, _is_source)
+            if upstream_source:
+                us_id = upstream_source["id"]
+                us_comp = component_map.get(us_id)
+                us_name = self._resolve_node_name(upstream_source, upstream_source.get("type", ""), us_comp)
+                us_comp_cfg = (us_comp.config or {}) if us_comp else {}
+                us_node_cfg = upstream_source.get("config", {})
+                self._build_source_step(
+                    execution_plan, us_id, us_name, upstream_source,
+                    us_comp_cfg, us_node_cfg, db, workspace_id, pipeline_id, runtime,
                 )
 
-            execution_plan.append({
-                "step_type": "mapping",
-                "node_id": node_id,
-                "node_name": node_name,
-                "target_table": full_target,
-                "source_table": full_source,
-                "column_mappings": mappings,
-            })
+            # Build mapping step
+            self._build_mapping_step(
+                execution_plan, node_id, node_name, node_def,
+                component, component_map, runtime, graph, nodes, connections,
+            )
 
         # ── RUN-TRANSFORMATION / SUB-PIPELINE NODE ────────────────────────
         elif classification.is_sub_pipeline or self._is_run_transform_node(node_type_from_data, node_cfg, comp_cfg):
@@ -2072,6 +2000,190 @@ class TemporalPipelineService:
             or node_cfg.get("transformation_pipeline_id")
             or comp_cfg.get("transformation_pipeline_id")
         )
+
+    def _build_source_step(
+        self,
+        execution_plan: list[dict],
+        node_id: str,
+        node_name: str,
+        node_def: dict,
+        comp_cfg: dict,
+        node_cfg: dict,
+        db: Session,
+        workspace_id: UUID,
+        pipeline_id: UUID,
+        runtime: Any,
+    ) -> None:
+        """Build a source extraction step and append to execution_plan."""
+        cfg = config_resolver.merge(comp_cfg, node_cfg)
+        connection_id = config_resolver.get(cfg, "connection_id")
+        inline_auth = config_resolver.get(cfg, "auth_config") or config_resolver.get(cfg, "authConfig")
+
+        if not connection_id and not inline_auth:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Source node '{node_name}' has no connection configured",
+            )
+
+        if connection_id:
+            source_config, connector_type = self._resolve_source(
+                db, UUID(connection_id), workspace_id
+            )
+        else:
+            source_config = inline_auth if isinstance(inline_auth, dict) else {}
+            node_type = node_def.get("type", "")
+            connector_type = node_type.split(":")[1] if ":" in node_type else "postgres"
+
+        stage_name = config_resolver.get(cfg, "stage_name") or STAGE_NAME_TEMPLATE.format(pipeline_id=str(pipeline_id)[:8])
+
+        # Resolve table info
+        table_name = config_resolver.get(cfg, "table_name")
+        if not table_name:
+            selected_tables = config_resolver.get_any(cfg, "selected_tables") or []
+            if selected_tables:
+                table_name = selected_tables[0] if isinstance(selected_tables[0], str) else ""
+            else:
+                table_name = ""
+
+        schema_name = config_resolver.get(cfg, "schema_name") or "public"
+        if table_name and "." in table_name:
+            parts = table_name.split(".", 1)
+            schema_name = parts[0]
+            table_name = parts[1]
+
+        # Resolve target table
+        target_table = config_resolver.get(cfg, "target_table")
+        target_database = config_resolver.get(cfg, "target_database")
+        target_schema = config_resolver.get(cfg, "target_schema")
+        if target_database and target_schema and target_table and "." not in target_table:
+            target_table = f"{target_database}.{target_schema}.{target_table}"
+
+        # Build extraction query
+        mode = config_resolver.get(cfg, "mode") or "basic"
+        load_type = config_resolver.get(cfg, "load_type") or "full_load"
+        data_selection = config_resolver.get(cfg, "data_selection")
+        data_source_filter = config_resolver.get(cfg, "data_source_filter")
+        row_limit = config_resolver.get(cfg, "row_limit")
+
+        if mode == "advanced":
+            custom_query = config_resolver.get(cfg, "sql_query")
+        else:
+            select_cols = data_selection if data_selection else "*"
+            from_table = f"{schema_name}.{table_name}" if schema_name and table_name else table_name
+            where_clause = f" WHERE {data_source_filter}" if data_source_filter else ""
+            limit_clause = f" LIMIT {row_limit}" if row_limit else ""
+            custom_query = f"SELECT {select_cols} FROM {from_table}{where_clause}{limit_clause}"
+
+        execution_plan.append({
+            "step_type": "source",
+            "node_id": node_id,
+            "node_name": node_name,
+            "connection_id": connection_id,
+            "connector_type": connector_type,
+            "source_config": source_config,
+            "schema_name": schema_name,
+            "table_name": table_name,
+            "target_table": target_table or "",
+            "batch_size": config_resolver.get_int(cfg, "batch_size", 1_000_000),
+            "cursor_column": config_resolver.get(cfg, "cursor_column") or None,
+            "file_format": config_resolver.get(cfg, "file_format") or "parquet",
+            "max_retries": config_resolver.get_int(cfg, "max_retries", 3),
+            "stage_name": stage_name,
+            "column_mappings": config_resolver.get_any(cfg, "column_mappings") or [],
+            "custom_query": custom_query,
+            "load_type": load_type,
+            "data_selection": data_selection,
+            "data_source_filter": data_source_filter,
+            "row_limit": row_limit,
+            "is_dry_run": False,
+            "dry_run_row_limit": 1,
+        })
+
+    def _build_mapping_step(
+        self,
+        execution_plan: list[dict],
+        node_id: str,
+        node_name: str,
+        node_def: dict,
+        component: Any,
+        component_map: dict,
+        runtime: Any,
+        graph: "PipelineGraph",
+        nodes: list[dict],
+        connections: list[dict],
+    ) -> None:
+        """Build a mapping step and append to execution_plan."""
+        comp_cfg = (component.config or {}) if component else {}
+        node_cfg = node_def.get("config", {})
+        node_data = node_def.get("data", {})
+        cfg = config_resolver.merge(comp_cfg, node_cfg, node_data.get("config"))
+
+        target_database = cfg.get("targetDatabase", "") or cfg.get("target_database", "")
+        target_schema = cfg.get("targetSchema", "") or cfg.get("target_schema", "")
+        target_table_name = cfg.get("targetTable", "") or cfg.get("target_table", "")
+
+        if target_database and target_schema and target_table_name:
+            full_target = f"{target_database}.{target_schema}.{target_table_name}"
+        elif target_schema and target_table_name:
+            full_target = f"{target_schema}.{target_table_name}"
+        else:
+            full_target = target_table_name
+
+        mapping_config = cfg.get("mappingConfig", {}) or {}
+        mappings = mapping_config.get("mappings", [])
+
+        # Resolve source table
+        source_schema_name = cfg.get("sourceSchemaName", "") or cfg.get("sourceSchema", "") or mapping_config.get("sourceSchema", "")
+        source_table_name = cfg.get("sourceTableName", "") or cfg.get("sourceTable", "")
+        source_database = cfg.get("sourceDatabase", "") or cfg.get("source_database", "")
+        if not source_database and runtime and runtime.config:
+            source_database = runtime.config.get("database", "")
+
+        if source_database and source_schema_name and source_table_name:
+            full_source = f"{source_database}.{source_schema_name}.{source_table_name}"
+        elif source_schema_name and source_table_name:
+            full_source = f"{source_schema_name}.{source_table_name}"
+        elif source_table_name:
+            full_source = source_table_name
+        else:
+            # Fallback: look for upstream source node's table
+            full_source = ""
+            for conn in connections:
+                conn_target = conn.get("target") or conn.get("target_node") or conn.get("targetNodeId", "")
+                conn_source = conn.get("source") or conn.get("source_node") or conn.get("sourceNodeId", "")
+                if conn_target == node_id and conn_source:
+                    upstream_node = next((n for n in nodes if n["id"] == conn_source), {})
+                    upstream_type = upstream_node.get("type", "")
+                    if upstream_type in ("source-table", "multi-table-input", "table-input"):
+                        upstream_cfg = upstream_node.get("config", {})
+                        upstream_comp = component_map.get(conn_source)
+                        if upstream_comp and upstream_comp.config:
+                            upstream_cfg = {**upstream_comp.config, **upstream_cfg}
+                        u_db = upstream_cfg.get("database", "")
+                        u_schema = upstream_cfg.get("schema", "")
+                        u_table = upstream_cfg.get("table", "")
+                        if u_db and u_schema and u_table:
+                            full_source = f"{u_db}.{u_schema}.{u_table}"
+                        elif u_schema and u_table:
+                            full_source = f"{u_schema}.{u_table}"
+                        elif u_table:
+                            full_source = u_table
+                        break
+
+        if not full_target:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Mapping node '{node_name}' has no target table configured",
+            )
+
+        execution_plan.append({
+            "step_type": "mapping",
+            "node_id": node_id,
+            "node_name": node_name,
+            "target_table": full_target,
+            "source_table": full_source,
+            "column_mappings": mappings,
+        })
 
     def _build_orchestrator(self):
         """Build an ExecutionOrchestrator for runtime resolution."""
