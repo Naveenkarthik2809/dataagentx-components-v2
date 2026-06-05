@@ -515,12 +515,33 @@ def _get_last_node_id(db: Session, pipeline_id: UUID, workspace_id: UUID) -> str
 
     node_ids = [node["id"] for node in nodes]
 
-    code_merger = CodeMergerService()
-    sorted_node_ids = code_merger._topological_sort(node_ids, [
+    # Inline topological sort (Kahn's algorithm) to find the last node
+    edges = [
         (conn.get("source") or conn.get("source_node"), conn.get("target") or conn.get("target_node"))
         for conn in connections
         if (conn.get("source") or conn.get("source_node")) and (conn.get("target") or conn.get("target_node"))
-    ])
+    ]
+    from collections import deque, defaultdict
+
+    in_degree: dict[str, int] = {nid: 0 for nid in node_ids}
+    adjacency: dict[str, list[str]] = defaultdict(list)
+    for src, tgt in edges:
+        if src in in_degree and tgt in in_degree:
+            adjacency[src].append(tgt)
+            in_degree[tgt] += 1
+
+    queue = deque(nid for nid in node_ids if in_degree[nid] == 0)
+    sorted_node_ids: list[str] = []
+    while queue:
+        node = queue.popleft()
+        sorted_node_ids.append(node)
+        for neighbor in adjacency[node]:
+            in_degree[neighbor] -= 1
+            if in_degree[neighbor] == 0:
+                queue.append(neighbor)
+
+    if not sorted_node_ids:
+        return node_ids[-1]
 
     return sorted_node_ids[-1]
 
