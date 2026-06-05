@@ -243,9 +243,12 @@ async def execute_single_node(
 ):
     """Execute a single node via Temporal workflow for durability and scalability.
 
-    Creates a TransferRun (mode='node_run'), starts a 1-node Temporal workflow,
-    and returns the run_id immediately. Frontend uses SSE log streaming to
-    follow progress and fetch results when done.
+    Handles ALL node types dynamically (source, mapping, transform, SQL, etc.)
+    using the same resolution logic as full pipeline execution.
+
+    Creates a TransferRun (mode='node_run'), resolves the node's execution plan,
+    starts a Temporal workflow, and returns the run_id immediately.
+    Frontend uses SSE log streaming to follow progress.
     """
     from app.temporal.pipeline_service import TemporalPipelineService
 
@@ -276,25 +279,7 @@ async def execute_single_node(
     if node_def is None:
         raise HTTPException(status_code=404, detail=f"Node '{node_id}' not found in pipeline drafts")
 
-    # 3. Fetch the component code for this node
-    component = (
-        db.query(PipelineComponent)
-        .filter(
-            PipelineComponent.pipeline_id == pipeline_id,
-            PipelineComponent.node_id == node_id,
-            PipelineComponent.workspace_id == ctx.workspace_id,
-            PipelineComponent.deleted_at.is_(None),
-        )
-        .first()
-    )
-
-    if component is None or component.code is None:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Node '{node_id}' has no component code to execute",
-        )
-
-    # 4. Start single-node execution via Temporal
+    # 3. Start single-node execution via Temporal (handles all node types)
     service = TemporalPipelineService()
 
     try:
@@ -304,11 +289,11 @@ async def execute_single_node(
             workspace_id=ctx.workspace_id,
             actor_id=ctx.user.user_id,
             node_id=node_id,
-            node_name=node_def.get("data", {}).get("label") or node_def.get("label") or node_id[:8],
-            code=component.code,
-            language=component.language or "sql",
         )
         db.commit()
+    except HTTPException:
+        db.commit()
+        raise
     except Exception:
         db.commit()
         raise
