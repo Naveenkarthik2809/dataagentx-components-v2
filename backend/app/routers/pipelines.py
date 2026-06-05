@@ -38,14 +38,8 @@ from app.schemas.pipeline_components import (
 from app.schemas.pipelines import PipelineCreate, PipelineResponse, PipelineUpdate
 from app.services.base import GenericCRUDService
 from app.services.pipelines import build_pipeline_service
-from app.services.pipelines.code_merger import CodeMergerService
-from app.services.pipelines.concurrency import ConcurrencyController
-from app.services.pipelines.execution_orchestrator import (
-    ExecutionOptions as OrchestratorExecutionOptions,
-    ExecutionOrchestrator,
-)
 from app.services.runtimes.factory import get_runtime_provider
-from app.services.runtimes.session_pool import SessionPoolManager
+from app.services.runtimes.resolver import resolve_runtime
 
 try:
     from sse_starlette.sse import EventSourceResponse
@@ -55,18 +49,6 @@ except ImportError:  # pragma: no cover
 router = APIRouter(dependencies=[Depends(get_current_user)])
 service = GenericCRUDService(Pipeline)
 pipeline_service = build_pipeline_service()
-
-
-def _build_execution_orchestrator() -> ExecutionOrchestrator:
-    """Build an ExecutionOrchestrator with its required dependencies."""
-    code_merger = CodeMergerService()
-    session_pool = SessionPoolManager()
-    concurrency_controller = ConcurrencyController()
-    return ExecutionOrchestrator(
-        code_merger=code_merger,
-        session_pool=session_pool,
-        concurrency_controller=concurrency_controller,
-    )
 
 
 @router.get("")
@@ -191,30 +173,28 @@ async def execute_pipeline(
 
     pipeline_id = UUID(id)
 
-    # For dry_run, use the old synchronous path
+    # For dry_run, use ComponentOrchestrator with is_dry_run=True
     if body.dry_run:
-        orchestrator = _build_execution_orchestrator()
-        options = OrchestratorExecutionOptions(
-            dry_run=True,
-            retry_count=body.retry_count,
-            pipeline_timeout_ms=body.pipeline_timeout_ms,
-            force=body.force,
-        )
-        result = await orchestrator.execute(
+        from app.services.pipelines.component_orchestrator import ComponentOrchestrator
+
+        comp_orchestrator = ComponentOrchestrator()
+        result = await comp_orchestrator.execute_pipeline(
             db=db,
             pipeline_id=pipeline_id,
             workspace_id=ctx.workspace_id,
-            actor_id=ctx.user.user_id,
-            options=options,
+            run_id=str(pipeline_id)[:8] + "_dryrun",
+            runtime_type="",
+            runtime_config={},
+            is_dry_run=True,
+            dry_run_row_limit=1,
         )
         db.commit()
-        if hasattr(result, "id"):
-            return success_response(data={
-                "run_id": str(result.id),
-                "status": getattr(result, "status", "running"),
-                "pipeline_id": str(getattr(result, "runner_id", id)),
-            })
-        return success_response(data=result)
+        return success_response(data={
+            "run_id": "",
+            "status": result.status,
+            "pipeline_id": str(pipeline_id),
+            "is_dry_run": True,
+        })
 
     # ─── Normal execution: start Temporal workflow, return immediately ─────
     temporal_service = TemporalPipelineService()
@@ -502,28 +482,9 @@ def _truncate_string_values(rows: list[list[Any]], max_length: int = 1000) -> li
 def _resolve_runtime_for_run(
     db: Session, transfer_run: TransferRun, workspace_id: UUID
 ) -> SystemRuntime:
-    """Resolve the SystemRuntime for a given transfer run's pipeline.
-
-    Uses the same ExecutionOrchestrator._resolve_runtime() logic that the
-    pipeline execution uses, ensuring consistency.
-    """
+    """Resolve the SystemRuntime for a given transfer run's pipeline."""
     pipeline_id = transfer_run.runner_id
-
-    pipeline = (
-        db.query(Pipeline)
-        .filter(
-            Pipeline.id == pipeline_id,
-            Pipeline.workspace_id == workspace_id,
-            Pipeline.deleted_at.is_(None),
-        )
-        .first()
-    )
-
-    if pipeline is None:
-        raise HTTPException(status_code=404, detail="Pipeline not found")
-
-    orchestrator = _build_execution_orchestrator()
-    return orchestrator._resolve_runtime(db, pipeline_id, workspace_id)
+    return resolve_runtime(db, pipeline_id, workspace_id)
 
 
 def _get_last_node_id(db: Session, pipeline_id: UUID, workspace_id: UUID) -> str:
