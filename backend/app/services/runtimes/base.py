@@ -552,6 +552,29 @@ class RuntimeProviderBase(ABC):
             f"{self.__class__.__name__} does not support recreate_table_from_parquet()."
         )
 
+    def build_create_table_ddl(self, config: dict[str, Any]) -> str:
+        """
+        Generate a CREATE TABLE DDL statement from config, in the runtime's dialect.
+
+        Each runtime implements its own DDL syntax:
+        - Snowflake: TRANSIENT/TEMPORARY, CLUSTER BY, DATA_RETENTION, MASKING POLICY
+        - Databricks: USING DELTA, PARTITIONED BY, TBLPROPERTIES
+        - BigQuery: PARTITION BY, CLUSTER BY, OPTIONS
+
+        The component passes the raw config; the provider generates correct DDL.
+
+        Args:
+            config: Dict with keys: database, schema, tableName, tableType,
+                    columns (list of {name, type, ...}), ifNotExists, primaryKeys,
+                    clusteringKeys, comment, etc.
+
+        Returns:
+            Complete DDL SQL string ready to execute.
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not support build_create_table_ddl()."
+        )
+
     # ─── Masking Policy Methods (non-abstract, opt-in per runtime) ────────────
 
     def fetch_masking_policies(

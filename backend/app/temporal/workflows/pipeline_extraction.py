@@ -635,6 +635,7 @@ class PipelineExtractionWorkflow:
             output_artifacts = result.get("output_artifacts", [])
             metrics = result.get("metrics", {})
             error = result.get("error", "")
+            metadata = result.get("metadata", {})
 
             if status == "failed":
                 self._log(
@@ -649,6 +650,17 @@ class PipelineExtractionWorkflow:
                 failed_error = error
                 failed_node_id = node_id
                 break
+
+            # Replay sub-pipeline logs if present (from Run Transformation)
+            sub_logs = metadata.get("sub_logs", [])
+            for sub_log in sub_logs:
+                self._log(
+                    stage=sub_log.get("stage", "component"),
+                    message=sub_log.get("message", ""),
+                    level=sub_log.get("level", "info"),
+                    node_name=sub_log.get("node_name"),
+                    node_id=sub_log.get("node_id"),
+                )
 
             # Store output artifacts for downstream
             if output_artifacts:

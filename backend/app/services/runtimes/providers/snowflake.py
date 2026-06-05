@@ -1027,6 +1027,101 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
 
         return {"status": "ok", "rows_loaded": 0, "columns_created": len(col_defs)}
 
+    def build_create_table_ddl(self, config: dict[str, Any]) -> str:
+        """Generate Snowflake-specific CREATE TABLE DDL from config."""
+        database = config.get("database", "")
+        schema = config.get("schema", "")
+        table_name = config.get("table_name") or config.get("tableName", "")
+        columns = config.get("columns") or config.get("create_table_columns", [])
+        if_not_exists = config.get("if_not_exists") if config.get("if_not_exists") is not None else config.get("ifNotExists", True)
+        table_type = config.get("table_type") or config.get("tableType", "permanent")
+        clustering_keys = config.get("clustering_keys") or config.get("clusteringKeys", "")
+        primary_keys = config.get("primary_keys") or config.get("primaryKeys", "")
+        comment = config.get("comment", "")
+        data_retention = config.get("data_retention") or config.get("dataRetention")
+        ddl_collation = config.get("ddl_collation") or config.get("ddlCollation", "")
+
+        # Build fully qualified table name
+        parts = [p for p in (database, schema, table_name) if p]
+        full_table_name = ".".join(self.quote_identifier(p) for p in parts)
+
+        # Table type modifier
+        type_modifier = ""
+        if table_type == "temporary":
+            type_modifier = "TEMPORARY "
+        elif table_type == "transient":
+            type_modifier = "TRANSIENT "
+
+        ine_clause = "IF NOT EXISTS " if if_not_exists else ""
+
+        # Column definitions
+        col_lines = []
+        for col in columns:
+            name = col.get("name", "")
+            if not name:
+                continue
+            col_type = col.get("type") or col.get("data_type", "VARCHAR")
+
+            size = col.get("size", "")
+            precision = col.get("precision", "")
+            if size and precision:
+                col_type = f"{col_type}({size}, {precision})"
+            elif size:
+                col_type = f"{col_type}({size})"
+
+            parts_col = [f"  {self.quote_identifier(name)} {col_type}"]
+
+            not_null = col.get("notNull") or col.get("not_null", False)
+            nullable = col.get("nullable", True)
+            if not_null or not nullable:
+                parts_col.append("NOT NULL")
+
+            default_val = col.get("defaultValue") or col.get("default_value", "")
+            if default_val:
+                parts_col.append(f"DEFAULT {default_val}")
+
+            unique = col.get("unique", False)
+            if unique:
+                parts_col.append("UNIQUE")
+
+            col_comment = col.get("comment") or col.get("description", "")
+            if col_comment:
+                safe_comment = col_comment.replace("'", "''")
+                parts_col.append(f"COMMENT '{safe_comment}'")
+
+            col_mask = col.get("maskingPolicy") or col.get("masking_policy", "")
+            if col_mask and col_mask.lower() not in ("", "none"):
+                if database and schema:
+                    qualified_policy = f'{self.quote_identifier(database)}.{self.quote_identifier(schema)}.{self.quote_identifier(col_mask)}'
+                elif schema:
+                    qualified_policy = f'{self.quote_identifier(schema)}.{self.quote_identifier(col_mask)}'
+                else:
+                    qualified_policy = self.quote_identifier(col_mask)
+                parts_col.append(f"WITH MASKING POLICY {qualified_policy}")
+
+            col_lines.append(" ".join(parts_col))
+
+        column_defs = ",\n".join(col_lines) if col_lines else "  -- no columns defined"
+
+        pk_clause = ""
+        if primary_keys:
+            pk_clause = f",\n  PRIMARY KEY ({primary_keys})"
+
+        stmt_parts = [f"CREATE {type_modifier}TABLE {ine_clause}{full_table_name} (\n{column_defs}{pk_clause}\n)"]
+
+        if clustering_keys:
+            stmt_parts.append(f"CLUSTER BY ({clustering_keys})")
+        if ddl_collation:
+            safe_collation = ddl_collation.replace("'", "''")
+            stmt_parts.append(f"DEFAULT_DDL_COLLATION = '{safe_collation}'")
+        if data_retention:
+            stmt_parts.append(f"DATA_RETENTION_TIME_IN_DAYS = {data_retention}")
+        if comment:
+            safe_comment = comment.replace("'", "''")
+            stmt_parts.append(f"COMMENT = '{safe_comment}'")
+
+        return "\n".join(stmt_parts) + ";"
+
     # ─── Python/DataFrame Execution ───────────────────────────────────────────
 
     def get_python_execution_context(self) -> dict[str, Any]:

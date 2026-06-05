@@ -280,9 +280,8 @@ class CreateTableComponent(BasePipelineComponent):
         """
         Execute CREATE TABLE DDL on the runtime.
 
-        Generates DDL via config_to_code() (which handles dialect specifics)
-        and executes it on the runtime provider. Runtime-agnostic — the SQL
-        generation in config_to_code() is responsible for dialect correctness.
+        Runtime-agnostic — delegates DDL generation to provider.build_create_table_ddl()
+        which handles all dialect-specific syntax (types, table modifiers, clustering, etc.)
         """
         from app.pipeline.component_context import ComponentResult
         from app.services.runtimes.factory import get_runtime_provider
@@ -294,21 +293,27 @@ class CreateTableComponent(BasePipelineComponent):
         start_time = time.perf_counter()
         node_id = config.get("node_id", context.node_id)
 
-        # Generate DDL SQL from config
-        try:
-            ddl_sql = self.config_to_code(config, "sql").strip()
-        except Exception as e:
-            return ComponentResult.failed(f"Failed to generate DDL: {e}")
-
-        if not ddl_sql or ddl_sql == "-- no columns defined":
-            return ComponentResult.failed("Create Table: no valid DDL generated from config")
-
-        # Connect to runtime and execute
+        # Connect to runtime
         try:
             provider = get_runtime_provider(context.runtime_type, context.runtime_config)
             create_provider_session(provider, context.runtime_config)
         except Exception as e:
             return ComponentResult.failed(f"Failed to connect to runtime: {e}")
+
+        # Generate DDL via provider (runtime-specific dialect)
+        try:
+            ddl_sql = provider.build_create_table_ddl(config)
+        except NotImplementedError:
+            # Fallback: use component's own config_to_code (less agnostic but functional)
+            try:
+                ddl_sql = self.config_to_code(config, "sql").strip()
+            except Exception as e:
+                return ComponentResult.failed(f"Failed to generate DDL: {e}")
+        except Exception as e:
+            return ComponentResult.failed(f"Failed to generate DDL: {e}")
+
+        if not ddl_sql or "no columns defined" in ddl_sql:
+            return ComponentResult.failed("Create Table: no valid DDL generated from config")
 
         logger.info("[create-table] node=%s — executing DDL: %s", node_id[:8], ddl_sql[:200])
 

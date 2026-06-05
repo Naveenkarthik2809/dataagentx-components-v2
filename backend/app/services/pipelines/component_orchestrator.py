@@ -538,6 +538,21 @@ class ComponentOrchestrator:
                 return f"custom:{action}"
             return "custom:script"
 
+        # Action nodes
+        if raw_type == "action":
+            action = (
+                config.get("action")
+                or config.get("subtype")
+                or ""
+            )
+            # Check for transformation pipeline ID as hint
+            if not action:
+                if config.get("transformationPipelineId") or config.get("transformation_pipeline_id"):
+                    action = "run-transformation"
+            if action:
+                return f"action:{action}"
+            return raw_type
+
         # Rules nodes
         if raw_type == "rules":
             subtype = config.get("subtype") or "business-rule"
