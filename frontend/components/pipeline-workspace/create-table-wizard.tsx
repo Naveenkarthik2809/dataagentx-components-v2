@@ -6,6 +6,8 @@ import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import { useSchemaDiscoveryStore } from "@/stores/schema-discovery-store";
 import { ColumnEditorModal } from "./column-editor-modal";
+import { CreateMaskingPolicyModal } from "./create-masking-policy-modal";
+import { fetchMaskingPolicies, type MaskingPolicyInfo } from "@/lib/api/masking-policies";
 import { mockSchemaTree } from "./source-config-wizard";
 import { WorkspaceModal, ModalCancelButton, ModalPrimaryButton } from "./workspace-modal";
 import type { ColumnDef } from "@/lib/pipeline-workspace/types";
@@ -86,6 +88,8 @@ export function CreateTableWizard({
   const [columnModalOpen, setColumnModalOpen] = useState(false);
   const [pkPickerOpen, setPkPickerOpen] = useState(false);
   const [ckPickerOpen, setCkPickerOpen] = useState(false);
+  const [maskingPolicies, setMaskingPolicies] = useState<Array<{ name: string }>>([]);
+  const [createPolicyModalOpen, setCreatePolicyModalOpen] = useState(false);
 
   const createTableMode = (currentConfig.createTableMode as "select-existing" | "create-new") ?? "create-new";
   const columns = (currentConfig.createTableColumns as ColumnDef[]) ?? [];
@@ -99,6 +103,15 @@ export function CreateTableWizard({
   const dataRetention = (currentConfig.dataRetention as string) ?? "";
   const tableComment = (currentConfig.comment as string) ?? "";
   const ifNotExists = (currentConfig.ifNotExists as boolean) ?? true;
+
+  // Fetch masking policies from runtime
+  useEffect(() => {
+    if (discoveryContext.runtimeId) {
+      fetchMaskingPolicies(discoveryContext.runtimeId, database || undefined, schema || undefined)
+        .then((policies) => setMaskingPolicies(policies.map((p) => ({ name: p.name }))))
+        .catch(() => setMaskingPolicies([]));
+    }
+  }, [discoveryContext.runtimeId, database, schema]);
 
   // Derive mapped count from workspace store column mappings
   const columnMappings = useWorkspaceStore((s) => s.columnMappings);
@@ -605,6 +618,21 @@ export function CreateTableWizard({
         columns={columns}
         onSave={(updated) => onFieldChange("createTableColumns", updated)}
         onClose={() => setColumnModalOpen(false)}
+        maskingPolicies={maskingPolicies}
+        onCreatePolicy={() => setCreatePolicyModalOpen(true)}
+      />
+
+      {/* Create Masking Policy Modal */}
+      <CreateMaskingPolicyModal
+        open={createPolicyModalOpen}
+        onClose={() => setCreatePolicyModalOpen(false)}
+        database={database}
+        schema={schema}
+        runtimeId={discoveryContext.runtimeId}
+        onCreated={(newPolicyName) => {
+          // Add new policy to the list and refresh
+          setMaskingPolicies((prev) => [...prev, { name: newPolicyName }]);
+        }}
       />
 
 
@@ -823,14 +851,36 @@ export function CreateTableWizard({
         <label className="block text-xs font-medium text-gray-700">
           Masking Policy <span className="text-gray-400 font-normal">(optional)</span>
         </label>
-        <input
-          type="text"
+        <select
           value={(currentConfig.maskingPolicy as string) ?? ""}
           onChange={(e) => onFieldChange("maskingPolicy", e.target.value)}
-          placeholder="e.g. pii_mask_policy"
-          className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-        />
-        <p className="text-xs text-gray-400">Snowflake masking policy name to apply to this table</p>
+          className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+        >
+          <option value="">None</option>
+          {maskingPolicies.length > 0 ? (
+            maskingPolicies.map((p) => (
+              <option key={p.name} value={p.name}>{p.name}</option>
+            ))
+          ) : (
+            <>
+              <option value="full_mask">Full Mask</option>
+              <option value="partial_mask">Partial Mask</option>
+            </>
+          )}
+        </select>
+        <p className="text-xs text-gray-400">
+          {maskingPolicies.length > 0
+            ? "Select an existing masking policy from your Snowflake account"
+            : "No policies found — create one using the button below"}
+        </p>
+        <button
+          type="button"
+          onClick={() => setCreatePolicyModalOpen(true)}
+          className="mt-1 inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 font-medium"
+        >
+          <Icon name="add_circle" size={14} />
+          Create New Policy
+        </button>
       </div>
 
       {/* IF NOT EXISTS */}

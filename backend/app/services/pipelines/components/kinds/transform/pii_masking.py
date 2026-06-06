@@ -184,3 +184,111 @@ class PiiMaskingComponent(BasePipelineComponent):
             else:
                 config["mask_type"] = "redact"
         return config
+
+
+    # ─── Component Execution ──────────────────────────────────────────────
+
+    def get_input_contract(self) -> dict[str, Any]:
+        return {"requires_parquet": False, "min_inputs": 1}
+
+    def get_output_contract(self) -> dict[str, Any]:
+        return {"produces_parquet": False, "produces_table_ref": True}
+
+    async def execute(self, config: dict[str, Any], context: "Any") -> "Any":
+        """Execute PII masking. Runtime-agnostic: delegates SQL to provider."""
+        from app.pipeline.component_context import ComponentResult
+        from app.services.runtimes.factory import get_runtime_provider
+        from app.temporal.activities._session import create_provider_session
+        import time
+
+        start_time = time.perf_counter()
+        node_id = config.get("node_id", context.node_id)
+
+        if not context.input_artifacts:
+            return ComponentResult.failed("PII Masking requires input artifacts")
+
+        input_artifact = context.input_artifacts[0]
+        is_table_ref = input_artifact.startswith("table_ref::")
+
+        if not is_table_ref:
+            return await self._execute_parquet(config, context, input_artifact, node_id, start_time)
+
+        # Runtime path
+        source_ref = input_artifact.replace("table_ref::", "")
+
+        try:
+            provider = get_runtime_provider(context.runtime_type, context.runtime_config)
+            create_provider_session(provider, context.runtime_config)
+        except Exception as e:
+            return ComponentResult.failed(f"Failed to connect to runtime: {e}")
+
+        if not source_ref.startswith("(") and not source_ref.startswith('"'):
+            source_ref = provider.quote_identifier(source_ref)
+
+        # Generate masking SQL and replace source_data placeholder
+        sql_code = self.config_to_code(config, "sql").rstrip(";")
+        sql_code = sql_code.replace("source_data", source_ref)
+
+        safe_node = node_id.replace("-", "_").replace("::", "_")[:20]
+        staging_name = f"__stage_{context.run_id.replace('-', '')[:8]}_{safe_node}"
+
+        try:
+            result = provider.create_staging_table(staging_name, sql_code)
+            row_count = result.get("row_count", 0)
+            qualified_staging = result.get("table_name", staging_name)
+        except Exception as e:
+            return ComponentResult.failed(f"PII Masking failed: {e}")
+
+        duration_ms = int((time.perf_counter() - start_time) * 1000)
+        return ComponentResult.success(
+            output_artifacts=[f"table_ref::{qualified_staging}"],
+            metrics={"row_count": row_count, "duration_ms": duration_ms, "mode": "runtime_staging"},
+        )
+
+    async def _execute_parquet(self, config, context, input_path, node_id, start_time):
+        """Mask PII on local parquet using Polars/hashlib."""
+        from app.pipeline.component_context import ComponentResult
+        import polars as pl
+        import hashlib
+        import os, time
+
+        if not os.path.exists(input_path):
+            return ComponentResult.failed(f"Input not found: {input_path}")
+
+        df = pl.read_parquet(input_path)
+
+        transform_config = config.get("transform_config") or config.get("transformConfig") or {}
+        items = transform_config.get("items", []) if isinstance(transform_config, dict) else []
+        if not items:
+            columns = config.get("columns", [])
+            mask_type = config.get("mask_type", "sha256")
+            items = [{"column": c, "mask_type": mask_type} for c in columns] if columns else []
+
+        for item in items:
+            col = item.get("column", "")
+            mt = item.get("mask_type", "sha256")
+            if not col or col not in df.columns:
+                continue
+            if mt == "sha256":
+                df = df.with_columns(
+                    pl.col(col).cast(pl.Utf8).map_elements(
+                        lambda x: hashlib.sha256(str(x).encode()).hexdigest(), return_dtype=pl.Utf8
+                    ).alias(col)
+                )
+            elif mt == "md5":
+                df = df.with_columns(
+                    pl.col(col).cast(pl.Utf8).map_elements(
+                        lambda x: hashlib.md5(str(x).encode()).hexdigest(), return_dtype=pl.Utf8
+                    ).alias(col)
+                )
+            else:
+                df = df.with_columns(pl.lit("***REDACTED***").alias(col))
+
+        output_path = context.output_path(node_id)
+        df.write_parquet(output_path, compression="snappy")
+
+        duration_ms = int((time.perf_counter() - start_time) * 1000)
+        return ComponentResult.success(
+            output_artifacts=[output_path],
+            metrics={"row_count": len(df), "duration_ms": duration_ms, "mode": "parquet"},
+        )

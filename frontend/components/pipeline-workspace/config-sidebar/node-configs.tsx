@@ -549,6 +549,8 @@ export function TableInputConfig({ nodeId, label, currentConfig, onFieldChange, 
 }) {
   const schemaTree = useSchemaDiscoveryStore((s) => s.schemaTree);
   const fetchSchemaTree = useSchemaDiscoveryStore((s) => s.fetchSchemaTree);
+  const refetchSchemaTree = useSchemaDiscoveryStore((s) => s.refetchSchemaTree);
+  const backgroundLoading = useSchemaDiscoveryStore((s) => s.backgroundLoading);
   const cachedColumns = useSchemaDiscoveryStore((s) => s.columns);
   const fetchTableColumns = useSchemaDiscoveryStore((s) => s.fetchTableColumns);
   const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
@@ -636,33 +638,47 @@ export function TableInputConfig({ nodeId, label, currentConfig, onFieldChange, 
 
         {/* Target Table */}
         <SidebarField label="Target Table">
-          <SidebarSelect
-            value={table}
-            onChange={(v) => {
-              onFieldChange("table", v);
-              // Auto-fetch columns and cache them on the node for downstream use
-              if (v && dbValue && schemaValue) {
-                const colKey = `${dbValue}.${schemaValue}.${v}`;
-                if (!cachedColumns[colKey]) {
-                  fetchTableColumns(dbValue, schemaValue, v, discoveryCtx).then(() => {
-                    const fetched = useSchemaDiscoveryStore.getState().columns[colKey] ?? [];
-                    if (fetched.length > 0) {
-                      onFieldChange("tableColumns", fetched.map((c) => ({ name: c.name, type: c.data_type })));
+          <div className="flex items-center gap-1.5">
+            <div className="flex-1">
+              <SidebarSelect
+                value={table}
+                onChange={(v) => {
+                  onFieldChange("table", v);
+                  // Auto-fetch columns and cache them on the node for downstream use
+                  if (v && dbValue && schemaValue) {
+                    const colKey = `${dbValue}.${schemaValue}.${v}`;
+                    if (!cachedColumns[colKey]) {
+                      fetchTableColumns(dbValue, schemaValue, v, discoveryCtx).then(() => {
+                        const fetched = useSchemaDiscoveryStore.getState().columns[colKey] ?? [];
+                        if (fetched.length > 0) {
+                          onFieldChange("tableColumns", fetched.map((c) => ({ name: c.name, type: c.data_type })));
+                        }
+                      });
+                    } else {
+                      const fetched = cachedColumns[colKey] ?? [];
+                      if (fetched.length > 0) {
+                        onFieldChange("tableColumns", fetched.map((c) => ({ name: c.name, type: c.data_type })));
+                      }
                     }
-                  });
-                } else {
-                  const fetched = cachedColumns[colKey] ?? [];
-                  if (fetched.length > 0) {
-                    onFieldChange("tableColumns", fetched.map((c) => ({ name: c.name, type: c.data_type })));
                   }
-                }
-              }
-            }}
-            disabled={!schemaNode}
-          >
-            <option value=""></option>
-            {tables.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
-          </SidebarSelect>
+                }}
+                disabled={!schemaNode}
+              >
+                <option value=""></option>
+                {tables.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
+              </SidebarSelect>
+            </div>
+            <button
+              type="button"
+              onClick={() => refetchSchemaTree(discoveryCtx)}
+              disabled={backgroundLoading}
+              className="p-1.5 rounded-md text-on-surface-variant/60 hover:text-primary hover:bg-primary/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              aria-label="Refresh tables"
+              title="Refresh tables from runtime"
+            >
+              <Icon name="refresh" size={16} className={backgroundLoading ? "animate-spin" : ""} />
+            </button>
+          </div>
         </SidebarField>
 
         {/* Column Names */}
@@ -746,6 +762,7 @@ export function TableInputConfig({ nodeId, label, currentConfig, onFieldChange, 
           <SidebarTextInput
             value={timeOffset}
             onChange={(v) => onFieldChange("time_offset", v)}
+            placeholder="e.g. -3600 (seconds) or 2024-01-15 10:00:00"
             icon="edit"
           />
         </SidebarField>

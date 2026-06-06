@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
 
 from ...base import BasePipelineComponent, ComponentCapabilities
 from ...factory import register_component
+
+logger = logging.getLogger(__name__)
 
 
 @register_component("table-input")
@@ -105,3 +108,90 @@ class TableInputComponent(BasePipelineComponent):
                 else:
                     config["columns"] = []
         return config
+
+
+    # ─── Component Execution ──────────────────────────────────────────────
+
+    def get_input_contract(self) -> dict[str, Any]:
+        return {"requires_parquet": False, "min_inputs": 0}
+
+    def get_output_contract(self) -> dict[str, Any]:
+        return {"produces_parquet": False, "produces_table_ref": True}
+
+    async def execute(
+        self,
+        config: dict[str, Any],
+        context: "Any",
+    ) -> "Any":
+        """
+        Return a table reference for downstream components to use.
+
+        Table Input reads from a table already on the runtime — no extraction needed.
+        It passes the fully qualified table reference as an artifact so downstream
+        components (Filter, Mapping, Table Output) can operate on it directly.
+
+        Output artifact format: "table_ref::<fully_qualified_table>"
+
+        Config keys expected:
+        - database: database name
+        - schema: schema name
+        - table: table name
+        - columns: column selection (stored in metadata for downstream use)
+        """
+        from app.pipeline.component_context import ComponentResult
+        from app.services.runtimes.factory import get_runtime_provider
+        from app.temporal.activities._session import create_provider_session
+        import time
+
+        start_time = time.perf_counter()
+        node_id = config.get("node_id", context.node_id)
+
+        # ── 1. Resolve table reference ────────────────────────────────────
+        database = config.get("database", "")
+        schema = config.get("schema", "")
+        table = config.get("table", "")
+
+        if not table:
+            return ComponentResult.failed("Table Input requires 'table' in config")
+
+        # Get provider for runtime-agnostic identifier quoting
+        try:
+            provider = get_runtime_provider(context.runtime_type, context.runtime_config)
+        except Exception as e:
+            return ComponentResult.failed(f"Failed to resolve runtime provider: {e}")
+
+        # Build table reference using provider (runtime-agnostic)
+        table_ref = provider.build_table_ref(database, schema, table)
+
+        # Handle columns config
+        columns = config.get("columns", [])
+        if isinstance(columns, str):
+            columns = [c.strip() for c in columns.split(",") if c.strip()]
+        elif isinstance(columns, list):
+            columns = [c.strip() for c in columns if c and str(c).strip()]
+        else:
+            columns = []
+
+        duration_ms = int((time.perf_counter() - start_time) * 1000)
+
+        logger.info(
+            "[table-input] node=%s — table_ref=%s columns=%s",
+            node_id[:8], table_ref, columns or "*",
+        )
+
+        # ── 2. Return table reference as artifact ─────────────────────────
+        artifact = f"table_ref::{table_ref}"
+
+        return ComponentResult.success(
+            output_artifacts=[artifact],
+            metrics={
+                "duration_ms": duration_ms,
+                "source_table": table_ref,
+                "columns": columns,
+            },
+            metadata={
+                "artifact_type": "table_ref",
+                "table_ref": table_ref,
+                "columns": columns,
+            },
+        )

@@ -730,8 +730,12 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
                 f'"{_get_target_col(m)}"' for m in active_mappings
                 if _get_target_col(m)
             )
+            # For Parquet: $1:"col_name" accesses the column as VARIANT.
+            # Snowflake auto-converts VARIANT to the target column type.
+            # If data types are incompatible, ABORT_STATEMENT stops the pipeline
+            # with a clear error instead of silently loading NULLs.
             source_exprs = ", ".join(
-                f'$1:"{m["sourceColumn"]}"::VARCHAR' for m in active_mappings
+                f'$1:"{m["sourceColumn"]}"' for m in active_mappings
                 if _get_target_col(m)
             )
 
@@ -740,7 +744,7 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
                     f"COPY INTO {quoted_target} ({target_cols}) "
                     f"FROM (SELECT {source_exprs} FROM {stage_name}) "
                     f"FILE_FORMAT=(TYPE='{fmt_type}') "
-                    f"ON_ERROR='{on_error}'"
+                    f"ON_ERROR='ABORT_STATEMENT'"
                 )
             else:
                 # Fallback if no valid mappings resolved
@@ -876,6 +880,247 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
                 "stage": stage_name,
                 "error": str(e),
             }
+
+    # ─── Component Orchestration Methods ──────────────────────────────────────
+
+    def create_staging_table(
+        self,
+        staging_table_name: str,
+        select_sql: str,
+    ) -> dict[str, Any]:
+        """Create a Snowflake TABLE from a SELECT statement.
+        
+        Uses a regular table (not TEMPORARY) in the session's current schema
+        so it's accessible across sessions. Qualified with the configured
+        database/schema to avoid context-dependent resolution.
+        Cleaned up after pipeline completes via drop_staging_table().
+        """
+        self._ensure_session()
+
+        # Fully qualify with the session's database/schema to ensure
+        # other sessions can find it regardless of their context
+        db = self.config.get("database", "")
+        schema = self.config.get("schema", "PUBLIC")
+        if db and schema:
+            qualified_name = f'{self.quote_identifier(db)}.{self.quote_identifier(schema)}.{self.quote_identifier(staging_table_name)}'
+        elif schema:
+            qualified_name = f'{self.quote_identifier(schema)}.{self.quote_identifier(staging_table_name)}'
+        else:
+            qualified_name = self.quote_identifier(staging_table_name)
+
+        sql = f"CREATE OR REPLACE TABLE {qualified_name} AS {select_sql}"
+        try:
+            self._session.sql(sql).collect()
+            count_result = self._session.sql(f"SELECT COUNT(*) AS cnt FROM {qualified_name}").collect()
+            row_count = int(count_result[0][0]) if count_result else 0
+            logger.info("Created staging table %s (%d rows)", qualified_name, row_count)
+            return {"status": "ok", "table_name": qualified_name, "row_count": row_count}
+        except Exception as e:
+            logger.error("Failed to create staging table %s: %s", qualified_name, e)
+            raise
+
+    def drop_staging_table(self, staging_table_name: str) -> None:
+        """Drop a Snowflake temporary staging table."""
+        self._ensure_session()
+        quoted_name = self.quote_identifier(staging_table_name)
+        try:
+            self._session.sql(f"DROP TABLE IF EXISTS {quoted_name}").collect()
+            logger.info("Dropped staging table %s", staging_table_name)
+        except Exception as e:
+            logger.warning("Failed to drop staging table %s: %s", staging_table_name, e)
+
+    def insert_into_table(
+        self,
+        target_table: str,
+        select_sql: str,
+        target_columns: list[str] | None = None,
+        write_mode: str = "append",
+    ) -> dict[str, Any]:
+        """
+        Insert into a Snowflake table from a SELECT statement.
+
+        Handles write modes:
+        - "append": INSERT INTO target SELECT ...
+        - "overwrite": CREATE OR REPLACE TABLE target AS SELECT ...
+        - "truncate": TRUNCATE + INSERT
+        """
+        self._ensure_session()
+
+        if write_mode == "overwrite":
+            sql = f"CREATE OR REPLACE TABLE {target_table} AS {select_sql}"
+        elif write_mode == "truncate":
+            self._session.sql(f"TRUNCATE TABLE IF EXISTS {target_table}").collect()
+            if target_columns:
+                cols = ", ".join(target_columns)
+                sql = f"INSERT INTO {target_table} ({cols}) {select_sql}"
+            else:
+                sql = f"INSERT INTO {target_table} {select_sql}"
+        else:
+            # append
+            if target_columns:
+                cols = ", ".join(target_columns)
+                sql = f"INSERT INTO {target_table} ({cols}) {select_sql}"
+            else:
+                sql = f"INSERT INTO {target_table} {select_sql}"
+
+        try:
+            self._session.sql(sql).collect()
+            logger.info("insert_into_table: %s (mode=%s) executed", target_table, write_mode)
+            return {"status": "ok", "rows_affected": 0}  # Snowflake doesn't easily return affected rows here
+        except Exception as e:
+            logger.error("insert_into_table failed for %s: %s", target_table, e)
+            raise
+
+    def recreate_table_from_parquet(
+        self,
+        target_table: str,
+        parquet_path: str,
+        stage_name: str,
+    ) -> dict[str, Any]:
+        """
+        Drop and recreate a Snowflake table from parquet schema, then COPY INTO.
+
+        Infers column types from the parquet file and creates the table with
+        appropriate Snowflake types.
+        """
+        import polars as pl
+
+        self._ensure_session()
+
+        df_schema = pl.read_parquet_schema(parquet_path)
+
+        type_map = {
+            pl.Int8: "NUMBER", pl.Int16: "NUMBER", pl.Int32: "NUMBER",
+            pl.Int64: "NUMBER", pl.UInt8: "NUMBER", pl.UInt16: "NUMBER",
+            pl.UInt32: "NUMBER", pl.UInt64: "NUMBER",
+            pl.Float32: "FLOAT", pl.Float64: "FLOAT",
+            pl.Boolean: "BOOLEAN",
+            pl.Date: "DATE",
+            pl.Datetime: "TIMESTAMP_NTZ", pl.Duration: "VARCHAR",
+            pl.Time: "TIME",
+            pl.Utf8: "VARCHAR", pl.String: "VARCHAR",
+            pl.Binary: "BINARY",
+        }
+
+        col_defs = []
+        for col_name, col_type in df_schema.items():
+            sf_type = type_map.get(col_type, "VARCHAR")
+            col_defs.append(f'{self.quote_identifier(col_name)} {sf_type}')
+
+        self._session.sql(f"DROP TABLE IF EXISTS {target_table}").collect()
+        create_sql = f"CREATE TABLE {target_table} ({', '.join(col_defs)})"
+        self._session.sql(create_sql).collect()
+
+        logger.info("recreate_table_from_parquet: created %s (%d cols)", target_table, len(col_defs))
+
+        if not stage_name.startswith("@"):
+            stage_name = f"@{stage_name}"
+
+        copy_sql = (
+            f"COPY INTO {target_table} FROM {stage_name} "
+            f"FILE_FORMAT=(TYPE='PARQUET') "
+            f"MATCH_BY_COLUMN_NAME=CASE_INSENSITIVE "
+            f"ON_ERROR='ABORT_STATEMENT'"
+        )
+        self._session.sql(copy_sql).collect()
+        logger.info("recreate_table_from_parquet: loaded data into %s", target_table)
+
+        return {"status": "ok", "rows_loaded": 0, "columns_created": len(col_defs)}
+
+    def build_create_table_ddl(self, config: dict[str, Any]) -> str:
+        """Generate Snowflake-specific CREATE TABLE DDL from config."""
+        database = config.get("database", "")
+        schema = config.get("schema", "")
+        table_name = config.get("table_name") or config.get("tableName", "")
+        columns = config.get("columns") or config.get("create_table_columns") or config.get("createTableColumns") or []
+        if_not_exists = config.get("if_not_exists") if config.get("if_not_exists") is not None else config.get("ifNotExists", True)
+        table_type = config.get("table_type") or config.get("tableType", "permanent")
+        clustering_keys = config.get("clustering_keys") or config.get("clusteringKeys", "")
+        primary_keys = config.get("primary_keys") or config.get("primaryKeys", "")
+        comment = config.get("comment", "")
+        data_retention = config.get("data_retention") or config.get("dataRetention")
+        ddl_collation = config.get("ddl_collation") or config.get("ddlCollation", "")
+
+        # Build fully qualified table name
+        parts = [p for p in (database, schema, table_name) if p]
+        full_table_name = ".".join(self.quote_identifier(p) for p in parts)
+
+        # Table type modifier
+        type_modifier = ""
+        if table_type == "temporary":
+            type_modifier = "TEMPORARY "
+        elif table_type == "transient":
+            type_modifier = "TRANSIENT "
+
+        ine_clause = "IF NOT EXISTS " if if_not_exists else ""
+
+        # Column definitions
+        col_lines = []
+        for col in columns:
+            name = col.get("name", "")
+            if not name:
+                continue
+            col_type = col.get("type") or col.get("data_type", "VARCHAR")
+
+            size = col.get("size", "")
+            precision = col.get("precision", "")
+            if size and precision:
+                col_type = f"{col_type}({size}, {precision})"
+            elif size:
+                col_type = f"{col_type}({size})"
+
+            parts_col = [f"  {self.quote_identifier(name)} {col_type}"]
+
+            not_null = col.get("notNull") or col.get("not_null", False)
+            nullable = col.get("nullable", True)
+            if not_null or not nullable:
+                parts_col.append("NOT NULL")
+
+            default_val = col.get("defaultValue") or col.get("default_value", "")
+            if default_val:
+                parts_col.append(f"DEFAULT {default_val}")
+
+            unique = col.get("unique", False)
+            if unique:
+                parts_col.append("UNIQUE")
+
+            col_comment = col.get("comment") or col.get("description", "")
+            if col_comment:
+                safe_comment = col_comment.replace("'", "''")
+                parts_col.append(f"COMMENT '{safe_comment}'")
+
+            col_mask = col.get("maskingPolicy") or col.get("masking_policy", "")
+            if col_mask and col_mask.lower() not in ("", "none"):
+                if database and schema:
+                    qualified_policy = f'{self.quote_identifier(database)}.{self.quote_identifier(schema)}.{self.quote_identifier(col_mask)}'
+                elif schema:
+                    qualified_policy = f'{self.quote_identifier(schema)}.{self.quote_identifier(col_mask)}'
+                else:
+                    qualified_policy = self.quote_identifier(col_mask)
+                parts_col.append(f"WITH MASKING POLICY {qualified_policy}")
+
+            col_lines.append(" ".join(parts_col))
+
+        column_defs = ",\n".join(col_lines) if col_lines else "  -- no columns defined"
+
+        pk_clause = ""
+        if primary_keys:
+            pk_clause = f",\n  PRIMARY KEY ({primary_keys})"
+
+        stmt_parts = [f"CREATE {type_modifier}TABLE {ine_clause}{full_table_name} (\n{column_defs}{pk_clause}\n)"]
+
+        if clustering_keys:
+            stmt_parts.append(f"CLUSTER BY ({clustering_keys})")
+        if ddl_collation:
+            safe_collation = ddl_collation.replace("'", "''")
+            stmt_parts.append(f"DEFAULT_DDL_COLLATION = '{safe_collation}'")
+        if data_retention:
+            stmt_parts.append(f"DATA_RETENTION_TIME_IN_DAYS = {data_retention}")
+        if comment:
+            safe_comment = comment.replace("'", "''")
+            stmt_parts.append(f"COMMENT = '{safe_comment}'")
+
+        return "\n".join(stmt_parts) + ";"
 
     # ─── Python/DataFrame Execution ───────────────────────────────────────────
 
@@ -1295,7 +1540,18 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
                 if col.get("unique"):
                     col_def += " UNIQUE"
                 if col.get("masking_policy"):
-                    col_def += f' WITH MASKING POLICY {definition.get("database", "")}.{definition.get("schema", "")}.{col["masking_policy"]}'
+                    mp_db = definition.get("database", "")
+                    mp_schema = definition.get("schema", "")
+                    mp_name = col["masking_policy"]
+                    col_def += f' WITH MASKING POLICY "{mp_db}"."{mp_schema}"."{mp_name}"'
+                elif definition.get("masking_policy"):
+                    # Table-level masking policy applies to all string columns as default
+                    base_upper = data_type.upper().split("(")[0]
+                    if base_upper in ("VARCHAR", "CHAR", "TEXT", "STRING"):
+                        mp_db = definition.get("database", "")
+                        mp_schema = definition.get("schema", "")
+                        mp_name = definition["masking_policy"]
+                        col_def += f' WITH MASKING POLICY "{mp_db}"."{mp_schema}"."{mp_name}"'
                 col_defs.append(col_def)
 
             cols_sql = ", ".join(col_defs)
@@ -1328,9 +1584,8 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
             comment = definition.get("comment", "")
             if comment:
                 sql += f" COMMENT = '{comment.replace(chr(39), chr(39)+chr(39))}'"
-            masking_policy = definition.get("masking_policy", "")
-            if masking_policy:
-                sql += f" WITH MASKING POLICY {masking_policy}"
+            # masking_policy is applied at column level (not table level)
+            # — handled in the column loop above
 
             return sql
         else:
@@ -1401,3 +1656,133 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
             parts.append(f'"{schema}"')
         parts.append(f'"{table}"')
         return ".".join(parts)
+
+    # ─── Masking Policy Methods ───────────────────────────────────────────────
+
+    def fetch_masking_policies(
+        self,
+        database: str | None = None,
+        schema_name: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """List masking policies via SHOW MASKING POLICIES.
+
+        Scopes the query to a specific schema, database, or entire account
+        depending on which parameters are provided.
+        """
+        if database and schema_name:
+            sql = f'SHOW MASKING POLICIES IN SCHEMA "{database}"."{schema_name}"'
+        elif database:
+            sql = f'SHOW MASKING POLICIES IN DATABASE "{database}"'
+        else:
+            sql = "SHOW MASKING POLICIES IN ACCOUNT"
+
+        rows = self.execute_query_to_rows(sql)
+        return [
+            {
+                "name": row.get("name", ""),
+                "database_name": row.get("database_name", ""),
+                "schema_name": row.get("schema_name", ""),
+                "kind": row.get("kind", "MASKING_POLICY"),
+                "return_type": row.get("return_type", ""),
+                "comment": row.get("comment", ""),
+            }
+            for row in rows
+        ]
+
+    def create_masking_policy(
+        self,
+        database: str,
+        schema_name: str,
+        policy_name: str,
+        data_type: str,
+        mask_type: str,
+        visible_roles: list[str],
+        comment: str = "",
+        custom_expression: str = "",
+    ) -> dict[str, Any]:
+        """Create a masking policy via CREATE OR REPLACE MASKING POLICY."""
+        qualified_name = f'"{database}"."{schema_name}"."{policy_name}"'
+        roles_list = ", ".join(f"'{r}'" for r in visible_roles)
+
+        if mask_type == "partial_mask":
+            mask_expr = "CONCAT(LEFT(val, 2), REPEAT('*', GREATEST(LENGTH(val) - 4, 0)), RIGHT(val, 2))"
+        elif mask_type == "hash":
+            mask_expr = "SHA2(val, 256)"
+        elif mask_type == "custom" and custom_expression:
+            mask_expr = custom_expression
+        else:
+            mask_expr = "'***MASKED***'"
+
+        sql = (
+            f"CREATE OR REPLACE MASKING POLICY {qualified_name}\n"
+            f"  AS (val {data_type})\n"
+            f"  RETURNS {data_type} ->\n"
+            f"    CASE\n"
+            f"      WHEN CURRENT_ROLE() IN ({roles_list}) THEN val\n"
+            f"      ELSE {mask_expr}\n"
+            f"    END"
+        )
+
+        if comment:
+            sql += f"\n  COMMENT = '{comment.replace(chr(39), chr(39)+chr(39))}'"
+
+        sql += ";"
+
+        self.execute_query(sql)
+
+        return {
+            "status": "success",
+            "sql": sql,
+            "policy_name": policy_name,
+            "qualified_name": qualified_name,
+        }
+
+    # ─── Time Travel ──────────────────────────────────────────────────────────
+
+    def build_time_travel_clause(self, time_offset: str) -> str:  # satisfies abstract base
+        """Build a Snowflake Time Travel AT(...) clause from a time_offset value.
+
+        Supports three formats:
+          - Numeric offset (seconds): e.g. "-3600"          → AT(OFFSET => -3600)
+          - Timestamp:                e.g. "2024-01-15 …"   → AT(TIMESTAMP => '...'::TIMESTAMP)
+          - Statement ID (UUID):      e.g. "01c4cd58-…"     → AT(STATEMENT => '...')
+
+        Args:
+            time_offset: The user-provided time offset string. Empty/None returns "".
+
+        Returns:
+            A Snowflake AT(...) clause string (with leading space), or "".
+        """
+        if not time_offset:
+            return ""
+
+        stripped = time_offset.strip()
+        if not stripped:
+            return ""
+
+        # Numeric offset (negative integer = seconds in the past)
+        try:
+            offset_val = int(stripped)
+            return f" AT(OFFSET => {offset_val})"
+        except ValueError:
+            pass
+
+        # UUID / statement ID: hex chars + dashes, length >= 20
+        if len(stripped) >= 20 and all(c in "0123456789abcdef-" for c in stripped.lower()):
+            return f" AT(STATEMENT => '{stripped}')"
+
+        # Otherwise treat as a timestamp
+        return f" AT(TIMESTAMP => '{stripped}'::TIMESTAMP)"
+
+
+# ── Module-level helper (for callers that don't hold a provider instance) ────
+
+def build_time_travel_clause(time_offset: str) -> str:
+    """Standalone wrapper around SnowflakeRuntimeProvider.build_time_travel_clause.
+
+    Callers that resolve a provider at runtime should call
+    ``provider.build_time_travel_clause(time_offset)`` directly.
+    This function exists for callers that need the Snowflake implementation
+    without constructing a full provider (e.g. SQL builders).
+    """
+    return SnowflakeRuntimeProvider({}).build_time_travel_clause(time_offset)

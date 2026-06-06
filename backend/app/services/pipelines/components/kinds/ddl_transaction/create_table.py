@@ -81,41 +81,138 @@ class CreateTableComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "CREATE TABLE {{if_not_exists}}{{full_table_name}} (\n{{column_defs}}\n){{cluster_clause}}{{comment_clause}};",
+            "sql": "{{create_statement}}",
         }
+
+    @staticmethod
+    def _sanitize_identifier(value: str) -> str:
+        """Remove characters that could be used for SQL injection in identifiers."""
+        # Allow only alphanumeric, underscore, space, comma, dot, quotes
+        import re
+        return re.sub(r"[;'\"\-\-/\\]", "", value).strip()
+
+    @staticmethod
+    def _sanitize_string_literal(value: str) -> str:
+        """Escape single quotes for safe use in SQL string literals."""
+        return value.replace("'", "''")
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
         database = config.get("database", "")
         schema = config.get("schema", "")
-        tableName = config.get("tableName", "")
-        columns = config.get("columns", [])
-        ifNotExists = config.get("ifNotExists", True)
-        clusteringKeys = config.get("clusteringKeys", "")
+        table_name = config.get("table_name") or config.get("tableName", "")
+        columns = config.get("columns") or config.get("create_table_columns", [])
+        if_not_exists = config.get("if_not_exists") if config.get("if_not_exists") is not None else config.get("ifNotExists", True)
+        table_type = config.get("table_type") or config.get("tableType", "permanent")
+        clustering_keys = self._sanitize_identifier(config.get("clustering_keys") or config.get("clusteringKeys", ""))
+        primary_keys = self._sanitize_identifier(config.get("primary_keys") or config.get("primaryKeys", ""))
         comment = config.get("comment", "")
+        data_retention = config.get("data_retention") or config.get("dataRetention")
+        ddl_collation = self._sanitize_string_literal(config.get("ddl_collation") or config.get("ddlCollation", ""))
+        masking_policy = self._sanitize_identifier(config.get("masking_policy") or config.get("maskingPolicy", ""))
 
-        parts = [p for p in (database, schema, tableName) if p]
-        full_table_name = ".".join(parts) if parts else tableName
+        # Build fully qualified table name
+        parts = [p for p in (database, schema, table_name) if p]
+        full_table_name = ".".join(f'"{p}"' for p in parts) if parts else f'"{table_name}"'
 
+        # Table type modifier
+        type_modifier = ""
+        if table_type == "temporary":
+            type_modifier = "TEMPORARY "
+        elif table_type == "transient":
+            type_modifier = "TRANSIENT "
+
+        # IF NOT EXISTS
+        ine_clause = "IF NOT EXISTS " if if_not_exists else ""
+
+        # Column definitions
         col_lines = []
         for col in columns:
             name = col.get("name", "")
-            col_type = col.get("type", "VARCHAR")
+            if not name:
+                continue
+            col_type = col.get("type") or col.get("data_type", "VARCHAR")
+
+            # Precision/Scale
+            size = col.get("size", "")
+            precision = col.get("precision", "")
+            if size and precision:
+                col_type = f"{col_type}({size}, {precision})"
+            elif size:
+                col_type = f"{col_type}({size})"
+
+            parts_col = [f"  {name} {col_type}"]
+
+            # NOT NULL
+            not_null = col.get("notNull") or col.get("not_null", False)
             nullable = col.get("nullable", True)
-            null_clause = "" if nullable else " NOT NULL"
-            col_lines.append(f"  {name} {col_type}{null_clause}")
+            if not_null or not nullable:
+                parts_col.append("NOT NULL")
+
+            # DEFAULT
+            default_val = col.get("defaultValue") or col.get("default_value", "")
+            if default_val:
+                parts_col.append(f"DEFAULT {default_val}")
+
+            # UNIQUE
+            unique = col.get("unique", False)
+            if unique:
+                parts_col.append("UNIQUE")
+
+            # Column comment
+            col_comment = col.get("comment") or col.get("description", "")
+            if col_comment:
+                safe_col_comment = self._sanitize_string_literal(col_comment)
+                parts_col.append(f"COMMENT '{safe_col_comment}'")
+
+            # Column masking policy
+            # Only apply if explicitly set on this specific column
+            col_mask = col.get("maskingPolicy") or col.get("masking_policy", "")
+
+            if col_mask and col_mask.lower() not in ("", "none"):
+                # Build qualified policy name — always quote to handle spaces/special chars
+                if database and schema:
+                    qualified_policy = f'"{database}"."{schema}"."{col_mask}"'
+                elif schema:
+                    qualified_policy = f'"{schema}"."{col_mask}"'
+                else:
+                    qualified_policy = f'"{col_mask}"'
+                parts_col.append(f"WITH MASKING POLICY {qualified_policy}")
+
+            col_lines.append(" ".join(parts_col))
+
         column_defs = ",\n".join(col_lines) if col_lines else "  -- no columns defined"
 
-        ine_clause = "IF NOT EXISTS " if ifNotExists else ""
-        cluster_clause = f"\nCLUSTER BY ({clusteringKeys})" if clusteringKeys else ""
-        comment_clause = f"\nCOMMENT = '{comment}'" if comment else ""
+        # Primary key constraint
+        pk_clause = ""
+        if primary_keys:
+            pk_clause = f",\n  PRIMARY KEY ({primary_keys})"
 
-        return {
-            "if_not_exists": ine_clause,
-            "full_table_name": full_table_name,
-            "column_defs": column_defs,
-            "cluster_clause": cluster_clause,
-            "comment_clause": comment_clause,
-        }
+        # Build full statement
+        stmt_parts = [f"CREATE {type_modifier}TABLE {ine_clause}{full_table_name} (\n{column_defs}{pk_clause}\n)"]
+
+        # Clustering keys
+        if clustering_keys:
+            stmt_parts.append(f"CLUSTER BY ({clustering_keys})")
+
+        # Default DDL Collation
+        if ddl_collation:
+            stmt_parts.append(f"DEFAULT_DDL_COLLATION = '{ddl_collation}'")
+
+        # Data retention
+        if data_retention:
+            stmt_parts.append(f"DATA_RETENTION_TIME_IN_DAYS = {data_retention}")
+
+        # Table comment
+        if comment:
+            safe_comment = self._sanitize_string_literal(comment)
+            stmt_parts.append(f"COMMENT = '{safe_comment}'")
+
+        create_table_sql = "\n".join(stmt_parts) + ";"
+
+        create_statement = create_table_sql
+
+        return {"create_statement": create_statement}
+
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
         if language not in self.get_supported_languages():
@@ -169,3 +266,77 @@ class CreateTableComponent(BasePipelineComponent):
                         })
                 config["columns"] = columns
         return config
+
+
+    # ─── Component Execution ──────────────────────────────────────────────
+
+    def get_input_contract(self) -> dict[str, Any]:
+        return {"requires_parquet": False, "min_inputs": 0}
+
+    def get_output_contract(self) -> dict[str, Any]:
+        return {"produces_parquet": False}
+
+    async def execute(self, config: dict[str, Any], context: "Any") -> "Any":
+        """
+        Execute CREATE TABLE DDL on the runtime.
+
+        Runtime-agnostic — delegates DDL generation to provider.build_create_table_ddl()
+        which handles all dialect-specific syntax (types, table modifiers, clustering, etc.)
+        """
+        from app.pipeline.component_context import ComponentResult
+        from app.services.runtimes.factory import get_runtime_provider
+        from app.temporal.activities._session import create_provider_session
+        import time
+        import logging
+
+        logger = logging.getLogger(__name__)
+        start_time = time.perf_counter()
+        node_id = config.get("node_id", context.node_id)
+
+        # Connect to runtime
+        try:
+            provider = get_runtime_provider(context.runtime_type, context.runtime_config)
+            create_provider_session(provider, context.runtime_config)
+        except Exception as e:
+            return ComponentResult.failed(f"Failed to connect to runtime: {e}")
+
+        # Generate DDL via provider (runtime-specific dialect)
+        try:
+            logger.info("[create-table] node=%s — config keys: %s", node_id[:8], list(config.keys()))
+            logger.info("[create-table] node=%s — columns: %s", node_id[:8], str(config.get("columns", config.get("createTableColumns", [])))[:200])
+            ddl_sql = provider.build_create_table_ddl(config)
+        except NotImplementedError:
+            # Fallback: use component's own config_to_code (less agnostic but functional)
+            try:
+                ddl_sql = self.config_to_code(config, "sql").strip()
+            except Exception as e:
+                return ComponentResult.failed(f"Failed to generate DDL: {e}")
+        except Exception as e:
+            return ComponentResult.failed(f"Failed to generate DDL: {e}")
+
+        if not ddl_sql or "no columns defined" in ddl_sql:
+            # Log why DDL is invalid
+            logger.warning(
+                "[create-table] node=%s — DDL invalid: %r",
+                node_id[:8], ddl_sql[:100] if ddl_sql else "empty",
+            )
+            return ComponentResult.failed("Create Table: no valid DDL generated from config")
+
+        logger.info("[create-table] node=%s — executing DDL: %s", node_id[:8], ddl_sql[:200])
+
+        try:
+            provider.execute_query(ddl_sql)
+        except Exception as e:
+            return ComponentResult.failed(f"CREATE TABLE failed: {e}")
+
+        duration_ms = int((time.perf_counter() - start_time) * 1000)
+
+        # Pass through any upstream artifacts (DDL nodes don't transform data)
+        output_artifacts = context.input_artifacts if context.input_artifacts else []
+
+        logger.info("[create-table] node=%s — DDL executed in %dms", node_id[:8], duration_ms)
+
+        return ComponentResult.success(
+            output_artifacts=output_artifacts,
+            metrics={"duration_ms": duration_ms, "mode": "ddl"},
+        )

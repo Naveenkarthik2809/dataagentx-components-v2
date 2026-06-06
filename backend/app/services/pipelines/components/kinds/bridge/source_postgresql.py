@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
 
 from ...base import BasePipelineComponent, ComponentCapabilities
 from ...factory import register_component
+
+logger = logging.getLogger(__name__)
 
 
 @register_component("source-table:postgresql")
@@ -163,3 +166,151 @@ class SourcePostgreSQLComponent(BasePipelineComponent):
                 else:
                     config["columns"] = []
         return config
+
+
+    # ─── Component Execution ──────────────────────────────────────────────
+
+    def get_input_contract(self) -> dict[str, Any]:
+        return {"requires_parquet": False, "min_inputs": 0}
+
+    def get_output_contract(self) -> dict[str, Any]:
+        return {"produces_parquet": True}
+
+    async def execute(
+        self,
+        config: dict[str, Any],
+        context: "Any",
+    ) -> "Any":
+        """
+        Extract data from PostgreSQL source → write Parquet to intermediate area.
+
+        Delegates entirely to the PostgresConnector which handles:
+        - ConnectorX (Rust binary protocol → Arrow → Parquet) for high perf
+        - Fallback to cursor-based streaming extraction
+        - Partitioned parallel reads for large tables
+
+        Config keys expected:
+        - connection_id: UUID of the DataSource record (OR inline source_config)
+        - source_config: dict with host, port, database, username, password
+        - schema_name: source schema
+        - table_name: source table
+        - batch_size: rows per parquet row group (default 250_000)
+        - cursor_column: optional column for partitioned reads
+        - custom_query: pre-built extraction SQL (optional)
+        - data_selection, data_source_filter, row_limit: UI config for query building
+        - mode: "basic" | "advanced"
+        """
+        from app.pipeline.component_context import ComponentResult
+        from app.services.connectors.factory import build_connector
+        import time
+
+        start_time = time.perf_counter()
+        node_id = config.get("node_id", context.node_id)
+
+        # ── 1. Resolve source credentials ─────────────────────────────────
+        source_config = config.get("source_config")
+        connector_type = config.get("connector_type", "postgres")
+
+        if not source_config:
+            connection_id = config.get("connection_id")
+            if not connection_id:
+                return ComponentResult.failed(
+                    "PostgreSQL source requires either 'source_config' or 'connection_id' in config"
+                )
+            try:
+                from app.services.pipelines.credential_resolver import resolve_source
+                from uuid import UUID
+                source_config, connector_type = resolve_source(
+                    context.db, UUID(connection_id), context.workspace_id
+                )
+            except Exception as e:
+                return ComponentResult.failed(f"Failed to resolve source credentials: {e}")
+
+        # ── 2. Build connector instance ───────────────────────────────────
+        try:
+            connector = build_connector(connector_type)
+        except Exception as e:
+            return ComponentResult.failed(f"Failed to build connector '{connector_type}': {e}")
+
+        # ── 3. Build extraction query ─────────────────────────────────────
+        custom_query = config.get("custom_query", "").strip()
+
+        if not custom_query:
+            # Use connector's build_extraction_config to construct the query
+            ui_config = {
+                "mode": config.get("mode", "basic"),
+                "schema_name": config.get("schema_name", config.get("schema", "")),
+                "table_name": config.get("table_name", config.get("table", "")),
+                "data_selection": config.get("data_selection", ""),
+                "data_source_filter": config.get("data_source_filter", ""),
+                "row_limit": config.get("row_limit", ""),
+                "sql_query": config.get("sql_query", ""),
+            }
+            extraction_config = connector.build_extraction_config(ui_config)
+            custom_query = extraction_config.get("custom_query", "")
+
+        if not custom_query:
+            return ComponentResult.failed(
+                "Could not build extraction query — missing schema_name/table_name or custom_query"
+            )
+
+        # Apply dry-run limit
+        if context.is_dry_run:
+            custom_query = (
+                f"SELECT * FROM ({custom_query}) AS __dry_run_limit "
+                f"LIMIT {context.dry_run_row_limit}"
+            )
+
+        # ── 4. Determine output path ─────────────────────────────────────
+        output_path = context.output_path(node_id)
+
+        # ── 5. Extract to Parquet via connector ───────────────────────────
+        try:
+            batch_size = config.get("batch_size", 250_000)
+            cursor_column = config.get("cursor_column")
+            partition_num = config.get("partition_num", 1)
+
+            result = connector.extract_to_parquet(
+                config=source_config,
+                query=custom_query,
+                output_path=output_path,
+                row_group_size=batch_size,
+                partition_column=cursor_column,
+                partition_num=partition_num if cursor_column else 1,
+            )
+        except Exception as e:
+            return ComponentResult.failed(f"Extraction failed: {e}")
+
+        # ── 6. Return result ──────────────────────────────────────────────
+        duration_ms = int((time.perf_counter() - start_time) * 1000)
+
+        if result.row_count == 0:
+            logger.info(
+                "[pg-source] node=%s — extraction returned 0 rows",
+                node_id[:8],
+            )
+            return ComponentResult.success(
+                output_artifacts=[output_path],
+                metrics={
+                    "row_count": 0,
+                    "size_bytes": result.size_bytes,
+                    "duration_ms": duration_ms,
+                    "is_empty": True,
+                },
+            )
+
+        logger.info(
+            "[pg-source] node=%s — extracted %d rows (%d bytes) in %dms",
+            node_id[:8], result.row_count, result.size_bytes, duration_ms,
+        )
+
+        return ComponentResult.success(
+            output_artifacts=[output_path],
+            metrics={
+                "row_count": result.row_count,
+                "size_bytes": result.size_bytes,
+                "duration_ms": duration_ms,
+                "file_path": output_path,
+                "partitions_used": result.partitions_used,
+            },
+        )

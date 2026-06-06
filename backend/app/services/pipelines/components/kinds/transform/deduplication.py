@@ -170,3 +170,99 @@ class DeduplicationComponent(BasePipelineComponent):
             if keep_match:
                 config["keep_rule"] = keep_match.group(1)
         return config
+
+
+    # ─── Component Execution ──────────────────────────────────────────────
+
+    def get_input_contract(self) -> dict[str, Any]:
+        return {"requires_parquet": False, "min_inputs": 1}
+
+    def get_output_contract(self) -> dict[str, Any]:
+        return {"produces_parquet": False, "produces_table_ref": True}
+
+    async def execute(self, config: dict[str, Any], context: "Any") -> "Any":
+        """Execute deduplication. Runtime-agnostic: delegates SQL to provider."""
+        from app.pipeline.component_context import ComponentResult
+        from app.services.runtimes.factory import get_runtime_provider
+        from app.temporal.activities._session import create_provider_session
+        import time
+
+        start_time = time.perf_counter()
+        node_id = config.get("node_id", context.node_id)
+
+        if not context.input_artifacts:
+            return ComponentResult.failed("Deduplication requires input artifacts")
+
+        input_artifact = context.input_artifacts[0]
+        is_table_ref = input_artifact.startswith("table_ref::")
+
+        if not is_table_ref:
+            # Parquet path — use Polars for local dedup
+            return await self._execute_parquet(config, context, input_artifact, node_id, start_time)
+
+        # Runtime path — generate SQL and create staging table
+        source_ref = input_artifact.replace("table_ref::", "")
+
+        try:
+            provider = get_runtime_provider(context.runtime_type, context.runtime_config)
+            create_provider_session(provider, context.runtime_config)
+        except Exception as e:
+            return ComponentResult.failed(f"Failed to connect to runtime: {e}")
+
+        if not source_ref.startswith("(") and not source_ref.startswith('"'):
+            source_ref = provider.quote_identifier(source_ref)
+
+        # Generate dedup SQL from config (uses config_to_code which is dialect-aware)
+        sql_code = self.config_to_code(config, "sql").rstrip(";")
+        # Replace source_data placeholder with actual source
+        sql_code = sql_code.replace("source_data", source_ref)
+
+        # Create staging table with deduplicated data
+        safe_node = node_id.replace("-", "_").replace("::", "_")[:20]
+        staging_name = f"__stage_{context.run_id.replace('-', '')[:8]}_{safe_node}"
+
+        try:
+            result = provider.create_staging_table(staging_name, sql_code)
+            row_count = result.get("row_count", 0)
+            qualified_staging = result.get("table_name", staging_name)
+        except Exception as e:
+            return ComponentResult.failed(f"Deduplication failed: {e}")
+
+        duration_ms = int((time.perf_counter() - start_time) * 1000)
+        return ComponentResult.success(
+            output_artifacts=[f"table_ref::{qualified_staging}"],
+            metrics={"row_count": row_count, "duration_ms": duration_ms, "mode": "runtime_staging"},
+        )
+
+    async def _execute_parquet(self, config, context, input_path, node_id, start_time):
+        """Dedup on local parquet using Polars."""
+        from app.pipeline.component_context import ComponentResult
+        import polars as pl
+        import os, time
+
+        if not os.path.exists(input_path):
+            return ComponentResult.failed(f"Input not found: {input_path}")
+
+        df = pl.read_parquet(input_path)
+        input_rows = len(df)
+
+        # Extract key columns
+        transform_config = config.get("transform_config") or config.get("transformConfig") or {}
+        items = transform_config.get("items", []) if isinstance(transform_config, dict) else []
+        key_cols = [it.get("column") for it in items if it.get("column")]
+        if not key_cols:
+            key_cols = config.get("keyColumns") or config.get("key_columns", [])
+
+        if key_cols:
+            existing = [c for c in key_cols if c in df.columns]
+            if existing:
+                df = df.unique(subset=existing, keep="first")
+
+        output_path = context.output_path(node_id)
+        df.write_parquet(output_path, compression="snappy")
+
+        duration_ms = int((time.perf_counter() - start_time) * 1000)
+        return ComponentResult.success(
+            output_artifacts=[output_path],
+            metrics={"row_count": len(df), "input_row_count": input_rows, "duration_ms": duration_ms, "mode": "parquet"},
+        )

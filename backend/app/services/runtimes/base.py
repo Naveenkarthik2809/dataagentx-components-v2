@@ -88,6 +88,27 @@ class RuntimeProviderBase(ABC):
         """Classify an error as 'transient', 'permanent', or 'timeout'."""
         ...
 
+    @abstractmethod
+    def build_time_travel_clause(self, time_offset: str) -> str:
+        """Build a runtime-native time travel clause from a user-provided offset.
+
+        Called when a Table Input node has a time_offset configured.
+        Returns an empty string if the runtime does not support time travel or
+        the offset is empty/None.
+
+        Offset formats differ per runtime:
+          - Snowflake: AT(OFFSET => -N) / AT(TIMESTAMP => '...'::TIMESTAMP) / AT(STATEMENT => '...')
+          - Databricks: VERSION AS OF <n> / TIMESTAMP AS OF '<ts>'
+          - Others: return ""
+
+        Args:
+            time_offset: The raw user-provided offset string (seconds, timestamp, or ID).
+
+        Returns:
+            A ready-to-append clause string (with leading space), or "".
+        """
+        ...
+
     # ─── Staging Methods (non-abstract, opt-in for batch extraction) ──────────
 
     def ensure_staging_area(self, stage_name: str, file_format: str = "PARQUET") -> dict:
@@ -425,4 +446,194 @@ class RuntimeProviderBase(ABC):
         raise NotImplementedError(
             f"{self.__class__.__name__} does not support direct load from '{source_type}'. "
             "Implement direct_load_from_source() to enable bypass extraction."
+        )
+
+    # ─── Component Orchestration Methods (runtime-agnostic interface) ────────
+
+    def quote_identifier(self, name: str) -> str:
+        """
+        Quote an identifier for this runtime's SQL dialect.
+
+        Default: double-quote (ANSI SQL). Override for backticks (MySQL), brackets (MSSQL), etc.
+        """
+        if not name:
+            return name
+        if name.startswith('"') and name.endswith('"'):
+            return name
+        return f'"{name}"'
+
+    def build_table_ref(self, database: str = "", schema: str = "", table: str = "") -> str:
+        """Build a fully qualified, properly quoted table reference."""
+        parts = [self.quote_identifier(p) for p in (database, schema, table) if p]
+        return ".".join(parts)
+
+    def create_staging_table(
+        self,
+        staging_table_name: str,
+        select_sql: str,
+    ) -> dict[str, Any]:
+        """
+        Materialize a SELECT into a temporary staging table on the runtime.
+
+        Used between pipeline stages for fault tolerance and rollback support.
+        Each runtime uses its own temp table semantics:
+        - Snowflake: CREATE OR REPLACE TEMPORARY TABLE ... AS SELECT ...
+        - Databricks: CREATE OR REPLACE TEMP VIEW ...
+        - BigQuery: CREATE TEMP TABLE ... AS SELECT ...
+
+        Args:
+            staging_table_name: Name for the staging table.
+            select_sql: The SELECT statement to materialize.
+
+        Returns:
+            dict with keys: status, table_name, row_count
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not support create_staging_table()."
+        )
+
+    def drop_staging_table(self, staging_table_name: str) -> None:
+        """Drop a staging table (cleanup after pipeline completes)."""
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not support drop_staging_table()."
+        )
+
+    def insert_into_table(
+        self,
+        target_table: str,
+        select_sql: str,
+        target_columns: list[str] | None = None,
+        write_mode: str = "append",
+    ) -> dict[str, Any]:
+        """
+        Insert data into a target table from a SELECT.
+
+        Handles write modes generically:
+        - "append": INSERT INTO target [(cols)] SELECT ...
+        - "overwrite": CREATE OR REPLACE TABLE target AS SELECT ...
+        - "truncate": TRUNCATE + INSERT
+
+        Args:
+            target_table: Fully qualified target table (already quoted).
+            select_sql: The SELECT statement producing data.
+            target_columns: Optional list of target column names (already quoted).
+            write_mode: "append" | "overwrite" | "truncate"
+
+        Returns:
+            dict with keys: status, rows_affected
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not support insert_into_table()."
+        )
+
+    def recreate_table_from_parquet(
+        self,
+        target_table: str,
+        parquet_path: str,
+        stage_name: str,
+    ) -> dict[str, Any]:
+        """
+        Drop and recreate a table with schema inferred from a parquet file, then load data.
+
+        Each runtime handles this with its own DDL and type mapping:
+        - Snowflake: DROP + CREATE TABLE with Snowflake types + COPY INTO
+        - Databricks: DROP + CREATE TABLE USING PARQUET
+        - BigQuery: bq load with --replace
+
+        Args:
+            target_table: Fully qualified target table (already quoted).
+            parquet_path: Local path to the parquet file (already staged).
+            stage_name: Stage where the file is uploaded.
+
+        Returns:
+            dict with keys: status, rows_loaded, columns_created
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not support recreate_table_from_parquet()."
+        )
+
+    def build_create_table_ddl(self, config: dict[str, Any]) -> str:
+        """
+        Generate a CREATE TABLE DDL statement from config, in the runtime's dialect.
+
+        Each runtime implements its own DDL syntax:
+        - Snowflake: TRANSIENT/TEMPORARY, CLUSTER BY, DATA_RETENTION, MASKING POLICY
+        - Databricks: USING DELTA, PARTITIONED BY, TBLPROPERTIES
+        - BigQuery: PARTITION BY, CLUSTER BY, OPTIONS
+
+        The component passes the raw config; the provider generates correct DDL.
+
+        Args:
+            config: Dict with keys: database, schema, tableName, tableType,
+                    columns (list of {name, type, ...}), ifNotExists, primaryKeys,
+                    clusteringKeys, comment, etc.
+
+        Returns:
+            Complete DDL SQL string ready to execute.
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not support build_create_table_ddl()."
+        )
+
+    # ─── Masking Policy Methods (non-abstract, opt-in per runtime) ────────────
+
+    def fetch_masking_policies(
+        self,
+        database: str | None = None,
+        schema_name: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """
+        List available masking policies from the runtime catalog.
+
+        Each runtime implements this differently:
+        - Snowflake: SHOW MASKING POLICIES IN SCHEMA/DATABASE/ACCOUNT
+        - Other runtimes: raise NotImplementedError
+
+        Args:
+            database: Optional database name to scope the search.
+            schema_name: Optional schema name to scope the search.
+
+        Returns:
+            List of dicts with keys: name, database_name, schema_name,
+            kind, return_type, comment.
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not support masking policies. "
+            "Implement fetch_masking_policies() to enable this feature."
+        )
+
+    def create_masking_policy(
+        self,
+        database: str,
+        schema_name: str,
+        policy_name: str,
+        data_type: str,
+        mask_type: str,
+        visible_roles: list[str],
+        comment: str = "",
+        custom_expression: str = "",
+    ) -> dict[str, Any]:
+        """
+        Create a masking policy on the runtime.
+
+        Each runtime implements this differently:
+        - Snowflake: CREATE OR REPLACE MASKING POLICY ... AS (val TYPE) RETURNS TYPE -> CASE ...
+        - Other runtimes: raise NotImplementedError
+
+        Args:
+            database: Target database.
+            schema_name: Target schema.
+            policy_name: Name for the new masking policy.
+            data_type: SQL data type (e.g. VARCHAR, NUMBER).
+            mask_type: One of full_mask, partial_mask, hash, custom.
+            visible_roles: Roles that receive unmasked data.
+            comment: Optional DDL comment.
+            custom_expression: SQL expression used when mask_type is 'custom'.
+
+        Returns:
+            dict with keys: status, sql, policy_name, qualified_name.
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not support creating masking policies. "
+            "Implement create_masking_policy() to enable this feature."
         )

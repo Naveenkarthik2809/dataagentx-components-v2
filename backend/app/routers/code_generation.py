@@ -14,8 +14,14 @@ from sqlalchemy.orm import Session
 from app.core.auth import UserContext, get_current_user
 from app.core.database import get_db
 from app.core.response import success_response
-from app.schemas.code_generation import CodeGenerationRequest, LanguageMapResponse
+from app.schemas.code_generation import (
+    CodeGenerationRequest,
+    LanguageMapResponse,
+    ParseBusinessRuleSQLRequest,
+    ParseBusinessRuleSQLResponse,
+)
 from app.services.pipelines.components import build_component
+from app.services.pipelines.components.kinds.rules.business_rule import parse_sql_to_business_rules
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +69,27 @@ async def generate_node_code(
     except Exception as exc:
         logger.exception("Unexpected error during code generation for node_type=%s", request.node_type)
         raise HTTPException(status_code=500, detail="Code generation failed — see server logs for details") from exc
+
+
+@router.post("/parse-business-rule-sql", response_model=ParseBusinessRuleSQLResponse)
+async def parse_business_rule_sql(
+    request: ParseBusinessRuleSQLRequest,
+    _: UserContext = Depends(get_current_user),
+):
+    """
+    Parse arbitrary SQL into a BusinessRulesConfig for the visual rule builder.
+
+    Supports FLAG mode (CASE WHEN … THEN 'pass'/'fail') and REJECT mode (WHERE clause).
+    Never raises 500 — always returns a structured result with status/errors.
+    """
+    result = parse_sql_to_business_rules(request.sql, dialect=request.dialect)
+    return ParseBusinessRuleSQLResponse(
+        status=result.status,
+        config=result.config,
+        parsed_count=result.parsed_count,
+        warnings=result.warnings,
+        errors=result.errors,
+    )
 
 
 def _resolve_qualified_type(node_type: str, config: dict) -> str:

@@ -38,14 +38,8 @@ from app.schemas.pipeline_components import (
 from app.schemas.pipelines import PipelineCreate, PipelineResponse, PipelineUpdate
 from app.services.base import GenericCRUDService
 from app.services.pipelines import build_pipeline_service
-from app.services.pipelines.code_merger import CodeMergerService
-from app.services.pipelines.concurrency import ConcurrencyController
-from app.services.pipelines.execution_orchestrator import (
-    ExecutionOptions as OrchestratorExecutionOptions,
-    ExecutionOrchestrator,
-)
 from app.services.runtimes.factory import get_runtime_provider
-from app.services.runtimes.session_pool import SessionPoolManager
+from app.services.runtimes.resolver import resolve_runtime
 
 try:
     from sse_starlette.sse import EventSourceResponse
@@ -55,18 +49,6 @@ except ImportError:  # pragma: no cover
 router = APIRouter(dependencies=[Depends(get_current_user)])
 service = GenericCRUDService(Pipeline)
 pipeline_service = build_pipeline_service()
-
-
-def _build_execution_orchestrator() -> ExecutionOrchestrator:
-    """Build an ExecutionOrchestrator with its required dependencies."""
-    code_merger = CodeMergerService()
-    session_pool = SessionPoolManager()
-    concurrency_controller = ConcurrencyController()
-    return ExecutionOrchestrator(
-        code_merger=code_merger,
-        session_pool=session_pool,
-        concurrency_controller=concurrency_controller,
-    )
 
 
 @router.get("")
@@ -191,30 +173,28 @@ async def execute_pipeline(
 
     pipeline_id = UUID(id)
 
-    # For dry_run, use the old synchronous path
+    # For dry_run, use ComponentOrchestrator with is_dry_run=True
     if body.dry_run:
-        orchestrator = _build_execution_orchestrator()
-        options = OrchestratorExecutionOptions(
-            dry_run=True,
-            retry_count=body.retry_count,
-            pipeline_timeout_ms=body.pipeline_timeout_ms,
-            force=body.force,
-        )
-        result = await orchestrator.execute(
+        from app.services.pipelines.component_orchestrator import ComponentOrchestrator
+
+        comp_orchestrator = ComponentOrchestrator()
+        result = await comp_orchestrator.execute_pipeline(
             db=db,
             pipeline_id=pipeline_id,
             workspace_id=ctx.workspace_id,
-            actor_id=ctx.user.user_id,
-            options=options,
+            run_id=str(pipeline_id)[:8] + "_dryrun",
+            runtime_type="",
+            runtime_config={},
+            is_dry_run=True,
+            dry_run_row_limit=1,
         )
         db.commit()
-        if hasattr(result, "id"):
-            return success_response(data={
-                "run_id": str(result.id),
-                "status": getattr(result, "status", "running"),
-                "pipeline_id": str(getattr(result, "runner_id", id)),
-            })
-        return success_response(data=result)
+        return success_response(data={
+            "run_id": "",
+            "status": result.status,
+            "pipeline_id": str(pipeline_id),
+            "is_dry_run": True,
+        })
 
     # ─── Normal execution: start Temporal workflow, return immediately ─────
     temporal_service = TemporalPipelineService()
@@ -502,28 +482,9 @@ def _truncate_string_values(rows: list[list[Any]], max_length: int = 1000) -> li
 def _resolve_runtime_for_run(
     db: Session, transfer_run: TransferRun, workspace_id: UUID
 ) -> SystemRuntime:
-    """Resolve the SystemRuntime for a given transfer run's pipeline.
-
-    Uses the same ExecutionOrchestrator._resolve_runtime() logic that the
-    pipeline execution uses, ensuring consistency.
-    """
+    """Resolve the SystemRuntime for a given transfer run's pipeline."""
     pipeline_id = transfer_run.runner_id
-
-    pipeline = (
-        db.query(Pipeline)
-        .filter(
-            Pipeline.id == pipeline_id,
-            Pipeline.workspace_id == workspace_id,
-            Pipeline.deleted_at.is_(None),
-        )
-        .first()
-    )
-
-    if pipeline is None:
-        raise HTTPException(status_code=404, detail="Pipeline not found")
-
-    orchestrator = _build_execution_orchestrator()
-    return orchestrator._resolve_runtime(db, pipeline_id, workspace_id)
+    return resolve_runtime(db, pipeline_id, workspace_id)
 
 
 def _get_last_node_id(db: Session, pipeline_id: UUID, workspace_id: UUID) -> str:
@@ -554,12 +515,33 @@ def _get_last_node_id(db: Session, pipeline_id: UUID, workspace_id: UUID) -> str
 
     node_ids = [node["id"] for node in nodes]
 
-    code_merger = CodeMergerService()
-    sorted_node_ids = code_merger._topological_sort(node_ids, [
+    # Inline topological sort (Kahn's algorithm) to find the last node
+    edges = [
         (conn.get("source") or conn.get("source_node"), conn.get("target") or conn.get("target_node"))
         for conn in connections
         if (conn.get("source") or conn.get("source_node")) and (conn.get("target") or conn.get("target_node"))
-    ])
+    ]
+    from collections import deque, defaultdict
+
+    in_degree: dict[str, int] = {nid: 0 for nid in node_ids}
+    adjacency: dict[str, list[str]] = defaultdict(list)
+    for src, tgt in edges:
+        if src in in_degree and tgt in in_degree:
+            adjacency[src].append(tgt)
+            in_degree[tgt] += 1
+
+    queue = deque(nid for nid in node_ids if in_degree[nid] == 0)
+    sorted_node_ids: list[str] = []
+    while queue:
+        node = queue.popleft()
+        sorted_node_ids.append(node)
+        for neighbor in adjacency[node]:
+            in_degree[neighbor] -= 1
+            if in_degree[neighbor] == 0:
+                queue.append(neighbor)
+
+    if not sorted_node_ids:
+        return node_ids[-1]
 
     return sorted_node_ids[-1]
 
@@ -573,7 +555,14 @@ async def get_pipeline_run_preview(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
-    """Get a preview of the final pipeline output (last node in topological order)."""
+    """Get a preview of the pipeline/node output data.
+
+    Works for both full pipeline runs and single-node executions.
+    Resolves data source dynamically from node results:
+      - query_id → fetch results from the runtime's query history
+      - target_table → query the table directly
+      - neither → return empty preview (DDL, metadata-only nodes)
+    """
     transfer_run = (
         db.query(TransferRun)
         .filter(
@@ -589,85 +578,110 @@ async def get_pipeline_run_preview(
     if transfer_run is None:
         raise HTTPException(status_code=404, detail="Transfer run not found")
 
-    query_ids = (transfer_run.metrics or {}).get("query_ids", {})
-    last_node_id = _get_last_node_id(db, UUID(id), ctx.workspace_id)
+    metrics = transfer_run.metrics or {}
+    node_results = metrics.get("node_results", {})
+    is_node_run = (transfer_run.mode == "node_run")
 
-    query_id = query_ids.get(last_node_id)
-
-    runtime = _resolve_runtime_for_run(db, transfer_run, ctx.workspace_id)
-    provider = get_runtime_provider(runtime.runtime_type, runtime.config)
-
-    if query_id:
-        # SQL-node pipeline: preview via query_id
-        result = provider.preview_results(query_id=query_id, node_id=last_node_id, limit=limit)
+    # ── Resolve which node to preview ─────────────────────────────────────
+    if is_node_run:
+        # Single-node run: use the node that was executed
+        preview_node_id = metrics.get("node_id", "")
     else:
-        # Extraction pipeline: preview by querying the target table directly
-        node_results = (transfer_run.metrics or {}).get("node_results", {})
-        # Find the target table from node_results or the last node's result
-        target_table = None
+        # Full pipeline run: use the last node in topological order
+        preview_node_id = _get_last_node_id(db, UUID(id), ctx.workspace_id)
+
+    # ── Find query_id or target_table from node results ───────────────────
+    query_id = None
+    target_table = None
+
+    # 1. Check legacy query_ids map (old execution paths)
+    query_ids = metrics.get("query_ids", {})
+    if query_ids:
+        query_id = query_ids.get(preview_node_id)
+
+    # 2. Check node_results for the executed node(s)
+    if not query_id and not target_table:
+        # For single-node runs, also check synthetic IDs (node-xxx::table-output)
         for nid, nr in node_results.items():
-            if nr.get("target_table"):
+            if not isinstance(nr, dict):
+                continue
+            base_id = nid.split("::")[0] if "::" in nid else nid
+            is_match = (nid == preview_node_id or base_id == preview_node_id)
+            if not is_match and not is_node_run:
+                continue
+
+            # Extract query_id from node result
+            nr_query_ids = nr.get("query_ids", {})
+            if nr_query_ids and isinstance(nr_query_ids, dict):
+                # Get the last query_id (most relevant for preview)
+                query_id = nr_query_ids.get("query_id") or next(iter(nr_query_ids.values()), None)
+            elif nr.get("query_id"):
+                query_id = nr["query_id"]
+
+            # Extract target_table
+            if not query_id and nr.get("target_table"):
                 target_table = nr["target_table"]
+
+            if query_id or target_table:
                 break
 
-        # If not in node_results, resolve from pipeline draft/components
-        if not target_table:
-            from app.services.pipelines import config_resolver
+    # 3. Fallback: resolve target_table from component/draft config
+    if not query_id and not target_table:
+        from app.services.pipelines import config_resolver
 
-            # Check last node's component config for target table
-            last_component = (
-                db.query(PipelineComponent)
-                .filter(
-                    PipelineComponent.pipeline_id == UUID(id),
-                    PipelineComponent.node_id == last_node_id,
-                    PipelineComponent.workspace_id == ctx.workspace_id,
-                    PipelineComponent.deleted_at.is_(None),
-                )
-                .first()
+        # Check the node's component config
+        node_component = (
+            db.query(PipelineComponent)
+            .filter(
+                PipelineComponent.pipeline_id == UUID(id),
+                PipelineComponent.node_id == preview_node_id,
+                PipelineComponent.workspace_id == ctx.workspace_id,
+                PipelineComponent.deleted_at.is_(None),
             )
-            if last_component and last_component.config:
-                target_table = (
-                    config_resolver.get(last_component.config, "target_table")
-                    or config_resolver.get(last_component.config, "table")
-                )
-                # Build fully qualified name if parts are available
-                if target_table and "." not in target_table:
-                    tdb = config_resolver.get(last_component.config, "target_database") or config_resolver.get(last_component.config, "database")
-                    tsc = config_resolver.get(last_component.config, "target_schema") or config_resolver.get(last_component.config, "schema")
-                    if tdb and tsc:
-                        target_table = f"{tdb}.{tsc}.{target_table}"
-                    elif tsc:
-                        target_table = f"{tsc}.{target_table}"
+            .first()
+        )
+        if node_component and node_component.config:
+            target_table = (
+                config_resolver.get(node_component.config, "target_table")
+                or config_resolver.get(node_component.config, "table")
+            )
+            if target_table and "." not in target_table:
+                tdb = config_resolver.get(node_component.config, "target_database") or config_resolver.get(node_component.config, "database")
+                tsc = config_resolver.get(node_component.config, "target_schema") or config_resolver.get(node_component.config, "schema")
+                if tdb and tsc:
+                    target_table = f"{tdb}.{tsc}.{target_table}"
+                elif tsc:
+                    target_table = f"{tsc}.{target_table}"
 
-            # Also check pipeline draft node config
-            if not target_table:
-                pipeline = db.query(Pipeline).filter(Pipeline.id == UUID(id)).first()
-                if pipeline and pipeline.drafts:
-                    draft_nodes = pipeline.drafts[-1].get("nodes", [])
-                    for dn in draft_nodes:
-                        if dn.get("id") == last_node_id:
-                            dn_cfg = dn.get("config", {}) or {}
-                            target_table = (
-                                config_resolver.get(dn_cfg, "target_table")
-                                or config_resolver.get(dn_cfg, "table")
-                            )
-                            if target_table and "." not in target_table:
-                                tdb = config_resolver.get(dn_cfg, "target_database") or config_resolver.get(dn_cfg, "database")
-                                tsc = config_resolver.get(dn_cfg, "target_schema") or config_resolver.get(dn_cfg, "schema")
-                                if tdb and tsc:
-                                    target_table = f"{tdb}.{tsc}.{target_table}"
-                                elif tsc:
-                                    target_table = f"{tsc}.{target_table}"
-                            break
-
-            # Also try ANY node's result that has target_table (not just the last node)
-            if not target_table:
-                for nid, nr in node_results.items():
-                    if isinstance(nr, dict) and nr.get("target_table"):
-                        target_table = nr["target_table"]
+        # Check pipeline draft node config
+        if not target_table:
+            pipeline = db.query(Pipeline).filter(Pipeline.id == UUID(id)).first()
+            if pipeline and pipeline.drafts:
+                draft_nodes = pipeline.drafts[-1].get("nodes", [])
+                for dn in draft_nodes:
+                    if dn.get("id") == preview_node_id:
+                        dn_cfg = dn.get("config", {}) or {}
+                        target_table = (
+                            config_resolver.get(dn_cfg, "target_table")
+                            or config_resolver.get(dn_cfg, "table")
+                            or config_resolver.get(dn_cfg, "tableName")
+                        )
+                        if target_table and "." not in target_table:
+                            tdb = config_resolver.get(dn_cfg, "target_database") or config_resolver.get(dn_cfg, "database")
+                            tsc = config_resolver.get(dn_cfg, "target_schema") or config_resolver.get(dn_cfg, "schema")
+                            if tdb and tsc:
+                                target_table = f"{tdb}.{tsc}.{target_table}"
+                            elif tsc:
+                                target_table = f"{tsc}.{target_table}"
                         break
 
-            # Also scan all component configs for any node (mapping nodes store it)
+        # For full pipeline runs, also scan all node_results and components
+        if not target_table and not is_node_run:
+            for nid, nr in node_results.items():
+                if isinstance(nr, dict) and nr.get("target_table"):
+                    target_table = nr["target_table"]
+                    break
+
             if not target_table:
                 all_components = (
                     db.query(PipelineComponent)
@@ -695,21 +709,60 @@ async def get_pipeline_run_preview(
                             target_table = t
                             break
 
-        if not target_table:
-            raise HTTPException(
-                status_code=404,
-                detail=f"No execution data available for node '{last_node_id}'",
-            )
+    # ── No previewable data available ─────────────────────────────────────
+    if not query_id and not target_table:
+        return success_response(data={
+            "columns": [],
+            "column_types": [],
+            "rows": [],
+            "row_count": 0,
+            "total_count": 0,
+            "offset": offset,
+            "limit": limit,
+            "has_more": False,
+            "truncated": False,
+            "node_id": preview_node_id,
+            "message": "This node does not produce previewable data.",
+        })
 
-        # Quote each part to preserve case
-        quoted_parts = ".".join(f'"{p}"' if not p.startswith('"') else p for p in target_table.split("."))
-        preview_sql = f"SELECT * FROM {quoted_parts} LIMIT {limit} OFFSET {offset}"
-        count_sql = f"SELECT COUNT(*) AS cnt FROM {quoted_parts}"
+    # ── Prefer target_table over query_id when both are available ─────────
+    # DDL queries (CREATE, DROP, ALTER) have a query_id but it's not previewable.
+    # If we have a target_table, always use it — it gives actual data rows.
+    if target_table:
+        query_id = None
 
-        try:
-            provider.create_session(runtime.config)
+    # ── Fetch preview data ────────────────────────────────────────────────
+    runtime = _resolve_runtime_for_run(db, transfer_run, ctx.workspace_id)
+    provider = get_runtime_provider(runtime.runtime_type, runtime.config)
 
-            # Get total row count
+    try:
+        provider.create_session(runtime.config)
+
+        if query_id:
+            try:
+                result = provider.preview_results(query_id=query_id, node_id=preview_node_id, limit=limit)
+            except Exception:
+                # query_id not previewable (DDL, metadata-only queries)
+                # Return empty preview
+                return success_response(data={
+                    "columns": [],
+                    "column_types": [],
+                    "rows": [],
+                    "row_count": 0,
+                    "total_count": 0,
+                    "offset": offset,
+                    "limit": limit,
+                    "has_more": False,
+                    "truncated": False,
+                    "node_id": preview_node_id,
+                    "message": "This node does not produce previewable row data.",
+                })
+        else:
+            # Query the target table directly
+            quoted_parts = ".".join(f'"{p}"' if not p.startswith('"') else p for p in target_table.split("."))
+            preview_sql = f"SELECT * FROM {quoted_parts} LIMIT {limit} OFFSET {offset}"
+            count_sql = f"SELECT COUNT(*) AS cnt FROM {quoted_parts}"
+
             total_count = provider.execute_scalar_query(count_sql) or 0
             total_count = int(total_count)
 
@@ -721,13 +774,16 @@ async def get_pipeline_run_preview(
                 result = {"columns": columns, "column_types": [], "rows": rows, "total_count": total_count}
             else:
                 result = {"columns": [], "column_types": [], "rows": [], "total_count": total_count}
-        except Exception as e:
-            raise HTTPException(
-                status_code=422,
-                detail=f"Failed to preview target table '{target_table}': {str(e)}",
-            )
-        finally:
+    except Exception as e:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Failed to preview data: {str(e)}",
+        )
+    finally:
+        try:
             provider.close_session()
+        except Exception:
+            pass
 
     rows = result.get("rows", [])
     truncated_rows = _truncate_string_values(rows)
@@ -747,7 +803,7 @@ async def get_pipeline_run_preview(
             for row in rows
             for v in row
         ),
-        "node_id": last_node_id,
+        "node_id": preview_node_id,
     })
 
 
@@ -1205,7 +1261,7 @@ async def stream_pipeline_run_logs(
         execution_mode = (transfer_run.metrics or {}).get("execution_mode")
         workflow_id = (transfer_run.metrics or {}).get("workflow_id")
 
-        if execution_mode == "temporal" and workflow_id:
+        if execution_mode in ("temporal", "component_orchestrator") and workflow_id:
             # Stream logs from Temporal workflow queries (real-time)
             async def _stream_temporal_logs():
                 import asyncio

@@ -97,6 +97,13 @@ export interface SchemaDiscoveryActions {
     table: string,
     ctx?: SchemaDiscoveryContext,
   ) => Promise<void>;
+  /** Force re-fetch column definitions for a specific table (ignores cache) */
+  refetchTableColumns: (
+    database: string,
+    schema: string,
+    table: string,
+    ctx?: SchemaDiscoveryContext,
+  ) => Promise<void>;
   /** Fetch preview data for a specific table */
   fetchPreview: (
     database: string,
@@ -275,6 +282,36 @@ export const useSchemaDiscoveryStore = create<
 
     // Skip if already cached
     if (get().columns[key]) return;
+
+    set({ columnsLoading: true, error: null });
+
+    try {
+      const body = buildRequestBody(context, { database, schema, table });
+      const res = await apiClient.post<{
+        columns: SchemaColumn[];
+        runtime_type: string;
+        resolution_mode: string;
+      }>("/schema-discovery/columns", body);
+
+      if (res.success && res.data) {
+        set((state) => ({
+          columns: { ...state.columns, [key]: res.data.columns ?? [] },
+          columnsLoading: false,
+        }));
+      } else {
+        set({
+          error: res.message || "Failed to fetch table columns",
+          columnsLoading: false,
+        });
+      }
+    } catch (e) {
+      set({ error: (e as Error).message, columnsLoading: false });
+    }
+  },
+
+  refetchTableColumns: async (database, schema, table, ctx) => {
+    const context = ctx ?? get().discoveryContext;
+    const key = columnKey(database, schema, table);
 
     set({ columnsLoading: true, error: null });
 

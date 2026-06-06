@@ -1428,9 +1428,156 @@ export function generateCode(
 
 // ── SQL Parsing ─────────────────────────────────────────────────────────────
 
+// ── Business Rule SQL Parser (frontend, synchronous) ─────────────────────────
+
+type BRRule = {
+  id: string;
+  type: "rule" | "group";
+  column?: string;
+  operator?: string;
+  value?: string;
+  name?: string;
+  combinator?: "and" | "or";
+  children?: BRRule[];
+};
+
+function _brGenId(): string {
+  return `r-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+/** Map a single SQL condition fragment to a BusinessRule leaf. */
+function _parseBRCondition(expr: string): BRRule | null {
+  const s = expr.trim();
+  type Pat = { op: string; re: RegExp; val?: (m: RegExpMatchArray) => string };
+  const PATTERNS: Pat[] = [
+    { op: "is_not_null", re: /^"([^"]+)"\s+IS\s+NOT\s+NULL$/i },
+    { op: "is_null",     re: /^"([^"]+)"\s+IS\s+NULL$/i },
+    { op: "between",     re: /^"([^"]+)"\s+BETWEEN\s+(.+)$/i,               val: (m) => m[2].trim() },
+    { op: "regex",       re: /^"([^"]+)"\s+RLIKE\s+'([^']*)'$/i,             val: (m) => m[2] },
+    { op: "not_contains",re: /^"([^"]+)"\s+NOT\s+LIKE\s+'%([^']*)%'$/i,     val: (m) => m[2] },
+    { op: "not_contains",re: /^"([^"]+)"\s+NOT\s+LIKE\s+'([^']*)'$/i,       val: (m) => m[2] },
+    { op: "ends_with",   re: /^"([^"]+)"\s+LIKE\s+'%([^']*)'$/i,            val: (m) => m[2] },
+    { op: "starts_with", re: /^"([^"]+)"\s+LIKE\s+'([^']*)%'$/i,            val: (m) => m[2] },
+    { op: "contains",    re: /^"([^"]+)"\s+LIKE\s+'%([^']*)%'$/i,           val: (m) => m[2] },
+    { op: "not_in",      re: /^"([^"]+)"\s+NOT\s+IN\s+\(([^)]*)\)$/i,       val: (m) => m[2].trim() },
+    { op: "in",          re: /^"([^"]+)"\s+IN\s+\(([^)]*)\)$/i,             val: (m) => m[2].trim() },
+    { op: "neq",         re: /^"([^"]+)"\s+!=\s+'([^']*)'$/i,               val: (m) => m[2] },
+    { op: "neq",         re: /^"([^"]+)"\s+!=\s+(-?[\d.]+)$/i,              val: (m) => m[2] },
+    { op: "gte",         re: /^"([^"]+)"\s+>=\s+'([^']*)'$/i,               val: (m) => m[2] },
+    { op: "gte",         re: /^"([^"]+)"\s+>=\s+(-?[\d.]+)$/i,              val: (m) => m[2] },
+    { op: "lte",         re: /^"([^"]+)"\s+<=\s+'([^']*)'$/i,               val: (m) => m[2] },
+    { op: "lte",         re: /^"([^"]+)"\s+<=\s+(-?[\d.]+)$/i,              val: (m) => m[2] },
+    { op: "gt",          re: /^"([^"]+)"\s+>\s+'([^']*)'$/i,                val: (m) => m[2] },
+    { op: "gt",          re: /^"([^"]+)"\s+>\s+(-?[\d.]+)$/i,              val: (m) => m[2] },
+    { op: "lt",          re: /^"([^"]+)"\s+<\s+'([^']*)'$/i,                val: (m) => m[2] },
+    { op: "lt",          re: /^"([^"]+)"\s+<\s+(-?[\d.]+)$/i,              val: (m) => m[2] },
+    { op: "eq",          re: /^"([^"]+)"\s+=\s+'([^']*)'$/i,                val: (m) => m[2] },
+    { op: "eq",          re: /^"([^"]+)"\s+=\s+(-?[\d.]+)$/i,              val: (m) => m[2] },
+  ];
+  for (const p of PATTERNS) {
+    const m = s.match(p.re);
+    if (m) {
+      return { id: _brGenId(), type: "rule", column: m[1], operator: p.op, value: p.val ? p.val(m) : "" };
+    }
+  }
+  return null;
+}
+
+/** Split expr on top-level AND/OR (respects parentheses). */
+function _splitTopLevel(expr: string): { parts: string[]; combinator: "and" | "or" } | null {
+  let depth = 0;
+  let combinator: "and" | "or" | null = null;
+  const parts: string[] = [];
+  let last = 0;
+  for (let i = 0; i < expr.length; i++) {
+    if (expr[i] === "(") { depth++; continue; }
+    if (expr[i] === ")") { depth--; continue; }
+    if (depth === 0) {
+      const rest = expr.slice(i);
+      const andM = rest.match(/^(\s+AND\s+)/i);
+      const orM  = rest.match(/^(\s+OR\s+)/i);
+      const sep = andM ?? orM;
+      if (sep) {
+        parts.push(expr.slice(last, i).trim());
+        combinator = andM ? "and" : "or";
+        i += sep[1].length - 1;
+        last = i + 1;
+      }
+    }
+  }
+  if (!combinator) return null;
+  parts.push(expr.slice(last).trim());
+  return { parts, combinator };
+}
+
+/** Recursively parse a condition expression into a BusinessRule tree. */
+function _parseBRTree(expr: string): BRRule | null {
+  let s = expr.trim();
+  // Strip wrapping parens
+  if (s.startsWith("(") && s.endsWith(")")) s = s.slice(1, -1).trim();
+
+  const split = _splitTopLevel(s);
+  if (split) {
+    const children = split.parts.map(_parseBRTree).filter((r): r is BRRule => r !== null);
+    if (children.length === 0) return null;
+    if (children.length === 1) return children[0];
+    return { id: _brGenId(), type: "group", combinator: split.combinator, children };
+  }
+  return _parseBRCondition(s);
+}
+
+/** Parse FLAG-mode or REJECT-mode business rule SQL into ruleSet config. Returns null if not recognised. */
+function _parseBusinessRuleSQL(code: string): NodeConfig["ruleSet"] | null {
+  const upper = code.toUpperCase();
+  const isFlagMode = /CASE\s+WHEN[\s\S]+?THEN\s+'(?:PASS|FAIL)'/.test(upper);
+
+  if (isFlagMode) {
+    const CASE_RE = /CASE\s+WHEN\s+([\s\S]+?)\s+THEN\s+'(?:pass|fail)'\s+ELSE\s+'(?:pass|fail)'\s+END(?:\s+AS\s+["']?(\w+)["']?)?/gi;
+    const rules: BRRule[] = [];
+    let outputColumn = "rule_result";
+    let first = true;
+    let m: RegExpExecArray | null;
+    while ((m = CASE_RE.exec(code)) !== null) {
+      const condition = m[1].trim();
+      const alias = m[2] ?? undefined;
+      if (first && alias) { outputColumn = alias; first = false; }
+      const rule = _parseBRTree(condition);
+      if (rule) {
+        if (alias) rule.name = alias;
+        rules.push(rule);
+      }
+    }
+    if (rules.length === 0) return null;
+    return { rules, combinator: "and", failAction: "flag", outputColumn, failMessage: "" };
+  }
+
+  // REJECT mode: SELECT * FROM t WHERE <conditions>
+  const whereM = code.match(/WHERE\s+([\s\S]+?)(?:\s*;)?\s*$/i);
+  if (whereM) {
+    const root = _parseBRTree(whereM[1].trim());
+    if (!root) return null;
+    const rules = root.type === "group" ? (root.children ?? []) as BRRule[] : [root];
+    const combinator = root.type === "group" ? (root.combinator ?? "and") : "and";
+    return { rules, combinator, failAction: "reject", outputColumn: "rule_result", failMessage: "" };
+  }
+  return null;
+}
+
+// ── SQL Code Parser ───────────────────────────────────────────────────────────
+
 function parseSQLCode(code: string): Partial<NodeConfig> {
   const config: Partial<NodeConfig> = {};
   config.codeLanguage = "sql";
+
+  // ── Business Rule: CASE WHEN 'pass'/'fail' or WHERE-based reject rule ──
+  if (/CASE\s+WHEN[\s\S]+?THEN\s+'(?:pass|fail)'/i.test(code) ||
+      (/SELECT\s+\*[\s\S]*?FROM\s+\w+[\s\S]*?WHERE\s+/i.test(code) &&
+       /"[^"]+"\s+(?:=|!=|>|<|>=|<=|LIKE|IN|IS\s+NULL|IS\s+NOT\s+NULL|BETWEEN|RLIKE)/i.test(code))) {
+    const ruleSet = _parseBusinessRuleSQL(code);
+    if (ruleSet) {
+      return { ...config, ruleSet };
+    }
+  }
 
   // Parse source pattern: {{ source('schema', 'table') }}
   const sourceMatch = code.match(/\{\{\s*source\(\s*'([^']+)'\s*,\s*'([^']+)'\s*\)\s*\}\}/);

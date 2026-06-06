@@ -2,7 +2,7 @@
 Code generation schemas — request/response for the template engine endpoint.
 """
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -24,3 +24,20 @@ class LanguageMapResponse(BaseModel):
     yaml: str
     json: str
     snowsql: str
+
+
+class ParseBusinessRuleSQLRequest(BaseModel):
+    """Input for parsing arbitrary SQL into a BusinessRulesConfig."""
+
+    sql: str
+    dialect: str = "postgres"
+
+
+class ParseBusinessRuleSQLResponse(BaseModel):
+    """Result of parsing SQL into BusinessRulesConfig."""
+
+    status: Literal["ok", "partial", "unparseable"]
+    config: dict[str, Any] = Field(default_factory=dict)
+    parsed_count: int = 0
+    warnings: list[str] = Field(default_factory=list)
+    errors: list[str] = Field(default_factory=list)

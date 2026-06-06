@@ -5,7 +5,10 @@ from __future__ import annotations
 import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.pipeline.component_context import ComponentExecutionContext, ComponentResult
 
 
 @dataclass
@@ -112,6 +115,64 @@ class BasePipelineComponent(ABC):
     def code_to_config(self, code: str, language: str) -> dict[str, Any]:
         """Extract config dict from code string (reverse of config_to_code)."""
         ...
+
+    # ─── Component Execution (v2 — component-driven orchestration) ──────
+
+    async def execute(
+        self,
+        config: dict[str, Any],
+        context: "ComponentExecutionContext",
+    ) -> "ComponentResult":
+        """
+        Execute this component's operation.
+
+        - Source components: extract data → write Parquet to intermediate area
+        - Transform components: read input Parquet → transform → write output Parquet
+        - Sink/Output components: read input Parquet → load to target table
+        - Logic components: evaluate condition → return routing decision
+
+        All data handoff between components happens via Parquet files
+        in the intermediate runtime area.
+
+        Subclasses override this to provide real execution logic.
+        Components that haven't been migrated yet raise NotImplementedError.
+        """
+        from app.pipeline.component_context import ComponentResult
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not support direct execution yet. "
+            f"Migrate by implementing execute() on this component."
+        )
+
+    def supports_execute(self) -> bool:
+        """
+        Return True if this component has a real execute() implementation.
+
+        Used by the orchestrator to decide whether to use the new component-driven
+        path or fall back to the legacy orchestration.
+        """
+        # Check if execute is overridden (not the base class default)
+        return type(self).execute is not BasePipelineComponent.execute
+
+    def get_input_contract(self) -> dict[str, Any]:
+        """
+        Describe what this component expects as input.
+
+        Returns a dict with keys like:
+        - "requires_parquet": bool — whether upstream must provide parquet artifacts
+        - "min_inputs": int — minimum number of input artifacts
+        - "schema_fields": list — expected column names (optional)
+        """
+        return {"requires_parquet": True, "min_inputs": 0}
+
+    def get_output_contract(self) -> dict[str, Any]:
+        """
+        Describe what this component produces as output.
+
+        Returns a dict with keys like:
+        - "produces_parquet": bool — whether this component writes parquet
+        - "schema_fields": list — output column names (optional)
+        """
+        return {"produces_parquet": True}
 
     # ─── Config Normalization & Merging ───────────────────────────────────
 
