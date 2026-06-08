@@ -1365,7 +1365,7 @@ async def stream_pipeline_run_logs(
                 ping_message_factory=lambda: {"comment": "keep-alive"},
             )
 
-        elif execution_mode in ("per_node", "temporal") or transfer_run.status in ("success", "failed"):
+        elif execution_mode in ("per_node", "temporal", "single_node") or transfer_run.status in ("success", "failed"):
             # Fallback: stream persisted logs from metrics
             async def _stream_persisted_logs():
                 import json as _json3
