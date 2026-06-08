@@ -169,7 +169,7 @@ class PostgresConnector(BaseConnector):
 
             # Fetch columns
             cursor.execute(
-                "SELECT column_name, data_type, is_nullable, column_default, ordinal_position "
+                "SELECT column_name, udt_name, is_nullable, column_default, ordinal_position "
                 "FROM information_schema.columns "
                 "WHERE table_schema = %s AND table_name = %s "
                 "ORDER BY ordinal_position",
@@ -241,7 +241,7 @@ class PostgresConnector(BaseConnector):
                 for table_name, table_type in table_rows:
                     # Fetch columns
                     cursor.execute(
-                        "SELECT column_name, data_type, is_nullable, column_default, ordinal_position "
+                        "SELECT column_name, udt_name, is_nullable, column_default, ordinal_position "
                         "FROM information_schema.columns "
                         "WHERE table_schema = %s AND table_name = %s "
                         "ORDER BY ordinal_position",

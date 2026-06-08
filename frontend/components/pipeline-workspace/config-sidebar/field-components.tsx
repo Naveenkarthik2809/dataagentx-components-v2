@@ -453,7 +453,7 @@ export function FilterConditionsField({
   // Resolve upstream columns for the column dropdown
   const columns: Array<{ name: string; type?: string }> = useMemo(() => {
     const cols = resolveUpstreamColumns(nodeId);
-    return cols.map((c) => ({ name: c.value, type: undefined }));
+    return cols.map((c) => ({ name: c.value, type: c.type || undefined }));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodeId, nodes, connections]);
 
@@ -560,7 +560,7 @@ export function RulesTableField({
   // Resolve upstream columns for column-type dropdowns
   const upstreamColumns: Array<{ name: string; type?: string }> = useMemo(() => {
     const cols = resolveUpstreamColumns(nodeId);
-    return cols.map((c) => ({ name: c.value, type: undefined }));
+    return cols.map((c) => ({ name: c.value, type: c.type || undefined }));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodeId, nodes, connections]);
 
@@ -629,7 +629,7 @@ export function BusinessRulesField({
 
   const upstreamColumns: Array<{ name: string; type?: string }> = useMemo(() => {
     const cols = resolveUpstreamColumns(nodeId);
-    return cols.map((c) => ({ name: c.value, type: undefined }));
+    return cols.map((c) => ({ name: c.value, type: c.type || undefined }));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodeId, nodes, connections]);
 
@@ -702,7 +702,7 @@ export function TransformConfigField({
 
   const upstreamColumns: Array<{ name: string; type?: string }> = useMemo(() => {
     const cols = resolveUpstreamColumns(nodeId);
-    return cols.map((c) => ({ name: c.value, type: undefined }));
+    return cols.map((c) => ({ name: c.value, type: c.type || undefined }));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodeId, nodes, connections]);
 

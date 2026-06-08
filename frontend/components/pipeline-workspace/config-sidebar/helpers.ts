@@ -5,7 +5,7 @@ import type { ConditionalVisibility } from "@/lib/pipeline-workspace/types";
  * Extracts column options from a single node's config.
  * Returns null when the node holds no column information (pass-through node).
  */
-export function extractColumnsFromNode(cfg: Record<string, unknown>): Array<{ label: string; value: string }> | null {
+export function extractColumnsFromNode(cfg: Record<string, unknown>): Array<{ label: string; value: string; type: string }> | null {
   const rawColumns =
     (cfg.createTableColumns as unknown) ??  // DDL create-table
     (cfg.tableColumns as unknown) ??        // table-input auto-fetched
@@ -16,7 +16,7 @@ export function extractColumnsFromNode(cfg: Record<string, unknown>): Array<{ la
     // Check selectedColumns fallback
     if (cfg.selectedColumns) {
       const allCols = Object.values(cfg.selectedColumns as Record<string, string[]>).flat();
-      if (allCols.length > 0) return allCols.map((col) => ({ label: col, value: col }));
+      if (allCols.length > 0) return allCols.map((col) => ({ label: col, value: col, type: "" }));
     }
     return null;
   }
@@ -27,13 +27,13 @@ export function extractColumnsFromNode(cfg: Record<string, unknown>): Array<{ la
       .split(",")
       .map((c) => c.trim())
       .filter(Boolean)
-      .map((name) => ({ label: name, value: name }));
+      .map((name) => ({ label: name, value: name, type: "" }));
   }
 
   if (Array.isArray(rawColumns) && rawColumns.length > 0) {
-    return (rawColumns as Array<{ name: string }>)
+    return (rawColumns as Array<{ name: string; type?: string; data_type?: string; dataType?: string }>)
       .filter((col) => col && typeof col.name === "string")
-      .map((col) => ({ label: col.name, value: col.name }));
+      .map((col) => ({ label: col.name, value: col.name, type: col.type ?? col.data_type ?? col.dataType ?? "" }));
   }
 
   return null;
@@ -44,7 +44,7 @@ export function extractColumnsFromNode(cfg: Record<string, unknown>): Array<{ la
  * columns is found. This lets transform-pipeline chains inherit columns from
  * the original Table Input / source-table node.
  */
-export function resolveUpstreamColumns(nodeId: string): Array<{ label: string; value: string }> {
+export function resolveUpstreamColumns(nodeId: string): Array<{ label: string; value: string; type: string }> {
   const { nodes, connections } = useWorkspaceStore.getState();
   const visited = new Set<string>();
 

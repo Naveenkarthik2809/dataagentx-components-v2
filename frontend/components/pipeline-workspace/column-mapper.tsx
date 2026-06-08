@@ -214,7 +214,7 @@ export function ColumnMapper() {
                   <option value="">Select source column…</option>
                   {availableSources.map((s) => (
                     <option key={s.name} value={s.name}>
-                      {s.name} ({s.type})
+                      {s.name}{s.type ? ` (${s.type})` : ""}
                     </option>
                   ))}
                 </select>
@@ -241,7 +241,7 @@ export function ColumnMapper() {
                   <option value="">Select destination column…</option>
                   {availableDests.map((d) => (
                     <option key={d.name} value={d.name}>
-                      {d.name} ({d.type})
+                      {d.name}{d.type ? ` (${d.type})` : ""}
                     </option>
                   ))}
                 </select>

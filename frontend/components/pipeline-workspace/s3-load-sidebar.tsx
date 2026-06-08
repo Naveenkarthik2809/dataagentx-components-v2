@@ -413,6 +413,7 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
             }, currentPipelineId);
           }
         }
+        updateNodeConfig(nodeId, { nodeConfigured: true });
         useWorkspaceStore.getState().deselectAll();
       }} />
 
