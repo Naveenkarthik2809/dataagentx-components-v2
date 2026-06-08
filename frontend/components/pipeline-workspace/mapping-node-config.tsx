@@ -710,7 +710,7 @@ export function MappingNodeConfig({ nodeId, config }: MappingNodeConfigProps) {
                       <option value="">Select source…</option>
                       {sourceColumns.map((c) => (
                         <option key={c.name} value={c.name} disabled={srcUsedElsewhere(c.name)}>
-                          {c.name}
+                          {c.name}{c.data_type ? ` (${c.data_type})` : ""}
                         </option>
                       ))}
                     </select>
@@ -727,7 +727,7 @@ export function MappingNodeConfig({ nodeId, config }: MappingNodeConfigProps) {
                       <option value="">Select target…</option>
                       {targetColumns.map((c) => (
                         <option key={c.name} value={c.name} disabled={tgtUsedElsewhere(c.name)}>
-                          {c.name}
+                          {c.name}{c.data_type ? ` (${c.data_type})` : ""}
                         </option>
                       ))}
                     </select>

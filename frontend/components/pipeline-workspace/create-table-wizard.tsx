@@ -594,7 +594,7 @@ export function CreateTableWizard({
           <span className="text-xs text-gray-600">
             {columns.length === 0
               ? "No columns defined"
-              : `${columns.filter((c) => c.selected).length}/${columns.length} column${columns.length !== 1 ? "s" : ""} selected`}
+              : `${columns.length} column${columns.length !== 1 ? "s" : ""} selected`}
           </span>
           <button
             type="button"

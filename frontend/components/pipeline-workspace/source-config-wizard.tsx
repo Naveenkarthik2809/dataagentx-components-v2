@@ -311,6 +311,7 @@ export function SourceConfigWizard({
       }
     }
 
+    onFieldChange("nodeConfigured", true);
     useWorkspaceStore.getState().deselectAll();
   }, [onFieldChange, authConfig, selectedTables, schemaData, matchedConnector, connectorId, currentConfig.connectionId]);
 

@@ -234,7 +234,7 @@ export function TableOutputConfig({ nodeId, label, currentConfig, onFieldChange,
                   className={`w-full border px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none ${row.source ? "border-primary/40 bg-surface-container-lowest" : "border-outline-variant bg-surface-container-low"}`}
                 >
                   <option value="">Select source…</option>
-                  {sourceColumns.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+                  {sourceColumns.map((c) => <option key={c.value} value={c.value}>{c.label}{c.type ? ` (${c.type})` : ""}</option>)}
                 </select>
                 <Icon name="arrow_forward" size={13} className={row.source && row.target ? "text-primary" : "text-on-surface-variant/30"} />
                 <select
@@ -243,7 +243,7 @@ export function TableOutputConfig({ nodeId, label, currentConfig, onFieldChange,
                   className={`w-full border px-2 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none ${row.target ? "border-primary/40 bg-surface-container-lowest" : "border-outline-variant bg-surface-container-low"}`}
                 >
                   <option value="">Select target…</option>
-                  {targetColumns.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+                  {targetColumns.map((c) => <option key={c.name} value={c.name}>{c.name}{c.data_type ? ` (${c.data_type})` : ""}</option>)}
                 </select>
                 <div className="flex justify-center">
                   {pendingRows.length > 1 ? (
