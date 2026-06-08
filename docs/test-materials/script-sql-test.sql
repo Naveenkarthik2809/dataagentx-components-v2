@@ -1,11 +1,11 @@
 -- ============================================================
 -- Script Component Test: SQL Scripts
--- Table: DATAAGENTX_DEV.PUBLIC."Postgres10"
+-- Table: DATAAGENTX.PUBLIC."Postgres10"
 -- ============================================================
 
 -- 1. Basic SELECT with filtering
 SELECT "id", "name", "gender", "dob", "blood"
-FROM DATAAGENTX_DEV.PUBLIC."Postgres10"
+FROM DATAAGENTX.PUBLIC."Postgres10"
 WHERE "gender" = 'Female'
   AND "dob" >= '1990-01-01'
 ORDER BY "dob" DESC
@@ -17,7 +17,7 @@ SELECT "blood",
        COUNT(*) AS patient_count,
        MIN("dob") AS oldest_dob,
        MAX("dob") AS youngest_dob
-FROM DATAAGENTX_DEV.PUBLIC."Postgres10"
+FROM DATAAGENTX.PUBLIC."Postgres10"
 GROUP BY "blood", "gender"
 ORDER BY patient_count DESC;
 
@@ -33,10 +33,10 @@ SELECT "id",
        "chronic",
        "health_insurance",
        "created_at"
-FROM DATAAGENTX_DEV.PUBLIC."Postgres10";
+FROM DATAAGENTX.PUBLIC."Postgres10";
 
 -- 4. Create a derived table: High-risk patients (chronic conditions + no insurance)
-CREATE OR REPLACE TABLE DATAAGENTX_DEV.PUBLIC."Postgres10_HighRisk" AS
+CREATE OR REPLACE TABLE DATAAGENTX.PUBLIC."Postgres10_HighRisk" AS
 SELECT "id",
        "uuid",
        "name",
@@ -46,13 +46,13 @@ SELECT "id",
        "pharmacological",
        "health_insurance",
        "emergency_contact"
-FROM DATAAGENTX_DEV.PUBLIC."Postgres10"
+FROM DATAAGENTX.PUBLIC."Postgres10"
 WHERE "chronic" IS NOT NULL
   AND "chronic" != ''
   AND ("health_insurance" IS NULL OR "health_insurance" = '');
 
 -- 5. Update: Normalize gender values
-UPDATE DATAAGENTX_DEV.PUBLIC."Postgres10"
+UPDATE DATAAGENTX.PUBLIC."Postgres10"
 SET "gender" = CASE
     WHEN UPPER("gender") IN ('M', 'MALE') THEN 'Male'
     WHEN UPPER("gender") IN ('F', 'FEMALE') THEN 'Female'
@@ -61,10 +61,10 @@ END
 WHERE "gender" NOT IN ('Male', 'Female');
 
 -- 6. Deduplication: Find and remove duplicate UUIDs
-DELETE FROM DATAAGENTX_DEV.PUBLIC."Postgres10"
+DELETE FROM DATAAGENTX.PUBLIC."Postgres10"
 WHERE "id" NOT IN (
     SELECT MIN("id")
-    FROM DATAAGENTX_DEV.PUBLIC."Postgres10"
+    FROM DATAAGENTX.PUBLIC."Postgres10"
     GROUP BY "uuid"
 );
 
@@ -74,7 +74,7 @@ SELECT "id",
        "blood",
        "created_at",
        ROW_NUMBER() OVER (PARTITION BY "blood" ORDER BY "created_at" DESC) AS rank_in_blood_group
-FROM DATAAGENTX_DEV.PUBLIC."Postgres10";
+FROM DATAAGENTX.PUBLIC."Postgres10";
 
 -- 8. Pivot: Chronic conditions summary
 SELECT "chronic",
@@ -82,7 +82,7 @@ SELECT "chronic",
        SUM(CASE WHEN "gender" = 'Male' THEN 1 ELSE 0 END) AS male_count,
        SUM(CASE WHEN "gender" = 'Female' THEN 1 ELSE 0 END) AS female_count,
        AVG(DATEDIFF('YEAR', "dob", CURRENT_DATE())) AS avg_age
-FROM DATAAGENTX_DEV.PUBLIC."Postgres10"
+FROM DATAAGENTX.PUBLIC."Postgres10"
 WHERE "chronic" IS NOT NULL AND "chronic" != ''
 GROUP BY "chronic"
 ORDER BY total DESC;

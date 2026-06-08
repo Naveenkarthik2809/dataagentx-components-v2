@@ -1,6 +1,6 @@
 # ============================================================
 # Script Component Test: Python/Snowpark Scripts
-# Table: DATAAGENTX_DEV.PUBLIC."Postgres10"
+# Table: DATAAGENTX.PUBLIC."Postgres10"
 # ============================================================
 
 import snowflake.snowpark as snowpark
@@ -16,7 +16,7 @@ def main(session: snowpark.Session) -> snowpark.DataFrame:
     """
     Script 1: Basic data profiling and quality summary
     """
-    df = session.table('DATAAGENTX_DEV.PUBLIC."Postgres10"')
+    df = session.table('DATAAGENTX.PUBLIC."Postgres10"')
 
     # Row count
     total_rows = df.count()
@@ -45,7 +45,7 @@ def transform_patients(session: snowpark.Session) -> snowpark.DataFrame:
     - Normalize gender
     - Flag high-risk patients
     """
-    df = session.table('DATAAGENTX_DEV.PUBLIC."Postgres10"')
+    df = session.table('DATAAGENTX.PUBLIC."Postgres10"')
 
     transformed = df.select(
         col('"id"'),
@@ -92,7 +92,7 @@ def deduplicate_records(session: snowpark.Session) -> snowpark.DataFrame:
     Script 3: Remove duplicate records based on UUID
     Keeps the most recent record (by created_at) for each UUID
     """
-    df = session.table('DATAAGENTX_DEV.PUBLIC."Postgres10"')
+    df = session.table('DATAAGENTX.PUBLIC."Postgres10"')
 
     window_spec = Window.partition_by(col('"uuid"')).order_by(col('"created_at"').desc())
 
@@ -109,7 +109,7 @@ def blood_type_analysis(session: snowpark.Session) -> snowpark.DataFrame:
     """
     Script 4: Blood type distribution analysis with demographics
     """
-    df = session.table('DATAAGENTX_DEV.PUBLIC."Postgres10"')
+    df = session.table('DATAAGENTX.PUBLIC."Postgres10"')
 
     analysis = (
         df.group_by(col('"blood"'), col('"gender"'))
@@ -129,7 +129,7 @@ def chronic_condition_report(session: snowpark.Session) -> snowpark.DataFrame:
     """
     Script 5: Chronic condition report with medication cross-reference
     """
-    df = session.table('DATAAGENTX_DEV.PUBLIC."Postgres10"')
+    df = session.table('DATAAGENTX.PUBLIC."Postgres10"')
 
     report = (
         df.filter(
@@ -163,7 +163,7 @@ def write_clean_data(session: snowpark.Session) -> str:
     """
     Script 6: Full ETL — clean, transform, and write to a new table
     """
-    df = session.table('DATAAGENTX_DEV.PUBLIC."Postgres10"')
+    df = session.table('DATAAGENTX.PUBLIC."Postgres10"')
 
     # Clean and transform
     clean_df = (
@@ -210,7 +210,7 @@ def write_clean_data(session: snowpark.Session) -> str:
 
     # Write to new table
     clean_df.write.mode("overwrite").save_as_table(
-        'DATAAGENTX_DEV.PUBLIC."Postgres10_Clean"'
+        'DATAAGENTX.PUBLIC."Postgres10_Clean"'
     )
 
     return f"Successfully wrote {clean_df.count()} rows to Postgres10_Clean"

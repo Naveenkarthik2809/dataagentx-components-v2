@@ -315,6 +315,157 @@ class TemporalPipelineService:
         )
 
 
+    # ─── Single-Node Execution ─────────────────────────────────────────────
+
+    async def start_single_node_execution(
+        self,
+        db: Session,
+        pipeline_id: UUID,
+        workspace_id: UUID,
+        actor_id: UUID,
+        node_id: str,
+    ) -> dict[str, Any]:
+        """
+        Execute a single pipeline node independently.
+
+        Creates a TransferRun (mode='node_run'), resolves the node's component,
+        executes it via ComponentOrchestrator, and returns immediately with
+        run_id + status.
+
+        Used by the "Run Node" button in the frontend and DDL execution paths.
+        """
+        from app.services.pipelines.component_orchestrator import ComponentOrchestrator
+        from app.pipeline.component_context import (
+            ComponentExecutionContext,
+            ComponentResult,
+        )
+        from app.services.pipelines.components.factory import build_component
+
+        # 1. Create TransferRun for single-node execution
+        transfer_run = await RunLifecycle().prepare(
+            db, pipeline_id, workspace_id, self.get_workflow_status,
+            mode="run", force=True,
+            initial_metrics={"target_node_id": node_id, "execution_mode": "single_node"},
+        )
+
+        run_id = str(transfer_run.id)
+
+        # 2. Resolve pipeline
+        pipeline = (
+            db.query(Pipeline)
+            .filter(
+                Pipeline.id == pipeline_id,
+                Pipeline.workspace_id == workspace_id,
+                Pipeline.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if not pipeline:
+            raise HTTPException(status_code=404, detail="Pipeline not found")
+
+        # 3. Resolve runtime
+        from app.services.runtimes.resolver import resolve_runtime
+        runtime = resolve_runtime(db, pipeline_id, workspace_id)
+
+        # 4. Execute single node via ComponentOrchestrator
+        active_draft = pipeline.drafts[-1] if pipeline.drafts else {}
+        nodes = active_draft.get("nodes", [])
+        connections = active_draft.get("connections", [])
+
+        graph = PipelineGraph(nodes, connections)
+
+        components = (
+            db.query(PipelineComponent)
+            .filter(
+                PipelineComponent.pipeline_id == pipeline_id,
+                PipelineComponent.workspace_id == workspace_id,
+                PipelineComponent.deleted_at.is_(None),
+            )
+            .all()
+        )
+        component_map = {comp.node_id: comp for comp in components}
+
+        node_def = graph.nodes_by_id.get(node_id, {})
+        if not node_def:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Node '{node_id}' not found in pipeline graph",
+            )
+
+        persisted = component_map.get(node_id)
+        node_cfg = node_def.get("config", {}) or {}
+        node_data_cfg = node_def.get("data", {}).get("config", {}) or {}
+        comp_cfg = (persisted.config or {}) if persisted else {}
+        merged_config = {**comp_cfg, **node_data_cfg, **node_cfg}
+        merged_config["node_id"] = node_id
+
+        comp_node_type = node_def.get("type", "")
+        orchestrator = ComponentOrchestrator()
+        resolved_type = orchestrator._resolve_node_type(comp_node_type, merged_config, persisted)
+
+        try:
+            component = build_component(resolved_type)
+        except ValueError as e:
+            transfer_run.status = "failed"
+            transfer_run.error = f"Component '{resolved_type}' not registered: {e}"
+            transfer_run.completed_at = datetime.now(timezone.utc)
+            db.flush()
+            raise HTTPException(
+                status_code=400,
+                detail=f"Component '{resolved_type}' not registered",
+            )
+
+        # Gather upstream artifacts (empty for single-node execution)
+        upstream_ids = graph.get_upstream_ids(node_id)
+        input_artifacts: list[str] = []
+
+        stage_name = f"pipeline_{str(pipeline_id)[:8]}_node_{node_id[:8]}"
+
+        node_context = ComponentExecutionContext(
+            pipeline_id=str(pipeline_id),
+            run_id=run_id,
+            workspace_id=str(workspace_id),
+            runtime_type=runtime.runtime_type if runtime else "",
+            runtime_config=runtime.config if runtime else {},
+            input_artifacts=input_artifacts,
+            db=db,
+            is_dry_run=False,
+            dry_run_row_limit=0,
+            stage_name=stage_name,
+            node_id=node_id,
+            node_name=orchestrator._resolve_node_name(node_def, persisted),
+        )
+
+        try:
+            result = await component.execute(merged_config, node_context)
+        except NotImplementedError:
+            result = ComponentResult.failed(
+                f"Component '{comp_node_type}' has not implemented execute()."
+            )
+        except Exception as e:
+            result = ComponentResult.failed(f"Unexpected error: {e}")
+
+        # 5. Finalize TransferRun
+        transfer_run.status = "success" if not result.is_failed else "failed"
+        transfer_run.completed_at = datetime.now(timezone.utc)
+        transfer_run.metrics = {
+            **(transfer_run.metrics or {}),
+            "execution_mode": "single_node",
+            "target_node_id": node_id,
+        }
+        if result.is_failed:
+            transfer_run.error = result.error
+        db.flush()
+
+        return {
+            "run_id": run_id,
+            "transfer_run_id": run_id,
+            "status": "success" if not result.is_failed else "failed",
+            "execution_mode": "single_node",
+            "node_id": node_id,
+            "error": result.error if result.is_failed else None,
+        }
+
     # ─── Component Orchestrator Integration ───────────────────────────────
 
     async def _start_component_orchestration(
