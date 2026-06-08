@@ -509,7 +509,7 @@ class PipelineExtractionWorkflow:
         mode_label = "DRY RUN" if is_dry_run else "RUN"
         self._log(
             "start",
-            f"Pipeline {mode_label} started — Component Orchestration mode",
+            f"Pipeline {mode_label} started",
         )
 
         # ── Resolve execution plan (node order + configs) ─────────────────
@@ -538,6 +538,12 @@ class PipelineExtractionWorkflow:
             }
 
         steps = plan_result.get("steps", [])
+
+        # Single-node execution: filter to only the target node
+        target_node_id = params.get("target_node_id")
+        if target_node_id:
+            steps = [s for s in steps if s["node_id"] == target_node_id]
+
         if not steps:
             self._log("complete", "Pipeline has no executable components")
             return {
@@ -556,11 +562,6 @@ class PipelineExtractionWorkflow:
 
         # Build step lookup
         steps_by_id = {s["node_id"]: s for s in steps}
-
-        self._log(
-            "plan",
-            f"Execution plan: {len(steps)} components, {len(execution_levels)} levels",
-        )
 
         # ── Execute with dependency-driven parallel scheduling ──────────────
         # Each node starts as soon as ALL its upstream deps complete.

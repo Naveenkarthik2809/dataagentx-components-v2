@@ -20,9 +20,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 from temporalio.client import WorkflowExecutionStatus
 
-from app.models.pipeline_components import PipelineComponent
 from app.models.pipelines import Pipeline
-from app.services.pipelines.graph import PipelineGraph
 from app.services.pipelines.run_lifecycle import RunLifecycle
 from app.services.pipelines.credential_resolver import resolve_source
 from app.temporal.client import get_temporal_client
@@ -314,6 +312,106 @@ class TemporalPipelineService:
             dry_run_row_limit=dry_run_row_limit,
         )
 
+
+    # ─── Single-Node Execution ─────────────────────────────────────────────
+
+    async def start_single_node_execution(
+        self,
+        db: Session,
+        pipeline_id: UUID,
+        workspace_id: UUID,
+        actor_id: UUID,
+        node_id: str,
+    ) -> dict[str, Any]:
+        """
+        Execute a single pipeline node via Temporal workflow.
+
+        Creates a TransferRun, starts a Temporal workflow with target_node_id
+        to limit execution to the single node, and returns immediately.
+        The SSE log stream polls the workflow for real-time logs.
+
+        Used by the "Run Node" button in the frontend and DDL execution paths.
+        """
+
+        # 1. Create TransferRun for single-node execution
+        transfer_run = await RunLifecycle().prepare(
+            db, pipeline_id, workspace_id, self.get_workflow_status,
+            mode="run", force=True,
+            initial_metrics={"target_node_id": node_id, "execution_mode": "single_node"},
+        )
+
+        run_id = str(transfer_run.id)
+
+        # 2. Resolve pipeline
+        pipeline = (
+            db.query(Pipeline)
+            .filter(
+                Pipeline.id == pipeline_id,
+                Pipeline.workspace_id == workspace_id,
+                Pipeline.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if not pipeline:
+            raise HTTPException(status_code=404, detail="Pipeline not found")
+
+        # 3. Resolve runtime
+        from app.services.runtimes.resolver import resolve_runtime
+        runtime = resolve_runtime(db, pipeline_id, workspace_id)
+
+        # 4. Start Temporal workflow for single-node execution
+        # Uses the same PipelineExtractionWorkflow with execution_mode="component_orchestrator"
+        # and target_node_id to limit execution to a single node.
+        # This gives us real-time SSE log streaming via workflow queries for free.
+        stage_name = f"pipeline_{str(pipeline_id)[:8]}_node_{node_id[:8]}"
+
+        workflow_params = {
+            "pipeline_id": str(pipeline_id),
+            "workspace_id": str(workspace_id),
+            "transfer_run_id": run_id,
+            "runtime_type": runtime.runtime_type if runtime else "",
+            "runtime_config": runtime.config if runtime else {},
+            "is_dry_run": False,
+            "dry_run_row_limit": 0,
+            "stage_name": stage_name,
+            "execution_mode": "component_orchestrator",
+            "target_node_id": node_id,
+        }
+
+        workflow_id = f"single-node-{pipeline_id}-{node_id[:12]}-{run_id[:8]}"
+
+        client = await get_temporal_client()
+        await client.start_workflow(
+            PipelineExtractionWorkflow.run,
+            workflow_params,
+            id=workflow_id,
+            task_queue=PIPELINE_EXTRACTION_QUEUE,
+            execution_timeout=timedelta(hours=1),
+            run_timeout=timedelta(hours=1),
+        )
+
+        # Update TransferRun with workflow ID so SSE endpoint can poll it
+        transfer_run.metrics = {
+            **(transfer_run.metrics or {}),
+            "workflow_id": workflow_id,
+            "execution_mode": "component_orchestrator",
+            "target_node_id": node_id,
+        }
+        db.flush()
+
+        logger.info(
+            "[single-node] Started workflow %s for node %s in pipeline %s",
+            workflow_id, node_id[:8], str(pipeline_id)[:8],
+        )
+
+        return {
+            "run_id": run_id,
+            "transfer_run_id": run_id,
+            "workflow_id": workflow_id,
+            "status": "running",
+            "execution_mode": "single_node",
+            "node_id": node_id,
+        }
 
     # ─── Component Orchestrator Integration ───────────────────────────────
 
