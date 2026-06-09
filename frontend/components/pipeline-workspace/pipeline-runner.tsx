@@ -62,6 +62,8 @@ export function PipelineRunner() {
     error: executionError,
     executePipeline,
     cancelRun,
+    pauseRun,
+    resumeRun,
     reset: resetExecution,
   } = usePipelineExecutionStore();
 
@@ -85,7 +87,7 @@ export function PipelineRunner() {
         const now = Date.now();
         setElapsed(Math.floor((now - startTime) / 1000));
       }, 1000);
-    } else if (currentExecution && (currentExecution.phase === "completed" || currentExecution.phase === "failed")) {
+    } else if (currentExecution && (currentExecution.phase === "completed" || currentExecution.phase === "failed" || currentExecution.phase === "paused")) {
       if (elapsedTimerRef.current) {
         clearInterval(elapsedTimerRef.current);
         elapsedTimerRef.current = null;
@@ -156,7 +158,8 @@ export function PipelineRunner() {
 
   const isComplete = currentExecution.phase === "completed";
   const isFailed = currentExecution.phase === "failed";
-  const isRunning = !isComplete && !isFailed;
+  const isPaused = currentExecution.phase === "paused";
+  const isRunning = currentExecution.phase === "running";
 
   const completedTasks = currentExecution.tasks.filter((t) => t.status === "success").length;
   const totalTasks = currentExecution.tasks.length;
@@ -192,8 +195,8 @@ export function PipelineRunner() {
   const executionDataPreview = dataPreview;
 
   // Status label
-  const statusLabel = isComplete ? "Completed" : isFailed ? "Failed" : executionLoading ? "Starting..." : "Running";
-  const statusDot = isComplete ? "bg-tertiary" : isFailed ? "bg-error" : "bg-primary animate-pulse";
+  const statusLabel = isComplete ? "Completed" : isFailed ? "Failed" : isPaused ? "Paused" : executionLoading ? "Starting..." : "Running";
+  const statusDot = isComplete ? "bg-tertiary" : isFailed ? "bg-error" : isPaused ? "bg-amber-500" : "bg-primary animate-pulse";
 
   // ── Handlers ──────────────────────────────────────────────────────────
   const handleStop = async () => {
@@ -209,10 +212,19 @@ export function PipelineRunner() {
     }
   };
 
+  const handlePauseResume = async () => {
+    if (!currentPipelineId || !currentExecution) return;
+    if (isPaused) {
+      await resumeRun(currentPipelineId, currentExecution.id);
+    } else if (isRunning) {
+      await pauseRun(currentPipelineId, currentExecution.id);
+    }
+  };
+
   const handleClose = () => {
-    // Only reset execution state if the pipeline is NOT actively running.
-    // This preserves the running status so the topbar still shows the indicator.
-    if (!isRunning) {
+    // Only reset execution state if the pipeline is NOT actively running or paused.
+    // This preserves the running/paused status so the topbar still shows the indicator.
+    if (!isRunning && !isPaused) {
       resetExecution();
     }
     closeRunner();
@@ -251,10 +263,10 @@ export function PipelineRunner() {
       <div className="flex items-center justify-between px-4 py-2 border-b border-outline/30 shrink-0">
         <div className="flex items-center gap-3">
           <Icon
-            name={isComplete ? "check_circle" : isFailed ? "error" : "play_circle"}
+            name={isComplete ? "check_circle" : isFailed ? "error" : isPaused ? "pause_circle" : "play_circle"}
             size={20}
             filled
-            className={isComplete ? "text-tertiary" : isFailed ? "text-error" : "text-primary"}
+            className={isComplete ? "text-tertiary" : isFailed ? "text-error" : isPaused ? "text-amber-500" : "text-primary"}
           />
           <div>
             <span className="font-headline text-sm font-semibold text-on-surface">Pipeline Runner</span>
@@ -297,8 +309,17 @@ export function PipelineRunner() {
           <div className="flex items-center gap-0.5">
             <button
               type="button"
+              onClick={handlePauseResume}
+              disabled={!isRunning && !isPaused}
+              className="p-1.5 rounded-md hover:bg-surface-container-low transition-colors text-on-surface-variant disabled:text-on-surface-variant/30 disabled:cursor-not-allowed"
+              aria-label={isPaused ? "Resume execution" : "Pause execution"}
+            >
+              <Icon name={isPaused ? "play_arrow" : "pause"} size={14} />
+            </button>
+            <button
+              type="button"
               onClick={handleStop}
-              disabled={!isRunning}
+              disabled={!isRunning && !isPaused}
               className="p-1.5 rounded-md hover:bg-surface-container-low transition-colors text-error disabled:text-on-surface-variant/30 disabled:cursor-not-allowed"
               aria-label="Cancel execution"
             >
@@ -307,7 +328,7 @@ export function PipelineRunner() {
             <button
               type="button"
               onClick={handleReRun}
-              disabled={isRunning}
+              disabled={isRunning || isPaused}
               className="p-1.5 rounded-md hover:bg-surface-container-low transition-colors text-on-surface-variant disabled:text-on-surface-variant/30 disabled:cursor-not-allowed"
               aria-label="Re-run execution"
             >
@@ -335,8 +356,8 @@ export function PipelineRunner() {
       {/* ── Progress bar ───────────────────────────────────────────────── */}
       <div className="h-0.5 bg-outline/20 shrink-0 relative">
         <div
-          className={`h-full transition-all duration-700 ${isComplete ? "bg-tertiary" : isFailed ? "bg-error" : "bg-primary"}`}
-          style={{ width: `${isRunning ? Math.max(5, progressPct * 0.9 + 10) : 100}%` }}
+          className={`h-full transition-all duration-700 ${isComplete ? "bg-tertiary" : isFailed ? "bg-error" : isPaused ? "bg-amber-500" : "bg-primary"}`}
+          style={{ width: `${isRunning || isPaused ? Math.max(5, progressPct * 0.9 + 10) : 100}%` }}
         />
       </div>
 

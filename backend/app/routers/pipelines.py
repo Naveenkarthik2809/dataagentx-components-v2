@@ -346,6 +346,106 @@ async def cancel_pipeline_run(
     })
 
 
+@router.post("/{id}/runs/{run_id}/pause")
+async def pause_pipeline_run(
+    id: str,
+    run_id: str,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Pause a running pipeline execution."""
+    from app.temporal.pipeline_service import TemporalPipelineService
+
+    transfer_run = (
+        db.query(TransferRun)
+        .filter(
+            TransferRun.id == UUID(run_id),
+            TransferRun.workspace_id == ctx.workspace_id,
+            TransferRun.runner_type == "pipeline",
+            TransferRun.runner_id == UUID(id),
+            TransferRun.deleted_at.is_(None),
+        )
+        .first()
+    )
+
+    if transfer_run is None:
+        raise HTTPException(status_code=404, detail="Transfer run not found")
+
+    if transfer_run.status != "running":
+        raise HTTPException(
+            status_code=422,
+            detail=f"Cannot pause run with status '{transfer_run.status}'. Only running pipelines can be paused.",
+        )
+
+    workflow_id = (transfer_run.metrics or {}).get("workflow_id")
+    if workflow_id:
+        temporal_service = TemporalPipelineService()
+        await temporal_service.pause_workflow(workflow_id)
+
+    # Update TransferRun status and record timestamp
+    transfer_run.status = "paused"
+    metrics = transfer_run.metrics or {}
+    metrics["paused_at"] = datetime.now(timezone.utc).isoformat()
+    transfer_run.metrics = metrics
+    db.commit()
+
+    return success_response(data={
+        "status": "paused",
+        "run_id": run_id,
+        "workflow_id": workflow_id,
+    })
+
+
+@router.post("/{id}/runs/{run_id}/resume")
+async def resume_pipeline_run(
+    id: str,
+    run_id: str,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Resume a paused pipeline execution."""
+    from app.temporal.pipeline_service import TemporalPipelineService
+
+    transfer_run = (
+        db.query(TransferRun)
+        .filter(
+            TransferRun.id == UUID(run_id),
+            TransferRun.workspace_id == ctx.workspace_id,
+            TransferRun.runner_type == "pipeline",
+            TransferRun.runner_id == UUID(id),
+            TransferRun.deleted_at.is_(None),
+        )
+        .first()
+    )
+
+    if transfer_run is None:
+        raise HTTPException(status_code=404, detail="Transfer run not found")
+
+    if transfer_run.status != "paused":
+        raise HTTPException(
+            status_code=422,
+            detail=f"Cannot resume run with status '{transfer_run.status}'. Only paused pipelines can be resumed.",
+        )
+
+    workflow_id = (transfer_run.metrics or {}).get("workflow_id")
+    if workflow_id:
+        temporal_service = TemporalPipelineService()
+        await temporal_service.resume_workflow(workflow_id)
+
+    # Update TransferRun status and record timestamp
+    transfer_run.status = "running"
+    metrics = transfer_run.metrics or {}
+    metrics["resumed_at"] = datetime.now(timezone.utc).isoformat()
+    transfer_run.metrics = metrics
+    db.commit()
+
+    return success_response(data={
+        "status": "running",
+        "run_id": run_id,
+        "workflow_id": workflow_id,
+    })
+
+
 @router.post("/{id}/runs/{run_id}/retry")
 async def retry_pipeline_run(
     id: str,

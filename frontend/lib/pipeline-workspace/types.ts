@@ -373,7 +373,8 @@ export type ExecutionPhase =
   | "starting"
   | "running"
   | "completed"
-  | "failed";
+  | "failed"
+  | "paused";
 
 export type TaskStatus = "pending" | "running" | "success" | "failed" | "skipped" | "dry_run_completed";
 

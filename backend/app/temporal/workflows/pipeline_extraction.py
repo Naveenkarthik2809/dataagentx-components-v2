@@ -40,6 +40,7 @@ class PipelineExtractionWorkflow:
         self._logs: list[dict[str, Any]] = []
         self._progress: dict[str, Any] = {}
         self._cancelled: bool = False
+        self._paused: bool = False
 
     # ─── Queries (frontend polls these for real-time state) ───────────────
 
@@ -56,9 +57,22 @@ class PipelineExtractionWorkflow:
     # ─── Signals ──────────────────────────────────────────────────────────
 
     @workflow.signal
+    def pause_extraction(self) -> None:
+        """Signal the workflow to pause before the next activity."""
+        self._paused = True
+        self._log("pause", "Paused")
+
+    @workflow.signal
+    def resume_extraction(self) -> None:
+        """Signal the workflow to resume execution."""
+        self._paused = False
+        self._log("resume", "Resumed")
+
+    @workflow.signal
     def cancel_extraction(self) -> None:
         """Signal the workflow to stop after the current activity."""
         self._cancelled = True
+        self._paused = False  # Clear pause so cancellation proceeds
         self._log("cancel", "Cancellation requested")
 
     # ─── Main Workflow Logic ──────────────────────────────────────────────
@@ -156,6 +170,12 @@ class PipelineExtractionWorkflow:
             # Legacy: flat sequential execution
             # ─── Execute all steps in topological order ───────────────────
             for step in execution_plan:
+                # ── Pause check: block between activities until resumed ───
+                if self._paused:
+                    await workflow.wait_condition(
+                        lambda: not self._paused or self._cancelled
+                    )
+
                 if self._cancelled or has_failure:
                     break
 
@@ -604,6 +624,18 @@ class PipelineExtractionWorkflow:
                 completion_events[nid].set()
                 return
 
+            # ── Pause check: block before dispatching activity ────────────
+            if self._paused:
+                await workflow.wait_condition(
+                    lambda: not self._paused or self._cancelled
+                )
+
+            # Re-check after resuming in case cancellation was requested
+            if has_failure or self._cancelled:
+                node_success[nid] = False
+                completion_events[nid].set()
+                return
+
             # Execute
             success = await self._dispatch_component_step(
                 step, artifacts, staging_tables,
@@ -989,6 +1021,12 @@ class PipelineExtractionWorkflow:
         steps = tree_node.get("steps", [])
 
         for i, child in enumerate(steps):
+            # ── Pause check: block between activities until resumed ───
+            if self._paused:
+                await workflow.wait_condition(
+                    lambda: not self._paused or self._cancelled
+                )
+
             if self._cancelled:
                 return {"has_failure": True, "status": "cancelled"}
 
@@ -1242,6 +1280,12 @@ class PipelineExtractionWorkflow:
     ) -> dict[str, Any]:
         """Execute a single execution plan step."""
         node_id = step["node_id"]
+
+        # ── Pause check: block before dispatching activity ────────────────
+        if self._paused:
+            await workflow.wait_condition(
+                lambda: not self._paused or self._cancelled
+            )
 
         if self._cancelled:
             return {"has_failure": True, "status": "cancelled"}

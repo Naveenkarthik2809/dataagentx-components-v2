@@ -575,6 +575,41 @@ class TemporalPipelineService:
                 "close_time": None,
             }
 
+    # ─── Workflow Signals ────────────────────────────────────────────────
+
+    async def cancel_workflow(self, workflow_id: str) -> dict[str, Any]:
+        """Send cancel signal to a running workflow."""
+        try:
+            client = await get_temporal_client()
+            handle = client.get_workflow_handle(workflow_id)
+            await handle.signal(PipelineExtractionWorkflow.cancel_extraction)
+            return {"status": "cancelled", "workflow_id": workflow_id}
+        except Exception as e:
+            logger.warning("cancel_workflow(%s) failed: %s", workflow_id, e)
+            return {"status": "cancel_failed", "error": str(e)}
+
+    async def pause_workflow(self, workflow_id: str) -> dict[str, Any]:
+        """Send pause signal to a running workflow."""
+        try:
+            client = await get_temporal_client()
+            handle = client.get_workflow_handle(workflow_id)
+            await handle.signal(PipelineExtractionWorkflow.pause_extraction)
+            return {"status": "paused", "workflow_id": workflow_id}
+        except Exception as e:
+            logger.warning("pause_workflow(%s) failed: %s", workflow_id, e)
+            return {"status": "pause_failed", "error": str(e)}
+
+    async def resume_workflow(self, workflow_id: str) -> dict[str, Any]:
+        """Send resume signal to a paused workflow."""
+        try:
+            client = await get_temporal_client()
+            handle = client.get_workflow_handle(workflow_id)
+            await handle.signal(PipelineExtractionWorkflow.resume_extraction)
+            return {"status": "resumed", "workflow_id": workflow_id}
+        except Exception as e:
+            logger.warning("resume_workflow(%s) failed: %s", workflow_id, e)
+            return {"status": "resume_failed", "error": str(e)}
+
     # ─── Private Helpers ──────────────────────────────────────────────────
 
     def _resolve_source(

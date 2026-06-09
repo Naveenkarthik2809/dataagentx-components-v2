@@ -66,6 +66,10 @@ interface PipelineExecutionActions {
   attachToRun: (pipelineId: string, runId: string, mode: "run" | "dry-run") => void;
   /** Cancel a running pipeline execution. */
   cancelRun: (id: string, runId: string) => Promise<void>;
+  /** Pause a running pipeline execution. */
+  pauseRun: (id: string, runId: string) => Promise<void>;
+  /** Resume a paused pipeline execution. */
+  resumeRun: (id: string, runId: string) => Promise<void>;
   /** Retry a failed pipeline execution. */
   retryRun: (id: string, runId: string) => Promise<void>;
   /** Execute a single node in isolation. */
@@ -625,6 +629,10 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
   },
 
   attachToRun: (pipelineId, runId, mode) => {
+    // Preserve the current phase if we already have this execution in-memory (e.g. paused state)
+    const existing = usePipelineExecutionStore.getState().currentExecution;
+    const preservedPhase = existing?.id === runId ? existing.phase : "running";
+
     set({
       loading: false,
       error: null,
@@ -633,10 +641,10 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
       dataPreview: null,
       currentExecution: {
         id: runId,
-        phase: "running",
+        phase: preservedPhase,
         mode,
-        tasks: [],
-        startedAt: new Date().toISOString(),
+        tasks: existing?.id === runId ? existing.tasks : [],
+        startedAt: existing?.id === runId ? existing.startedAt : new Date().toISOString(),
       },
     });
     startLogStream(pipelineId, runId, set);
@@ -685,6 +693,52 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
       }
     } catch (e) {
       set({ error: (e as Error).message, loading: false });
+    }
+  },
+
+  pauseRun: async (id, runId) => {
+    set({ error: null });
+
+    try {
+      const res = await apiClient.post<unknown>(
+        `/pipelines/${id}/runs/${runId}/pause`,
+        {},
+      );
+
+      if (res.success) {
+        set((state) => ({
+          currentExecution: state.currentExecution
+            ? { ...state.currentExecution, phase: "paused" }
+            : null,
+        }));
+      } else {
+        set({ error: res.message || "Failed to pause execution" });
+      }
+    } catch (e) {
+      set({ error: (e as Error).message });
+    }
+  },
+
+  resumeRun: async (id, runId) => {
+    set({ error: null });
+
+    try {
+      const res = await apiClient.post<unknown>(
+        `/pipelines/${id}/runs/${runId}/resume`,
+        {},
+      );
+
+      if (res.success) {
+        set((state) => ({
+          currentExecution: state.currentExecution
+            ? { ...state.currentExecution, phase: "running" }
+            : null,
+        }));
+      } else {
+        set({ error: res.message || "Failed to resume execution" });
+      }
+    } catch (e) {
+      set({ error: (e as Error).message });
     }
   },
 

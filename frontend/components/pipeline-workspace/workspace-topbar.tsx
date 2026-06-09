@@ -58,6 +58,12 @@ export function WorkspaceTopBar() {
     (projectExecutionStatus?.status === "running" &&
       projectExecutionStatus?.pipeline_id === currentPipelineId);
 
+  // Derived: is a pipeline currently paused?
+  const isPaused =
+    currentExecution?.phase === "paused" ||
+    (projectExecutionStatus?.status === "paused" &&
+      projectExecutionStatus?.pipeline_id === currentPipelineId);
+
   // Local loading state: true while saving + waiting for runner to open
   const [isStartingRun, setIsStartingRun] = useState(false);
 
@@ -66,9 +72,9 @@ export function WorkspaceTopBar() {
     async (mode: "run" | "dry-run") => {
       if (!currentPipelineId) return;
 
-      // If a pipeline is already running, just open the runner panel to show existing logs
+      // If a pipeline is already running or paused, just open the runner panel to show existing logs
       const { currentExecution } = usePipelineExecutionStore.getState();
-      if (currentExecution?.phase === "running") {
+      if (currentExecution?.phase === "running" || currentExecution?.phase === "paused") {
         useWorkspaceStore.getState().openRunner(mode);
         return;
       }
@@ -110,7 +116,7 @@ export function WorkspaceTopBar() {
     let mode: "run" | "dry-run" = execState.currentExecution?.mode === "dry-run" ? "dry-run" : "run";
 
     // Fallback to persistent project execution_status if in-memory state is empty
-    if (!runId && projectExecutionStatus?.status === "running") {
+    if (!runId && (projectExecutionStatus?.status === "running" || projectExecutionStatus?.status === "paused")) {
       runId = projectExecutionStatus.run_id;
       mode = projectExecutionStatus.mode === "dry_run" ? "dry-run" : "run";
     }
@@ -393,7 +399,7 @@ export function WorkspaceTopBar() {
           <span className="hidden sm:inline">Dry Run</span>
         </button>
 
-        {/* Run / Running indicator */}
+        {/* Run / Running / Paused indicator */}
         {isRunning ? (
           <div className="flex items-center gap-1">
             {/* Running indicator — click to view logs */}
@@ -408,6 +414,30 @@ export function WorkspaceTopBar() {
                 <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
               </svg>
               <span>Running</span>
+            </button>
+
+            {/* Stop button — small icon-only */}
+            <button
+              type="button"
+              onClick={handleStopExecution}
+              className="flex items-center justify-center w-7 h-7 rounded-lg bg-error/10 text-error border border-error/20 transition-colors hover:bg-error/20"
+              title="Stop pipeline"
+              aria-label="Stop pipeline execution"
+            >
+              <Icon name="stop" size={14} />
+            </button>
+          </div>
+        ) : isPaused ? (
+          <div className="flex items-center gap-1">
+            {/* Paused indicator — click to view runner panel */}
+            <button
+              type="button"
+              onClick={handleViewRunning}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 bg-amber-500/10 text-amber-600 font-medium text-xs rounded-lg border border-amber-500/30 transition-colors hover:bg-amber-500/20"
+              title="Click to view pipeline runner"
+            >
+              <Icon name="pause" size={12} className="shrink-0" />
+              <span>Paused</span>
             </button>
 
             {/* Stop button — small icon-only */}

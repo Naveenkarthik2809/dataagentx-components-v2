@@ -175,6 +175,7 @@ export function DynamicConfigSidebar() {
 
   // Collapsible state for variable bindings section
   const [variableBindingsOpen, setVariableBindingsOpen] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   // Get the first selected node
   const selectedNodeId = useMemo(() => {
@@ -702,10 +703,24 @@ export function DynamicConfigSidebar() {
         <div className="border-t border-outline/20 px-4 py-3">
           <button
             type="button"
-            onClick={() => { handleFieldChange("nodeConfigured", true); }}
-            className="w-full rounded bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2"
+            disabled={isSaving}
+            onClick={() => {
+              setIsSaving(true);
+              handleFieldChange("nodeConfigured", true);
+              setTimeout(() => {
+                setIsSaving(false);
+                useWorkspaceStore.getState().deselectAll();
+              }, 300);
+            }}
+            className="w-full rounded bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2"
           >
-            Save
+            {isSaving && (
+              <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+              </svg>
+            )}
+            {isSaving ? "Saving..." : "Save"}
           </button>
         </div>
       </div>
@@ -980,7 +995,9 @@ export function DynamicConfigSidebar() {
       <div className="border-t border-outline/20 px-4 py-3">
         <button
           type="button"
+          disabled={isSaving}
           onClick={async () => {
+            setIsSaving(true);
             handleFieldChange("nodeConfigured", true);
             // Call backend generate API to get latest code
             if (selectedNode && currentPipelineId) {
@@ -1016,10 +1033,17 @@ export function DynamicConfigSidebar() {
             }
             // Close the sidebar
             useWorkspaceStore.getState().deselectAll();
+            setIsSaving(false);
           }}
-          className="w-full rounded bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2"
+          className="w-full rounded bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2"
         >
-          Save
+          {isSaving && (
+            <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+            </svg>
+          )}
+          {isSaving ? "Saving..." : "Save"}
         </button>
       </div>
     </div>
