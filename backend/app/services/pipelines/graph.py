@@ -360,6 +360,24 @@ class PipelineGraph:
         """Get immediate upstream node IDs."""
         return self._upstream.get(node_id, [])
 
+    def get_incoming_connections(self, node_id: str) -> list[dict]:
+        """
+        Get all connection dicts where this node is the target.
+
+        Returns the full connection dicts (including sourceHandle, sourceNodeId, etc.)
+        which is needed for branch-aware routing (e.g. reroute node).
+        """
+        results: list[dict] = []
+        for conn in self.connections:
+            tgt = (
+                conn.get("target")
+                or conn.get("target_node")
+                or conn.get("targetNodeId", "")
+            )
+            if tgt == node_id:
+                results.append(conn)
+        return results
+
     def get_downstream_ids(self, node_id: str) -> list[str]:
         """Get immediate downstream node IDs."""
         return self._downstream.get(node_id, [])

@@ -41,6 +41,16 @@ const NODE_TYPE_MAP: Record<NodeType, string> = {
   "table-update": "pipelineSourceTable",
   "s3-load": "pipelineTransform",
   "mapping": "pipelineTransform",
+  reroute: "reroute",
+};
+
+/**
+ * Subtype overrides — when a node's canvas type + config.subtype matches,
+ * use the override ReactFlow node type instead of the default from NODE_TYPE_MAP.
+ * Format: "canvasType:subtype" → ReactFlow node type
+ */
+const SUBTYPE_NODE_TYPE_OVERRIDES: Record<string, string> = {
+  "logic:reroute": "reroute",
 };
 
 // ── CanvasNode[] → React Flow Node[] ────────────────────────────────────────
@@ -52,17 +62,27 @@ const NODE_TYPE_MAP: Record<NodeType, string> = {
 export function canvasNodesToFlowNodes(
   nodes: CanvasNode[]
 ): Node<PipelineNodeData>[] {
-  return nodes.map((node) => ({
-    id: node.id,
-    type: NODE_TYPE_MAP[node.type],
-    position: { x: node.position.x, y: node.position.y },
-    selected: node.selected,
-    data: {
-      canvasNode: node,
-    },
-    width: node.width,
-    height: node.height,
-  }));
+  return nodes.map((node) => {
+    let flowType = NODE_TYPE_MAP[node.type];
+    const subtype = (node.config as Record<string, unknown>)?.subtype as string | undefined;
+    if (subtype) {
+      const overrideKey = `${node.type}:${subtype}`;
+      if (SUBTYPE_NODE_TYPE_OVERRIDES[overrideKey]) {
+        flowType = SUBTYPE_NODE_TYPE_OVERRIDES[overrideKey];
+      }
+    }
+    return {
+      id: node.id,
+      type: flowType,
+      position: { x: node.position.x, y: node.position.y },
+      selected: node.selected,
+      data: {
+        canvasNode: node,
+      },
+      width: node.width,
+      height: node.height,
+    };
+  });
 }
 
 // ── CanvasConnection[] → React Flow Edge[] ──────────────────────────────────

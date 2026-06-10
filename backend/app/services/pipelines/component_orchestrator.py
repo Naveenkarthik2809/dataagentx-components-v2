@@ -379,11 +379,10 @@ class ComponentOrchestrator:
                 "error": f"Component '{resolved_type}' not registered",
             }
 
-        # Gather upstream artifacts
-        upstream_ids = graph.get_upstream_ids(node_id)
-        input_artifacts: list[str] = []
-        for uid in upstream_ids:
-            input_artifacts.extend(artifacts.get(uid, []))
+        # Gather upstream artifacts (branch-aware for reroute nodes)
+        input_artifacts = self._gather_input_artifacts(
+            node_id, graph, artifacts, node_results
+        )
 
         # Build context
         node_context = ComponentExecutionContext(
@@ -459,11 +458,10 @@ class ComponentOrchestrator:
 
         merged_config["node_id"] = node_id
 
-        # Gather input artifacts from upstream
-        upstream_ids = graph.get_upstream_ids(node_id)
-        input_artifacts: list[str] = []
-        for uid in upstream_ids:
-            input_artifacts.extend(artifacts.get(uid, []))
+        # Gather input artifacts from upstream (branch-aware for reroute nodes)
+        input_artifacts = self._gather_input_artifacts(
+            node_id, graph, artifacts, node_results
+        )
 
         # Build context
         node_name = self._resolve_node_name(node_def, persisted)
@@ -517,6 +515,79 @@ class ComponentOrchestrator:
             )
 
         return result
+
+    @staticmethod
+    def _gather_input_artifacts(
+        node_id: str,
+        graph: PipelineGraph,
+        artifacts: dict[str, list[str]],
+        node_results: dict[str, ComponentResult],
+    ) -> list[str]:
+        """
+        Gather input artifacts for a node, respecting branch-aware routing.
+
+        For standard upstream nodes, all output artifacts are passed through.
+        For reroute (multi-output) upstream nodes, only the artifact corresponding
+        to the branch indicated by the connection's sourceHandle is passed.
+
+        The orchestrator reads `sourceHandle` from connections to determine which
+        branch feeds which downstream node.
+        """
+        input_artifacts: list[str] = []
+        incoming_connections = graph.get_incoming_connections(node_id)
+
+        if not incoming_connections:
+            # Fallback: use simple upstream ID lookup (for nodes with no connections info)
+            upstream_ids = graph.get_upstream_ids(node_id)
+            for uid in upstream_ids:
+                input_artifacts.extend(artifacts.get(uid, []))
+            return input_artifacts
+
+        for conn in incoming_connections:
+            src_id = (
+                conn.get("source")
+                or conn.get("source_node")
+                or conn.get("sourceNodeId", "")
+            )
+            if not src_id:
+                continue
+
+            source_handle = (
+                conn.get("sourceHandle")
+                or conn.get("source_handle")
+                or "right"
+            )
+
+            # Check if the upstream node has branch_artifacts routing metadata
+            upstream_result = node_results.get(src_id)
+            branch_artifacts = None
+            if upstream_result and upstream_result.metadata:
+                branch_artifacts = upstream_result.metadata.get("branch_artifacts")
+
+            logger.debug(
+                "[gather_input] node=%s <- src=%s source_handle=%s branch_artifacts=%s artifacts_keys=%s",
+                node_id[:8], src_id[:8], source_handle,
+                list(branch_artifacts.keys()) if branch_artifacts else None,
+                list(artifacts.keys())[:5],
+            )
+
+            if branch_artifacts and source_handle != "right":
+                # This is a branch-aware connection (e.g. from a reroute node).
+                # Only pass the artifact for the specific branch indicated by sourceHandle.
+                branch_artifact = branch_artifacts.get(source_handle)
+                if branch_artifact:
+                    input_artifacts.append(branch_artifact)
+                else:
+                    logger.warning(
+                        "[orchestrator] node=%s: upstream %s has no artifact for "
+                        "branch handle '%s', skipping",
+                        node_id[:8], src_id[:8], source_handle,
+                    )
+            else:
+                # Standard connection — pass all artifacts from upstream node
+                input_artifacts.extend(artifacts.get(src_id, []))
+
+        return input_artifacts
 
     @staticmethod
     def _build_execution_levels(
@@ -674,6 +745,17 @@ class ComponentOrchestrator:
             subtype = config.get("subtype", "")
             if subtype:
                 return f"semantic-model:{subtype}"
+            return raw_type
+
+        # Logic nodes — resolve bare type to "logic:{type}" prefix
+        if raw_type in ("reroute", "retry", "state-table-iterator"):
+            return f"logic:{raw_type}"
+
+        # Logic category nodes — resolve subtype
+        if raw_type == "logic":
+            subtype = config.get("subtype") or ""
+            if subtype:
+                return f"logic:{subtype}"
             return raw_type
 
         return raw_type

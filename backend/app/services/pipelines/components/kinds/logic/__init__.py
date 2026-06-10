@@ -12,3 +12,4 @@ from .fixed_iterator import FixedIteratorComponent  # noqa: F401
 from .state_table_iterator import StateTableIteratorComponent  # noqa: F401
 from .loop_iterator import LoopIteratorComponent  # noqa: F401
 from .table_iterator import TableIteratorComponent  # noqa: F401
+from .reroute import RerouteComponent  # noqa: F401

@@ -32,6 +32,28 @@ with workflow.unsafe.imports_passed_through():
     pass  # No dataclass imports needed - activity results are dicts
 
 
+_CANCEL_PHRASES = (
+    "query execution cancelled",
+    "query execution canceled",
+    "sql execution cancelled",
+    "sql execution canceled",
+    "query was cancelled",
+    "query was canceled",
+    "canceling statement due to",
+    "cancelling statement due to",
+    "statement cancelled",
+    "statement canceled",
+    "query has been cancelled",
+    "query has been canceled",
+)
+
+
+def _is_cancel_error_msg(error_msg: str) -> bool:
+    """Return True if the error string looks like a database query cancellation."""
+    msg = error_msg.lower()
+    return any(phrase in msg for phrase in _CANCEL_PHRASES)
+
+
 @workflow.defn(name="PipelineExtractionWorkflow")
 class PipelineExtractionWorkflow:
     """Durable workflow for full ELT pipeline execution."""
@@ -41,6 +63,10 @@ class PipelineExtractionWorkflow:
         self._progress: dict[str, Any] = {}
         self._cancelled: bool = False
         self._paused: bool = False
+        self._node_metadata: dict[str, dict[str, Any]] = {}  # Per-node metadata (branch_artifacts, etc.)
+        # Steps whose queries were cancelled mid-execution by a pause signal.
+        # Populated during execution; re-dispatched after the resume signal.
+        self._nodes_needing_rerun: list[dict[str, Any]] = []
 
     # ─── Queries (frontend polls these for real-time state) ───────────────
 
@@ -637,14 +663,31 @@ class PipelineExtractionWorkflow:
                 return
 
             # Execute
-            success = await self._dispatch_component_step(
+            dispatch_result = await self._dispatch_component_step(
                 step, artifacts, staging_tables,
                 pipeline_id, transfer_run_id, workspace_id,
                 runtime_type, runtime_config, is_dry_run, dry_run_row_limit, stage_name,
             )
 
-            node_success[nid] = success
-            if success:
+            if dispatch_result == "needs_rerun":
+                # Query was cancelled by a pause signal. Queue this node AND all
+                # its downstream nodes for re-execution after resume.
+                #
+                # Downstream nodes run concurrently in asyncio.gather. When they
+                # see node_success[nid]=False they skip themselves and are "done"
+                # from the gather's perspective — they won't run again unless we
+                # explicitly re-queue them here.
+                self._nodes_needing_rerun.append(step)
+                downstream = self._collect_downstream_steps_helper(
+                    step, steps, steps_by_id
+                )
+                self._nodes_needing_rerun.extend(downstream)
+                node_success[nid] = False
+                completion_events[nid].set()
+                return
+
+            node_success[nid] = (dispatch_result == "success")
+            if dispatch_result == "success":
                 node_count += 1
             else:
                 has_failure = True
@@ -653,8 +696,66 @@ class PipelineExtractionWorkflow:
 
             completion_events[nid].set()
 
-        # Launch ALL nodes concurrently — each self-schedules based on deps
+        # Launch ALL nodes concurrently — each self-schedules based on deps.
+        # Query cancellation on pause is handled directly by the HTTP pause
+        # endpoint (FastAPI process), which runs in a separate OS process and
+        # is never blocked by the Temporal worker's asyncio event loop.
         await asyncio.gather(*[_run_node(steps_by_id[nid]) for nid in all_node_ids])
+
+        # ── Re-execute nodes cancelled by pause ───────────────────────────
+        # If any node returned "needs_rerun" (query was cancelled mid-execution),
+        # wait for the resume signal then re-dispatch from the cancelled node forward.
+        while self._nodes_needing_rerun and not has_failure and not self._cancelled:
+            # Block until the user clicks Resume (sets self._paused = False)
+            await workflow.wait_condition(
+                lambda: not self._paused or self._cancelled
+            )
+            if self._cancelled:
+                break
+
+            steps_to_rerun = list(self._nodes_needing_rerun)
+            self._nodes_needing_rerun.clear()
+
+            for step in steps_to_rerun:
+                if self._cancelled:
+                    break
+
+                # Honour a re-pause that might arrive mid re-execution
+                if self._paused:
+                    await workflow.wait_condition(
+                        lambda: not self._paused or self._cancelled
+                    )
+                    if self._cancelled:
+                        break
+
+                nid = step["node_id"]
+                node_name = step.get("node_name", nid[:8])
+
+                dispatch_result = await self._dispatch_component_step(
+                    step, artifacts, staging_tables,
+                    pipeline_id, transfer_run_id, workspace_id,
+                    runtime_type, runtime_config, is_dry_run, dry_run_row_limit, stage_name,
+                )
+
+                if dispatch_result == "needs_rerun":
+                    # Paused again during re-execution — re-queue this step
+                    # plus all downstream steps that depend on it.
+                    self._nodes_needing_rerun.append(step)
+                    downstream = self._collect_downstream_steps_helper(step, steps, steps_by_id)
+                    self._nodes_needing_rerun.extend(downstream)
+                    break
+
+                node_success[nid] = (dispatch_result == "success")
+                if dispatch_result == "success":
+                    node_count += 1
+                    # Make fresh artifacts available to downstream nodes
+                    # (they were already dispatched but skipped; they will
+                    # be re-queued via downstream collection above on next pause)
+                else:
+                    has_failure = True
+                    failed_node_id = nid
+                    failed_error = "Component execution failed after resume"
+                    break
 
         # ── Final status ──────────────────────────────────────────────────
         if has_failure:
@@ -752,11 +853,16 @@ class PipelineExtractionWorkflow:
         is_dry_run: bool,
         dry_run_row_limit: int,
         stage_name: str,
-    ) -> bool:
+    ) -> str:
         """
         Dispatch a single component step as a Temporal activity.
 
-        Returns True on success, False on failure.
+        Returns:
+            "success"      — component completed successfully.
+            "failure"      — component failed with a real error.
+            "needs_rerun"  — component query was cancelled by a pause signal;
+                             the step must be re-dispatched after resume.
+
         Logs start/complete/failed events for real-time SSE streaming.
         Updates artifacts and staging_tables dicts in-place.
         """
@@ -766,10 +872,43 @@ class PipelineExtractionWorkflow:
         config = step["config"]
         upstream_ids = step.get("upstream_ids", [])
 
-        # Gather input artifacts from upstream
+        # Gather input artifacts from upstream (branch-aware for reroute nodes)
         input_artifacts: list[str] = []
-        for uid in upstream_ids:
-            input_artifacts.extend(artifacts.get(uid, []))
+        incoming_connections = step.get("incoming_connections", [])
+
+        if incoming_connections:
+            # Use connection-level routing (supports reroute branch handles)
+            for conn in incoming_connections:
+                src_id = (
+                    conn.get("source")
+                    or conn.get("source_node")
+                    or conn.get("sourceNodeId", "")
+                )
+                if not src_id:
+                    continue
+
+                source_handle = (
+                    conn.get("sourceHandle")
+                    or conn.get("source_handle")
+                    or "right"
+                )
+
+                # Check if upstream has branch_artifacts metadata (reroute node)
+                upstream_meta = self._node_metadata.get(src_id)
+                branch_artifacts = upstream_meta.get("branch_artifacts") if upstream_meta else None
+
+                if branch_artifacts and source_handle != "right":
+                    # Branch-specific routing
+                    branch_artifact = branch_artifacts.get(source_handle)
+                    if branch_artifact:
+                        input_artifacts.append(branch_artifact)
+                else:
+                    # Standard — pass all artifacts from upstream
+                    input_artifacts.extend(artifacts.get(src_id, []))
+        else:
+            # Fallback for steps without connection info
+            for uid in upstream_ids:
+                input_artifacts.extend(artifacts.get(uid, []))
 
         # Log start
         self._log(
@@ -817,7 +956,7 @@ class PipelineExtractionWorkflow:
                 node_id=node_id,
                 error=str(e)[:500],
             )
-            return False
+            return "failure"
 
         # Process result
         status = result.get("status", "failed")
@@ -826,7 +965,30 @@ class PipelineExtractionWorkflow:
         error = result.get("error", "")
         metadata = result.get("metadata", {})
 
+        if status == "cancelled_for_pause":
+            self._log(
+                "component_paused",
+                f'"{node_name}" — Paused (query cancelled)',
+                node_name=node_name,
+                node_id=node_id,
+            )
+            return "needs_rerun"
+
         if status == "failed":
+            # Safety net: some components catch exceptions internally and return
+            # ComponentResult.failed(str(e)). If the workflow is currently paused
+            # AND the error message looks like a query cancellation, treat it as
+            # needs_rerun so the node re-executes after resume instead of aborting
+            # the whole pipeline.
+            if self._paused and error and _is_cancel_error_msg(error):
+                self._log(
+                    "component_paused",
+                    f'"{node_name}" — Paused (query cancelled during execution)',
+                    node_name=node_name,
+                    node_id=node_id,
+                )
+                return "needs_rerun"
+
             self._log(
                 "component_failed",
                 f'"{node_name}" — Failed: {error[:200]}',
@@ -835,7 +997,7 @@ class PipelineExtractionWorkflow:
                 node_id=node_id,
                 error=error,
             )
-            return False
+            return "failure"
 
         # Replay sub-pipeline logs
         sub_logs = metadata.get("sub_logs", [])
@@ -854,6 +1016,10 @@ class PipelineExtractionWorkflow:
             for art in output_artifacts:
                 if art.startswith("table_ref::") and "__stage_" in art:
                     staging_tables.append(art.replace("table_ref::", ""))
+
+        # Store node metadata (for branch-aware routing from reroute nodes)
+        if metadata:
+            self._node_metadata[node_id] = metadata
 
         # Log completion
         row_count = metrics.get("row_count", "")
@@ -879,7 +1045,48 @@ class PipelineExtractionWorkflow:
             node_name=node_name,
             node_id=node_id,
         )
-        return True
+        return "success"
+
+    # ─── Downstream Step Collection ──────────────────────────────────────
+
+    @staticmethod
+    def _collect_downstream_steps_helper(
+        step: dict[str, Any],
+        all_steps: list[dict[str, Any]],
+        steps_by_id: dict[str, dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """Return all steps that depend (directly or transitively) on step's output.
+
+        Used in two places:
+        1. When a node is first cancelled by pause — to collect the full downstream
+           subgraph that must also re-run after resume (they skipped themselves in
+           the main gather because their upstream was marked as failed).
+        2. When a node is paused *again* during re-execution — to re-queue the
+           downstream steps alongside it.
+
+        Returns nodes in BFS order, which is a valid topological order ensuring
+        each node's upstream runs before it does during sequential re-execution.
+        """
+        downstream: list[dict[str, Any]] = []
+        root_id = step["node_id"]
+        # Build a downstream-edge map: node_id → list[downstream node_ids]
+        downstream_map: dict[str, list[str]] = {s["node_id"]: [] for s in all_steps}
+        for s in all_steps:
+            for upstream_id in s.get("upstream_ids", []):
+                if upstream_id in downstream_map:
+                    downstream_map[upstream_id].append(s["node_id"])
+
+        visited: set[str] = set()
+        queue = [root_id]
+        while queue:
+            current = queue.pop(0)
+            for child_id in downstream_map.get(current, []):
+                if child_id not in visited:
+                    visited.add(child_id)
+                    queue.append(child_id)
+                    if child_id in steps_by_id:
+                        downstream.append(steps_by_id[child_id])
+        return downstream
 
     # ─── Build Execution Plan ─────────────────────────────────────────────
 

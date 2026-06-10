@@ -31,6 +31,9 @@ import {
   evaluateVisibility,
 } from "./config-sidebar/helpers";
 
+import { RerouteBranchPanel } from "./reroute-branch-panel";
+import type { RerouteNodeConfig } from "@/lib/pipeline-workspace/types";
+
 import {
   TextField,
   NumberField,
@@ -757,6 +760,106 @@ export function DynamicConfigSidebar() {
         <div className="flex-1 overflow-y-auto px-4 py-3">
           <RunTransformationConfig nodeId={selectedNodeId} />
         </div>
+        <div className="border-t border-outline/20 px-4 py-3">
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={() => {
+              setIsSaving(true);
+              handleFieldChange("nodeConfigured", true);
+              setTimeout(() => {
+                setIsSaving(false);
+                useWorkspaceStore.getState().deselectAll();
+              }, 300);
+            }}
+            className="w-full rounded bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+          >
+            {isSaving && (
+              <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+              </svg>
+            )}
+            {isSaving ? "Saving..." : "Save"}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Reroute nodes — custom branch panel
+  // Custom config panels for node subtypes.
+  // When adding new logic subtypes with custom panels, add them here.
+  // TODO: Extract to a registry map when more subtypes are added.
+  if (selectedNode.type === "reroute" || (selectedNode.type === "logic" && (selectedNode.config as Record<string, unknown>)?.subtype === "reroute")) {
+    const rerouteConfig = (selectedNode.config ?? {}) as RerouteNodeConfig;
+    const rerouteSaved = !!(currentConfig.nodeConfigured);
+    const rerouteUpstreamCols = upstreamColumnOptions.map((o) =>
+      typeof o === "string" ? o : o.value,
+    );
+
+    const handleRerouteConfigChange = (newConfig: RerouteNodeConfig) => {
+      if (!selectedNodeId) return;
+      // Determine removed branches for connection cleanup
+      const prevBranches = rerouteConfig.branches ?? [];
+      const nextBranches = newConfig.branches ?? [];
+      const nextIds = new Set(nextBranches.map((b) => b.id));
+      for (const prev of prevBranches) {
+        if (!nextIds.has(prev.id)) {
+          useWorkspaceStore.getState().removeBranchConnections(selectedNodeId, prev.id);
+        }
+      }
+      // Update the node config — spreading entire reroute config onto the node config
+      updateNodeConfig(selectedNodeId, { ...newConfig, nodeConfigured: false });
+      // Persist to components store
+      if (currentPipelineId) {
+        const updatedCfg = { ...((selectedNode.config as Record<string, unknown>) ?? {}), ...newConfig, nodeConfigured: false };
+        setComponent(selectedNodeId, { config: updatedCfg }, currentPipelineId);
+      }
+    };
+
+    return (
+      <div className="flex h-full flex-col bg-transparent">
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-outline/20 px-4 py-3">
+          <div className="flex items-center gap-2">
+            <Icon name="alt_route" size={18} className="text-primary" />
+            <div>
+              <h3 className="text-sm font-medium text-on-surface">
+                {selectedNode.label || "Reroute"}
+              </h3>
+              <p className="text-xs uppercase tracking-wider text-on-surface-variant">
+                Branch Routing
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${rerouteSaved ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>
+              <span className={`h-1.5 w-1.5 rounded-full ${rerouteSaved ? "bg-green-500" : "bg-amber-500"}`} />
+              {rerouteSaved ? "Saved" : "Unsaved"}
+            </span>
+            <button
+              type="button"
+              onClick={() => useWorkspaceStore.getState().deselectAll()}
+              className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
+              aria-label="Close"
+            >
+              <Icon name="close" size={18} />
+            </button>
+          </div>
+        </div>
+
+        {/* Branch panel content */}
+        <div className="flex-1 overflow-y-auto px-4 py-3">
+          <RerouteBranchPanel
+            nodeId={selectedNodeId}
+            config={rerouteConfig}
+            upstreamColumns={rerouteUpstreamCols}
+            onConfigChange={handleRerouteConfigChange}
+          />
+        </div>
+
+        {/* Save button */}
         <div className="border-t border-outline/20 px-4 py-3">
           <button
             type="button"

@@ -463,7 +463,9 @@ class TemporalPipelineService:
                 run_timeout=timedelta(hours=4),
             )
 
-            # Update TransferRun with workflow ID
+            # Update TransferRun with workflow ID.
+            # Credentials are NOT stored here — the pause endpoint re-resolves
+            # them via resolve_runtime(runner_id, workspace_id) at pause time.
             transfer_run.metrics = {
                 **(transfer_run.metrics or {}),
                 "workflow_id": workflow_id,

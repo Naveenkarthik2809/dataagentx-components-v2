@@ -11,16 +11,144 @@ Activities:
 
 from __future__ import annotations
 
+import json
 import logging
 import os
+from datetime import datetime, timezone
 from typing import Any
 
+from sqlalchemy import text
 from temporalio import activity
 
 logger = logging.getLogger(__name__)
 
 # Maximum error message size to prevent Temporal payload size limit errors
 _MAX_ERROR_LENGTH = 2048
+
+
+_CANCEL_PHRASES = (
+    "query execution cancelled",   # Snowflake (British)
+    "query execution canceled",    # Snowflake (American)
+    "sql execution cancelled",     # Snowflake variant (British)
+    "sql execution canceled",      # Snowflake variant (American)
+    "query was cancelled",
+    "query was canceled",
+    "canceling statement due to",  # PostgreSQL pg_cancel_backend
+    "cancelling statement due to",
+    "statement cancelled",
+    "statement canceled",
+    "query has been cancelled",
+    "query has been canceled",
+)
+
+
+def _is_query_cancelled_error(exc: Exception) -> bool:
+    """Detect database-level query cancellation raised as an exception.
+
+    Covers Snowflake (errno 604 / text variants) and PostgreSQL
+    (pg_cancel_backend / pg_terminate_backend patterns).
+    """
+    msg = str(exc).lower()
+    if any(phrase in msg for phrase in _CANCEL_PHRASES):
+        return True
+    if getattr(exc, "errno", None) == 604:  # Snowflake numeric cancel code
+        return True
+    return False
+
+
+def _is_query_cancelled_error_msg(error_msg: str) -> bool:
+    """Same as _is_query_cancelled_error but checks a plain string.
+
+    Used when a component catches the exception internally and stores the
+    message in ComponentResult.failed(str(e)) — the exception never
+    propagates, so we check the string instead.
+    """
+    return any(phrase in error_msg.lower() for phrase in _CANCEL_PHRASES)
+
+
+def _update_session_id_in_marker(db: Any, run_id: str, node_id: str, session_id: str) -> None:
+    """Add snowflake_session_id to an existing active_queries marker.
+
+    Called from the _on_session_ready callback injected into runtime_config.
+    Uses the activity's own DB session — no extra connection needed.
+    """
+    safe_key = node_id.replace(":", "_").replace("-", "_")
+    try:
+        db.execute(
+            text("""
+                UPDATE transfer_runs
+                SET metrics = jsonb_set(
+                    COALESCE(metrics, '{}'::jsonb),
+                    CAST(:path AS text[]),
+                    CAST(:value AS jsonb),
+                    true
+                )
+                WHERE id = CAST(:run_id AS uuid)
+            """),
+            {
+                "path": "{active_queries," + safe_key + ",snowflake_session_id}",
+                "value": json.dumps(session_id),
+                "run_id": run_id,
+            },
+        )
+        db.commit()
+    except Exception as e:
+        logger.warning(
+            "Could not store snowflake_session_id for node %s run %s: %s",
+            node_id[:8], run_id[:8], e,
+        )
+
+
+def _write_active_query_marker(db: Any, run_id: str, node_id: str, node_name: str) -> None:
+    """Atomically register a node as in-flight inside TransferRun.metrics[active_queries].
+
+    Uses raw PostgreSQL jsonb_set so parallel nodes do not overwrite each other —
+    each call is a targeted path-level mutation, not a full JSONB replacement.
+    """
+    safe_key = node_id.replace(":", "_").replace("-", "_")
+    try:
+        db.execute(
+            text("""
+                UPDATE transfer_runs
+                SET metrics = jsonb_set(
+                    COALESCE(metrics, '{}'::jsonb),
+                    CAST(:path AS text[]),
+                    CAST(:value AS jsonb),
+                    true
+                )
+                WHERE id = CAST(:run_id AS uuid)
+            """),
+            {
+                "path": "{active_queries," + safe_key + "}",
+                "value": json.dumps({
+                    "status": "executing",
+                    "node_id": node_id,
+                    "node_name": node_name,
+                    "started_at": datetime.now(timezone.utc).isoformat(),
+                }),
+                "run_id": run_id,
+            },
+        )
+        db.commit()
+    except Exception as e:
+        logger.warning("Could not write active query marker for node %s: %s", node_id[:8], e)
+
+
+def _remove_active_query_marker(db: Any, run_id: str, node_id: str) -> None:
+    """Remove a node's in-flight marker from TransferRun.metrics[active_queries]."""
+    safe_key = node_id.replace(":", "_").replace("-", "_")
+    try:
+        db.execute(
+            text("""
+                UPDATE transfer_runs
+                SET metrics = metrics #- CAST(:path AS text[])
+                WHERE id = CAST(:run_id AS uuid)
+            """),
+            {"path": "{active_queries," + safe_key + "}", "run_id": run_id},
+        )
+        db.commit()
+    except Exception:
+        pass
 
 
 def _truncate_error(error: str, max_length: int = _MAX_ERROR_LENGTH) -> str:
@@ -101,12 +229,81 @@ async def execute_component(params: dict[str, Any]) -> dict[str, Any]:
     except Exception as db_err:
         activity.logger.warning("Could not create DB session: %s", db_err)
 
+    run_id = context_data.get("run_id", "")
+
+    # Inject _run_id into runtime_config so the provider's create_session()
+    # calls tag_session(run_id) and fires the _on_session_ready callback.
+    # The callback writes the Snowflake session ID into TransferRun.metrics
+    # using the activity's own DB session — no cross-layer DB imports needed.
+    runtime_config = dict(context_data.get("runtime_config", {}))
+    if run_id:
+        runtime_config["_run_id"] = run_id
+
+        def _on_session_ready(snowflake_session_id: str) -> None:
+            """Called by create_session() once the Snowflake session is established.
+
+            1. Writes session_id to the active_queries marker so the pause endpoint
+               can call SYSTEM$CANCEL_ALL_QUERIES(session_id).
+            2. Checks the deferred_cancel flag — set by the pause endpoint when pause
+               was triggered before this session existed (race condition). If set,
+               cancels the session immediately so the query never starts.
+            """
+            if not db or not run_id:
+                return
+
+            _update_session_id_in_marker(db, run_id, node_id, snowflake_session_id)
+
+            # Deferred cancel: pause was clicked before this session was ready.
+            # The pause endpoint could not find a session_id, so it set this flag.
+            # Cancel the session now to prevent the query from running.
+            try:
+                row = db.execute(
+                    text(
+                        "SELECT metrics->>'deferred_cancel' "
+                        "FROM transfer_runs WHERE id = CAST(:run_id AS uuid)"
+                    ),
+                    {"run_id": run_id},
+                ).fetchone()
+                if row and row[0] == "true":
+                    activity.logger.info(
+                        "execute_component: deferred cancel — cancelling session %s "
+                        "for run %s before query starts",
+                        snowflake_session_id, run_id[:8],
+                    )
+                    # Import here to avoid circular at module level
+                    from app.services.runtimes.providers.snowflake import (
+                        SnowflakeRuntimeProvider,
+                    )
+                    clean_cfg = {
+                        k: v for k, v in runtime_config.items()
+                        if not k.startswith("_")
+                    }
+                    cancel_provider = SnowflakeRuntimeProvider(clean_cfg)
+                    try:
+                        cancel_provider.create_session(clean_cfg)
+                        cancel_provider._session.sql(
+                            f"SELECT SYSTEM$CANCEL_ALL_QUERIES({int(snowflake_session_id)})"
+                        ).collect()
+                    except Exception as cancel_err:
+                        activity.logger.warning(
+                            "execute_component: deferred cancel failed: %s", cancel_err
+                        )
+                    finally:
+                        cancel_provider.close_session()
+            except Exception as flag_err:
+                activity.logger.warning(
+                    "execute_component: could not check deferred_cancel flag: %s",
+                    flag_err,
+                )
+
+        runtime_config["_on_session_ready"] = _on_session_ready
+
     context = ComponentExecutionContext(
         pipeline_id=context_data.get("pipeline_id", ""),
-        run_id=context_data.get("run_id", ""),
+        run_id=run_id,
         workspace_id=context_data.get("workspace_id", ""),
         runtime_type=context_data.get("runtime_type", ""),
-        runtime_config=context_data.get("runtime_config", {}),
+        runtime_config=runtime_config,
         intermediate_dir=context_data.get("intermediate_dir", "/tmp/dataagentx_intermediate"),
         input_artifacts=context_data.get("input_artifacts", []),
         db=db,
@@ -121,9 +318,24 @@ async def execute_component(params: dict[str, Any]) -> dict[str, Any]:
     config["node_id"] = node_id
 
     # ── 3. Execute component ──────────────────────────────────────────────
+    # Write an in-flight marker so the pause endpoint can see this node is executing.
+    if db and run_id:
+        _write_active_query_marker(db, run_id, node_id, context_data.get("node_name", ""))
+
     try:
         result = await component.execute(config, context)
     except Exception as e:
+        if _is_query_cancelled_error(e):
+            activity.logger.info(
+                "execute_component: node=%s — query cancelled by pause signal", node_id[:8]
+            )
+            return {
+                "status": "cancelled_for_pause",
+                "output_artifacts": [],
+                "metrics": {},
+                "error": "Query cancelled by pipeline pause",
+                "metadata": {"cancelled_by": "pause"},
+            }
         activity.logger.exception("Component execution failed for %s", node_id[:8])
         return {
             "status": "failed",
@@ -133,6 +345,9 @@ async def execute_component(params: dict[str, Any]) -> dict[str, Any]:
             "metadata": {},
         }
     finally:
+        # Always remove the in-flight marker, whether the activity succeeded or failed.
+        if db and run_id:
+            _remove_active_query_marker(db, run_id, node_id)
         if db:
             try:
                 db.close()
@@ -144,6 +359,24 @@ async def execute_component(params: dict[str, Any]) -> dict[str, Any]:
         "execute_component: node=%s status=%s rows=%s",
         node_id[:8], result.status, result.metrics.get("row_count", "?"),
     )
+
+    # Many components catch ALL exceptions internally and return
+    # ComponentResult.failed(str(e)) — the exception never propagates up to
+    # the try/except above. Detect that pattern here so the workflow still
+    # knows this failure was caused by a pause-induced query cancellation.
+    if result.status == "failed" and result.error and _is_query_cancelled_error_msg(result.error):
+        activity.logger.info(
+            "execute_component: node=%s — component-level failure is a query "
+            "cancellation (caught internally by component)",
+            node_id[:8],
+        )
+        return {
+            "status": "cancelled_for_pause",
+            "output_artifacts": [],
+            "metrics": {},
+            "error": "Query cancelled by pipeline pause",
+            "metadata": {"cancelled_by": "pause"},
+        }
 
     return {
         "status": result.status,
@@ -275,12 +508,16 @@ async def resolve_component_execution_plan(params: dict[str, Any]) -> dict[str, 
             # Get upstream node IDs
             upstream_ids = graph.get_upstream_ids(node_id)
 
+            # Get incoming connections (needed for branch-aware routing from reroute nodes)
+            incoming_connections = graph.get_incoming_connections(node_id)
+
             steps.append({
                 "node_id": node_id,
                 "node_type": resolved_type,
                 "node_name": node_name,
                 "config": merged_config,
                 "upstream_ids": upstream_ids,
+                "incoming_connections": incoming_connections,
             })
 
         # Build execution levels for parallel support

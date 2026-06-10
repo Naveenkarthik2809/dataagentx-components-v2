@@ -22,7 +22,7 @@ export const COMPATIBLE_CONNECTIONS: ConnectionRule[] = [
   { sourceTypes: ["join", "merge", "filter", "aggregate", "rules"], targetTypes: ["transform", "transform-pipeline", "destination", "custom", "action", "logic", "ddl", "table-output", "rewrite-table", "table-update", "rules", "filter", "aggregate", "join", "merge"] },
   { sourceTypes: ["mapping"], targetTypes: ["transform", "transform-pipeline", "destination", "custom", "action", "logic", "ddl", "table-output", "rewrite-table", "table-update", "mapping", "rules", "filter", "aggregate", "join", "merge"] },
   { sourceTypes: ["custom", "action"], targetTypes: ["transform", "transform-pipeline", "destination", "custom", "action", "logic", "source", "source-table", "ddl", "table-output", "rewrite-table", "table-update", "mapping", "s3-load", "rules"] },
-  { sourceTypes: ["logic"], targetTypes: ["source", "source-table", "ddl", "transform", "custom", "action", "destination", "logic", "s3-load", "rules"] },
+  { sourceTypes: ["logic"], targetTypes: ["source", "source-table", "ddl", "transform", "transform-pipeline", "custom", "action", "destination", "logic", "s3-load", "rules", "table-output", "rewrite-table", "table-update", "mapping", "filter", "aggregate", "join", "merge"] },
   { sourceTypes: ["destination"], targetTypes: ["logic", "custom", "action"] },
 ];
 

@@ -10,6 +10,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
@@ -346,6 +347,124 @@ async def cancel_pipeline_run(
     })
 
 
+# ── Helper: cancel in-flight queries on the active runtime ──────────────────
+
+async def _cancel_active_run_queries(
+    db: Session,
+    run_id: str,
+    workspace_id: UUID,
+) -> None:
+    """Cancel all in-flight database queries for the given pipeline run.
+
+    Runs in the FastAPI process — separate from the Temporal worker — so it is
+    never blocked by the worker's event loop or a blocking .collect() call.
+
+    Uses resolve_runtime() to get credentials, the same way pipeline execution
+    does. This correctly handles both RUNTIME_RESOLVE_MODE=system (env vars)
+    and RUNTIME_RESOLVE_MODE=user (WorkspaceServiceConfig) without needing to
+    store runtime credentials in TransferRun.metrics.
+
+    Non-fatal: logs a warning on failure so the pause still succeeds via the
+    Temporal signal, which blocks the next node from dispatching.
+    """
+    from app.services.runtimes.factory import get_runtime_provider
+    from app.services.runtimes.resolver import resolve_runtime
+
+    try:
+        # Re-read from DB to get the latest metrics including snowflake_session_id
+        # written by the Temporal worker after component.execute() starts.
+        fresh_run = (
+            db.query(TransferRun)
+            .filter(
+                TransferRun.id == UUID(run_id),
+                TransferRun.workspace_id == workspace_id,
+            )
+            .first()
+        )
+        if not fresh_run:
+            logger.warning("_cancel_active_run_queries: run %s not found", run_id[:8])
+            return
+
+        # Re-resolve runtime using the same function as the pipeline executor.
+        # runner_id on TransferRun is the pipeline_id.
+        try:
+            runtime = resolve_runtime(db, fresh_run.runner_id, workspace_id)
+        except Exception as resolve_err:
+            logger.warning(
+                "_cancel_active_run_queries: could not resolve runtime for run %s: %s",
+                run_id[:8], resolve_err,
+            )
+            return
+
+        provider = get_runtime_provider(runtime.runtime_type, runtime.config)
+
+        if not provider.supports_query_cancellation():
+            logger.debug(
+                "_cancel_active_run_queries: %s does not support query cancellation",
+                runtime.runtime_type,
+            )
+            return
+
+        # Extract Snowflake session IDs written by _on_session_ready callback
+        # when create_session() ran inside the Temporal activity.
+        active_queries = (fresh_run.metrics or {}).get("active_queries", {})
+        session_ids: list[str] = [
+            entry["snowflake_session_id"]
+            for entry in active_queries.values()
+            if isinstance(entry, dict) and entry.get("snowflake_session_id")
+        ]
+
+        logger.info(
+            "_cancel_active_run_queries: run=%s runtime=%s active_nodes=%d session_ids=%s",
+            run_id[:8], runtime.runtime_type, len(active_queries), session_ids,
+        )
+
+        if not session_ids and active_queries:
+            # Race condition: pause was triggered while the session was being
+            # established (Snowflake connection takes ~1-2s). The session_id
+            # hasn't been written yet. Set a flag so create_session()'s
+            # _on_session_ready callback cancels the session the moment it's ready.
+            logger.info(
+                "_cancel_active_run_queries: no session_ids yet for run %s — "
+                "setting deferred_cancel flag",
+                run_id[:8],
+            )
+            try:
+                fresh_run.metrics = {**(fresh_run.metrics or {}), "deferred_cancel": True}
+                flag_modified(fresh_run, "metrics")
+                db.commit()
+            except Exception as flag_err:
+                logger.warning(
+                    "_cancel_active_run_queries: could not set deferred_cancel: %s",
+                    flag_err,
+                )
+
+        cancelled = provider.cancel_run_queries(
+            run_id=run_id,
+            config=runtime.config,
+            session_ids=session_ids or None,
+        )
+
+        if cancelled:
+            logger.info(
+                "_cancel_active_run_queries: cancelled %d %s session(s) for run %s",
+                len(cancelled), runtime.runtime_type, run_id[:8],
+            )
+        elif session_ids:
+            logger.warning(
+                "_cancel_active_run_queries: no sessions cancelled for run %s "
+                "(session_ids=%s)",
+                run_id[:8], session_ids,
+            )
+
+    except Exception as e:
+        logger.warning(
+            "_cancel_active_run_queries: failed for run %s — %s. "
+            "Between-node pause via Temporal signal is still active.",
+            run_id[:8], e,
+        )
+
+
 @router.post("/{id}/runs/{run_id}/pause")
 async def pause_pipeline_run(
     id: str,
@@ -382,11 +501,17 @@ async def pause_pipeline_run(
         temporal_service = TemporalPipelineService()
         await temporal_service.pause_workflow(workflow_id)
 
+    # Cancel any in-flight database queries directly from this HTTP process.
+    # This runs in the FastAPI server — a separate OS process from the Temporal
+    # worker — so it is NEVER blocked by the worker's event loop or .collect().
+    await _cancel_active_run_queries(db, run_id, ctx.workspace_id)
+
     # Update TransferRun status and record timestamp
     transfer_run.status = "paused"
     metrics = transfer_run.metrics or {}
     metrics["paused_at"] = datetime.now(timezone.utc).isoformat()
     transfer_run.metrics = metrics
+    flag_modified(transfer_run, "metrics")
     db.commit()
 
     return success_response(data={
@@ -432,11 +557,14 @@ async def resume_pipeline_run(
         temporal_service = TemporalPipelineService()
         await temporal_service.resume_workflow(workflow_id)
 
-    # Update TransferRun status and record timestamp
+    # Update TransferRun status, record timestamp, and clean up stale markers.
     transfer_run.status = "running"
     metrics = transfer_run.metrics or {}
     metrics["resumed_at"] = datetime.now(timezone.utc).isoformat()
+    metrics.pop("active_queries", None)    # clear in-flight markers
+    metrics.pop("deferred_cancel", None)   # clear race-condition cancel flag
     transfer_run.metrics = metrics
+    flag_modified(transfer_run, "metrics")
     db.commit()
 
     return success_response(data={

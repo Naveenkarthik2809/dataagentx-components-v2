@@ -386,8 +386,9 @@ interface WorkspaceActions {
   deselectAll: () => void;
 
   // Connections
-  addConnection: (sourceId: string, targetId: string) => boolean;
+  addConnection: (sourceId: string, targetId: string, sourceHandle?: string, targetHandle?: string) => boolean;
   removeConnection: (id: string) => void;
+  removeBranchConnections: (nodeId: string, branchId: string) => void;
 
   // UI toggles
   setViewMode: (mode: ViewMode) => void;
@@ -753,11 +754,12 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       configSidebarOpen: false,
     })),
 
-  addConnection: (sourceId, targetId) => {
+  addConnection: (sourceId, targetId, sourceHandle?, targetHandle?) => {
     const { connections, nodes } = get();
     if (sourceId === targetId) return false;
     const exists = connections.some(
-      (c) => c.sourceNodeId === sourceId && c.targetNodeId === targetId,
+      (c) => c.sourceNodeId === sourceId && c.targetNodeId === targetId &&
+             c.sourceHandle === (sourceHandle ?? "right"),
     );
     if (exists) return false;
     if (wouldCreateCycle(connections, sourceId, targetId)) return false;
@@ -793,8 +795,8 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       id: genConnId(),
       sourceNodeId: sourceId,
       targetNodeId: targetId,
-      sourceHandle: "right",
-      targetHandle: "left",
+      sourceHandle: sourceHandle ?? "right",
+      targetHandle: targetHandle ?? "left",
     };
     set((s) => ({ connections: [...s.connections, conn], isDraft: true }));
     return true;
@@ -803,6 +805,14 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   removeConnection: (id) =>
     set((s) => ({
       connections: s.connections.filter((c) => c.id !== id),
+      isDraft: true,
+    })),
+
+  removeBranchConnections: (nodeId, branchId) =>
+    set((s) => ({
+      connections: s.connections.filter(
+        (c) => !(c.sourceNodeId === nodeId && c.sourceHandle === branchId),
+      ),
       isDraft: true,
     })),
 
