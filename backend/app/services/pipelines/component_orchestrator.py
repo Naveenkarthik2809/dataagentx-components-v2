@@ -612,9 +612,13 @@ class ComponentOrchestrator:
                 return f"transform-pipeline:{subtype}"
             return raw_type
 
-        # Custom nodes
+        # Custom nodes — check action first, then subtype as fallback
         if raw_type == "custom":
-            action = config.get("action", "")
+            action = (
+                config.get("action")
+                or config.get("subtype")
+                or ""
+            )
             if action:
                 return f"custom:{action}"
             return "custom:script"

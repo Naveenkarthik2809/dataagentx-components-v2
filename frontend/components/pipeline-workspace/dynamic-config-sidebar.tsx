@@ -16,6 +16,7 @@ import { SourceConfigWizard } from "@/components/pipeline-workspace/source-confi
 import { CreateTableWizard } from "@/components/pipeline-workspace/create-table-wizard";
 import { MappingNodeConfig } from "@/components/pipeline-workspace/mapping-node-config";
 import { RunTransformationConfig } from "@/components/pipeline-workspace/run-transformation-config";
+import { EmailReportConfig } from "@/components/pipeline-workspace/email-report-config";
 import { S3LoadSidebar } from "@/components/pipeline-workspace/s3-load-sidebar";
 import { NodeVariablePanel } from "@/components/pipeline-workspace/node-variable-panel";
 import type { FilterConditionRow } from "@/components/pipeline-workspace/filter-conditions-modal";
@@ -187,6 +188,21 @@ export function DynamicConfigSidebar() {
     () => nodes.find((n) => n.id === selectedNodeId) ?? null,
     [nodes, selectedNodeId],
   );
+
+  // Stamp action+subtype on Email Report nodes so the orchestrator resolves custom:email-report.
+  // Must be in useEffect — calling setState during render causes React warnings.
+  useEffect(() => {
+    if (
+      selectedNode &&
+      selectedNode.type === "custom" &&
+      (selectedNode.label === "Email Report" ||
+        (selectedNode.config as Record<string, unknown>)?.subtype === "email-report") &&
+      (selectedNode.config as Record<string, unknown>)?.action !== "email-report"
+    ) {
+      updateNodeConfig(selectedNode.id, { action: "email-report", subtype: "email-report" });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedNode?.id]);
 
   // Derive the qualified schema key for the selected node
   const schemaKey = useMemo(() => {
@@ -665,6 +681,47 @@ export function DynamicConfigSidebar() {
         currentConfig={currentConfig}
         onFieldChange={handleFieldChange}
       />
+    );
+  }
+
+  // Email Report nodes
+  if (
+    selectedNode.type === "custom" &&
+    ((selectedNode.config as Record<string, unknown>)?.subtype === "email-report" ||
+     (selectedNode.config as Record<string, unknown>)?.action === "email-report" ||
+     selectedNode.label === "Email Report")
+  ) {
+    const erSaved = !!(currentConfig.nodeConfigured);
+    return (
+      <div className="flex h-full flex-col bg-transparent">
+        <div className="flex items-center justify-between border-b border-outline/20 px-4 py-3 shrink-0">
+          <div>
+            <h3 className="text-sm font-medium text-on-surface">Email Report</h3>
+            <p className="text-xs text-on-surface-variant uppercase tracking-wider">EMAIL REPORT</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${erSaved ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>
+              <span className={`h-1.5 w-1.5 rounded-full ${erSaved ? "bg-green-500" : "bg-amber-500"}`} />
+              {erSaved ? "Saved" : "Unsaved"}
+            </span>
+            <button
+              type="button"
+              onClick={() => useWorkspaceStore.getState().deselectAll()}
+              className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
+              aria-label="Close"
+            >
+              <Icon name="close" size={18} />
+            </button>
+          </div>
+        </div>
+        <div className="flex-1 overflow-y-auto">
+          <EmailReportConfig
+            nodeId={selectedNodeId}
+            currentConfig={currentConfig}
+            onFieldChange={handleFieldChange}
+          />
+        </div>
+      </div>
     );
   }
 
