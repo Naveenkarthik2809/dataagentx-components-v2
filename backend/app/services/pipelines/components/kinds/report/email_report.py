@@ -316,6 +316,31 @@ class EmailReportComponent(BasePipelineComponent):
         subject = str(config.get("emailSubject", "(No Subject)"))
         body = str(config.get("emailBody", ""))
         use_html = bool(config.get("emailUseCustomHtml", False))
+
+        # ── Template interpolation: replace {{column_name}} placeholders ────
+        # When "Use column" is enabled, the subject/body may contain {{col}}
+        # placeholders that get replaced with values from the first row of input data.
+        if (config.get("emailSubjectUseColumn") or config.get("emailBodyUseColumn")) and context.input_artifacts:
+            try:
+                import polars as pl
+                import re
+                df = pl.read_parquet(context.input_artifacts[0])
+                if len(df) > 0:
+                    first_row = df.row(0, named=True)
+                    def replace_placeholder(match: re.Match) -> str:
+                        col_name = match.group(1)
+                        return str(first_row.get(col_name, match.group(0)))
+
+                    if config.get("emailSubjectUseColumn"):
+                        subject = re.sub(r"\{\{(\w+)\}\}", replace_placeholder, subject)
+                    if config.get("emailBodyUseColumn"):
+                        body = re.sub(r"\{\{(\w+)\}\}", replace_placeholder, body)
+            except Exception as tpl_err:
+                logger.warning(
+                    "[EmailReport:%s] Template interpolation failed: %s — using raw text",
+                    node_id, tpl_err,
+                )
+
         logger.info("[EmailReport:%s] Subject=%r use_html=%s body_len=%d",
                     node_id, subject, use_html, len(body))
         attach_input = bool(config.get("attachInput", False))

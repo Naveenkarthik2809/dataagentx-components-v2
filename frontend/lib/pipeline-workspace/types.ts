@@ -365,6 +365,10 @@ export interface RerouteBranch {
   label: string;
   conditions: ConditionExpression[];
   combinator: "and" | "or";
+  /** The downstream node this branch is assigned to */
+  target_node_id?: string;
+  /** Whether this is the fallback "Else" branch */
+  is_else?: boolean;
 }
 
 export interface RerouteNodeConfig {

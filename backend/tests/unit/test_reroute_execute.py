@@ -1,10 +1,9 @@
-"""Unit tests for RerouteComponent.execute() method — inclusive routing logic."""
+"""Unit tests for RerouteComponent.execute() method — pass-through routing logic."""
 
 import os
 import tempfile
 from dataclasses import dataclass, field
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 
@@ -31,6 +30,7 @@ class FakeExecutionContext:
     node_name: str = "Reroute"
     is_dry_run: bool = False
     db: Any = None
+    pre_filter: Any = None
 
     def __post_init__(self):
         if not self.intermediate_dir:
@@ -52,57 +52,58 @@ def tmp_dir():
     return tempfile.mkdtemp()
 
 
-def _write_test_parquet(path: str, data: dict) -> str:
-    """Write test data to a parquet file and return the path."""
-    df = pl.DataFrame(data)
-    df.write_parquet(path)
-    return path
-
-
-def _cond(left_col: str, operator: str, right_val=None, cond_id: str = "c1"):
-    """Build a condition expression dict."""
-    expr = {
-        "id": cond_id,
-        "left_operand": {"type": "column", "value": left_col},
+def _cond(column: str, operator: str, value: str) -> dict:
+    return {
+        "id": f"c-{column}-{operator}",
+        "left_operand": {"type": "column", "value": column},
         "operator": operator,
+        "right_operand": {"type": "value", "value": value},
     }
-    if right_val is not None:
-        expr["right_operand"] = {"type": "value", "value": right_val}
-    else:
-        expr["right_operand"] = None
-    return expr
 
 
-def _branch(branch_id: str, label: str, conditions: list, combinator: str = "and"):
-    """Build a branch config dict."""
+def _branch(
+    branch_id: str,
+    label: str,
+    conditions: list[dict],
+    combinator: str = "and",
+    target_node_id: str = "",
+    is_else: bool = False,
+) -> dict:
     return {
         "id": branch_id,
         "label": label,
         "conditions": conditions,
         "combinator": combinator,
+        "target_node_id": target_node_id,
+        "is_else": is_else,
     }
 
 
-# ─── Execute Tests ────────────────────────────────────────────────────────────
+def _write_parquet(path: str, data: dict) -> str:
+    df = pl.DataFrame(data)
+    df.write_parquet(path)
+    return path
 
 
-class TestExecuteInclusive:
-    """Tests for execute() method with inclusive routing."""
+# ─── Tests ────────────────────────────────────────────────────────────────────
+
+
+class TestReroutePassThrough:
+    """Test that RerouteComponent.execute() passes input through unchanged."""
 
     @pytest.mark.asyncio
-    async def test_routes_matching_records_to_correct_branches(self, component, tmp_dir):
-        """Records matching a branch condition are routed to that branch."""
-        input_path = os.path.join(tmp_dir, "input.parquet")
-        _write_test_parquet(input_path, {
-            "status": ["active", "inactive", "active", "pending"],
-            "age": [25, 30, 17, 40],
-        })
+    async def test_passes_input_artifact_through(self, component, tmp_dir):
+        """Execute returns the same input artifact as output (pass-through)."""
+        input_path = _write_parquet(
+            os.path.join(tmp_dir, "input.parquet"),
+            {"name": ["Alice", "Bob", "Charlie"], "age": [25, 35, 45]},
+        )
 
         config = {
             "node_id": "reroute-1",
             "branches": [
-                _branch("b1", "Active Users", [_cond("status", "eq", "active")]),
-                _branch("b2", "Adults", [_cond("age", "gte", "18")]),
+                _branch("b1", "Young", [_cond("age", "lt", "30")], target_node_id="node-A"),
+                _branch("b2", "Old", [_cond("age", "gte", "30")], target_node_id="node-B"),
             ],
         }
         context = FakeExecutionContext(
@@ -112,32 +113,23 @@ class TestExecuteInclusive:
 
         result = await component.execute(config, context)
 
-        assert result.is_success
-        assert result.metadata["routing_mode"] == "inclusive"
-        # "active" + age 25 matches both b1 and b2
-        # "inactive" + age 30 matches b2 only
-        # "active" + age 17 matches b1 only
-        # "pending" + age 40 matches b2 only
-        assert result.metadata["branch_counts"]["b1"] == 2  # row 0 and 2
-        assert result.metadata["branch_counts"]["b2"] == 3  # row 0, 1, and 3
-        assert result.metadata["branch_counts"]["else"] == 0
+        assert result.status == "success"
+        # Pass-through: output artifact is the SAME as input
+        assert result.output_artifacts == [input_path]
 
     @pytest.mark.asyncio
-    async def test_unmatched_records_route_to_else(self, component, tmp_dir):
-        """Records matching no branch go to the default 'else' branch."""
-        input_path = os.path.join(tmp_dir, "input.parquet")
-        _write_test_parquet(input_path, {
-            "status": ["active", "inactive", "pending"],
-            "value": [100, 50, 10],
-        })
+    async def test_returns_routing_metadata(self, component, tmp_dir):
+        """Execute returns branch_conditions metadata for the orchestrator."""
+        input_path = _write_parquet(
+            os.path.join(tmp_dir, "input.parquet"),
+            {"status": ["active", "inactive"]},
+        )
 
         config = {
             "node_id": "reroute-2",
             "branches": [
-                _branch("b1", "High Value Active", [
-                    _cond("status", "eq", "active", cond_id="c1"),
-                    _cond("value", "gt", "80", cond_id="c2"),
-                ]),
+                _branch("b1", "Active", [_cond("status", "eq", "active")], target_node_id="node-A"),
+                _branch("else", "Else", [], target_node_id="node-B", is_else=True),
             ],
         }
         context = FakeExecutionContext(
@@ -147,24 +139,33 @@ class TestExecuteInclusive:
 
         result = await component.execute(config, context)
 
-        assert result.is_success
-        # Only first row (active, 100) matches both conditions with AND
-        assert result.metadata["branch_counts"]["b1"] == 1
-        assert result.metadata["branch_counts"]["else"] == 2
+        assert result.status == "success"
+        assert result.metadata["is_reroute_passthrough"] is True
+        assert result.metadata["routing_mode"] == "inclusive"
+        assert "branch_conditions" in result.metadata
+
+        branch_conditions = result.metadata["branch_conditions"]
+        # Branch for node-A should have the condition
+        assert "node-A" in branch_conditions
+        assert branch_conditions["node-A"]["conditions"] == [_cond("status", "eq", "active")]
+        # Else branch for node-B
+        assert "node-B" in branch_conditions
+        assert branch_conditions["node-B"]["is_else"] is True
 
     @pytest.mark.asyncio
-    async def test_record_matching_multiple_branches_routed_to_all(self, component, tmp_dir):
-        """A record satisfying multiple branches is sent to ALL of them (inclusive)."""
-        input_path = os.path.join(tmp_dir, "input.parquet")
-        _write_test_parquet(input_path, {
-            "score": [95, 60, 30],
-        })
+    async def test_else_branch_has_negate_branches(self, component, tmp_dir):
+        """Else branch includes negate_branches for computing the negation filter."""
+        input_path = _write_parquet(
+            os.path.join(tmp_dir, "input.parquet"),
+            {"x": [1, 2, 3]},
+        )
 
         config = {
             "node_id": "reroute-3",
             "branches": [
-                _branch("b1", "High Score", [_cond("score", "gte", "90")]),
-                _branch("b2", "Above Average", [_cond("score", "gte", "50")]),
+                _branch("b1", "Low", [_cond("x", "lt", "2")], target_node_id="node-A"),
+                _branch("b2", "High", [_cond("x", "gte", "2")], target_node_id="node-B"),
+                _branch("else", "Else", [], target_node_id="node-C", is_else=True),
             ],
         }
         context = FakeExecutionContext(
@@ -174,159 +175,37 @@ class TestExecuteInclusive:
 
         result = await component.execute(config, context)
 
-        assert result.is_success
-        # score=95 matches both b1 and b2
-        # score=60 matches b2 only
-        # score=30 matches neither → else
-        assert result.metadata["branch_counts"]["b1"] == 1
-        assert result.metadata["branch_counts"]["b2"] == 2
-        assert result.metadata["branch_counts"]["else"] == 1
-
-    @pytest.mark.asyncio
-    async def test_matched_record_not_routed_to_else(self, component, tmp_dir):
-        """If a record matches at least one branch, it does NOT go to else."""
-        input_path = os.path.join(tmp_dir, "input.parquet")
-        _write_test_parquet(input_path, {
-            "category": ["A", "B", "C"],
-        })
-
-        config = {
-            "node_id": "reroute-4",
-            "branches": [
-                _branch("b1", "Category A", [_cond("category", "eq", "A")]),
-            ],
-        }
-        context = FakeExecutionContext(
-            input_artifacts=[input_path],
-            intermediate_dir=tmp_dir,
-        )
-
-        result = await component.execute(config, context)
-
-        assert result.is_success
-        assert result.metadata["branch_counts"]["b1"] == 1
-        assert result.metadata["branch_counts"]["else"] == 2
-
-    @pytest.mark.asyncio
-    async def test_missing_column_treats_condition_as_not_satisfied(self, component, tmp_dir):
-        """Missing columns should treat condition as not satisfied and log a warning."""
-        input_path = os.path.join(tmp_dir, "input.parquet")
-        _write_test_parquet(input_path, {
-            "name": ["Alice", "Bob"],
-        })
-
-        config = {
-            "node_id": "reroute-5",
-            "branches": [
-                _branch("b1", "Age Check", [_cond("age", "gt", "18")]),
-            ],
-        }
-        context = FakeExecutionContext(
-            input_artifacts=[input_path],
-            intermediate_dir=tmp_dir,
-        )
-
-        result = await component.execute(config, context)
-
-        assert result.is_success
-        # "age" column doesn't exist → condition not satisfied → all go to else
-        assert result.metadata["branch_counts"]["b1"] == 0
-        assert result.metadata["branch_counts"]["else"] == 2
-
-    @pytest.mark.asyncio
-    async def test_syntax_error_returns_failed_with_branch_id(self, component, tmp_dir):
-        """Syntax errors in branch conditions return ComponentResult.failed()."""
-        input_path = os.path.join(tmp_dir, "input.parquet")
-        _write_test_parquet(input_path, {"col": [1, 2, 3]})
-
-        config = {
-            "node_id": "reroute-6",
-            "branches": [
-                _branch("b1", "Bad Branch", [
-                    {"id": "c1", "left_operand": {"type": "column", "value": "col"},
-                     "operator": "invalid_op", "right_operand": {"type": "value", "value": "1"}},
-                ]),
-            ],
-        }
-        context = FakeExecutionContext(
-            input_artifacts=[input_path],
-            intermediate_dir=tmp_dir,
-        )
-
-        result = await component.execute(config, context)
-
-        assert result.is_failed
-        assert "Bad Branch" in result.error
-
-    @pytest.mark.asyncio
-    async def test_writes_parquet_artifacts_per_branch(self, component, tmp_dir):
-        """Each branch gets its own output parquet file."""
-        input_path = os.path.join(tmp_dir, "input.parquet")
-        _write_test_parquet(input_path, {
-            "x": [1, 2, 3],
-        })
-
-        config = {
-            "node_id": "reroute-7",
-            "branches": [
-                _branch("b1", "Branch 1", [_cond("x", "eq", "1")]),
-                _branch("b2", "Branch 2", [_cond("x", "eq", "2")]),
-            ],
-        }
-        context = FakeExecutionContext(
-            input_artifacts=[input_path],
-            intermediate_dir=tmp_dir,
-        )
-
-        result = await component.execute(config, context)
-
-        assert result.is_success
-        # 3 output artifacts: b1, b2, else
-        assert len(result.output_artifacts) == 3
-        for artifact_path in result.output_artifacts:
-            assert os.path.exists(artifact_path)
-            # Verify they're valid parquet files
-            df = pl.read_parquet(artifact_path)
-            assert "x" in df.columns
+        assert result.status == "success"
+        else_config = result.metadata["branch_conditions"]["node-C"]
+        assert else_config["is_else"] is True
+        assert len(else_config["negate_branches"]) == 2
 
     @pytest.mark.asyncio
     async def test_empty_input_artifacts_returns_failed(self, component, tmp_dir):
         """Execute fails when no input artifacts are provided."""
-        config = {"node_id": "reroute-8", "branches": []}
+        config = {"node_id": "reroute-4", "branches": []}
         context = FakeExecutionContext(
             input_artifacts=[],
             intermediate_dir=tmp_dir,
         )
 
         result = await component.execute(config, context)
-
-        assert result.is_failed
+        assert result.status == "failed"
         assert "input artifact" in result.error.lower()
 
     @pytest.mark.asyncio
-    async def test_nonexistent_input_returns_failed(self, component, tmp_dir):
-        """Execute fails when input file doesn't exist."""
-        config = {"node_id": "reroute-9", "branches": []}
-        context = FakeExecutionContext(
-            input_artifacts=["/nonexistent/path.parquet"],
-            intermediate_dir=tmp_dir,
+    async def test_branch_without_target_is_skipped(self, component, tmp_dir):
+        """Branches with no target_node_id are skipped in metadata."""
+        input_path = _write_parquet(
+            os.path.join(tmp_dir, "input.parquet"),
+            {"val": [1]},
         )
 
-        result = await component.execute(config, context)
-
-        assert result.is_failed
-        assert "not found" in result.error.lower()
-
-    @pytest.mark.asyncio
-    async def test_metrics_contain_expected_fields(self, component, tmp_dir):
-        """Result metrics include row_count, duration_ms, and branch_count."""
-        input_path = os.path.join(tmp_dir, "input.parquet")
-        _write_test_parquet(input_path, {"val": [1, 2, 3, 4, 5]})
-
         config = {
-            "node_id": "reroute-10",
+            "node_id": "reroute-5",
             "branches": [
-                _branch("b1", "Branch 1", [_cond("val", "gt", "3")]),
+                _branch("b1", "Assigned", [_cond("val", "eq", "1")], target_node_id="node-X"),
+                _branch("b2", "Unassigned", [_cond("val", "eq", "2")], target_node_id=""),
             ],
         }
         context = FakeExecutionContext(
@@ -336,33 +215,153 @@ class TestExecuteInclusive:
 
         result = await component.execute(config, context)
 
-        assert result.is_success
-        assert result.metrics["row_count"] == 5
-        assert result.metrics["input_row_count"] == 5
-        assert result.metrics["branch_count"] == 2  # 1 user + else
-        assert "duration_ms" in result.metrics
-        assert result.metrics["total_routed_records"] == 5
+        assert result.status == "success"
+        branch_conditions = result.metadata["branch_conditions"]
+        assert "node-X" in branch_conditions
+        # Empty target_node_id should be skipped
+        assert "" not in branch_conditions
 
     @pytest.mark.asyncio
-    async def test_routing_metadata_contains_branch_artifacts(self, component, tmp_dir):
-        """Metadata includes mapping of branch_id to output file path."""
-        input_path = os.path.join(tmp_dir, "input.parquet")
-        _write_test_parquet(input_path, {"col": [1]})
-
+    async def test_table_ref_input_passes_through(self, component, tmp_dir):
+        """Table reference inputs are passed through (runtime path)."""
         config = {
-            "node_id": "reroute-11",
+            "node_id": "reroute-6",
             "branches": [
-                _branch("b1", "Only Branch", [_cond("col", "eq", "1")]),
+                _branch("b1", "Active", [_cond("status", "eq", "active")], target_node_id="node-A"),
             ],
         }
         context = FakeExecutionContext(
-            input_artifacts=[input_path],
+            input_artifacts=["table_ref::my_schema.my_table"],
             intermediate_dir=tmp_dir,
         )
 
         result = await component.execute(config, context)
 
-        assert result.is_success
-        assert "branch_artifacts" in result.metadata
-        assert "b1" in result.metadata["branch_artifacts"]
-        assert "else" in result.metadata["branch_artifacts"]
+        assert result.status == "success"
+        assert result.output_artifacts == ["table_ref::my_schema.my_table"]
+        assert result.metadata["is_reroute_passthrough"] is True
+
+
+class TestRerouteSqlWhereBuilder:
+    """Test the static SQL WHERE clause builder."""
+
+    def test_simple_eq_condition(self):
+        """Builds correct SQL for a simple equality condition."""
+        conditions = [_cond("status", "eq", "active")]
+        sql = RerouteComponent.build_sql_where(conditions, "and")
+        assert sql == '"status" = \'active\''
+
+    def test_numeric_condition(self):
+        """Numeric values are not quoted."""
+        conditions = [_cond("age", "gt", "30")]
+        sql = RerouteComponent.build_sql_where(conditions, "and")
+        assert sql == '"age" > 30'
+
+    def test_multiple_conditions_and(self):
+        """Multiple conditions are joined with AND."""
+        conditions = [
+            _cond("age", "gt", "18"),
+            _cond("status", "eq", "active"),
+        ]
+        sql = RerouteComponent.build_sql_where(conditions, "and")
+        assert " AND " in sql
+        assert '"age" > 18' in sql
+        assert "\"status\" = 'active'" in sql
+
+    def test_multiple_conditions_or(self):
+        """Multiple conditions are joined with OR."""
+        conditions = [
+            _cond("city", "eq", "NY"),
+            _cond("city", "eq", "LA"),
+        ]
+        sql = RerouteComponent.build_sql_where(conditions, "or")
+        assert " OR " in sql
+
+    def test_is_null_operator(self):
+        """IS NULL unary operator."""
+        conditions = [{"left_operand": {"type": "column", "value": "email"}, "operator": "is_null"}]
+        sql = RerouteComponent.build_sql_where(conditions, "and")
+        assert sql == '"email" IS NULL'
+
+    def test_contains_operator(self):
+        """CONTAINS uses LIKE pattern."""
+        conditions = [_cond("name", "contains", "john")]
+        sql = RerouteComponent.build_sql_where(conditions, "and")
+        assert "LIKE" in sql
+        assert "'john'" in sql
+
+    def test_empty_conditions_returns_empty(self):
+        """No conditions returns empty string."""
+        sql = RerouteComponent.build_sql_where([], "and")
+        assert sql == ""
+
+    def test_else_where_negates_branches(self):
+        """Else WHERE clause negates all branch conditions."""
+        negate_branches = [
+            {"conditions": [_cond("x", "eq", "1")], "combinator": "and"},
+            {"conditions": [_cond("y", "gt", "10")], "combinator": "and"},
+        ]
+        sql = RerouteComponent.build_else_sql_where(negate_branches)
+        assert "NOT" in sql
+        assert '"x" = 1' in sql or '"x"' in sql
+        assert '"y" > 10' in sql or '"y"' in sql
+
+
+class TestReroutePolarsFilterBuilder:
+    """Test the static Polars filter builder."""
+
+    def test_simple_eq_filter(self):
+        """Builds correct Polars filter for equality."""
+        df = pl.DataFrame({"status": ["active", "inactive", "active"]})
+        conditions = [_cond("status", "eq", "active")]
+        polars_filter = RerouteComponent.build_polars_filter(conditions, "and")
+
+        assert polars_filter is not None
+        filtered = df.filter(polars_filter)
+        assert len(filtered) == 2
+
+    def test_numeric_gt_filter(self):
+        """Builds correct Polars filter for greater-than."""
+        df = pl.DataFrame({"age": [20, 30, 40, 50]})
+        conditions = [_cond("age", "gt", "30")]
+        polars_filter = RerouteComponent.build_polars_filter(conditions, "and")
+
+        assert polars_filter is not None
+        filtered = df.filter(polars_filter)
+        assert len(filtered) == 2  # 40, 50
+
+    def test_and_combinator(self):
+        """AND combinator requires all conditions to match."""
+        df = pl.DataFrame({"x": [1, 2, 3, 4, 5], "y": [10, 20, 30, 40, 50]})
+        conditions = [_cond("x", "gt", "2"), _cond("y", "lt", "40")]
+        polars_filter = RerouteComponent.build_polars_filter(conditions, "and")
+
+        filtered = df.filter(polars_filter)
+        assert len(filtered) == 1  # x=3, y=30
+
+    def test_or_combinator(self):
+        """OR combinator matches if any condition is true."""
+        df = pl.DataFrame({"x": [1, 2, 3, 4, 5]})
+        conditions = [_cond("x", "eq", "1"), _cond("x", "eq", "5")]
+        polars_filter = RerouteComponent.build_polars_filter(conditions, "or")
+
+        filtered = df.filter(polars_filter)
+        assert len(filtered) == 2  # 1, 5
+
+    def test_else_filter_negates(self):
+        """Else filter returns records not matching any branch."""
+        df = pl.DataFrame({"status": ["active", "inactive", "pending"]})
+
+        negate_branches = [
+            {"conditions": [_cond("status", "eq", "active")], "combinator": "and"},
+        ]
+        polars_filter = RerouteComponent.build_polars_else_filter(negate_branches)
+
+        assert polars_filter is not None
+        filtered = df.filter(polars_filter)
+        assert len(filtered) == 2  # inactive, pending
+
+    def test_empty_conditions_returns_none(self):
+        """No conditions returns None (no filter)."""
+        result = RerouteComponent.build_polars_filter([], "and")
+        assert result is None

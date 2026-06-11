@@ -384,6 +384,17 @@ class ComponentOrchestrator:
             node_id, graph, artifacts, node_results
         )
 
+        # Resolve pre_filter from upstream reroute pass-through nodes
+        pre_filter = self._resolve_pre_filter(node_id, graph, node_results)
+
+        # Apply pre_filter: materialize filtered input before execution
+        # This ensures ALL downstream components automatically get filtered data
+        # without needing individual changes.
+        if pre_filter and input_artifacts:
+            input_artifacts = self._apply_pre_filter_to_artifacts(
+                input_artifacts, pre_filter, node_id, base_context
+            )
+
         # Build context
         node_context = ComponentExecutionContext(
             pipeline_id=base_context.pipeline_id,
@@ -399,6 +410,7 @@ class ComponentOrchestrator:
             stage_name=base_context.stage_name,
             node_id=node_id,
             node_name=self._resolve_node_name(node_def, persisted),
+            pre_filter=pre_filter,
         )
 
         # Execute
@@ -463,6 +475,15 @@ class ComponentOrchestrator:
             node_id, graph, artifacts, node_results
         )
 
+        # Resolve pre_filter from upstream reroute pass-through nodes
+        pre_filter = self._resolve_pre_filter(node_id, graph, node_results)
+
+        # Apply pre_filter: materialize filtered input before execution
+        if pre_filter and input_artifacts:
+            input_artifacts = self._apply_pre_filter_to_artifacts(
+                input_artifacts, pre_filter, node_id, base_context
+            )
+
         # Build context
         node_name = self._resolve_node_name(node_def, persisted)
         node_context = ComponentExecutionContext(
@@ -479,6 +500,7 @@ class ComponentOrchestrator:
             stage_name=base_context.stage_name,
             node_id=node_id,
             node_name=node_name,
+            pre_filter=pre_filter,
         )
 
         if on_node_start:
@@ -524,14 +546,15 @@ class ComponentOrchestrator:
         node_results: dict[str, ComponentResult],
     ) -> list[str]:
         """
-        Gather input artifacts for a node, respecting branch-aware routing.
+        Gather input artifacts for a node, respecting reroute pass-through routing.
 
         For standard upstream nodes, all output artifacts are passed through.
-        For reroute (multi-output) upstream nodes, only the artifact corresponding
-        to the branch indicated by the connection's sourceHandle is passed.
+        For reroute (pass-through) upstream nodes, the same upstream artifact is
+        passed to all downstream nodes — the condition filtering is handled via
+        pre_filter on the execution context, not via separate artifacts.
 
-        The orchestrator reads `sourceHandle` from connections to determine which
-        branch feeds which downstream node.
+        Legacy support: For old-style reroute nodes with branch_artifacts metadata,
+        falls back to branch-specific artifact routing via sourceHandle.
         """
         input_artifacts: list[str] = []
         incoming_connections = graph.get_incoming_connections(node_id)
@@ -558,22 +581,28 @@ class ComponentOrchestrator:
                 or "right"
             )
 
-            # Check if the upstream node has branch_artifacts routing metadata
+            # Check if the upstream node has routing metadata
             upstream_result = node_results.get(src_id)
             branch_artifacts = None
+            is_reroute_passthrough = False
+
             if upstream_result and upstream_result.metadata:
                 branch_artifacts = upstream_result.metadata.get("branch_artifacts")
+                is_reroute_passthrough = upstream_result.metadata.get("is_reroute_passthrough", False)
 
             logger.debug(
-                "[gather_input] node=%s <- src=%s source_handle=%s branch_artifacts=%s artifacts_keys=%s",
+                "[gather_input] node=%s <- src=%s source_handle=%s is_passthrough=%s artifacts_keys=%s",
                 node_id[:8], src_id[:8], source_handle,
-                list(branch_artifacts.keys()) if branch_artifacts else None,
+                is_reroute_passthrough,
                 list(artifacts.keys())[:5],
             )
 
-            if branch_artifacts and source_handle != "right":
-                # This is a branch-aware connection (e.g. from a reroute node).
-                # Only pass the artifact for the specific branch indicated by sourceHandle.
+            if is_reroute_passthrough:
+                # New pass-through reroute: pass the same artifact to all downstream nodes
+                # (the orchestrator will attach pre_filter separately)
+                input_artifacts.extend(artifacts.get(src_id, []))
+            elif branch_artifacts and source_handle != "right":
+                # Legacy branch-aware connection (old-style reroute with per-branch files)
                 branch_artifact = branch_artifacts.get(source_handle)
                 if branch_artifact:
                     input_artifacts.append(branch_artifact)
@@ -588,6 +617,149 @@ class ComponentOrchestrator:
                 input_artifacts.extend(artifacts.get(src_id, []))
 
         return input_artifacts
+
+    @staticmethod
+    def _resolve_pre_filter(
+        node_id: str,
+        graph: PipelineGraph,
+        node_results: dict[str, ComponentResult],
+    ) -> dict[str, Any] | None:
+        """
+        Check if this node is downstream of a reroute pass-through node and
+        resolve the pre_filter condition that should be applied.
+
+        Returns the pre_filter dict or None if no reroute upstream applies.
+        """
+        from app.services.pipelines.components.kinds.logic.reroute import RerouteComponent
+
+        incoming_connections = graph.get_incoming_connections(node_id)
+        if not incoming_connections:
+            return None
+
+        for conn in incoming_connections:
+            src_id = (
+                conn.get("source")
+                or conn.get("source_node")
+                or conn.get("sourceNodeId", "")
+            )
+            if not src_id:
+                continue
+
+            upstream_result = node_results.get(src_id)
+            if not upstream_result or not upstream_result.metadata:
+                continue
+
+            if not upstream_result.metadata.get("is_reroute_passthrough"):
+                continue
+
+            # This upstream is a reroute pass-through node
+            branch_conditions = upstream_result.metadata.get("branch_conditions", {})
+            branch_config = branch_conditions.get(node_id)
+
+            logger.info(
+                "[resolve_pre_filter] node=%s upstream_reroute=%s "
+                "branch_conditions_keys=%s looking_for=%s found=%s",
+                node_id[:8], src_id[:8],
+                list(branch_conditions.keys()),
+                node_id,
+                branch_config is not None,
+            )
+
+            if not branch_config:
+                # This downstream node has no condition assigned — pass all data
+                continue
+
+            conditions = branch_config.get("conditions", [])
+            combinator = branch_config.get("combinator", "and")
+            is_else = branch_config.get("is_else", False)
+            negate_branches = branch_config.get("negate_branches", [])
+
+            # Build SQL WHERE clause
+            if is_else and negate_branches:
+                sql_where = RerouteComponent.build_else_sql_where(negate_branches)
+            elif conditions:
+                sql_where = RerouteComponent.build_sql_where(conditions, combinator)
+            else:
+                sql_where = ""
+
+            if sql_where:
+                return {
+                    "conditions": conditions,
+                    "combinator": combinator,
+                    "sql_where": sql_where,
+                    "is_else": is_else,
+                    "negate_branches": negate_branches,
+                    "branch_label": branch_config.get("branch_label", ""),
+                }
+
+        return None
+
+    @staticmethod
+    def _apply_pre_filter_to_artifacts(
+        input_artifacts: list[str],
+        pre_filter: dict[str, Any],
+        node_id: str,
+        base_context: "ComponentExecutionContext",
+    ) -> list[str]:
+        """
+        Apply the reroute pre_filter to input artifacts before execution.
+
+        For parquet files: reads, filters, writes a new filtered parquet file.
+        For table_ref:: artifacts: wraps the reference in a subquery with WHERE clause.
+
+        This ensures ALL downstream components automatically receive filtered data
+        without needing individual component modifications.
+        """
+        from app.pipeline.pre_filter import apply_pre_filter_parquet, apply_pre_filter_sql
+
+        filtered_artifacts = []
+        logger.info(
+            "[orchestrator] _apply_pre_filter: node=%s artifacts=%d pre_filter_keys=%s sql_where=%s",
+            node_id[:8], len(input_artifacts),
+            list(pre_filter.keys()) if pre_filter else None,
+            (pre_filter.get("sql_where", ""))[:80] if pre_filter else "",
+        )
+        for artifact in input_artifacts:
+            if artifact.startswith("table_ref::"):
+                # SQL path: wrap the table reference with a WHERE subquery
+                source_ref = artifact.replace("table_ref::", "")
+                filtered_ref = apply_pre_filter_sql(source_ref, pre_filter)
+                filtered_artifacts.append(f"table_ref::{filtered_ref}")
+            else:
+                # Parquet path: read, filter, write a new file
+                import os
+                if not os.path.exists(artifact):
+                    filtered_artifacts.append(artifact)
+                    continue
+
+                try:
+                    import polars as pl
+                    df = pl.read_parquet(artifact)
+                    filtered_df = apply_pre_filter_parquet(df, pre_filter)
+
+                    # Write filtered data to a new file
+                    safe_node = node_id.replace("-", "_")[:20]
+                    run_prefix = (base_context.run_id or "run").replace("-", "")[:8]
+                    filtered_path = os.path.join(
+                        base_context.intermediate_dir,
+                        f"{run_prefix}_{safe_node}_prefiltered.parquet",
+                    )
+                    filtered_df.write_parquet(filtered_path, compression="snappy")
+                    filtered_artifacts.append(filtered_path)
+
+                    logger.info(
+                        "[orchestrator] pre_filter applied for node=%s: %d → %d rows",
+                        node_id[:8], len(df), len(filtered_df),
+                    )
+                except Exception as e:
+                    logger.warning(
+                        "[orchestrator] Failed to apply pre_filter for node=%s, "
+                        "passing unfiltered: %s",
+                        node_id[:8], e,
+                    )
+                    filtered_artifacts.append(artifact)
+
+        return filtered_artifacts
 
     @staticmethod
     def _build_execution_levels(

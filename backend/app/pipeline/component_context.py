@@ -44,6 +44,11 @@ class ComponentExecutionContext:
     node_id: str = ""
     node_name: str = ""
 
+    # Pre-filter injected by orchestrator for reroute downstream nodes.
+    # When set, the component should apply this filter BEFORE processing.
+    # Contains: {"conditions": [...], "combinator": "and"|"or", "sql_where": "..."}
+    pre_filter: Optional[dict[str, Any]] = None
+
     def __post_init__(self):
         os.makedirs(self.intermediate_dir, exist_ok=True)
 

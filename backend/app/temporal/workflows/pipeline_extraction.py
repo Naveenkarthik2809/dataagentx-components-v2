@@ -54,6 +54,103 @@ def _is_cancel_error_msg(error_msg: str) -> bool:
     return any(phrase in msg for phrase in _CANCEL_PHRASES)
 
 
+# ── Reroute SQL WHERE helpers (inline, no external imports for sandbox safety) ──
+
+def _operand_to_sql(operand: dict[str, Any]) -> str:
+    """Convert a condition operand to a SQL expression string."""
+    op_type = operand.get("type", "value")
+    value = operand.get("value", "")
+
+    if op_type == "column":
+        if not value:
+            return ""
+        return f'"{value}"'
+    elif op_type == "value":
+        if not value and value != 0:
+            return ""
+        try:
+            float(value)
+            return str(value)
+        except (ValueError, TypeError):
+            escaped = str(value).replace("'", "''")
+            return f"'{escaped}'"
+    elif op_type in ("function", "custom_code"):
+        return value if value else ""
+    elif op_type == "cast":
+        cast_type = operand.get("cast_type", "")
+        source = operand.get("source_operand", {})
+        source_sql = _operand_to_sql(source)
+        if source_sql and cast_type:
+            return f"CAST({source_sql} AS {cast_type})"
+        return source_sql
+    return value if value else ""
+
+
+def _build_sql_where(conditions: list[dict[str, Any]], combinator: str = "and") -> str:
+    """Build a SQL WHERE clause from condition expressions (no external imports)."""
+    if not conditions:
+        return ""
+
+    clause_parts = []
+    for cond in conditions:
+        if cond.get("type") == "group":
+            children = cond.get("children", [])
+            group_combinator = cond.get("combinator", "and")
+            group_sql = _build_sql_where(children, group_combinator)
+            if group_sql:
+                clause_parts.append(f"({group_sql})")
+            continue
+
+        left = cond.get("left_operand", {})
+        operator = cond.get("operator", "eq")
+        right = cond.get("right_operand") or {}
+
+        left_sql = _operand_to_sql(left)
+        if not left_sql:
+            continue
+
+        if operator == "is_null":
+            clause_parts.append(f"{left_sql} IS NULL")
+            continue
+        if operator == "is_not_null":
+            clause_parts.append(f"{left_sql} IS NOT NULL")
+            continue
+
+        right_sql = _operand_to_sql(right)
+        if not right_sql:
+            continue
+
+        op_map = {"eq": "=", "neq": "!=", "gt": ">", "lt": "<", "gte": ">=", "lte": "<=", "contains": "LIKE", "in": "IN"}
+
+        if operator == "contains":
+            clause_parts.append(f"{left_sql} LIKE '%' || {right_sql} || '%'")
+        elif operator == "in":
+            clause_parts.append(f"{left_sql} IN ({right_sql})")
+        else:
+            sql_op = op_map.get(operator, "=")
+            clause_parts.append(f"{left_sql} {sql_op} {right_sql}")
+
+    if not clause_parts:
+        return ""
+
+    joiner = " AND " if combinator == "and" else " OR "
+    return joiner.join(clause_parts)
+
+
+def _build_else_sql_where(negate_branches: list[dict[str, Any]]) -> str:
+    """Build the Else branch WHERE clause by negating all other branch conditions."""
+    negations = []
+    for branch_cond in negate_branches:
+        conditions = branch_cond.get("conditions", [])
+        combinator = branch_cond.get("combinator", "and")
+        branch_sql = _build_sql_where(conditions, combinator)
+        if branch_sql:
+            negations.append(f"NOT ({branch_sql})")
+    if not negations:
+        return "1=1"
+    return " AND ".join(negations)
+
+
 @workflow.defn(name="PipelineExtractionWorkflow")
 class PipelineExtractionWorkflow:
     """Durable workflow for full ELT pipeline execution."""
@@ -893,12 +990,48 @@ class PipelineExtractionWorkflow:
                     or "right"
                 )
 
-                # Check if upstream has branch_artifacts metadata (reroute node)
+                # Check if upstream has routing metadata (reroute node)
                 upstream_meta = self._node_metadata.get(src_id)
+                is_reroute_passthrough = upstream_meta.get("is_reroute_passthrough") if upstream_meta else False
                 branch_artifacts = upstream_meta.get("branch_artifacts") if upstream_meta else None
 
-                if branch_artifacts and source_handle != "right":
-                    # Branch-specific routing
+                if is_reroute_passthrough:
+                    # New pass-through reroute: pass same artifact + apply pre_filter
+                    base_artifacts = artifacts.get(src_id, [])
+                    # Resolve pre_filter for this specific downstream node
+                    branch_conditions = upstream_meta.get("branch_conditions", {}) if upstream_meta else {}
+                    branch_config = branch_conditions.get(node_id)
+
+                    if branch_config and base_artifacts:
+                        # Build SQL WHERE clause inline (can't import component in workflow sandbox)
+                        conditions = branch_config.get("conditions", [])
+                        combinator = branch_config.get("combinator", "and")
+                        is_else = branch_config.get("is_else", False)
+                        negate_branches = branch_config.get("negate_branches", [])
+
+                        if is_else and negate_branches:
+                            sql_where = _build_else_sql_where(negate_branches)
+                        elif conditions:
+                            sql_where = _build_sql_where(conditions, combinator)
+                        else:
+                            sql_where = ""
+
+                        if sql_where:
+                            # Wrap table_ref artifacts with WHERE clause
+                            for art in base_artifacts:
+                                if art.startswith("table_ref::"):
+                                    source_ref = art.replace("table_ref::", "")
+                                    filtered = f"table_ref::(SELECT * FROM {source_ref} WHERE {sql_where})"
+                                    input_artifacts.append(filtered)
+                                else:
+                                    input_artifacts.append(art)
+                        else:
+                            input_artifacts.extend(base_artifacts)
+                    else:
+                        # No condition for this downstream — pass all data
+                        input_artifacts.extend(base_artifacts)
+                elif branch_artifacts and source_handle != "right":
+                    # Legacy branch-specific routing (old per-file reroute)
                     branch_artifact = branch_artifacts.get(source_handle)
                     if branch_artifact:
                         input_artifacts.append(branch_artifact)

@@ -1,10 +1,12 @@
 """
-Unit tests for ComponentOrchestrator — branch-aware routing for reroute nodes.
+Unit tests for ComponentOrchestrator — reroute pass-through routing.
 
 Tests that the orchestrator correctly:
 1. Resolves bare "reroute" type to "logic:reroute"
-2. Gathers branch-specific artifacts using sourceHandle from connections
-3. Falls back to passing all artifacts for standard (non-reroute) upstream nodes
+2. Passes the same artifact to all downstream nodes (pass-through mode)
+3. Resolves pre_filter conditions for downstream nodes from reroute metadata
+4. Falls back to passing all artifacts for standard (non-reroute) upstream nodes
+5. Legacy support: still handles old-style branch_artifacts routing
 """
 
 import pytest
@@ -112,62 +114,259 @@ class TestGatherInputArtifactsStandard:
         assert set(result) == {"/tmp/a_output.parquet", "/tmp/b_output.parquet"}
 
 
-class TestGatherInputArtifactsReroute:
-    """Test _gather_input_artifacts for reroute (branch-aware) upstream nodes."""
+class TestGatherInputArtifactsReroutePassthrough:
+    """Test _gather_input_artifacts for reroute pass-through upstream nodes."""
 
-    def test_reroute_branch_specific_artifact(self):
+    def test_reroute_passthrough_passes_same_artifact_to_all(self):
         """
-        When upstream is a reroute node with branch_artifacts metadata,
-        only the artifact for the specific branch (sourceHandle) is passed.
+        When upstream is a reroute node with is_reroute_passthrough=True,
+        the SAME artifact is passed to all downstream nodes.
         """
+        nodes = _make_nodes([
+            ("reroute-1", "reroute"),
+            ("downstream-1", "transform"),
+            ("downstream-2", "transform"),
+        ])
+        connections = _make_connections([
+            ("reroute-1", "downstream-1", "right", "left"),
+            ("reroute-1", "downstream-2", "right", "left"),
+        ])
+        graph = PipelineGraph(nodes, connections)
+
+        artifacts = {
+            "reroute-1": ["/tmp/upstream_data.parquet"],
+        }
+        node_results = {
+            "reroute-1": ComponentResult.success(
+                output_artifacts=["/tmp/upstream_data.parquet"],
+                metadata={
+                    "routing_mode": "inclusive",
+                    "is_reroute_passthrough": True,
+                    "branch_conditions": {
+                        "downstream-1": {
+                            "conditions": [{"left_operand": {"type": "column", "value": "gender"}, "operator": "eq", "right_operand": {"type": "value", "value": "M"}}],
+                            "combinator": "and",
+                            "branch_label": "Males",
+                        },
+                        "downstream-2": {
+                            "conditions": [],
+                            "combinator": "and",
+                            "branch_label": "Else",
+                            "is_else": True,
+                            "negate_branches": [{"conditions": [{"left_operand": {"type": "column", "value": "gender"}, "operator": "eq", "right_operand": {"type": "value", "value": "M"}}], "combinator": "and"}],
+                        },
+                    },
+                },
+            ),
+        }
+
+        # Both downstream nodes get the SAME artifact
+        result_1 = ComponentOrchestrator._gather_input_artifacts(
+            "downstream-1", graph, artifacts, node_results
+        )
+        result_2 = ComponentOrchestrator._gather_input_artifacts(
+            "downstream-2", graph, artifacts, node_results
+        )
+
+        assert result_1 == ["/tmp/upstream_data.parquet"]
+        assert result_2 == ["/tmp/upstream_data.parquet"]
+
+    def test_reroute_passthrough_with_multiple_downstream(self):
+        """All downstream nodes from a pass-through reroute get the same input."""
+        nodes = _make_nodes([
+            ("reroute-1", "reroute"),
+            ("handler-a", "transform"),
+            ("handler-b", "transform"),
+            ("handler-else", "transform"),
+        ])
+        connections = _make_connections([
+            ("reroute-1", "handler-a", "right", "left"),
+            ("reroute-1", "handler-b", "right", "left"),
+            ("reroute-1", "handler-else", "right", "left"),
+        ])
+        graph = PipelineGraph(nodes, connections)
+
+        artifacts = {
+            "reroute-1": ["/tmp/source.parquet"],
+        }
+        node_results = {
+            "reroute-1": ComponentResult.success(
+                output_artifacts=["/tmp/source.parquet"],
+                metadata={
+                    "is_reroute_passthrough": True,
+                    "branch_conditions": {},
+                },
+            ),
+        }
+
+        for target in ["handler-a", "handler-b", "handler-else"]:
+            result = ComponentOrchestrator._gather_input_artifacts(
+                target, graph, artifacts, node_results
+            )
+            assert result == ["/tmp/source.parquet"]
+
+
+class TestResolvePreFilter:
+    """Test _resolve_pre_filter for downstream nodes of reroute pass-through."""
+
+    def test_resolves_condition_for_target_node(self):
+        """A downstream node gets its pre_filter resolved from reroute metadata."""
+        nodes = _make_nodes([
+            ("reroute-1", "reroute"),
+            ("downstream-1", "transform"),
+        ])
+        connections = _make_connections([
+            ("reroute-1", "downstream-1", "right", "left"),
+        ])
+        graph = PipelineGraph(nodes, connections)
+
+        node_results = {
+            "reroute-1": ComponentResult.success(
+                output_artifacts=["/tmp/source.parquet"],
+                metadata={
+                    "is_reroute_passthrough": True,
+                    "branch_conditions": {
+                        "downstream-1": {
+                            "conditions": [
+                                {
+                                    "left_operand": {"type": "column", "value": "age"},
+                                    "operator": "gt",
+                                    "right_operand": {"type": "value", "value": "30"},
+                                }
+                            ],
+                            "combinator": "and",
+                            "branch_label": "Adults",
+                        },
+                    },
+                },
+            ),
+        }
+
+        pre_filter = ComponentOrchestrator._resolve_pre_filter(
+            "downstream-1", graph, node_results
+        )
+
+        assert pre_filter is not None
+        assert pre_filter["branch_label"] == "Adults"
+        assert pre_filter["combinator"] == "and"
+        assert '"age" > 30' in pre_filter["sql_where"]
+
+    def test_resolves_else_filter_for_target_node(self):
+        """An else branch target gets a negated pre_filter."""
+        nodes = _make_nodes([
+            ("reroute-1", "reroute"),
+            ("else-node", "transform"),
+        ])
+        connections = _make_connections([
+            ("reroute-1", "else-node", "right", "left"),
+        ])
+        graph = PipelineGraph(nodes, connections)
+
+        node_results = {
+            "reroute-1": ComponentResult.success(
+                output_artifacts=["/tmp/source.parquet"],
+                metadata={
+                    "is_reroute_passthrough": True,
+                    "branch_conditions": {
+                        "else-node": {
+                            "conditions": [],
+                            "combinator": "and",
+                            "branch_label": "Else",
+                            "is_else": True,
+                            "negate_branches": [
+                                {
+                                    "conditions": [
+                                        {
+                                            "left_operand": {"type": "column", "value": "status"},
+                                            "operator": "eq",
+                                            "right_operand": {"type": "value", "value": "active"},
+                                        }
+                                    ],
+                                    "combinator": "and",
+                                }
+                            ],
+                        },
+                    },
+                },
+            ),
+        }
+
+        pre_filter = ComponentOrchestrator._resolve_pre_filter(
+            "else-node", graph, node_results
+        )
+
+        assert pre_filter is not None
+        assert pre_filter["is_else"] is True
+        assert "NOT" in pre_filter["sql_where"]
+        assert "status" in pre_filter["sql_where"]
+
+    def test_returns_none_for_standard_upstream(self):
+        """Standard upstream (non-reroute) returns None for pre_filter."""
+        nodes = _make_nodes([
+            ("source-1", "source"),
+            ("transform-1", "transform"),
+        ])
+        connections = _make_connections([
+            ("source-1", "transform-1", "right", "left"),
+        ])
+        graph = PipelineGraph(nodes, connections)
+
+        node_results = {
+            "source-1": ComponentResult.success(
+                output_artifacts=["/tmp/source.parquet"],
+            ),
+        }
+
+        pre_filter = ComponentOrchestrator._resolve_pre_filter(
+            "transform-1", graph, node_results
+        )
+
+        assert pre_filter is None
+
+    def test_returns_none_when_no_condition_assigned(self):
+        """Returns None if the downstream node has no branch condition mapped."""
+        nodes = _make_nodes([
+            ("reroute-1", "reroute"),
+            ("unassigned-node", "transform"),
+        ])
+        connections = _make_connections([
+            ("reroute-1", "unassigned-node", "right", "left"),
+        ])
+        graph = PipelineGraph(nodes, connections)
+
+        node_results = {
+            "reroute-1": ComponentResult.success(
+                output_artifacts=["/tmp/source.parquet"],
+                metadata={
+                    "is_reroute_passthrough": True,
+                    "branch_conditions": {
+                        "other-node": {
+                            "conditions": [{"left_operand": {"type": "column", "value": "x"}, "operator": "eq", "right_operand": {"type": "value", "value": "1"}}],
+                            "combinator": "and",
+                        },
+                    },
+                },
+            ),
+        }
+
+        pre_filter = ComponentOrchestrator._resolve_pre_filter(
+            "unassigned-node", graph, node_results
+        )
+
+        assert pre_filter is None
+
+
+class TestGatherInputArtifactsLegacy:
+    """Test legacy support for old-style branch_artifacts routing."""
+
+    def test_legacy_branch_artifacts_still_works(self):
+        """Old reroute nodes with branch_artifacts (no is_reroute_passthrough) still route by handle."""
         nodes = _make_nodes([
             ("reroute-1", "reroute"),
             ("downstream-1", "transform"),
         ])
         connections = _make_connections([
             ("reroute-1", "downstream-1", "branch-0", "left"),
-        ])
-        graph = PipelineGraph(nodes, connections)
-
-        artifacts = {
-            "reroute-1": [
-                "/tmp/reroute_branch-0.parquet",
-                "/tmp/reroute_branch-1.parquet",
-                "/tmp/reroute_else.parquet",
-            ],
-        }
-        node_results = {
-            "reroute-1": ComponentResult.success(
-                output_artifacts=[
-                    "/tmp/reroute_branch-0.parquet",
-                    "/tmp/reroute_branch-1.parquet",
-                    "/tmp/reroute_else.parquet",
-                ],
-                metadata={
-                    "routing_mode": "inclusive",
-                    "branch_artifacts": {
-                        "branch-0": "/tmp/reroute_branch-0.parquet",
-                        "branch-1": "/tmp/reroute_branch-1.parquet",
-                        "else": "/tmp/reroute_else.parquet",
-                    },
-                    "branch_counts": {"branch-0": 5, "branch-1": 3, "else": 2},
-                },
-            ),
-        }
-
-        result = ComponentOrchestrator._gather_input_artifacts(
-            "downstream-1", graph, artifacts, node_results
-        )
-        assert result == ["/tmp/reroute_branch-0.parquet"]
-
-    def test_reroute_else_branch_artifact(self):
-        """The 'else' branch should receive only the else artifact."""
-        nodes = _make_nodes([
-            ("reroute-1", "reroute"),
-            ("else-handler", "transform"),
-        ])
-        connections = _make_connections([
-            ("reroute-1", "else-handler", "else", "left"),
         ])
         graph = PipelineGraph(nodes, connections)
 
@@ -195,148 +394,9 @@ class TestGatherInputArtifactsReroute:
         }
 
         result = ComponentOrchestrator._gather_input_artifacts(
-            "else-handler", graph, artifacts, node_results
+            "downstream-1", graph, artifacts, node_results
         )
-        assert result == ["/tmp/reroute_else.parquet"]
-
-    def test_reroute_multiple_downstream_nodes_get_different_artifacts(self):
-        """
-        Multiple downstream nodes connected to different branches of a reroute node
-        each get only their branch-specific artifact.
-        """
-        nodes = _make_nodes([
-            ("reroute-1", "reroute"),
-            ("handler-a", "transform"),
-            ("handler-b", "transform"),
-            ("handler-else", "transform"),
-        ])
-        connections = _make_connections([
-            ("reroute-1", "handler-a", "branch-0", "left"),
-            ("reroute-1", "handler-b", "branch-1", "left"),
-            ("reroute-1", "handler-else", "else", "left"),
-        ])
-        graph = PipelineGraph(nodes, connections)
-
-        artifacts = {
-            "reroute-1": [
-                "/tmp/reroute_branch-0.parquet",
-                "/tmp/reroute_branch-1.parquet",
-                "/tmp/reroute_else.parquet",
-            ],
-        }
-        node_results = {
-            "reroute-1": ComponentResult.success(
-                output_artifacts=[
-                    "/tmp/reroute_branch-0.parquet",
-                    "/tmp/reroute_branch-1.parquet",
-                    "/tmp/reroute_else.parquet",
-                ],
-                metadata={
-                    "routing_mode": "inclusive",
-                    "branch_artifacts": {
-                        "branch-0": "/tmp/reroute_branch-0.parquet",
-                        "branch-1": "/tmp/reroute_branch-1.parquet",
-                        "else": "/tmp/reroute_else.parquet",
-                    },
-                    "branch_counts": {"branch-0": 5, "branch-1": 3, "else": 2},
-                },
-            ),
-        }
-
-        result_a = ComponentOrchestrator._gather_input_artifacts(
-            "handler-a", graph, artifacts, node_results
-        )
-        result_b = ComponentOrchestrator._gather_input_artifacts(
-            "handler-b", graph, artifacts, node_results
-        )
-        result_else = ComponentOrchestrator._gather_input_artifacts(
-            "handler-else", graph, artifacts, node_results
-        )
-
-        assert result_a == ["/tmp/reroute_branch-0.parquet"]
-        assert result_b == ["/tmp/reroute_branch-1.parquet"]
-        assert result_else == ["/tmp/reroute_else.parquet"]
-
-    def test_reroute_missing_branch_handle_returns_empty_with_warning(self):
-        """
-        If sourceHandle references a branch that doesn't exist in branch_artifacts,
-        no artifact is passed (with a warning logged).
-        """
-        nodes = _make_nodes([
-            ("reroute-1", "reroute"),
-            ("downstream", "transform"),
-        ])
-        connections = _make_connections([
-            ("reroute-1", "downstream", "nonexistent-branch", "left"),
-        ])
-        graph = PipelineGraph(nodes, connections)
-
-        artifacts = {
-            "reroute-1": ["/tmp/reroute_branch-0.parquet"],
-        }
-        node_results = {
-            "reroute-1": ComponentResult.success(
-                output_artifacts=["/tmp/reroute_branch-0.parquet"],
-                metadata={
-                    "branch_artifacts": {
-                        "branch-0": "/tmp/reroute_branch-0.parquet",
-                    },
-                },
-            ),
-        }
-
-        result = ComponentOrchestrator._gather_input_artifacts(
-            "downstream", graph, artifacts, node_results
-        )
-        assert result == []
-
-    def test_mixed_upstream_reroute_and_standard(self):
-        """
-        A node with one reroute upstream (branch-aware) and one standard upstream
-        should get the branch-specific artifact from reroute and all artifacts from standard.
-        """
-        nodes = _make_nodes([
-            ("reroute-1", "reroute"),
-            ("source-1", "source"),
-            ("merge-node", "transform"),
-        ])
-        connections = _make_connections([
-            ("reroute-1", "merge-node", "branch-0", "left"),
-            ("source-1", "merge-node", "right", "left"),
-        ])
-        graph = PipelineGraph(nodes, connections)
-
-        artifacts = {
-            "reroute-1": [
-                "/tmp/reroute_branch-0.parquet",
-                "/tmp/reroute_else.parquet",
-            ],
-            "source-1": ["/tmp/source_output.parquet"],
-        }
-        node_results = {
-            "reroute-1": ComponentResult.success(
-                output_artifacts=[
-                    "/tmp/reroute_branch-0.parquet",
-                    "/tmp/reroute_else.parquet",
-                ],
-                metadata={
-                    "branch_artifacts": {
-                        "branch-0": "/tmp/reroute_branch-0.parquet",
-                        "else": "/tmp/reroute_else.parquet",
-                    },
-                },
-            ),
-            "source-1": ComponentResult.success(
-                output_artifacts=["/tmp/source_output.parquet"],
-            ),
-        }
-
-        result = ComponentOrchestrator._gather_input_artifacts(
-            "merge-node", graph, artifacts, node_results
-        )
-        assert "/tmp/reroute_branch-0.parquet" in result
-        assert "/tmp/source_output.parquet" in result
-        assert "/tmp/reroute_else.parquet" not in result
+        assert result == ["/tmp/reroute_branch-0.parquet"]
 
 
 class TestGetIncomingConnections:
@@ -362,29 +422,14 @@ class TestGetIncomingConnections:
         incoming = graph.get_incoming_connections("A")
         assert incoming == []
 
-    def test_multiple_incoming_connections(self):
-        """A reroute node connected to multiple downstream nodes."""
-        nodes = _make_nodes([
-            ("reroute-1", "reroute"),
-            ("handler-a", "transform"),
-        ])
-        connections = [
-            {"source": "reroute-1", "target": "handler-a", "sourceHandle": "branch-0"},
-        ]
-        graph = PipelineGraph(nodes, connections)
-
-        incoming = graph.get_incoming_connections("handler-a")
-        assert len(incoming) == 1
-        assert incoming[0]["sourceHandle"] == "branch-0"
-
     def test_supports_different_key_formats(self):
         """Connections can use sourceNodeId/targetNodeId format too."""
         nodes = _make_nodes([("A", "source"), ("B", "transform")])
         connections = [
-            {"sourceNodeId": "A", "targetNodeId": "B", "sourceHandle": "branch-1"},
+            {"sourceNodeId": "A", "targetNodeId": "B", "sourceHandle": "right"},
         ]
         graph = PipelineGraph(nodes, connections)
 
         incoming = graph.get_incoming_connections("B")
         assert len(incoming) == 1
-        assert incoming[0]["sourceHandle"] == "branch-1"
+        assert incoming[0]["sourceHandle"] == "right"

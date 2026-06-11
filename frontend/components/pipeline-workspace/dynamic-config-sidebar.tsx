@@ -17,6 +17,7 @@ import { CreateTableWizard } from "@/components/pipeline-workspace/create-table-
 import { MappingNodeConfig } from "@/components/pipeline-workspace/mapping-node-config";
 import { RunTransformationConfig } from "@/components/pipeline-workspace/run-transformation-config";
 import { EmailReportConfig } from "@/components/pipeline-workspace/email-report-config";
+import { SendEmailConfig } from "@/components/pipeline-workspace/send-email-config";
 import { S3LoadSidebar } from "@/components/pipeline-workspace/s3-load-sidebar";
 import { NodeVariablePanel } from "@/components/pipeline-workspace/node-variable-panel";
 import type { FilterConditionRow } from "@/components/pipeline-workspace/filter-conditions-modal";
@@ -31,7 +32,7 @@ import {
   evaluateVisibility,
 } from "./config-sidebar/helpers";
 
-import { RerouteBranchPanel } from "./reroute-branch-panel";
+import { RerouteConditionsModal } from "./reroute-conditions-modal";
 import type { RerouteNodeConfig } from "@/lib/pipeline-workspace/types";
 
 import {
@@ -164,6 +165,145 @@ const DYNAMIC_COLUMN_FIELDS = new Set([
   "groupByColumns",
   "aggregateColumn",
 ]);
+
+// ── Reroute Conditions Sidebar ──────────────────────────────────────────────
+
+interface RerouteConditionsSidebarProps {
+  nodeId: string;
+  selectedNode: import("@/lib/pipeline-workspace/types").CanvasNode;
+  rerouteConfig: RerouteNodeConfig;
+  rerouteSaved: boolean;
+  branchCount: number;
+  hasElse: boolean;
+  upstreamColumns: string[];
+  isSaving: boolean;
+  onConfigChange: (config: RerouteNodeConfig) => void;
+  onSave: () => void;
+}
+
+function RerouteConditionsSidebar({
+  nodeId,
+  selectedNode,
+  rerouteConfig,
+  rerouteSaved,
+  branchCount,
+  hasElse,
+  upstreamColumns,
+  isSaving,
+  onConfigChange,
+  onSave,
+}: RerouteConditionsSidebarProps) {
+  const [modalOpen, setModalOpen] = useState(false);
+
+  return (
+    <div className="flex h-full flex-col bg-transparent">
+      {/* Header */}
+      <div className="flex items-center justify-between border-b border-outline/20 px-4 py-3">
+        <div className="flex items-center gap-2">
+          <Icon name="alt_route" size={18} className="text-primary" />
+          <div>
+            <h3 className="text-sm font-medium text-on-surface">
+              {selectedNode.label || "Reroute"}
+            </h3>
+            <p className="text-xs uppercase tracking-wider text-on-surface-variant">
+              Conditional Routing
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${rerouteSaved ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>
+            <span className={`h-1.5 w-1.5 rounded-full ${rerouteSaved ? "bg-green-500" : "bg-amber-500"}`} />
+            {rerouteSaved ? "Saved" : "Unsaved"}
+          </span>
+          <button
+            type="button"
+            onClick={() => useWorkspaceStore.getState().deselectAll()}
+            className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
+            aria-label="Close"
+          >
+            <Icon name="close" size={18} />
+          </button>
+        </div>
+      </div>
+
+      {/* Content — single "Conditions" field that opens modal */}
+      <div className="flex-1 overflow-y-auto px-4 py-4">
+        <div className="flex flex-col gap-4">
+          {/* Conditions field */}
+          <div>
+            <label className="block text-xs font-label uppercase tracking-widest text-on-surface-variant mb-2">
+              Conditions
+            </label>
+            <button
+              type="button"
+              onClick={() => setModalOpen(true)}
+              className="w-full flex items-center gap-3 px-3 py-3 rounded-lg border border-outline-variant/50 bg-surface-container-lowest hover:border-primary/40 hover:bg-primary/5 transition-all group"
+            >
+              <div className="flex-1 text-left">
+                <span className="block text-sm font-medium text-on-surface">
+                  {branchCount > 0
+                    ? `${branchCount} condition${branchCount !== 1 ? "s" : ""} configured`
+                    : "Configure conditions"
+                  }
+                </span>
+                {branchCount > 0 && (
+                  <span className="block text-[11px] text-on-surface-variant/60 mt-0.5">
+                    {hasElse
+                      ? `${branchCount} branch${branchCount !== 1 ? "es" : ""} + Else fallback`
+                      : `${branchCount} branch${branchCount !== 1 ? "es" : ""}`
+                    }
+                  </span>
+                )}
+              </div>
+              <Icon name="settings" size={18} className="text-on-surface-variant/40 group-hover:text-primary transition-colors" />
+            </button>
+          </div>
+
+          {/* Routing mode (read-only) */}
+          <div>
+            <label className="block text-xs font-label uppercase tracking-widest text-on-surface-variant mb-1">
+              Routing Mode
+            </label>
+            <div className="px-3 py-2 rounded border border-outline-variant/30 bg-surface-container-low/50 text-sm text-on-surface-variant">
+              Inclusive (records sent to all matching branches)
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Save button */}
+      <div className="border-t border-outline/20 px-4 py-3">
+        <button
+          type="button"
+          disabled={isSaving}
+          onClick={onSave}
+          className="w-full rounded bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+        >
+          {isSaving && (
+            <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+            </svg>
+          )}
+          {isSaving ? "Saving..." : "Save"}
+        </button>
+      </div>
+
+      {/* Conditions Modal */}
+      <RerouteConditionsModal
+        open={modalOpen}
+        nodeId={nodeId}
+        config={rerouteConfig}
+        upstreamColumns={upstreamColumns}
+        onSave={(newConfig) => {
+          onConfigChange(newConfig);
+          setModalOpen(false);
+        }}
+        onCancel={() => setModalOpen(false)}
+      />
+    </div>
+  );
+}
 
 // ── Main Component ──────────────────────────────────────────────────────────
 
@@ -687,6 +827,46 @@ export function DynamicConfigSidebar() {
     );
   }
 
+  // Send Email nodes
+  if (
+    selectedNode.type === "action" &&
+    ((selectedNode.config as Record<string, unknown>)?.action === "send-email" ||
+     selectedNode.label === "Send Email")
+  ) {
+    const seSaved = !!(currentConfig.nodeConfigured);
+    return (
+      <div className="flex h-full flex-col bg-transparent">
+        <div className="flex items-center justify-between border-b border-outline/20 px-4 py-3 shrink-0">
+          <div>
+            <h3 className="text-sm font-medium text-on-surface">Send Email</h3>
+            <p className="text-xs text-on-surface-variant uppercase tracking-wider">SEND EMAIL</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${seSaved ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>
+              <span className={`h-1.5 w-1.5 rounded-full ${seSaved ? "bg-green-500" : "bg-amber-500"}`} />
+              {seSaved ? "Saved" : "Unsaved"}
+            </span>
+            <button
+              type="button"
+              onClick={() => useWorkspaceStore.getState().deselectAll()}
+              className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
+              aria-label="Close"
+            >
+              <Icon name="close" size={18} />
+            </button>
+          </div>
+        </div>
+        <div className="flex-1 overflow-y-auto">
+          <SendEmailConfig
+            nodeId={selectedNodeId}
+            currentConfig={currentConfig}
+            onFieldChange={handleFieldChange}
+          />
+        </div>
+      </div>
+    );
+  }
+
   // Email Report nodes
   if (
     selectedNode.type === "custom" &&
@@ -787,10 +967,8 @@ export function DynamicConfigSidebar() {
     );
   }
 
-  // Reroute nodes — custom branch panel
-  // Custom config panels for node subtypes.
-  // When adding new logic subtypes with custom panels, add them here.
-  // TODO: Extract to a registry map when more subtypes are added.
+  // Reroute nodes — conditions modal approach
+  // Single "Conditions" field that opens a modal to assign conditions to downstream connections.
   if (selectedNode.type === "reroute" || (selectedNode.type === "logic" && (selectedNode.config as Record<string, unknown>)?.subtype === "reroute")) {
     const rerouteConfig = (selectedNode.config ?? {}) as RerouteNodeConfig;
     const rerouteSaved = !!(currentConfig.nodeConfigured);
@@ -800,16 +978,7 @@ export function DynamicConfigSidebar() {
 
     const handleRerouteConfigChange = (newConfig: RerouteNodeConfig) => {
       if (!selectedNodeId) return;
-      // Determine removed branches for connection cleanup
-      const prevBranches = rerouteConfig.branches ?? [];
-      const nextBranches = newConfig.branches ?? [];
-      const nextIds = new Set(nextBranches.map((b) => b.id));
-      for (const prev of prevBranches) {
-        if (!nextIds.has(prev.id)) {
-          useWorkspaceStore.getState().removeBranchConnections(selectedNodeId, prev.id);
-        }
-      }
-      // Update the node config — spreading entire reroute config onto the node config
+      // Update the node config
       updateNodeConfig(selectedNodeId, { ...newConfig, nodeConfigured: false });
       // Persist to components store
       if (currentPipelineId) {
@@ -818,72 +987,29 @@ export function DynamicConfigSidebar() {
       }
     };
 
+    const branchCount = (rerouteConfig.branches ?? []).filter((b) => !b.is_else).length;
+    const hasElse = (rerouteConfig.branches ?? []).some((b) => b.is_else);
+
     return (
-      <div className="flex h-full flex-col bg-transparent">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-outline/20 px-4 py-3">
-          <div className="flex items-center gap-2">
-            <Icon name="alt_route" size={18} className="text-primary" />
-            <div>
-              <h3 className="text-sm font-medium text-on-surface">
-                {selectedNode.label || "Reroute"}
-              </h3>
-              <p className="text-xs uppercase tracking-wider text-on-surface-variant">
-                Branch Routing
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${rerouteSaved ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>
-              <span className={`h-1.5 w-1.5 rounded-full ${rerouteSaved ? "bg-green-500" : "bg-amber-500"}`} />
-              {rerouteSaved ? "Saved" : "Unsaved"}
-            </span>
-            <button
-              type="button"
-              onClick={() => useWorkspaceStore.getState().deselectAll()}
-              className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
-              aria-label="Close"
-            >
-              <Icon name="close" size={18} />
-            </button>
-          </div>
-        </div>
-
-        {/* Branch panel content */}
-        <div className="flex-1 overflow-y-auto px-4 py-3">
-          <RerouteBranchPanel
-            nodeId={selectedNodeId}
-            config={rerouteConfig}
-            upstreamColumns={rerouteUpstreamCols}
-            onConfigChange={handleRerouteConfigChange}
-          />
-        </div>
-
-        {/* Save button */}
-        <div className="border-t border-outline/20 px-4 py-3">
-          <button
-            type="button"
-            disabled={isSaving}
-            onClick={() => {
-              setIsSaving(true);
-              handleFieldChange("nodeConfigured", true);
-              setTimeout(() => {
-                setIsSaving(false);
-                useWorkspaceStore.getState().deselectAll();
-              }, 300);
-            }}
-            className="w-full rounded bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-          >
-            {isSaving && (
-              <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-              </svg>
-            )}
-            {isSaving ? "Saving..." : "Save"}
-          </button>
-        </div>
-      </div>
+      <RerouteConditionsSidebar
+        nodeId={selectedNodeId}
+        selectedNode={selectedNode}
+        rerouteConfig={rerouteConfig}
+        rerouteSaved={rerouteSaved}
+        branchCount={branchCount}
+        hasElse={hasElse}
+        upstreamColumns={rerouteUpstreamCols}
+        isSaving={isSaving}
+        onConfigChange={handleRerouteConfigChange}
+        onSave={() => {
+          setIsSaving(true);
+          handleFieldChange("nodeConfigured", true);
+          setTimeout(() => {
+            setIsSaving(false);
+            useWorkspaceStore.getState().deselectAll();
+          }, 300);
+        }}
+      />
     );
   }
 
