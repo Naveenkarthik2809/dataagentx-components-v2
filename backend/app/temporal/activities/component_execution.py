@@ -26,44 +26,11 @@ logger = logging.getLogger(__name__)
 _MAX_ERROR_LENGTH = 2048
 
 
-_CANCEL_PHRASES = (
-    "query execution cancelled",   # Snowflake (British)
-    "query execution canceled",    # Snowflake (American)
-    "sql execution cancelled",     # Snowflake variant (British)
-    "sql execution canceled",      # Snowflake variant (American)
-    "query was cancelled",
-    "query was canceled",
-    "canceling statement due to",  # PostgreSQL pg_cancel_backend
-    "cancelling statement due to",
-    "statement cancelled",
-    "statement canceled",
-    "query has been cancelled",
-    "query has been canceled",
+from app.temporal.cancel_phrases import (
+    CANCEL_PHRASES as _CANCEL_PHRASES,
+    is_query_cancelled_error as _is_query_cancelled_error,
+    is_query_cancelled_error_msg as _is_query_cancelled_error_msg,
 )
-
-
-def _is_query_cancelled_error(exc: Exception) -> bool:
-    """Detect database-level query cancellation raised as an exception.
-
-    Covers Snowflake (errno 604 / text variants) and PostgreSQL
-    (pg_cancel_backend / pg_terminate_backend patterns).
-    """
-    msg = str(exc).lower()
-    if any(phrase in msg for phrase in _CANCEL_PHRASES):
-        return True
-    if getattr(exc, "errno", None) == 604:  # Snowflake numeric cancel code
-        return True
-    return False
-
-
-def _is_query_cancelled_error_msg(error_msg: str) -> bool:
-    """Same as _is_query_cancelled_error but checks a plain string.
-
-    Used when a component catches the exception internally and stores the
-    message in ComponentResult.failed(str(e)) — the exception never
-    propagates, so we check the string instead.
-    """
-    return any(phrase in error_msg.lower() for phrase in _CANCEL_PHRASES)
 
 
 def _update_session_id_in_marker(db: Any, run_id: str, node_id: str, session_id: str) -> None:
@@ -312,6 +279,7 @@ async def execute_component(params: dict[str, Any]) -> dict[str, Any]:
         stage_name=context_data.get("stage_name"),
         node_id=node_id,
         node_name=context_data.get("node_name", ""),
+        pre_filter=context_data.get("pre_filter"),
     )
 
     # Ensure node_id is in config

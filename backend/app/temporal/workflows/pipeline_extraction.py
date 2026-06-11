@@ -29,126 +29,11 @@ from temporalio import workflow
 from temporalio.common import RetryPolicy
 
 with workflow.unsafe.imports_passed_through():
-    pass  # No dataclass imports needed - activity results are dicts
-
-
-_CANCEL_PHRASES = (
-    "query execution cancelled",
-    "query execution canceled",
-    "sql execution cancelled",
-    "sql execution canceled",
-    "query was cancelled",
-    "query was canceled",
-    "canceling statement due to",
-    "cancelling statement due to",
-    "statement cancelled",
-    "statement canceled",
-    "query has been cancelled",
-    "query has been canceled",
-)
-
-
-def _is_cancel_error_msg(error_msg: str) -> bool:
-    """Return True if the error string looks like a database query cancellation."""
-    msg = error_msg.lower()
-    return any(phrase in msg for phrase in _CANCEL_PHRASES)
-
-
-# ── Reroute SQL WHERE helpers (inline, no external imports for sandbox safety) ──
-
-def _operand_to_sql(operand: dict[str, Any]) -> str:
-    """Convert a condition operand to a SQL expression string."""
-    op_type = operand.get("type", "value")
-    value = operand.get("value", "")
-
-    if op_type == "column":
-        if not value:
-            return ""
-        return f'"{value}"'
-    elif op_type == "value":
-        if not value and value != 0:
-            return ""
-        try:
-            float(value)
-            return str(value)
-        except (ValueError, TypeError):
-            escaped = str(value).replace("'", "''")
-            return f"'{escaped}'"
-    elif op_type in ("function", "custom_code"):
-        return value if value else ""
-    elif op_type == "cast":
-        cast_type = operand.get("cast_type", "")
-        source = operand.get("source_operand", {})
-        source_sql = _operand_to_sql(source)
-        if source_sql and cast_type:
-            return f"CAST({source_sql} AS {cast_type})"
-        return source_sql
-    return value if value else ""
-
-
-def _build_sql_where(conditions: list[dict[str, Any]], combinator: str = "and") -> str:
-    """Build a SQL WHERE clause from condition expressions (no external imports)."""
-    if not conditions:
-        return ""
-
-    clause_parts = []
-    for cond in conditions:
-        if cond.get("type") == "group":
-            children = cond.get("children", [])
-            group_combinator = cond.get("combinator", "and")
-            group_sql = _build_sql_where(children, group_combinator)
-            if group_sql:
-                clause_parts.append(f"({group_sql})")
-            continue
-
-        left = cond.get("left_operand", {})
-        operator = cond.get("operator", "eq")
-        right = cond.get("right_operand") or {}
-
-        left_sql = _operand_to_sql(left)
-        if not left_sql:
-            continue
-
-        if operator == "is_null":
-            clause_parts.append(f"{left_sql} IS NULL")
-            continue
-        if operator == "is_not_null":
-            clause_parts.append(f"{left_sql} IS NOT NULL")
-            continue
-
-        right_sql = _operand_to_sql(right)
-        if not right_sql:
-            continue
-
-        op_map = {"eq": "=", "neq": "!=", "gt": ">", "lt": "<", "gte": ">=", "lte": "<=", "contains": "LIKE", "in": "IN"}
-
-        if operator == "contains":
-            clause_parts.append(f"{left_sql} LIKE '%' || {right_sql} || '%'")
-        elif operator == "in":
-            clause_parts.append(f"{left_sql} IN ({right_sql})")
-        else:
-            sql_op = op_map.get(operator, "=")
-            clause_parts.append(f"{left_sql} {sql_op} {right_sql}")
-
-    if not clause_parts:
-        return ""
-
-    joiner = " AND " if combinator == "and" else " OR "
-    return joiner.join(clause_parts)
-
-
-def _build_else_sql_where(negate_branches: list[dict[str, Any]]) -> str:
-    """Build the Else branch WHERE clause by negating all other branch conditions."""
-    negations = []
-    for branch_cond in negate_branches:
-        conditions = branch_cond.get("conditions", [])
-        combinator = branch_cond.get("combinator", "and")
-        branch_sql = _build_sql_where(conditions, combinator)
-        if branch_sql:
-            negations.append(f"NOT ({branch_sql})")
-    if not negations:
-        return "1=1"
-    return " AND ".join(negations)
+    from app.temporal.cancel_phrases import is_query_cancelled_error_msg as _is_cancel_error_msg
+    from app.temporal.reroute_sql import build_sql_where as _build_sql_where
+    from app.temporal.reroute_sql import build_else_sql_where as _build_else_sql_where
+    from app.temporal.graph_helpers import collect_downstream_steps as _collect_downstream_steps
+    from app.temporal.graph_helpers import resolve_input_artifacts as _resolve_input_artifacts
 
 
 @workflow.defn(name="PipelineExtractionWorkflow")
@@ -775,7 +660,7 @@ class PipelineExtractionWorkflow:
                 # from the gather's perspective — they won't run again unless we
                 # explicitly re-queue them here.
                 self._nodes_needing_rerun.append(step)
-                downstream = self._collect_downstream_steps_helper(
+                downstream = _collect_downstream_steps(
                     step, steps, steps_by_id
                 )
                 self._nodes_needing_rerun.extend(downstream)
@@ -838,7 +723,7 @@ class PipelineExtractionWorkflow:
                     # Paused again during re-execution — re-queue this step
                     # plus all downstream steps that depend on it.
                     self._nodes_needing_rerun.append(step)
-                    downstream = self._collect_downstream_steps_helper(step, steps, steps_by_id)
+                    downstream = _collect_downstream_steps(step, steps, steps_by_id)
                     self._nodes_needing_rerun.extend(downstream)
                     break
 
@@ -970,78 +855,13 @@ class PipelineExtractionWorkflow:
         upstream_ids = step.get("upstream_ids", [])
 
         # Gather input artifacts from upstream (branch-aware for reroute nodes)
-        input_artifacts: list[str] = []
-        incoming_connections = step.get("incoming_connections", [])
-
-        if incoming_connections:
-            # Use connection-level routing (supports reroute branch handles)
-            for conn in incoming_connections:
-                src_id = (
-                    conn.get("source")
-                    or conn.get("source_node")
-                    or conn.get("sourceNodeId", "")
-                )
-                if not src_id:
-                    continue
-
-                source_handle = (
-                    conn.get("sourceHandle")
-                    or conn.get("source_handle")
-                    or "right"
-                )
-
-                # Check if upstream has routing metadata (reroute node)
-                upstream_meta = self._node_metadata.get(src_id)
-                is_reroute_passthrough = upstream_meta.get("is_reroute_passthrough") if upstream_meta else False
-                branch_artifacts = upstream_meta.get("branch_artifacts") if upstream_meta else None
-
-                if is_reroute_passthrough:
-                    # New pass-through reroute: pass same artifact + apply pre_filter
-                    base_artifacts = artifacts.get(src_id, [])
-                    # Resolve pre_filter for this specific downstream node
-                    branch_conditions = upstream_meta.get("branch_conditions", {}) if upstream_meta else {}
-                    branch_config = branch_conditions.get(node_id)
-
-                    if branch_config and base_artifacts:
-                        # Build SQL WHERE clause inline (can't import component in workflow sandbox)
-                        conditions = branch_config.get("conditions", [])
-                        combinator = branch_config.get("combinator", "and")
-                        is_else = branch_config.get("is_else", False)
-                        negate_branches = branch_config.get("negate_branches", [])
-
-                        if is_else and negate_branches:
-                            sql_where = _build_else_sql_where(negate_branches)
-                        elif conditions:
-                            sql_where = _build_sql_where(conditions, combinator)
-                        else:
-                            sql_where = ""
-
-                        if sql_where:
-                            # Wrap table_ref artifacts with WHERE clause
-                            for art in base_artifacts:
-                                if art.startswith("table_ref::"):
-                                    source_ref = art.replace("table_ref::", "")
-                                    filtered = f"table_ref::(SELECT * FROM {source_ref} WHERE {sql_where})"
-                                    input_artifacts.append(filtered)
-                                else:
-                                    input_artifacts.append(art)
-                        else:
-                            input_artifacts.extend(base_artifacts)
-                    else:
-                        # No condition for this downstream — pass all data
-                        input_artifacts.extend(base_artifacts)
-                elif branch_artifacts and source_handle != "right":
-                    # Legacy branch-specific routing (old per-file reroute)
-                    branch_artifact = branch_artifacts.get(source_handle)
-                    if branch_artifact:
-                        input_artifacts.append(branch_artifact)
-                else:
-                    # Standard — pass all artifacts from upstream
-                    input_artifacts.extend(artifacts.get(src_id, []))
-        else:
-            # Fallback for steps without connection info
-            for uid in upstream_ids:
-                input_artifacts.extend(artifacts.get(uid, []))
+        input_artifacts, pre_filter = _resolve_input_artifacts(
+            node_id=node_id,
+            incoming_connections=step.get("incoming_connections", []),
+            upstream_ids=step.get("upstream_ids", []),
+            artifacts=artifacts,
+            node_metadata=self._node_metadata,
+        )
 
         # Log start
         self._log(
@@ -1071,6 +891,7 @@ class PipelineExtractionWorkflow:
                         "dry_run_row_limit": dry_run_row_limit,
                         "stage_name": stage_name,
                         "node_name": node_name,
+                        "pre_filter": pre_filter,
                     },
                 },
                 start_to_close_timeout=timedelta(hours=1),
@@ -1179,47 +1000,6 @@ class PipelineExtractionWorkflow:
             node_id=node_id,
         )
         return "success"
-
-    # ─── Downstream Step Collection ──────────────────────────────────────
-
-    @staticmethod
-    def _collect_downstream_steps_helper(
-        step: dict[str, Any],
-        all_steps: list[dict[str, Any]],
-        steps_by_id: dict[str, dict[str, Any]],
-    ) -> list[dict[str, Any]]:
-        """Return all steps that depend (directly or transitively) on step's output.
-
-        Used in two places:
-        1. When a node is first cancelled by pause — to collect the full downstream
-           subgraph that must also re-run after resume (they skipped themselves in
-           the main gather because their upstream was marked as failed).
-        2. When a node is paused *again* during re-execution — to re-queue the
-           downstream steps alongside it.
-
-        Returns nodes in BFS order, which is a valid topological order ensuring
-        each node's upstream runs before it does during sequential re-execution.
-        """
-        downstream: list[dict[str, Any]] = []
-        root_id = step["node_id"]
-        # Build a downstream-edge map: node_id → list[downstream node_ids]
-        downstream_map: dict[str, list[str]] = {s["node_id"]: [] for s in all_steps}
-        for s in all_steps:
-            for upstream_id in s.get("upstream_ids", []):
-                if upstream_id in downstream_map:
-                    downstream_map[upstream_id].append(s["node_id"])
-
-        visited: set[str] = set()
-        queue = [root_id]
-        while queue:
-            current = queue.pop(0)
-            for child_id in downstream_map.get(current, []):
-                if child_id not in visited:
-                    visited.add(child_id)
-                    queue.append(child_id)
-                    if child_id in steps_by_id:
-                        downstream.append(steps_by_id[child_id])
-        return downstream
 
     # ─── Build Execution Plan ─────────────────────────────────────────────
 

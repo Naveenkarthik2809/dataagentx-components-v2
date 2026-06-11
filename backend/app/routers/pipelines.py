@@ -382,7 +382,7 @@ async def _cancel_active_run_queries(
             .first()
         )
         if not fresh_run:
-            logger.warning("_cancel_active_run_queries: run %s not found", run_id[:8])
+            pass
             return
 
         # Re-resolve runtime using the same function as the pipeline executor.
@@ -390,19 +390,13 @@ async def _cancel_active_run_queries(
         try:
             runtime = resolve_runtime(db, fresh_run.runner_id, workspace_id)
         except Exception as resolve_err:
-            logger.warning(
-                "_cancel_active_run_queries: could not resolve runtime for run %s: %s",
-                run_id[:8], resolve_err,
-            )
+            pass
             return
 
         provider = get_runtime_provider(runtime.runtime_type, runtime.config)
 
         if not provider.supports_query_cancellation():
-            logger.debug(
-                "_cancel_active_run_queries: %s does not support query cancellation",
-                runtime.runtime_type,
-            )
+            pass
             return
 
         # Extract Snowflake session IDs written by _on_session_ready callback
@@ -414,30 +408,17 @@ async def _cancel_active_run_queries(
             if isinstance(entry, dict) and entry.get("snowflake_session_id")
         ]
 
-        logger.info(
-            "_cancel_active_run_queries: run=%s runtime=%s active_nodes=%d session_ids=%s",
-            run_id[:8], runtime.runtime_type, len(active_queries), session_ids,
-        )
-
         if not session_ids and active_queries:
             # Race condition: pause was triggered while the session was being
             # established (Snowflake connection takes ~1-2s). The session_id
             # hasn't been written yet. Set a flag so create_session()'s
             # _on_session_ready callback cancels the session the moment it's ready.
-            logger.info(
-                "_cancel_active_run_queries: no session_ids yet for run %s — "
-                "setting deferred_cancel flag",
-                run_id[:8],
-            )
             try:
                 fresh_run.metrics = {**(fresh_run.metrics or {}), "deferred_cancel": True}
                 flag_modified(fresh_run, "metrics")
                 db.commit()
             except Exception as flag_err:
-                logger.warning(
-                    "_cancel_active_run_queries: could not set deferred_cancel: %s",
-                    flag_err,
-                )
+                pass
 
         cancelled = provider.cancel_run_queries(
             run_id=run_id,
@@ -445,24 +426,8 @@ async def _cancel_active_run_queries(
             session_ids=session_ids or None,
         )
 
-        if cancelled:
-            logger.info(
-                "_cancel_active_run_queries: cancelled %d %s session(s) for run %s",
-                len(cancelled), runtime.runtime_type, run_id[:8],
-            )
-        elif session_ids:
-            logger.warning(
-                "_cancel_active_run_queries: no sessions cancelled for run %s "
-                "(session_ids=%s)",
-                run_id[:8], session_ids,
-            )
-
     except Exception as e:
-        logger.warning(
-            "_cancel_active_run_queries: failed for run %s — %s. "
-            "Between-node pause via Temporal signal is still active.",
-            run_id[:8], e,
-        )
+        pass
 
 
 @router.post("/{id}/runs/{run_id}/pause")
@@ -1094,7 +1059,7 @@ async def get_node_preview(
 
 # --- Execution Metrics Endpoint ---
 
-logger = logging.getLogger(__name__)
+# --- Execution Metrics Endpoint ---
 
 
 @router.get("/{id}/runs/{run_id}/metrics")
@@ -1149,9 +1114,7 @@ async def get_execution_metrics(
                     node_metric["query_id"] = query_id
                     node_metrics_list.append(node_metric)
                 except Exception as node_err:
-                    logger.warning(
-                        f"Failed to fetch metrics for node '{node_id}' (query_id={query_id}): {node_err}"
-                    )
+                    pass
                     # Include partial data for this node
                     node_metrics_list.append({"node_id": node_id, "query_id": query_id})
 
@@ -1180,7 +1143,7 @@ async def get_execution_metrics(
             # Fall through to return cached metrics with warning
             stale_warning = "Runtime unavailable. Returning cached metrics which may be stale."
         except Exception as e:
-            logger.warning(f"Failed to refresh metrics from runtime: {e}")
+            pass
             stale_warning = "Runtime unavailable. Returning cached metrics which may be stale."
 
     # Return cached metrics (default path or fallback after failed refresh)
@@ -1416,7 +1379,7 @@ async def _log_event_generator(
     except Exception as e:
         has_error = True
         error_message = str(e)
-        logger.error(f"Error streaming execution logs for run {transfer_run.id}: {e}")
+        pass
 
         error_entry = {
             "node_id": "system",
@@ -1510,7 +1473,7 @@ async def stream_pipeline_run_logs(
                     try:
                         logs = await service.get_workflow_logs(workflow_id)
                     except Exception as log_err:
-                        logger.warning("Log stream query error: %s", log_err)
+                        pass
                         logs = []
 
                     # Yield new log entries
