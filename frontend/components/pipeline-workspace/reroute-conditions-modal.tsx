@@ -171,9 +171,7 @@ export function RerouteConditionsModal({
         const targetNode = nodes.find((n) => n.id === c.targetNodeId);
         return {
           nodeId: c.targetNodeId,
-          label: targetNode?.label
-            ? `${targetNode.label} (${c.targetNodeId.slice(-8)})`
-            : c.targetNodeId.slice(0, 12),
+          label: targetNode?.label || c.targetNodeId.slice(0, 12),
           type: targetNode?.type || "unknown",
         };
       })

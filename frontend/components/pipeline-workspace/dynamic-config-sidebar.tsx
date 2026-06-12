@@ -12,13 +12,13 @@ import {
   getRuntimeSchemas,
   getRuntimeTables,
 } from "@/lib/pipeline-workspace/mock/node-configs-mock";
-import { SourceConfigWizard } from "@/components/pipeline-workspace/source-config-wizard";
 import { CreateTableWizard } from "@/components/pipeline-workspace/create-table-wizard";
 import { MappingNodeConfig } from "@/components/pipeline-workspace/mapping-node-config";
 import { RunTransformationConfig } from "@/components/pipeline-workspace/run-transformation-config";
+import { SourceConfigWizard } from "@/components/pipeline-workspace/source-config-wizard";
+import { S3LoadSidebar } from "@/components/pipeline-workspace/s3-load-sidebar";
 import { EmailReportConfig } from "@/components/pipeline-workspace/email-report-config";
 import { SendEmailConfig } from "@/components/pipeline-workspace/send-email-config";
-import { S3LoadSidebar } from "@/components/pipeline-workspace/s3-load-sidebar";
 import { NodeVariablePanel } from "@/components/pipeline-workspace/node-variable-panel";
 import type { FilterConditionRow } from "@/components/pipeline-workspace/filter-conditions-modal";
 import type { RulesTableRow } from "@/components/pipeline-workspace/rules-table-modal";
@@ -52,6 +52,14 @@ import {
   TransformConfigField,
 } from "./config-sidebar/field-components";
 import type { StateTableValue } from "./config-sidebar/field-components";
+
+import {
+  EmailTagsField,
+  HtmlTextareaField,
+  ConnectionAuthField,
+  FileBrowserField,
+  StageSelectorField,
+} from "./config-sidebar/dynamic-field-types";
 
 import {
   TableOutputConfig,
@@ -106,6 +114,15 @@ function normalizeFieldType(field: ConfigField): ConfigField {
         })),
       };
     }
+  }
+
+  // Custom field types — pass through without further normalization
+  const CUSTOM_FIELD_TYPES = new Set([
+    "email-tags", "html-textarea", "connection-auth",
+    "file-browser", "stage-selector",
+  ]);
+  if (CUSTOM_FIELD_TYPES.has(rawType)) {
+    return normalized as ConfigField;
   }
 
   // "string" with options → "select"
@@ -352,6 +369,10 @@ export function DynamicConfigSidebar() {
     if (!selectedNode) return undefined;
     const config = selectedNode.config as Record<string, unknown>;
 
+    // For source-table nodes, qualify with connector type (e.g. source-table:postgresql)
+    if (selectedNode.type === "source-table" && config.connector) {
+      return `source-table:${config.connector}`;
+    }
     // For DDL and transaction nodes, look up schema by qualified type:subtype
     if ((selectedNode.type === "ddl" || selectedNode.type === "transaction") && config.subtype) {
       return `${selectedNode.type}:${config.subtype}`;
@@ -799,11 +820,6 @@ export function DynamicConfigSidebar() {
     );
   }
 
-  // S3 Load
-  if (selectedNode.type === "s3-load") {
-    return <S3LoadSidebar nodeId={selectedNodeId} />;
-  }
-
   // Create-table nodes use the wizard
   if (selectedNode.type === "ddl" && selectedNode.config.subtype === "create-table") {
     return (
@@ -813,6 +829,11 @@ export function DynamicConfigSidebar() {
         onFieldChange={handleFieldChange}
       />
     );
+  }
+
+  // S3 Load
+  if (selectedNode.type === "s3-load") {
+    return <S3LoadSidebar nodeId={selectedNodeId} />;
   }
 
   // Source-table nodes use the wizard
@@ -1169,6 +1190,49 @@ export function DynamicConfigSidebar() {
             field={field}
             value={value as any}
             onChange={(val) => handleFieldChange(field.name, val)}
+          />
+        );
+      case "email-tags":
+        return (
+          <EmailTagsField
+            field={field}
+            value={value as string[]}
+            onChange={(val) => handleFieldChange(field.name, val)}
+          />
+        );
+      case "html-textarea":
+        return (
+          <HtmlTextareaField
+            field={field}
+            value={value as string}
+            onChange={(val) => handleFieldChange(field.name, val)}
+          />
+        );
+      case "connection-auth":
+        return (
+          <ConnectionAuthField
+            field={field}
+            value={value}
+            onChange={(val) => handleFieldChange(field.name, val)}
+            nodeId={selectedNodeId!}
+          />
+        );
+      case "file-browser":
+        return (
+          <FileBrowserField
+            field={field}
+            value={value as string}
+            onChange={(val) => handleFieldChange(field.name, val)}
+            nodeId={selectedNodeId!}
+          />
+        );
+      case "stage-selector":
+        return (
+          <StageSelectorField
+            field={field}
+            value={value as string}
+            onChange={(val) => handleFieldChange(field.name, val)}
+            nodeId={selectedNodeId!}
           />
         );
       default:

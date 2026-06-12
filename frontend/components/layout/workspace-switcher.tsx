@@ -4,6 +4,11 @@ import { useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceSetupStore } from "@/stores/workspace-store";
 import { displayWorkspaceName } from "@/lib/utils/workspace-name";
+import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
+import { usePipelinesStore } from "@/stores/pipelines-store";
+import { usePipelineProjectsStore } from "@/stores/pipeline-projects-store";
+import { usePipelineExecutionStore } from "@/stores/pipeline-execution-store";
+import { useSchemaDiscoveryStore } from "@/stores/schema-discovery-store";
 
 interface WorkspaceSwitcherProps {
   className?: string;
@@ -22,8 +27,26 @@ export function WorkspaceSwitcher({ className = "" }: WorkspaceSwitcherProps) {
   const displayedWorkspace = activeWorkspace ?? workspaces[0] ?? null;
 
   const handleSelect = (id: string) => {
+    if (id === activeWorkspaceId) {
+      setOpen(false);
+      return;
+    }
+
+    // Persist the new active workspace before navigating.
     setActiveWorkspace(id);
     setOpen(false);
+
+    // Reset all workspace-scoped in-memory stores so no stale data leaks.
+    usePipelineBuilderStore.getState().closePipeline();
+    usePipelinesStore.getState().reset();
+    usePipelineProjectsStore.getState().reset();
+    usePipelineExecutionStore.getState().reset();
+    useSchemaDiscoveryStore.getState().reset();
+
+    // Hard-navigate to the dashboard. window.location forces a full browser
+    // reload so every store, hook, and server fetch re-initialises from scratch
+    // regardless of which page the user was on when they switched workspaces.
+    window.location.href = "";
   };
 
   if (!displayedWorkspace) {

@@ -27,6 +27,7 @@ from typing import Any
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
+from temporalio.exceptions import ApplicationError
 
 with workflow.unsafe.imports_passed_through():
     from app.temporal.cancel_phrases import is_query_cancelled_error_msg as _is_cancel_error_msg
@@ -45,9 +46,7 @@ class PipelineExtractionWorkflow:
         self._progress: dict[str, Any] = {}
         self._cancelled: bool = False
         self._paused: bool = False
-        self._node_metadata: dict[str, dict[str, Any]] = {}  # Per-node metadata (branch_artifacts, etc.)
-        # Steps whose queries were cancelled mid-execution by a pause signal.
-        # Populated during execution; re-dispatched after the resume signal.
+        self._node_metadata: dict[str, dict[str, Any]] = {}
         self._nodes_needing_rerun: list[dict[str, Any]] = []
 
     # ─── Queries (frontend polls these for real-time state) ───────────────
@@ -80,7 +79,7 @@ class PipelineExtractionWorkflow:
     def cancel_extraction(self) -> None:
         """Signal the workflow to stop after the current activity."""
         self._cancelled = True
-        self._paused = False  # Clear pause so cancellation proceeds
+        self._paused = False
         self._log("cancel", "Cancellation requested")
 
     # ─── Main Workflow Logic ──────────────────────────────────────────────
@@ -500,6 +499,7 @@ class PipelineExtractionWorkflow:
                 "status": final_status,
                 "node_results": node_results,
                 "logs": self._logs,
+                **({"error": node_results.get(next((k for k, v in node_results.items() if isinstance(v, dict) and v.get("status") == "failed"), ""), {}).get("error", "")[:500]} if final_status == "failed" else {}),
             },
             start_to_close_timeout=timedelta(seconds=30),
             retry_policy=RetryPolicy(maximum_attempts=3),
@@ -507,6 +507,20 @@ class PipelineExtractionWorkflow:
 
         if final_status in ("success",):
             self._log("complete", f"Pipeline completed successfully")
+        elif final_status == "cancelled":
+            self._log("complete", "Pipeline cancelled by user")
+            raise ApplicationError(
+                "Pipeline cancelled by user",
+                type="CANCELLED",
+                non_retryable=True,
+            )
+        elif final_status in ("failed", "partial_failure"):
+            self._log("complete", f"Pipeline {final_status}")
+            raise ApplicationError(
+                f"Pipeline {final_status}",
+                type="PIPELINE_FAILED",
+                non_retryable=True,
+            )
         else:
             self._log("complete", f"Pipeline {final_status}")
 
@@ -535,10 +549,23 @@ class PipelineExtractionWorkflow:
         stage_name = params.get("stage_name", "")
 
         mode_label = "DRY RUN" if is_dry_run else "RUN"
-        self._log(
-            "start",
-            f"Pipeline {mode_label} started",
+
+        # ── Retry-from-failed: skip previously completed nodes ────────────
+        skip_completed_node_ids: set[str] = set(
+            params.get("skip_completed_node_ids", [])
         )
+        is_retry_from_failed = bool(skip_completed_node_ids)
+
+        if is_retry_from_failed:
+            self._log(
+                "start",
+                f"Pipeline {mode_label} started (retrying from failed step — {len(skip_completed_node_ids)} node(s) skipped)",
+            )
+        else:
+            self._log(
+                "start",
+                f"Pipeline {mode_label} started",
+            )
 
         # ── Resolve execution plan (node order + configs) ─────────────────
         try:
@@ -594,12 +621,17 @@ class PipelineExtractionWorkflow:
         # ── Execute with dependency-driven parallel scheduling ──────────────
         # Each node starts as soon as ALL its upstream deps complete.
         # Branches proceed independently — no level-based waiting.
-        artifacts: dict[str, list[str]] = {}  # node_id → output artifact paths
+        artifacts: dict[str, list[str]] = {}
         staging_tables: list[str] = []
         has_failure = False
         failed_error = ""
         failed_node_id = ""
         node_count = 0
+
+        # Pre-populate artifacts from previous run (for retry-from-failed)
+        if skip_completed_node_ids:
+            stored_artifacts = params.get("previous_artifacts", {})
+            artifacts.update(stored_artifacts)
 
         steps_by_id: dict[str, dict[str, Any]] = {s["node_id"]: s for s in steps}
         all_node_ids = [s["node_id"] for s in steps]
@@ -629,6 +661,20 @@ class PipelineExtractionWorkflow:
             # Skip if cancelled or already failed
             if has_failure or self._cancelled:
                 node_success[nid] = False
+                completion_events[nid].set()
+                return
+
+            # ── Retry-from-failed: skip nodes that succeeded in previous run ──
+            if nid in skip_completed_node_ids:
+                node_name = step.get("node_name", nid[:8])
+                self._log(
+                    "component_skipped",
+                    f'"{node_name}" — Skipped (completed in previous run)',
+                    node_name=node_name,
+                    node_id=nid,
+                )
+                node_success[nid] = True
+                node_count += 1
                 completion_events[nid].set()
                 return
 
@@ -740,13 +786,45 @@ class PipelineExtractionWorkflow:
                     break
 
         # ── Final status ──────────────────────────────────────────────────
+        if self._cancelled:
+            self._log("cancel", "Pipeline cancelled by user", level="warning")
+            # Store completed node results and artifacts for retry-from-cancelled
+            cancel_node_results: dict[str, Any] = {
+                nid: {"status": "success"}
+                for nid, success in node_success.items() if success
+            }
+            try:
+                await workflow.execute_activity(
+                    "update_transfer_run",
+                    {
+                        "transfer_run_id": transfer_run_id,
+                        "status": "cancelled",
+                        "node_results": cancel_node_results,
+                        "artifacts": artifacts,
+                    },
+                    start_to_close_timeout=timedelta(seconds=30),
+                )
+            except Exception:
+                pass
+            raise ApplicationError(
+                "Pipeline cancelled by user",
+                type="CANCELLED",
+                non_retryable=True,
+            )
+
         if has_failure:
             self._log(
                 "error",
                 f"Pipeline failed at node {failed_node_id[:8]}: {failed_error}",
                 level="error",
             )
-            # Update TransferRun
+            # Build node_results and store artifacts for retry-from-failed
+            final_node_results: dict[str, Any] = {}
+            for nid, success in node_success.items():
+                if success:
+                    final_node_results[nid] = {"status": "success"}
+                elif nid == failed_node_id:
+                    final_node_results[nid] = {"status": "failed", "error": failed_error}
             try:
                 await workflow.execute_activity(
                     "update_transfer_run",
@@ -754,18 +832,19 @@ class PipelineExtractionWorkflow:
                         "transfer_run_id": transfer_run_id,
                         "status": "failed",
                         "error": failed_error[:500],
+                        "failed_node_id": failed_node_id,
+                        "node_results": final_node_results,
+                        "artifacts": artifacts,
                     },
                     start_to_close_timeout=timedelta(seconds=30),
                 )
             except Exception:
                 pass
-
-            return {
-                "status": "failed",
-                "error": failed_error,
-                "pipeline_id": pipeline_id,
-                "transfer_run_id": transfer_run_id,
-            }
+            raise ApplicationError(
+                f"Pipeline failed: {failed_error[:200]}",
+                type="PIPELINE_FAILED",
+                non_retryable=True,
+            )
 
         self._log(
             "complete",

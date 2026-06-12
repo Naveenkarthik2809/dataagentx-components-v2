@@ -103,8 +103,13 @@ def set_execution_idle(
     *,
     pipeline_id: UUID,
     workspace_id: UUID,
+    terminal_status: str = "idle",
 ) -> None:
-    """Clear execution_status back to idle when a run completes/fails/cancels."""
+    """Update execution_status when a run reaches a terminal state.
+
+    Args:
+        terminal_status: The final status — "completed", "failed", "cancelled", or "idle".
+    """
     pipeline = (
         db.query(Pipeline)
         .filter(
@@ -128,10 +133,18 @@ def set_execution_idle(
     if not project:
         return
 
-    project.execution_status = {"status": "idle"}
+    # Preserve run metadata for the dashboard to show last run info
+    existing = project.execution_status or {}
+    project.execution_status = {
+        "status": terminal_status,
+        "pipeline_id": existing.get("pipeline_id", str(pipeline_id)),
+        "pipeline_name": existing.get("pipeline_name", pipeline.name or ""),
+        "run_id": existing.get("run_id", ""),
+        "completed_at": datetime.now(timezone.utc).isoformat(),
+    }
     flag_modified(project, "execution_status")
     db.flush()
     logger.info(
-        "execution_status → idle: project=%s pipeline=%s",
-        project.id, pipeline_id,
+        "execution_status → %s: project=%s pipeline=%s",
+        terminal_status, project.id, pipeline_id,
     )

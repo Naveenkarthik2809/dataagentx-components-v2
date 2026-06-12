@@ -274,6 +274,9 @@ class TemporalPipelineService:
         is_dry_run = (transfer_run.mode == "dry_run")
         dry_run_row_limit = (transfer_run.metrics or {}).get("row_limit", 1)
 
+        # Extract retry-from-failed metadata (if retrying from a specific step)
+        skip_completed_node_ids: list[str] = (initial_metrics or {}).get("skipped_node_ids", [])
+
         # ─── 3. Resolve pipeline config ──────────────────────────────────
         pipeline = (
             db.query(Pipeline)
@@ -310,6 +313,7 @@ class TemporalPipelineService:
             runtime=runtime,
             is_dry_run=is_dry_run,
             dry_run_row_limit=dry_run_row_limit,
+            skip_completed_node_ids=skip_completed_node_ids,
         )
 
 
@@ -424,12 +428,16 @@ class TemporalPipelineService:
         runtime: Any,
         is_dry_run: bool = False,
         dry_run_row_limit: int = 1,
+        skip_completed_node_ids: list[str] | None = None,
     ) -> dict[str, Any]:
         """
         Execute pipeline via ComponentOrchestrator (new component-driven path).
 
         Starts a Temporal workflow that uses the execute_component activity
         for each node, with parquet files as intermediate handoff.
+
+        When skip_completed_node_ids is provided (retry-from-failed), the
+        workflow will skip those nodes and resume from the failed step.
         """
         from app.services.pipelines.component_orchestrator import ComponentOrchestrator
 
@@ -448,6 +456,10 @@ class TemporalPipelineService:
             "stage_name": stage_name,
             "execution_mode": "component_orchestrator",
         }
+
+        # Pass skip list for retry-from-failed
+        if skip_completed_node_ids:
+            workflow_params["skip_completed_node_ids"] = skip_completed_node_ids
 
         # Start Temporal workflow
         workflow_id = f"component-pipeline-{pipeline_id}-{run_id[:8]}"
@@ -611,6 +623,187 @@ class TemporalPipelineService:
         except Exception as e:
             logger.warning("resume_workflow(%s) failed: %s", workflow_id, e)
             return {"status": "resume_failed", "error": str(e)}
+
+    async def start_retry_from_failed(
+        self,
+        db: Session,
+        pipeline_id: UUID,
+        workspace_id: UUID,
+        transfer_run: Any,
+        skip_completed_node_ids: list[str],
+    ) -> dict[str, Any]:
+        """
+        Start a new workflow for retry-from-failed.
+
+        Unlike Temporal Reset (which replays old config from history), this
+        creates a fresh workflow that:
+        1. Re-resolves the execution plan (picks up code/config changes)
+        2. Skips nodes that already completed successfully
+        3. Executes from the failed node onward with fresh config
+
+        Reuses the same TransferRun (already updated to 'running' by caller).
+        """
+        from app.services.runtimes.resolver import resolve_runtime
+
+        run_id = str(transfer_run.id)
+
+        # Resolve runtime (fresh — picks up any config changes)
+        runtime = resolve_runtime(db, pipeline_id, workspace_id)
+
+        stage_name = f"pipeline_{str(pipeline_id)[:8]}_stage"
+
+        workflow_params = {
+            "pipeline_id": str(pipeline_id),
+            "workspace_id": str(workspace_id),
+            "transfer_run_id": run_id,
+            "runtime_type": runtime.runtime_type if runtime else "",
+            "runtime_config": runtime.config if runtime else {},
+            "is_dry_run": False,
+            "dry_run_row_limit": 0,
+            "stage_name": stage_name,
+            "execution_mode": "component_orchestrator",
+            "skip_completed_node_ids": skip_completed_node_ids,
+            "previous_artifacts": (transfer_run.metrics or {}).get("artifacts", {}),
+        }
+
+        workflow_id = f"component-pipeline-{pipeline_id}-{run_id[:8]}-retry{transfer_run.metrics.get('retry_count', 1)}"
+
+        try:
+            client = await get_temporal_client()
+            await client.start_workflow(
+                PipelineExtractionWorkflow.run,
+                workflow_params,
+                id=workflow_id,
+                task_queue=PIPELINE_EXTRACTION_QUEUE,
+                execution_timeout=timedelta(hours=4),
+                run_timeout=timedelta(hours=4),
+            )
+
+            # Update TransferRun metrics with new workflow ID
+            from sqlalchemy.orm.attributes import flag_modified as _flag_modified
+            transfer_run.metrics = {
+                **(transfer_run.metrics or {}),
+                "workflow_id": workflow_id,
+                "execution_mode": "component_orchestrator",
+            }
+            _flag_modified(transfer_run, "metrics")
+            db.flush()
+
+            logger.info(
+                "[retry-from-failed] Started workflow %s for pipeline %s (skipping %d nodes)",
+                workflow_id, str(pipeline_id)[:8], len(skip_completed_node_ids),
+            )
+
+            return {
+                "run_id": run_id,
+                "workflow_id": workflow_id,
+                "status": "running",
+            }
+
+        except Exception as e:
+            logger.error("[retry-from-failed] Failed to start workflow: %s", e)
+            raise
+
+    async def reset_workflow_to_last_successful(
+        self, workflow_id: str
+    ) -> dict[str, Any]:
+        """
+        Reset a failed workflow to re-execute from the last successful point.
+
+        Uses Temporal's ResetWorkflowExecution RPC which:
+        - Terminates the original execution
+        - Creates a new execution with the same Workflow ID (new Run ID)
+        - Replays event history up to the reset point
+        - Continues execution from there
+
+        The reset point is the last WorkflowTaskCompleted event, which
+        corresponds to the last successful decision point before the failure.
+        """
+        import uuid as uuid_mod
+
+        try:
+            client = await get_temporal_client()
+            handle = client.get_workflow_handle(workflow_id)
+
+            # Describe to ensure workflow is in a terminal state
+            desc = await handle.describe()
+            if desc.status == WorkflowExecutionStatus.RUNNING:
+                return {
+                    "status": "reset_failed",
+                    "error": "Cannot reset a running workflow. Cancel it first.",
+                }
+
+            run_id = desc.run_id
+
+            # Find the last WorkflowTaskCompleted event ID using history API
+            from temporalio.api.enums.v1 import EventType
+            from temporalio.api.workflowservice.v1 import (
+                GetWorkflowExecutionHistoryRequest,
+                ResetWorkflowExecutionRequest,
+            )
+            from temporalio.api.common.v1 import WorkflowExecution
+
+            namespace = client.namespace
+
+            # Get history to find the reset point
+            history_req = GetWorkflowExecutionHistoryRequest(
+                namespace=namespace,
+                execution=WorkflowExecution(
+                    workflow_id=workflow_id,
+                    run_id=run_id or "",
+                ),
+                maximum_page_size=1000,
+            )
+
+            history_resp = await client.workflow_service.get_workflow_execution_history(
+                history_req
+            )
+
+            # Find the last WorkflowTaskCompleted event (the reset point)
+            last_task_completed_id = 0
+            for event in history_resp.history.events:
+                if event.event_type == EventType.EVENT_TYPE_WORKFLOW_TASK_COMPLETED:
+                    last_task_completed_id = event.event_id
+
+            if last_task_completed_id == 0:
+                return {
+                    "status": "reset_failed",
+                    "error": "No suitable reset point found in workflow history.",
+                }
+
+            # Perform the reset with a unique request_id
+            reset_req = ResetWorkflowExecutionRequest(
+                namespace=namespace,
+                workflow_execution=WorkflowExecution(
+                    workflow_id=workflow_id,
+                    run_id=run_id or "",
+                ),
+                reason="Retry from failed step (user-triggered)",
+                workflow_task_finish_event_id=last_task_completed_id,
+                request_id=str(uuid_mod.uuid4()),
+            )
+
+            reset_resp = await client.workflow_service.reset_workflow_execution(
+                reset_req
+            )
+
+            new_run_id = reset_resp.run_id
+
+            logger.info(
+                "Reset workflow %s at event %d → new run: %s",
+                workflow_id, last_task_completed_id, new_run_id,
+            )
+
+            return {
+                "status": "reset_success",
+                "workflow_id": workflow_id,
+                "new_run_id": new_run_id or "",
+                "reset_event_id": last_task_completed_id,
+            }
+
+        except Exception as e:
+            logger.error("reset_workflow(%s) failed: %s", workflow_id, e)
+            return {"status": "reset_failed", "error": str(e)}
 
     # ─── Private Helpers ──────────────────────────────────────────────────
 

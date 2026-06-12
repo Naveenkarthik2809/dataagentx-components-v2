@@ -1255,12 +1255,14 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
 
         pk_clause = ""
         if primary_keys:
-            pk_clause = f",\n  PRIMARY KEY ({primary_keys})"
+            pk_parts = [self.quote_identifier(k.strip()) for k in primary_keys.split(",") if k.strip()]
+            pk_clause = f",\n  PRIMARY KEY ({', '.join(pk_parts)})"
 
         stmt_parts = [f"CREATE {type_modifier}TABLE {ine_clause}{full_table_name} (\n{column_defs}{pk_clause}\n)"]
 
         if clustering_keys:
-            stmt_parts.append(f"CLUSTER BY ({clustering_keys})")
+            ck_parts = [self.quote_identifier(k.strip()) for k in clustering_keys.split(",") if k.strip()]
+            stmt_parts.append(f"CLUSTER BY ({', '.join(ck_parts)})")
         if ddl_collation:
             safe_collation = ddl_collation.replace("'", "''")
             stmt_parts.append(f"DEFAULT_DDL_COLLATION = '{safe_collation}'")
