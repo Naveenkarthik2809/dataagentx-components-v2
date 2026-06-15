@@ -1593,7 +1593,7 @@ async def stream_pipeline_run_logs(
                         wf_status = status_info.get("status", "UNKNOWN")
                         if wf_status in ("NOT_FOUND", "UNKNOWN") and not status_info.get("close_time"):
                             # Transient error — keep polling
-                            await asyncio.sleep(2)
+                            await asyncio.sleep(1)
                             continue
 
                         # Workflow is done — determine final DB status.
@@ -1606,7 +1606,7 @@ async def stream_pipeline_run_logs(
                             db_status = transfer_run.status or ""
                             if db_status != "running":
                                 break
-                            await asyncio.sleep(2)
+                            await asyncio.sleep(1)
 
                         # If DB still shows "running" after retries, infer status
                         # from the Temporal workflow status
@@ -1642,7 +1642,7 @@ async def stream_pipeline_run_logs(
                         }
                         last_ping = now
 
-                    await asyncio.sleep(1.5)
+                    await asyncio.sleep(0.5)
 
             return EventSourceResponse(
                 _stream_temporal_logs(),

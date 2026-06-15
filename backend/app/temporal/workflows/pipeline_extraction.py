@@ -800,6 +800,7 @@ class PipelineExtractionWorkflow:
                         "transfer_run_id": transfer_run_id,
                         "status": "cancelled",
                         "node_results": cancel_node_results,
+                        "logs": self._logs,
                         "artifacts": artifacts,
                     },
                     start_to_close_timeout=timedelta(seconds=30),
@@ -834,6 +835,7 @@ class PipelineExtractionWorkflow:
                         "error": failed_error[:500],
                         "failed_node_id": failed_node_id,
                         "node_results": final_node_results,
+                        "logs": self._logs,
                         "artifacts": artifacts,
                     },
                     start_to_close_timeout=timedelta(seconds=30),
@@ -851,13 +853,22 @@ class PipelineExtractionWorkflow:
             f"Pipeline completed — {node_count} components executed",
         )
 
-        # Update TransferRun to success
+        # Build success node_results
+        success_node_results: dict[str, Any] = {
+            nid: {"status": "success"}
+            for nid, success in node_success.items() if success
+        }
+
+        # Update TransferRun to success (include logs, node_results, artifacts)
         try:
             await workflow.execute_activity(
                 "update_transfer_run",
                 {
                     "transfer_run_id": transfer_run_id,
                     "status": "success",
+                    "node_results": success_node_results,
+                    "logs": self._logs,
+                    "artifacts": artifacts,
                 },
                 start_to_close_timeout=timedelta(seconds=30),
             )
