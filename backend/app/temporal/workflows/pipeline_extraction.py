@@ -27,9 +27,14 @@ from typing import Any
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
+from temporalio.exceptions import ApplicationError
 
 with workflow.unsafe.imports_passed_through():
-    pass  # No dataclass imports needed - activity results are dicts
+    from app.temporal.cancel_phrases import is_query_cancelled_error_msg as _is_cancel_error_msg
+    from app.temporal.reroute_sql import build_sql_where as _build_sql_where
+    from app.temporal.reroute_sql import build_else_sql_where as _build_else_sql_where
+    from app.temporal.graph_helpers import collect_downstream_steps as _collect_downstream_steps
+    from app.temporal.graph_helpers import resolve_input_artifacts as _resolve_input_artifacts
 
 
 @workflow.defn(name="PipelineExtractionWorkflow")
@@ -41,6 +46,8 @@ class PipelineExtractionWorkflow:
         self._progress: dict[str, Any] = {}
         self._cancelled: bool = False
         self._paused: bool = False
+        self._node_metadata: dict[str, dict[str, Any]] = {}
+        self._nodes_needing_rerun: list[dict[str, Any]] = []
 
     # ─── Queries (frontend polls these for real-time state) ───────────────
 
@@ -72,7 +79,7 @@ class PipelineExtractionWorkflow:
     def cancel_extraction(self) -> None:
         """Signal the workflow to stop after the current activity."""
         self._cancelled = True
-        self._paused = False  # Clear pause so cancellation proceeds
+        self._paused = False
         self._log("cancel", "Cancellation requested")
 
     # ─── Main Workflow Logic ──────────────────────────────────────────────
@@ -492,6 +499,7 @@ class PipelineExtractionWorkflow:
                 "status": final_status,
                 "node_results": node_results,
                 "logs": self._logs,
+                **({"error": node_results.get(next((k for k, v in node_results.items() if isinstance(v, dict) and v.get("status") == "failed"), ""), {}).get("error", "")[:500]} if final_status == "failed" else {}),
             },
             start_to_close_timeout=timedelta(seconds=30),
             retry_policy=RetryPolicy(maximum_attempts=3),
@@ -499,6 +507,20 @@ class PipelineExtractionWorkflow:
 
         if final_status in ("success",):
             self._log("complete", f"Pipeline completed successfully")
+        elif final_status == "cancelled":
+            self._log("complete", "Pipeline cancelled by user")
+            raise ApplicationError(
+                "Pipeline cancelled by user",
+                type="CANCELLED",
+                non_retryable=True,
+            )
+        elif final_status in ("failed", "partial_failure"):
+            self._log("complete", f"Pipeline {final_status}")
+            raise ApplicationError(
+                f"Pipeline {final_status}",
+                type="PIPELINE_FAILED",
+                non_retryable=True,
+            )
         else:
             self._log("complete", f"Pipeline {final_status}")
 
@@ -527,10 +549,23 @@ class PipelineExtractionWorkflow:
         stage_name = params.get("stage_name", "")
 
         mode_label = "DRY RUN" if is_dry_run else "RUN"
-        self._log(
-            "start",
-            f"Pipeline {mode_label} started",
+
+        # ── Retry-from-failed: skip previously completed nodes ────────────
+        skip_completed_node_ids: set[str] = set(
+            params.get("skip_completed_node_ids", [])
         )
+        is_retry_from_failed = bool(skip_completed_node_ids)
+
+        if is_retry_from_failed:
+            self._log(
+                "start",
+                f"Pipeline {mode_label} started (retrying from failed step — {len(skip_completed_node_ids)} node(s) skipped)",
+            )
+        else:
+            self._log(
+                "start",
+                f"Pipeline {mode_label} started",
+            )
 
         # ── Resolve execution plan (node order + configs) ─────────────────
         try:
@@ -586,12 +621,17 @@ class PipelineExtractionWorkflow:
         # ── Execute with dependency-driven parallel scheduling ──────────────
         # Each node starts as soon as ALL its upstream deps complete.
         # Branches proceed independently — no level-based waiting.
-        artifacts: dict[str, list[str]] = {}  # node_id → output artifact paths
+        artifacts: dict[str, list[str]] = {}
         staging_tables: list[str] = []
         has_failure = False
         failed_error = ""
         failed_node_id = ""
         node_count = 0
+
+        # Pre-populate artifacts from previous run (for retry-from-failed)
+        if skip_completed_node_ids:
+            stored_artifacts = params.get("previous_artifacts", {})
+            artifacts.update(stored_artifacts)
 
         steps_by_id: dict[str, dict[str, Any]] = {s["node_id"]: s for s in steps}
         all_node_ids = [s["node_id"] for s in steps]
@@ -624,6 +664,20 @@ class PipelineExtractionWorkflow:
                 completion_events[nid].set()
                 return
 
+            # ── Retry-from-failed: skip nodes that succeeded in previous run ──
+            if nid in skip_completed_node_ids:
+                node_name = step.get("node_name", nid[:8])
+                self._log(
+                    "component_skipped",
+                    f'"{node_name}" — Skipped (completed in previous run)',
+                    node_name=node_name,
+                    node_id=nid,
+                )
+                node_success[nid] = True
+                node_count += 1
+                completion_events[nid].set()
+                return
+
             # ── Pause check: block before dispatching activity ────────────
             if self._paused:
                 await workflow.wait_condition(
@@ -637,14 +691,31 @@ class PipelineExtractionWorkflow:
                 return
 
             # Execute
-            success = await self._dispatch_component_step(
+            dispatch_result = await self._dispatch_component_step(
                 step, artifacts, staging_tables,
                 pipeline_id, transfer_run_id, workspace_id,
                 runtime_type, runtime_config, is_dry_run, dry_run_row_limit, stage_name,
             )
 
-            node_success[nid] = success
-            if success:
+            if dispatch_result == "needs_rerun":
+                # Query was cancelled by a pause signal. Queue this node AND all
+                # its downstream nodes for re-execution after resume.
+                #
+                # Downstream nodes run concurrently in asyncio.gather. When they
+                # see node_success[nid]=False they skip themselves and are "done"
+                # from the gather's perspective — they won't run again unless we
+                # explicitly re-queue them here.
+                self._nodes_needing_rerun.append(step)
+                downstream = _collect_downstream_steps(
+                    step, steps, steps_by_id
+                )
+                self._nodes_needing_rerun.extend(downstream)
+                node_success[nid] = False
+                completion_events[nid].set()
+                return
+
+            node_success[nid] = (dispatch_result == "success")
+            if dispatch_result == "success":
                 node_count += 1
             else:
                 has_failure = True
@@ -653,17 +724,107 @@ class PipelineExtractionWorkflow:
 
             completion_events[nid].set()
 
-        # Launch ALL nodes concurrently — each self-schedules based on deps
+        # Launch ALL nodes concurrently — each self-schedules based on deps.
+        # Query cancellation on pause is handled directly by the HTTP pause
+        # endpoint (FastAPI process), which runs in a separate OS process and
+        # is never blocked by the Temporal worker's asyncio event loop.
         await asyncio.gather(*[_run_node(steps_by_id[nid]) for nid in all_node_ids])
 
+        # ── Re-execute nodes cancelled by pause ───────────────────────────
+        # If any node returned "needs_rerun" (query was cancelled mid-execution),
+        # wait for the resume signal then re-dispatch from the cancelled node forward.
+        while self._nodes_needing_rerun and not has_failure and not self._cancelled:
+            # Block until the user clicks Resume (sets self._paused = False)
+            await workflow.wait_condition(
+                lambda: not self._paused or self._cancelled
+            )
+            if self._cancelled:
+                break
+
+            steps_to_rerun = list(self._nodes_needing_rerun)
+            self._nodes_needing_rerun.clear()
+
+            for step in steps_to_rerun:
+                if self._cancelled:
+                    break
+
+                # Honour a re-pause that might arrive mid re-execution
+                if self._paused:
+                    await workflow.wait_condition(
+                        lambda: not self._paused or self._cancelled
+                    )
+                    if self._cancelled:
+                        break
+
+                nid = step["node_id"]
+                node_name = step.get("node_name", nid[:8])
+
+                dispatch_result = await self._dispatch_component_step(
+                    step, artifacts, staging_tables,
+                    pipeline_id, transfer_run_id, workspace_id,
+                    runtime_type, runtime_config, is_dry_run, dry_run_row_limit, stage_name,
+                )
+
+                if dispatch_result == "needs_rerun":
+                    # Paused again during re-execution — re-queue this step
+                    # plus all downstream steps that depend on it.
+                    self._nodes_needing_rerun.append(step)
+                    downstream = _collect_downstream_steps(step, steps, steps_by_id)
+                    self._nodes_needing_rerun.extend(downstream)
+                    break
+
+                node_success[nid] = (dispatch_result == "success")
+                if dispatch_result == "success":
+                    node_count += 1
+                    # Make fresh artifacts available to downstream nodes
+                    # (they were already dispatched but skipped; they will
+                    # be re-queued via downstream collection above on next pause)
+                else:
+                    has_failure = True
+                    failed_node_id = nid
+                    failed_error = "Component execution failed after resume"
+                    break
+
         # ── Final status ──────────────────────────────────────────────────
+        if self._cancelled:
+            self._log("cancel", "Pipeline cancelled by user", level="warning")
+            # Store completed node results and artifacts for retry-from-cancelled
+            cancel_node_results: dict[str, Any] = {
+                nid: {"status": "success"}
+                for nid, success in node_success.items() if success
+            }
+            try:
+                await workflow.execute_activity(
+                    "update_transfer_run",
+                    {
+                        "transfer_run_id": transfer_run_id,
+                        "status": "cancelled",
+                        "node_results": cancel_node_results,
+                        "artifacts": artifacts,
+                    },
+                    start_to_close_timeout=timedelta(seconds=30),
+                )
+            except Exception:
+                pass
+            raise ApplicationError(
+                "Pipeline cancelled by user",
+                type="CANCELLED",
+                non_retryable=True,
+            )
+
         if has_failure:
             self._log(
                 "error",
                 f"Pipeline failed at node {failed_node_id[:8]}: {failed_error}",
                 level="error",
             )
-            # Update TransferRun
+            # Build node_results and store artifacts for retry-from-failed
+            final_node_results: dict[str, Any] = {}
+            for nid, success in node_success.items():
+                if success:
+                    final_node_results[nid] = {"status": "success"}
+                elif nid == failed_node_id:
+                    final_node_results[nid] = {"status": "failed", "error": failed_error}
             try:
                 await workflow.execute_activity(
                     "update_transfer_run",
@@ -671,18 +832,19 @@ class PipelineExtractionWorkflow:
                         "transfer_run_id": transfer_run_id,
                         "status": "failed",
                         "error": failed_error[:500],
+                        "failed_node_id": failed_node_id,
+                        "node_results": final_node_results,
+                        "artifacts": artifacts,
                     },
                     start_to_close_timeout=timedelta(seconds=30),
                 )
             except Exception:
                 pass
-
-            return {
-                "status": "failed",
-                "error": failed_error,
-                "pipeline_id": pipeline_id,
-                "transfer_run_id": transfer_run_id,
-            }
+            raise ApplicationError(
+                f"Pipeline failed: {failed_error[:200]}",
+                type="PIPELINE_FAILED",
+                non_retryable=True,
+            )
 
         self._log(
             "complete",
@@ -752,11 +914,16 @@ class PipelineExtractionWorkflow:
         is_dry_run: bool,
         dry_run_row_limit: int,
         stage_name: str,
-    ) -> bool:
+    ) -> str:
         """
         Dispatch a single component step as a Temporal activity.
 
-        Returns True on success, False on failure.
+        Returns:
+            "success"      — component completed successfully.
+            "failure"      — component failed with a real error.
+            "needs_rerun"  — component query was cancelled by a pause signal;
+                             the step must be re-dispatched after resume.
+
         Logs start/complete/failed events for real-time SSE streaming.
         Updates artifacts and staging_tables dicts in-place.
         """
@@ -766,10 +933,14 @@ class PipelineExtractionWorkflow:
         config = step["config"]
         upstream_ids = step.get("upstream_ids", [])
 
-        # Gather input artifacts from upstream
-        input_artifacts: list[str] = []
-        for uid in upstream_ids:
-            input_artifacts.extend(artifacts.get(uid, []))
+        # Gather input artifacts from upstream (branch-aware for reroute nodes)
+        input_artifacts, pre_filter = _resolve_input_artifacts(
+            node_id=node_id,
+            incoming_connections=step.get("incoming_connections", []),
+            upstream_ids=step.get("upstream_ids", []),
+            artifacts=artifacts,
+            node_metadata=self._node_metadata,
+        )
 
         # Log start
         self._log(
@@ -799,6 +970,7 @@ class PipelineExtractionWorkflow:
                         "dry_run_row_limit": dry_run_row_limit,
                         "stage_name": stage_name,
                         "node_name": node_name,
+                        "pre_filter": pre_filter,
                     },
                 },
                 start_to_close_timeout=timedelta(hours=1),
@@ -817,7 +989,7 @@ class PipelineExtractionWorkflow:
                 node_id=node_id,
                 error=str(e)[:500],
             )
-            return False
+            return "failure"
 
         # Process result
         status = result.get("status", "failed")
@@ -826,7 +998,30 @@ class PipelineExtractionWorkflow:
         error = result.get("error", "")
         metadata = result.get("metadata", {})
 
+        if status == "cancelled_for_pause":
+            self._log(
+                "component_paused",
+                f'"{node_name}" — Paused (query cancelled)',
+                node_name=node_name,
+                node_id=node_id,
+            )
+            return "needs_rerun"
+
         if status == "failed":
+            # Safety net: some components catch exceptions internally and return
+            # ComponentResult.failed(str(e)). If the workflow is currently paused
+            # AND the error message looks like a query cancellation, treat it as
+            # needs_rerun so the node re-executes after resume instead of aborting
+            # the whole pipeline.
+            if self._paused and error and _is_cancel_error_msg(error):
+                self._log(
+                    "component_paused",
+                    f'"{node_name}" — Paused (query cancelled during execution)',
+                    node_name=node_name,
+                    node_id=node_id,
+                )
+                return "needs_rerun"
+
             self._log(
                 "component_failed",
                 f'"{node_name}" — Failed: {error[:200]}',
@@ -835,7 +1030,7 @@ class PipelineExtractionWorkflow:
                 node_id=node_id,
                 error=error,
             )
-            return False
+            return "failure"
 
         # Replay sub-pipeline logs
         sub_logs = metadata.get("sub_logs", [])
@@ -854,6 +1049,10 @@ class PipelineExtractionWorkflow:
             for art in output_artifacts:
                 if art.startswith("table_ref::") and "__stage_" in art:
                     staging_tables.append(art.replace("table_ref::", ""))
+
+        # Store node metadata (for branch-aware routing from reroute nodes)
+        if metadata:
+            self._node_metadata[node_id] = metadata
 
         # Log completion
         row_count = metrics.get("row_count", "")
@@ -879,7 +1078,7 @@ class PipelineExtractionWorkflow:
             node_name=node_name,
             node_id=node_id,
         )
-        return True
+        return "success"
 
     # ─── Build Execution Plan ─────────────────────────────────────────────
 

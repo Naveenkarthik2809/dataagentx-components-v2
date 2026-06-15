@@ -7,6 +7,17 @@
   "duplicateEmailsAllowed": false,
   "sslRequired": "none",
   "loginTheme": "dataagentx",
+  "smtpServer": {
+    "host": "${KC_SMTP_HOST}",
+    "port": "${KC_SMTP_PORT}",
+    "from": "${KC_SMTP_FROM}",
+    "fromDisplayName": "${KC_SMTP_FROM_DISPLAY_NAME}",
+    "user": "${KC_SMTP_USER}",
+    "password": "${KC_SMTP_PASSWORD}",
+    "auth": "${KC_SMTP_AUTH}",
+    "starttls": "${KC_SMTP_STARTTLS}",
+    "ssl": "${KC_SMTP_SSL}"
+  },
   "defaultGroups": ["/Superadmins"],
   "roles": {
     "realm": [

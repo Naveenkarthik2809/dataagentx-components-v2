@@ -42,6 +42,59 @@ class RuntimeProviderBase(ABC):
         """Cancel a running query. Returns True if cancellation submitted."""
         ...
 
+    # ─── Run-Level Query Cancellation (non-abstract, opt-in per provider) ────────
+
+    def supports_query_cancellation(self) -> bool:
+        """Return True if this provider can cancel all in-flight queries for a run.
+
+        Providers that support this must also implement tag_session() and
+        cancel_run_queries(). Defaults to False — providers opt in by overriding.
+        """
+        return False
+
+    def tag_session(self, run_id: str) -> None:
+        """Tag the active session with a run identifier for query-level tracking.
+
+        Called after create_session() when a run_id is available. Allows the
+        provider to attach metadata (e.g. QUERY_TAG in Snowflake) so that
+        cancel_run_queries() can filter running queries by run_id.
+
+        Default is a no-op. Override in providers that support session tagging.
+
+        Args:
+            run_id: The pipeline run ID to attach to the session.
+        """
+
+    def cancel_run_queries(
+        self,
+        run_id: str,
+        config: dict,
+        session_ids: list[str] | None = None,
+    ) -> list[str]:
+        """Cancel all in-flight queries belonging to the given pipeline run.
+
+        Must open a SEPARATE connection from any existing session, because the
+        main session is blocked waiting for the running query to complete.
+
+        Args:
+            run_id:      The pipeline run ID (used for query-tag filtering as fallback).
+            config:      Raw connection credentials to open the cancellation session.
+            session_ids: Provider-specific session identifiers captured when each
+                         component's session was created. When provided, providers
+                         should prefer a direct session-level cancel over query
+                         history lookups (no lag).
+
+        Returns:
+            List of cancelled query / session IDs (for logging/auditing).
+
+        Raises:
+            NotImplementedError: If provider does not support run-level cancellation.
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not support run-level query cancellation. "
+            "Override supports_query_cancellation(), tag_session(), and cancel_run_queries() to enable."
+        )
+
     @abstractmethod
     def validate_connection(self) -> bool:
         """Test whether the runtime is reachable with current credentials."""

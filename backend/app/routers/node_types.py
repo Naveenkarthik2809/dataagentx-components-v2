@@ -63,6 +63,7 @@ _ICON_MAP: dict[str, str] = {
     # Logic
     "start": "play_arrow", "end-success": "check_circle", "end-failure": "cancel",
     "if-condition": "call_split", "condition": "call_split",
+    "reroute": "alt_route", "alt_route": "alt_route",
     "and-gate": "merge", "or-gate": "fork_right",
     "loop-iterator": "loop", "fixed-iterator": "repeat",
     "file-iterator": "folder_open", "table-iterator": "table_rows",
@@ -84,7 +85,7 @@ _ICON_MAP: dict[str, str] = {
     "azure-queue-message": "send", "cloud-pubsub": "cloud_sync",
     "cloudwatch-publish": "monitoring", "create-file-format": "file_present",
     "directory": "folder", "dynamic-input": "input",
-    "email-report": "mail", "macro": "code_blocks",
+    "email-report": "mail", "smtp": "mail", "macro": "code_blocks",
     "pipeline": "account_tree", "powerbi-write": "bar_chart",
     "print-variables": "terminal", "python-pushdown": "code",
     "run-orchestration": "play_circle", "run-shared-pipeline": "share",

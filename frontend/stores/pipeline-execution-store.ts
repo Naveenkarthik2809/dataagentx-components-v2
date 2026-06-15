@@ -70,8 +70,8 @@ interface PipelineExecutionActions {
   pauseRun: (id: string, runId: string) => Promise<void>;
   /** Resume a paused pipeline execution. */
   resumeRun: (id: string, runId: string) => Promise<void>;
-  /** Retry a failed pipeline execution. */
-  retryRun: (id: string, runId: string) => Promise<void>;
+  /** Retry a failed pipeline execution. When fromFailed=true, skips already-completed nodes. */
+  retryRun: (id: string, runId: string, options?: { fromFailed?: boolean }) => Promise<void>;
   /** Execute a single node in isolation. */
   executeNode: (pipelineId: string, nodeId: string, options?: ExecuteNodeOptions) => Promise<void>;
   /** Fetch execution metrics for a completed run. */
@@ -111,7 +111,7 @@ const initialState: PipelineExecutionState = {
  */
 function patchProjectExecutionStatus(
   pipelineId: string,
-  status: "running" | "idle",
+  status: "running" | "idle" | "completed" | "failed" | "cancelled" | "paused",
   meta?: { run_id?: string; mode?: string; pipeline_name?: string },
 ): void {
   try {
@@ -138,7 +138,7 @@ function patchProjectExecutionStatus(
           run_log_id: meta?.run_id ?? "",
           sse_stream_id: `${pipelineId}/${meta?.run_id ?? ""}`,
         }
-      : { status: "idle" as const };
+      : { status: status as string };
 
     usePipelineProjectsStore.setState({
       data: projectsStore.data.map((p: { id: string }) =>
@@ -240,6 +240,13 @@ function startLogStream(
 
             // Check for completion event (includes dry_run_completed)
             if (parsed._event === "complete" || parsed.status === "dry_run_completed") {
+              // Determine the final phase based on the run's actual status
+              const dbStatus: string = parsed.status || "";
+              let finalPhase: "completed" | "failed" = "completed";
+              if (dbStatus === "failed" || dbStatus === "cancelled" || dbStatus === "partial_failure") {
+                finalPhase = "failed";
+              }
+
               // Determine if this is a node-run by checking nodeRunActive flag
               let isNodeRun = false;
               set((state) => {
@@ -248,9 +255,10 @@ function startLogStream(
                   currentExecution: state.currentExecution
                     ? {
                         ...state.currentExecution,
-                        phase: "completed",
+                        phase: finalPhase,
                         completedAt: new Date().toISOString(),
                         ...(parsed.status === "dry_run_completed" ? { isDryRun: true } : {}),
+                        ...(dbStatus === "cancelled" ? { error: "Cancelled by user" } : {}),
                       }
                     : null,
                   ...(isNodeRun ? { nodeRunActive: false } : {}),
@@ -307,8 +315,8 @@ function startLogStream(
                 }
               }
 
-              // Optimistically mark project as idle
-              patchProjectExecutionStatus(pipelineId, "idle");
+              // Optimistically update project execution status
+              patchProjectExecutionStatus(pipelineId, finalPhase === "failed" ? "failed" : "completed");
               reader.cancel();
               activeStreamController = null;
               return;
@@ -345,8 +353,8 @@ function startLogStream(
                   },
                 });
               }
-              // Optimistically mark project as idle
-              patchProjectExecutionStatus(pipelineId, "idle");
+              // Optimistically update project execution status
+              patchProjectExecutionStatus(pipelineId, "failed");
               reader.cancel();
               activeStreamController = null;
               return;
@@ -371,7 +379,7 @@ function startLogStream(
                 let nodeStatus: "running" | "completed" | "failed" | null = null;
                 if (stage.endsWith("_start") || stage === "bridge_read" || stage === "bridge_transform" || stage === "bridge_write") {
                   nodeStatus = "running";
-                } else if (stage.endsWith("_complete") || stage.endsWith("_done") || stage === "load_complete") {
+                } else if (stage.endsWith("_complete") || stage.endsWith("_done") || stage === "load_complete" || stage === "component_skipped") {
                   nodeStatus = "completed";
                 } else if (stage.endsWith("_failed")) {
                   nodeStatus = "failed";
@@ -416,14 +424,23 @@ function startLogStream(
         }
       }
 
-      // Stream ended normally
-      set((state) => ({
-        currentExecution: state.currentExecution
-          ? { ...state.currentExecution, phase: "completed", completedAt: new Date().toISOString() }
-          : null,
-      }));
-      // Optimistically mark project as idle
-      patchProjectExecutionStatus(pipelineId, "idle");
+      // Stream ended without a proper _event:complete or _event:error event.
+      // This can happen if the workflow finished before SSE fully connected.
+      // Check the logs we received to determine if the pipeline actually failed.
+      let inferredStatus: "completed" | "failed" = "completed";
+      set((state) => {
+        const lastLogs = state.logs;
+        const hasErrorLog = lastLogs.some(
+          (l) => l.tag === "ERROR" || l.tag === "ERR"
+        );
+        inferredStatus = hasErrorLog ? "failed" : "completed";
+        return {
+          currentExecution: state.currentExecution
+            ? { ...state.currentExecution, phase: inferredStatus, completedAt: new Date().toISOString() }
+            : null,
+        };
+      });
+      patchProjectExecutionStatus(pipelineId, inferredStatus);
       activeStreamController = null;
     })
     .catch((err) => {
@@ -631,7 +648,24 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
   attachToRun: (pipelineId, runId, mode) => {
     // Preserve the current phase if we already have this execution in-memory (e.g. paused state)
     const existing = usePipelineExecutionStore.getState().currentExecution;
-    const preservedPhase = existing?.id === runId ? existing.phase : "running";
+    const preservedPhase = existing?.id === runId ? existing.phase : undefined;
+
+    // If no preserved phase, try to infer from project execution status
+    let initialPhase: "running" | "paused" | "failed" = "running";
+    if (preservedPhase) {
+      initialPhase = preservedPhase as "running" | "paused" | "failed";
+    } else {
+      try {
+        const { usePipelineProjectsStore } = require("@/stores/pipeline-projects-store");
+        const projects = usePipelineProjectsStore.getState().data;
+        const project = projects.find((p: any) =>
+          p.execution_status?.run_id === runId || p.execution_status?.pipeline_id === pipelineId
+        );
+        const projStatus = project?.execution_status?.status;
+        if (projStatus === "paused") initialPhase = "paused";
+        else if (projStatus === "failed") initialPhase = "failed";
+      } catch { /* */ }
+    }
 
     set({
       loading: false,
@@ -641,7 +675,7 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
       dataPreview: null,
       currentExecution: {
         id: runId,
-        phase: preservedPhase,
+        phase: initialPhase,
         mode,
         tasks: existing?.id === runId ? existing.tasks : [],
         startedAt: existing?.id === runId ? existing.startedAt : new Date().toISOString(),
@@ -742,17 +776,18 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
     }
   },
 
-  retryRun: async (id, runId) => {
+  retryRun: async (id, runId, options) => {
     set({ loading: true, error: null, logs: [], executionMetrics: null, dataPreview: null, nodeExecutionStatus: {} });
 
     try {
-      // Save all progress (drafts + components) before retry to ensure
-      // the backend has the latest node config
+      // Save all progress (drafts + components) before retry
       await usePipelineBuilderStore.getState().saveAllProgress();
 
-      const res = await apiClient.post<ExecuteResponse>(
+      const fromFailed = options?.fromFailed ?? false;
+
+      const res = await apiClient.post<ExecuteResponse & { retry_from_failed?: boolean }>(
         `/pipelines/${id}/runs/${runId}/retry`,
-        {},
+        { from_failed: fromFailed },
       );
 
       if (res.success && res.data) {
@@ -769,7 +804,8 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
           loading: false,
         });
 
-        // Start streaming logs for the new run
+        // Start streaming logs — for reset-based retry this connects to the
+        // same workflow_id (new run), for fresh retry it's a new workflow
         startLogStream(id, run_id, set);
       } else {
         set({ error: res.message || "Failed to retry execution", loading: false });

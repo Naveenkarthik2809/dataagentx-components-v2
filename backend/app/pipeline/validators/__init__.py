@@ -354,3 +354,4 @@ from app.pipeline.validators.config_validators import *  # noqa: F401, F403, E40
 from app.pipeline.validators.sql_validators import *  # noqa: F401, F403, E402
 from app.pipeline.validators.graph_validators import *  # noqa: F401, F403, E402
 from app.pipeline.validators.connection_validators import *  # noqa: F401, F403, E402
+from app.pipeline.validators.reroute_validators import *  # noqa: F401, F403, E402

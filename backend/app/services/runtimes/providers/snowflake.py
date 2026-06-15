@@ -19,6 +19,9 @@ from ..factory import register_runtime_provider
 
 logger = logging.getLogger(__name__)
 
+
+
+
 # Snowflake error code sets for classify_error
 TRANSIENT_CODES = {"000625", "000606", "002043"}  # warehouse suspended, resource contention
 PERMANENT_CODES = {"002003", "001003", "002014"}  # syntax error, permission denied, not found
@@ -88,6 +91,29 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
             config["account"],
             config["user"],
         )
+
+        # Tag the session with the pipeline run ID so QUERY_HISTORY can filter
+        # by QUERY_TAG, and capture the numeric session ID so the pause endpoint
+        # can call SYSTEM$CANCEL_ALL_QUERIES(session_id) immediately.
+        #
+        # The session ID is returned to the caller via _on_session_ready (a
+        # callback injected by the Temporal activity) so this provider layer
+        # stays free of application-DB imports.
+        run_id = config.get("_run_id")
+        if run_id:
+            self.tag_session(run_id)
+            on_session_ready = config.get("_on_session_ready")
+            if callable(on_session_ready):
+                try:
+                    rows = self._session.sql("SELECT CURRENT_SESSION()").collect()
+                    if rows:
+                        on_session_ready(str(rows[0][0]))
+                except Exception as e:
+                    logger.warning(
+                        "Could not capture Snowflake session ID for run %s: %s",
+                        run_id[:8], e,
+                    )
+
         return self._session
 
     def close_session(self) -> None:
@@ -364,6 +390,130 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
         except Exception as e:
             logger.error("Failed to cancel query_id=%s: %s", query_id, e)
             return False
+
+    # ─── Run-Level Query Cancellation ────────────────────────────────────────
+
+    def supports_query_cancellation(self) -> bool:
+        return True
+
+    def tag_session(self, run_id: str) -> None:
+        """Attach a QUERY_TAG to this session so QUERY_HISTORY can filter by run.
+
+        The tag format is 'dataagentx_run_<first16chars_of_run_id>'.
+        Non-fatal if the ALTER SESSION fails (e.g. insufficient privilege).
+        """
+        if not self._session or not run_id:
+            return
+        tag = f"dataagentx_run_{run_id[:16]}"
+        try:
+            self._session.sql(f"ALTER SESSION SET QUERY_TAG = '{tag}'").collect()
+            logger.debug("Snowflake session tagged with QUERY_TAG=%s", tag)
+        except Exception as e:
+            logger.warning("Could not set QUERY_TAG on Snowflake session: %s", e)
+
+    def cancel_run_queries(
+        self,
+        run_id: str,
+        config: dict,
+        session_ids: list[str] | None = None,
+    ) -> list[str]:
+        """Cancel all in-flight Snowflake queries for the given pipeline run.
+
+        Opens a SEPARATE Snowflake connection so the cancellation is never
+        blocked by the running query held in the component's session.
+
+        Strategy (in priority order):
+        1. session_ids provided → SYSTEM$CANCEL_ALL_QUERIES(session_id) per session.
+           Instant — no QUERY_HISTORY latency.
+        2. Fallback → query INFORMATION_SCHEMA.QUERY_HISTORY for RUNNING queries
+           with the run's QUERY_TAG and cancel each via SYSTEM$CANCEL_QUERY.
+
+        Args:
+            run_id:      Pipeline run ID (used as QUERY_TAG prefix in fallback).
+            config:      Raw connection credentials for the cancellation session.
+            session_ids: Snowflake session IDs stored in TransferRun.metrics when
+                         each component's session was created. Prefer this path.
+
+        Returns:
+            List of cancelled session/query IDs (for logging).
+        """
+        cancelled: list[str] = []
+
+        # Strip internal metadata keys so they don't pollute the cancel session.
+        clean_config = {k: v for k, v in config.items() if not k.startswith("_")}
+        cancel_provider = SnowflakeRuntimeProvider(clean_config)
+        try:
+            cancel_provider.create_session(clean_config)
+
+            if session_ids:
+                # ── Path 1: SYSTEM$CANCEL_ALL_QUERIES — instant ──────────────
+                for sid in session_ids:
+                    # Validate: Snowflake session IDs are always numeric integers.
+                    if not str(sid).strip().isdigit():
+                        logger.warning(
+                            "cancel_run_queries: ignoring non-numeric session_id %r "
+                            "for run %s",
+                            sid, run_id[:8],
+                        )
+                        continue
+                    try:
+                        cancel_provider._session.sql(
+                            f"SELECT SYSTEM$CANCEL_ALL_QUERIES({int(sid)})"
+                        ).collect()
+                        cancelled.append(sid)
+                        logger.info(
+                            "Cancelled all queries in Snowflake session %s for run %s",
+                            sid, run_id[:8],
+                        )
+                    except Exception as e:
+                        logger.warning(
+                            "Failed to cancel session %s for run %s: %s",
+                            sid, run_id[:8], e,
+                        )
+            else:
+                # ── Path 2: QUERY_HISTORY fallback ───────────────────────────
+                run_tag = f"dataagentx_run_{run_id[:16]}"
+                find_sql = f"""
+                    SELECT QUERY_ID
+                    FROM TABLE(INFORMATION_SCHEMA.QUERY_HISTORY())
+                    WHERE EXECUTION_STATUS = 'RUNNING'
+                      AND QUERY_TAG = '{run_tag}'
+                      AND START_TIME > DATEADD('minutes', -60, CURRENT_TIMESTAMP)
+                """
+                try:
+                    rows = cancel_provider._session.sql(find_sql).collect()
+                except Exception as e:
+                    logger.warning(
+                        "cancel_run_queries: QUERY_HISTORY lookup failed for run %s: %s",
+                        run_id[:8], e,
+                    )
+                    rows = []
+
+                for row in rows:
+                    qid = row["QUERY_ID"]
+                    try:
+                        cancel_provider._session.sql(
+                            f"SELECT SYSTEM$CANCEL_QUERY('{qid}')"
+                        ).collect()
+                        cancelled.append(qid)
+                        logger.info(
+                            "Cancelled Snowflake query %s for run %s", qid, run_id[:8]
+                        )
+                    except Exception as e:
+                        logger.warning(
+                            "Failed to cancel query %s for run %s: %s",
+                            qid, run_id[:8], e,
+                        )
+
+        except Exception as e:
+            logger.error(
+                "cancel_run_queries: failed to open cancellation session for run %s: %s",
+                run_id[:8], e,
+            )
+        finally:
+            cancel_provider.close_session()
+
+        return cancelled
 
     def validate_connection(self) -> bool:
         """Test connectivity by executing a simple query.
@@ -1105,12 +1255,14 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
 
         pk_clause = ""
         if primary_keys:
-            pk_clause = f",\n  PRIMARY KEY ({primary_keys})"
+            pk_parts = [self.quote_identifier(k.strip()) for k in primary_keys.split(",") if k.strip()]
+            pk_clause = f",\n  PRIMARY KEY ({', '.join(pk_parts)})"
 
         stmt_parts = [f"CREATE {type_modifier}TABLE {ine_clause}{full_table_name} (\n{column_defs}{pk_clause}\n)"]
 
         if clustering_keys:
-            stmt_parts.append(f"CLUSTER BY ({clustering_keys})")
+            ck_parts = [self.quote_identifier(k.strip()) for k in clustering_keys.split(",") if k.strip()]
+            stmt_parts.append(f"CLUSTER BY ({', '.join(ck_parts)})")
         if ddl_collation:
             safe_collation = ddl_collation.replace("'", "''")
             stmt_parts.append(f"DEFAULT_DDL_COLLATION = '{safe_collation}'")

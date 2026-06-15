@@ -69,6 +69,7 @@ async def update_transfer_run(params: dict[str, Any]) -> dict[str, Any]:
         status: str — final status (success, failed, cancelled, etc.)
         node_results: dict — per-node execution results
         logs: list — workflow log entries
+        error: str — error message (for failed/cancelled runs)
 
     Output:
         {"status": "updated" | "not_found"}
@@ -81,6 +82,9 @@ async def update_transfer_run(params: dict[str, Any]) -> dict[str, Any]:
     status = params["status"]
     node_results = params.get("node_results", {})
     logs = params.get("logs", [])
+    error = params.get("error")
+    failed_node_id = params.get("failed_node_id")
+    artifacts = params.get("artifacts")
 
     activity.logger.info(
         "Updating TransferRun %s → status=%s", transfer_run_id, status
@@ -92,6 +96,9 @@ async def update_transfer_run(params: dict[str, Any]) -> dict[str, Any]:
         status=status,
         node_results=node_results,
         logs=logs,
+        error=error,
+        failed_node_id=failed_node_id,
+        artifacts=artifacts,
     )
 
     activity.logger.info("TransferRun %s: %s", transfer_run_id, result)

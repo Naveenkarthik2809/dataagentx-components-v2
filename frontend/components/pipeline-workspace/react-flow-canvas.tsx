@@ -39,6 +39,7 @@ import { ExposureFlowNode } from "./flow-nodes/exposure-flow-node";
 import { SemanticModelFlowNode } from "./flow-nodes/semantic-model-flow-node";
 import { DomainModelFlowNode } from "./flow-nodes/domain-model-flow-node";
 import { StartFlowNode } from "./flow-nodes/start-flow-node";
+import { RerouteFlowNode } from "./flow-nodes/reroute-flow-node";
 
 // Custom edge component
 import { PipelineEdge } from "./flow-edges/pipeline-edge";
@@ -57,6 +58,7 @@ const nodeTypes: NodeTypes = {
   pipelineSemanticModel: SemanticModelFlowNode,
   pipelineDomainModel: DomainModelFlowNode,
   pipelineStart: StartFlowNode,
+  reroute: RerouteFlowNode,
 };
 
 const edgeTypes: EdgeTypes = {
@@ -169,7 +171,12 @@ export function ReactFlowCanvas() {
   const onConnect: OnConnect = useCallback(
     (connection: Connection) => {
       if (connection.source && connection.target) {
-        addConnection(connection.source, connection.target);
+        addConnection(
+          connection.source,
+          connection.target,
+          connection.sourceHandle ?? undefined,
+          connection.targetHandle ?? undefined,
+        );
       }
     },
     [addConnection]

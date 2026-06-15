@@ -12,11 +12,13 @@ import {
   getRuntimeSchemas,
   getRuntimeTables,
 } from "@/lib/pipeline-workspace/mock/node-configs-mock";
-import { SourceConfigWizard } from "@/components/pipeline-workspace/source-config-wizard";
 import { CreateTableWizard } from "@/components/pipeline-workspace/create-table-wizard";
 import { MappingNodeConfig } from "@/components/pipeline-workspace/mapping-node-config";
 import { RunTransformationConfig } from "@/components/pipeline-workspace/run-transformation-config";
+import { SourceConfigWizard } from "@/components/pipeline-workspace/source-config-wizard";
 import { S3LoadSidebar } from "@/components/pipeline-workspace/s3-load-sidebar";
+import { EmailReportConfig } from "@/components/pipeline-workspace/email-report-config";
+import { SendEmailConfig } from "@/components/pipeline-workspace/send-email-config";
 import { NodeVariablePanel } from "@/components/pipeline-workspace/node-variable-panel";
 import type { FilterConditionRow } from "@/components/pipeline-workspace/filter-conditions-modal";
 import type { RulesTableRow } from "@/components/pipeline-workspace/rules-table-modal";
@@ -29,6 +31,9 @@ import {
   resolveUpstreamColumns,
   evaluateVisibility,
 } from "./config-sidebar/helpers";
+
+import { RerouteConditionsModal } from "./reroute-conditions-modal";
+import type { RerouteNodeConfig } from "@/lib/pipeline-workspace/types";
 
 import {
   TextField,
@@ -47,6 +52,14 @@ import {
   TransformConfigField,
 } from "./config-sidebar/field-components";
 import type { StateTableValue } from "./config-sidebar/field-components";
+
+import {
+  EmailTagsField,
+  HtmlTextareaField,
+  ConnectionAuthField,
+  FileBrowserField,
+  StageSelectorField,
+} from "./config-sidebar/dynamic-field-types";
 
 import {
   TableOutputConfig,
@@ -101,6 +114,15 @@ function normalizeFieldType(field: ConfigField): ConfigField {
         })),
       };
     }
+  }
+
+  // Custom field types — pass through without further normalization
+  const CUSTOM_FIELD_TYPES = new Set([
+    "email-tags", "html-textarea", "connection-auth",
+    "file-browser", "stage-selector",
+  ]);
+  if (CUSTOM_FIELD_TYPES.has(rawType)) {
+    return normalized as ConfigField;
   }
 
   // "string" with options → "select"
@@ -161,6 +183,145 @@ const DYNAMIC_COLUMN_FIELDS = new Set([
   "aggregateColumn",
 ]);
 
+// ── Reroute Conditions Sidebar ──────────────────────────────────────────────
+
+interface RerouteConditionsSidebarProps {
+  nodeId: string;
+  selectedNode: import("@/lib/pipeline-workspace/types").CanvasNode;
+  rerouteConfig: RerouteNodeConfig;
+  rerouteSaved: boolean;
+  branchCount: number;
+  hasElse: boolean;
+  upstreamColumns: string[];
+  isSaving: boolean;
+  onConfigChange: (config: RerouteNodeConfig) => void;
+  onSave: () => void;
+}
+
+function RerouteConditionsSidebar({
+  nodeId,
+  selectedNode,
+  rerouteConfig,
+  rerouteSaved,
+  branchCount,
+  hasElse,
+  upstreamColumns,
+  isSaving,
+  onConfigChange,
+  onSave,
+}: RerouteConditionsSidebarProps) {
+  const [modalOpen, setModalOpen] = useState(false);
+
+  return (
+    <div className="flex h-full flex-col bg-transparent">
+      {/* Header */}
+      <div className="flex items-center justify-between border-b border-outline/20 px-4 py-3">
+        <div className="flex items-center gap-2">
+          <Icon name="alt_route" size={18} className="text-primary" />
+          <div>
+            <h3 className="text-sm font-medium text-on-surface">
+              {selectedNode.label || "Reroute"}
+            </h3>
+            <p className="text-xs uppercase tracking-wider text-on-surface-variant">
+              Conditional Routing
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${rerouteSaved ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>
+            <span className={`h-1.5 w-1.5 rounded-full ${rerouteSaved ? "bg-green-500" : "bg-amber-500"}`} />
+            {rerouteSaved ? "Saved" : "Unsaved"}
+          </span>
+          <button
+            type="button"
+            onClick={() => useWorkspaceStore.getState().deselectAll()}
+            className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
+            aria-label="Close"
+          >
+            <Icon name="close" size={18} />
+          </button>
+        </div>
+      </div>
+
+      {/* Content — single "Conditions" field that opens modal */}
+      <div className="flex-1 overflow-y-auto px-4 py-4">
+        <div className="flex flex-col gap-4">
+          {/* Conditions field */}
+          <div>
+            <label className="block text-xs font-label uppercase tracking-widest text-on-surface-variant mb-2">
+              Conditions
+            </label>
+            <button
+              type="button"
+              onClick={() => setModalOpen(true)}
+              className="w-full flex items-center gap-3 px-3 py-3 rounded-lg border border-outline-variant/50 bg-surface-container-lowest hover:border-primary/40 hover:bg-primary/5 transition-all group"
+            >
+              <div className="flex-1 text-left">
+                <span className="block text-sm font-medium text-on-surface">
+                  {branchCount > 0
+                    ? `${branchCount} condition${branchCount !== 1 ? "s" : ""} configured`
+                    : "Configure conditions"
+                  }
+                </span>
+                {branchCount > 0 && (
+                  <span className="block text-[11px] text-on-surface-variant/60 mt-0.5">
+                    {hasElse
+                      ? `${branchCount} branch${branchCount !== 1 ? "es" : ""} + Else fallback`
+                      : `${branchCount} branch${branchCount !== 1 ? "es" : ""}`
+                    }
+                  </span>
+                )}
+              </div>
+              <Icon name="settings" size={18} className="text-on-surface-variant/40 group-hover:text-primary transition-colors" />
+            </button>
+          </div>
+
+          {/* Routing mode (read-only) */}
+          <div>
+            <label className="block text-xs font-label uppercase tracking-widest text-on-surface-variant mb-1">
+              Routing Mode
+            </label>
+            <div className="px-3 py-2 rounded border border-outline-variant/30 bg-surface-container-low/50 text-sm text-on-surface-variant">
+              Inclusive (records sent to all matching branches)
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Save button */}
+      <div className="border-t border-outline/20 px-4 py-3">
+        <button
+          type="button"
+          disabled={isSaving}
+          onClick={onSave}
+          className="w-full rounded bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+        >
+          {isSaving && (
+            <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+            </svg>
+          )}
+          {isSaving ? "Saving..." : "Save"}
+        </button>
+      </div>
+
+      {/* Conditions Modal */}
+      <RerouteConditionsModal
+        open={modalOpen}
+        nodeId={nodeId}
+        config={rerouteConfig}
+        upstreamColumns={upstreamColumns}
+        onSave={(newConfig) => {
+          onConfigChange(newConfig);
+          setModalOpen(false);
+        }}
+        onCancel={() => setModalOpen(false)}
+      />
+    </div>
+  );
+}
+
 // ── Main Component ──────────────────────────────────────────────────────────
 
 export function DynamicConfigSidebar() {
@@ -188,11 +349,30 @@ export function DynamicConfigSidebar() {
     [nodes, selectedNodeId],
   );
 
+  // Stamp action+subtype on Email Report nodes so the orchestrator resolves custom:email-report.
+  // Must be in useEffect — calling setState during render causes React warnings.
+  useEffect(() => {
+    if (
+      selectedNode &&
+      selectedNode.type === "custom" &&
+      (selectedNode.label === "Email Report" ||
+        (selectedNode.config as Record<string, unknown>)?.subtype === "email-report") &&
+      (selectedNode.config as Record<string, unknown>)?.action !== "email-report"
+    ) {
+      updateNodeConfig(selectedNode.id, { action: "email-report", subtype: "email-report" });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedNode?.id]);
+
   // Derive the qualified schema key for the selected node
   const schemaKey = useMemo(() => {
     if (!selectedNode) return undefined;
     const config = selectedNode.config as Record<string, unknown>;
 
+    // For source-table nodes, qualify with connector type (e.g. source-table:postgresql)
+    if (selectedNode.type === "source-table" && config.connector) {
+      return `source-table:${config.connector}`;
+    }
     // For DDL and transaction nodes, look up schema by qualified type:subtype
     if ((selectedNode.type === "ddl" || selectedNode.type === "transaction") && config.subtype) {
       return `${selectedNode.type}:${config.subtype}`;
@@ -640,11 +820,6 @@ export function DynamicConfigSidebar() {
     );
   }
 
-  // S3 Load
-  if (selectedNode.type === "s3-load") {
-    return <S3LoadSidebar nodeId={selectedNodeId} />;
-  }
-
   // Create-table nodes use the wizard
   if (selectedNode.type === "ddl" && selectedNode.config.subtype === "create-table") {
     return (
@@ -656,6 +831,11 @@ export function DynamicConfigSidebar() {
     );
   }
 
+  // S3 Load
+  if (selectedNode.type === "s3-load") {
+    return <S3LoadSidebar nodeId={selectedNodeId} />;
+  }
+
   // Source-table nodes use the wizard
   if (selectedNode.type === "source-table") {
     return (
@@ -665,6 +845,87 @@ export function DynamicConfigSidebar() {
         currentConfig={currentConfig}
         onFieldChange={handleFieldChange}
       />
+    );
+  }
+
+  // Send Email nodes
+  if (
+    selectedNode.type === "action" &&
+    ((selectedNode.config as Record<string, unknown>)?.action === "send-email" ||
+     selectedNode.label === "Send Email")
+  ) {
+    const seSaved = !!(currentConfig.nodeConfigured);
+    return (
+      <div className="flex h-full flex-col bg-transparent">
+        <div className="flex items-center justify-between border-b border-outline/20 px-4 py-3 shrink-0">
+          <div>
+            <h3 className="text-sm font-medium text-on-surface">Send Email</h3>
+            <p className="text-xs text-on-surface-variant uppercase tracking-wider">SEND EMAIL</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${seSaved ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>
+              <span className={`h-1.5 w-1.5 rounded-full ${seSaved ? "bg-green-500" : "bg-amber-500"}`} />
+              {seSaved ? "Saved" : "Unsaved"}
+            </span>
+            <button
+              type="button"
+              onClick={() => useWorkspaceStore.getState().deselectAll()}
+              className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
+              aria-label="Close"
+            >
+              <Icon name="close" size={18} />
+            </button>
+          </div>
+        </div>
+        <div className="flex-1 overflow-y-auto">
+          <SendEmailConfig
+            nodeId={selectedNodeId}
+            currentConfig={currentConfig}
+            onFieldChange={handleFieldChange}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  // Email Report nodes
+  if (
+    selectedNode.type === "custom" &&
+    ((selectedNode.config as Record<string, unknown>)?.subtype === "email-report" ||
+     (selectedNode.config as Record<string, unknown>)?.action === "email-report" ||
+     selectedNode.label === "Email Report")
+  ) {
+    const erSaved = !!(currentConfig.nodeConfigured);
+    return (
+      <div className="flex h-full flex-col bg-transparent">
+        <div className="flex items-center justify-between border-b border-outline/20 px-4 py-3 shrink-0">
+          <div>
+            <h3 className="text-sm font-medium text-on-surface">Email Report</h3>
+            <p className="text-xs text-on-surface-variant uppercase tracking-wider">EMAIL REPORT</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${erSaved ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>
+              <span className={`h-1.5 w-1.5 rounded-full ${erSaved ? "bg-green-500" : "bg-amber-500"}`} />
+              {erSaved ? "Saved" : "Unsaved"}
+            </span>
+            <button
+              type="button"
+              onClick={() => useWorkspaceStore.getState().deselectAll()}
+              className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
+              aria-label="Close"
+            >
+              <Icon name="close" size={18} />
+            </button>
+          </div>
+        </div>
+        <div className="flex-1 overflow-y-auto">
+          <EmailReportConfig
+            nodeId={selectedNodeId}
+            currentConfig={currentConfig}
+            onFieldChange={handleFieldChange}
+          />
+        </div>
+      </div>
     );
   }
 
@@ -724,6 +985,52 @@ export function DynamicConfigSidebar() {
           </button>
         </div>
       </div>
+    );
+  }
+
+  // Reroute nodes — conditions modal approach
+  // Single "Conditions" field that opens a modal to assign conditions to downstream connections.
+  if (selectedNode.type === "reroute" || (selectedNode.type === "logic" && (selectedNode.config as Record<string, unknown>)?.subtype === "reroute")) {
+    const rerouteConfig = (selectedNode.config ?? {}) as RerouteNodeConfig;
+    const rerouteSaved = !!(currentConfig.nodeConfigured);
+    const rerouteUpstreamCols = upstreamColumnOptions.map((o) =>
+      typeof o === "string" ? o : o.value,
+    );
+
+    const handleRerouteConfigChange = (newConfig: RerouteNodeConfig) => {
+      if (!selectedNodeId) return;
+      // Update the node config
+      updateNodeConfig(selectedNodeId, { ...newConfig, nodeConfigured: false });
+      // Persist to components store
+      if (currentPipelineId) {
+        const updatedCfg = { ...((selectedNode.config as Record<string, unknown>) ?? {}), ...newConfig, nodeConfigured: false };
+        setComponent(selectedNodeId, { config: updatedCfg }, currentPipelineId);
+      }
+    };
+
+    const branchCount = (rerouteConfig.branches ?? []).filter((b) => !b.is_else).length;
+    const hasElse = (rerouteConfig.branches ?? []).some((b) => b.is_else);
+
+    return (
+      <RerouteConditionsSidebar
+        nodeId={selectedNodeId}
+        selectedNode={selectedNode}
+        rerouteConfig={rerouteConfig}
+        rerouteSaved={rerouteSaved}
+        branchCount={branchCount}
+        hasElse={hasElse}
+        upstreamColumns={rerouteUpstreamCols}
+        isSaving={isSaving}
+        onConfigChange={handleRerouteConfigChange}
+        onSave={() => {
+          setIsSaving(true);
+          handleFieldChange("nodeConfigured", true);
+          setTimeout(() => {
+            setIsSaving(false);
+            useWorkspaceStore.getState().deselectAll();
+          }, 300);
+        }}
+      />
     );
   }
 
@@ -883,6 +1190,49 @@ export function DynamicConfigSidebar() {
             field={field}
             value={value as any}
             onChange={(val) => handleFieldChange(field.name, val)}
+          />
+        );
+      case "email-tags":
+        return (
+          <EmailTagsField
+            field={field}
+            value={value as string[]}
+            onChange={(val) => handleFieldChange(field.name, val)}
+          />
+        );
+      case "html-textarea":
+        return (
+          <HtmlTextareaField
+            field={field}
+            value={value as string}
+            onChange={(val) => handleFieldChange(field.name, val)}
+          />
+        );
+      case "connection-auth":
+        return (
+          <ConnectionAuthField
+            field={field}
+            value={value}
+            onChange={(val) => handleFieldChange(field.name, val)}
+            nodeId={selectedNodeId!}
+          />
+        );
+      case "file-browser":
+        return (
+          <FileBrowserField
+            field={field}
+            value={value as string}
+            onChange={(val) => handleFieldChange(field.name, val)}
+            nodeId={selectedNodeId!}
+          />
+        );
+      case "stage-selector":
+        return (
+          <StageSelectorField
+            field={field}
+            value={value as string}
+            onChange={(val) => handleFieldChange(field.name, val)}
+            nodeId={selectedNodeId!}
           />
         );
       default:

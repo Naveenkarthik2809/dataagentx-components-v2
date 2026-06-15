@@ -34,6 +34,7 @@ const tagColors: Record<string, string> = {
   WARN: "text-on-surface-variant",
   ERR: "text-error",
   DBT: "text-secondary",
+  SKIP: "text-on-surface-variant",
 };
 
 // ── Component ───────────────────────────────────────────────────────────────
@@ -64,6 +65,7 @@ export function PipelineRunner() {
     cancelRun,
     pauseRun,
     resumeRun,
+    retryRun,
     reset: resetExecution,
   } = usePipelineExecutionStore();
 
@@ -222,9 +224,10 @@ export function PipelineRunner() {
   };
 
   const handleClose = () => {
-    // Only reset execution state if the pipeline is NOT actively running or paused.
-    // This preserves the running/paused status so the topbar still shows the indicator.
-    if (!isRunning && !isPaused) {
+    // Only reset execution state if the pipeline is NOT actively running, paused, or failed.
+    // For running/paused: preserves status so the topbar shows the indicator.
+    // For failed: preserves status so the topbar shows "Retry from Failed" button.
+    if (!isRunning && !isPaused && !isFailed) {
       resetExecution();
     }
     closeRunner();
@@ -233,6 +236,12 @@ export function PipelineRunner() {
       configSidebarOpen: false,
       selectedNodeIds: new Set(),
     });
+  };
+
+  const handleRetryFromFailed = async () => {
+    if (currentPipelineId && currentExecution) {
+      await retryRun(currentPipelineId, currentExecution.id, { fromFailed: true });
+    }
   };
 
   return (
@@ -334,6 +343,20 @@ export function PipelineRunner() {
             >
               <Icon name="refresh" size={14} />
             </button>
+            {/* Retry from Failed — shown only when pipeline failed */}
+            {isFailed && (
+              <button
+                type="button"
+                onClick={handleRetryFromFailed}
+                disabled={executionLoading}
+                className="flex items-center gap-1 px-2 py-1 rounded-md bg-error/10 hover:bg-error/20 transition-colors text-error text-xs font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                aria-label="Retry from failed step"
+                title="Retry from the failed step (skip completed steps)"
+              >
+                <Icon name="replay" size={14} />
+                <span>Retry from Failed</span>
+              </button>
+            )}
           </div>
 
           {/* Collapse / Expand */}
@@ -482,7 +505,7 @@ export function PipelineRunner() {
                       key={i}
                       className={`flex gap-3 px-4 py-0.5 hover:bg-surface-container-low/50 transition-colors ${
                         line.tag === "DBT" ? "border-l-2 border-purple-500 bg-surface/30" : ""
-                      }`}
+                      } ${line.tag === "ERR" || line.tag === "ERROR" ? "bg-error/5" : ""}`}
                     >
                       <span className="text-on-surface-variant shrink-0 select-none w-24">{line.timestamp}</span>
                       <span className={`shrink-0 w-12 font-bold ${tagColors[line.tag] ?? "text-on-surface-variant"}`}>
@@ -491,7 +514,7 @@ export function PipelineRunner() {
                       <span className="shrink-0 w-36 truncate text-cyan-600 dark:text-cyan-400 font-medium">
                         {line.node_name ?? ""}
                       </span>
-                      <span className="text-on-surface">{line.message}</span>
+                      <span className={line.tag === "ERR" || line.tag === "ERROR" ? "text-error font-medium" : "text-on-surface"}>{line.message}</span>
                     </div>
                   ))}
                   {isRunning && (

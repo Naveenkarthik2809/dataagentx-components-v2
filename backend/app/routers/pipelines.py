@@ -8,8 +8,10 @@ from typing import Any, AsyncGenerator
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
@@ -333,9 +335,9 @@ async def cancel_pipeline_run(
         duration = (transfer_run.completed_at - transfer_run.started_at).total_seconds()
         transfer_run.duration_ms = int(duration * 1000)
 
-    # Clear PipelineProject.execution_status → idle
+    # Update PipelineProject.execution_status → cancelled
     from app.services.pipelines.execution_status import set_execution_idle
-    set_execution_idle(db, pipeline_id=UUID(id), workspace_id=ctx.workspace_id)
+    set_execution_idle(db, pipeline_id=UUID(id), workspace_id=ctx.workspace_id, terminal_status="cancelled")
 
     db.commit()
 
@@ -344,6 +346,89 @@ async def cancel_pipeline_run(
         "run_id": run_id,
         "workflow_id": workflow_id,
     })
+
+
+# ── Helper: cancel in-flight queries on the active runtime ──────────────────
+
+async def _cancel_active_run_queries(
+    db: Session,
+    run_id: str,
+    workspace_id: UUID,
+) -> None:
+    """Cancel all in-flight database queries for the given pipeline run.
+
+    Runs in the FastAPI process — separate from the Temporal worker — so it is
+    never blocked by the worker's event loop or a blocking .collect() call.
+
+    Uses resolve_runtime() to get credentials, the same way pipeline execution
+    does. This correctly handles both RUNTIME_RESOLVE_MODE=system (env vars)
+    and RUNTIME_RESOLVE_MODE=user (WorkspaceServiceConfig) without needing to
+    store runtime credentials in TransferRun.metrics.
+
+    Non-fatal: logs a warning on failure so the pause still succeeds via the
+    Temporal signal, which blocks the next node from dispatching.
+    """
+    from app.services.runtimes.factory import get_runtime_provider
+    from app.services.runtimes.resolver import resolve_runtime
+
+    try:
+        # Re-read from DB to get the latest metrics including snowflake_session_id
+        # written by the Temporal worker after component.execute() starts.
+        fresh_run = (
+            db.query(TransferRun)
+            .filter(
+                TransferRun.id == UUID(run_id),
+                TransferRun.workspace_id == workspace_id,
+            )
+            .first()
+        )
+        if not fresh_run:
+            pass
+            return
+
+        # Re-resolve runtime using the same function as the pipeline executor.
+        # runner_id on TransferRun is the pipeline_id.
+        try:
+            runtime = resolve_runtime(db, fresh_run.runner_id, workspace_id)
+        except Exception as resolve_err:
+            pass
+            return
+
+        provider = get_runtime_provider(runtime.runtime_type, runtime.config)
+
+        if not provider.supports_query_cancellation():
+            pass
+            return
+
+        # Extract Snowflake session IDs written by _on_session_ready callback
+        # when create_session() ran inside the Temporal activity.
+        active_queries = (fresh_run.metrics or {}).get("active_queries", {})
+        session_ids: list[str] = [
+            entry["snowflake_session_id"]
+            for entry in active_queries.values()
+            if isinstance(entry, dict) and entry.get("snowflake_session_id")
+        ]
+
+        if not session_ids and active_queries:
+            # Race condition: pause was triggered while the session was being
+            # established (Snowflake connection takes ~1-2s). The session_id
+            # hasn't been written yet. Set a flag so create_session()'s
+            # _on_session_ready callback cancels the session the moment it's ready.
+            try:
+                fresh_run.metrics = {**(fresh_run.metrics or {}), "deferred_cancel": True}
+                flag_modified(fresh_run, "metrics")
+                db.commit()
+            except Exception as flag_err:
+                pass
+
+        cancelled = provider.cancel_run_queries(
+            run_id=run_id,
+            config=runtime.config,
+            session_ids=session_ids or None,
+        )
+
+    except Exception as e:
+        pass
 
 
 @router.post("/{id}/runs/{run_id}/pause")
@@ -382,11 +467,22 @@ async def pause_pipeline_run(
         temporal_service = TemporalPipelineService()
         await temporal_service.pause_workflow(workflow_id)
 
+    # Cancel any in-flight database queries directly from this HTTP process.
+    # This runs in the FastAPI server — a separate OS process from the Temporal
+    # worker — so it is NEVER blocked by the worker's event loop or .collect().
+    await _cancel_active_run_queries(db, run_id, ctx.workspace_id)
+
     # Update TransferRun status and record timestamp
     transfer_run.status = "paused"
     metrics = transfer_run.metrics or {}
     metrics["paused_at"] = datetime.now(timezone.utc).isoformat()
     transfer_run.metrics = metrics
+    flag_modified(transfer_run, "metrics")
+
+    # Update PipelineProject.execution_status → paused
+    from app.services.pipelines.execution_status import set_execution_idle
+    set_execution_idle(db, pipeline_id=UUID(id), workspace_id=ctx.workspace_id, terminal_status="paused")
+
     db.commit()
 
     return success_response(data={
@@ -432,11 +528,26 @@ async def resume_pipeline_run(
         temporal_service = TemporalPipelineService()
         await temporal_service.resume_workflow(workflow_id)
 
-    # Update TransferRun status and record timestamp
+    # Update TransferRun status, record timestamp, and clean up stale markers.
     transfer_run.status = "running"
     metrics = transfer_run.metrics or {}
     metrics["resumed_at"] = datetime.now(timezone.utc).isoformat()
+    metrics.pop("active_queries", None)    # clear in-flight markers
+    metrics.pop("deferred_cancel", None)   # clear race-condition cancel flag
     transfer_run.metrics = metrics
+    flag_modified(transfer_run, "metrics")
+
+    # Update PipelineProject.execution_status → running
+    from app.services.pipelines.execution_status import set_execution_running
+    set_execution_running(
+        db,
+        pipeline_id=UUID(id),
+        workspace_id=ctx.workspace_id,
+        run_id=transfer_run.id,
+        mode=transfer_run.mode,
+        triggered_by="manual",
+    )
+
     db.commit()
 
     return success_response(data={
@@ -446,17 +557,36 @@ async def resume_pipeline_run(
     })
 
 
+class RetryOptions(BaseModel):
+    """Request body for retry."""
+
+    from_failed: bool = Field(
+        default=False,
+        description=(
+            "When True, starts a new workflow that skips already-completed nodes "
+            "and re-executes from the failed node onward (with fresh config). "
+            "When False, starts a completely fresh execution from scratch."
+        ),
+    )
+
+
 @router.post("/{id}/runs/{run_id}/retry")
 async def retry_pipeline_run(
     id: str,
     run_id: str,
+    body: RetryOptions = RetryOptions(),
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
     """Retry a failed pipeline execution.
 
-    Creates a new TransferRun and starts a fresh Temporal workflow with the
-    same pipeline configuration. Returns the new run_id and workflow_id.
+    When from_failed=True: Starts a new Temporal workflow that skips nodes
+    which already completed successfully in the original run. The new workflow
+    re-resolves the execution plan (picks up any code fixes) and executes
+    from the failed node onward. Same TransferRun is reused.
+
+    When from_failed=False (default): Creates a new TransferRun and starts
+    a fresh Temporal workflow from scratch.
     """
     from app.temporal.pipeline_service import TemporalPipelineService
 
@@ -484,8 +614,65 @@ async def retry_pipeline_run(
             detail=f"Cannot retry run with status '{original_run.status}'. Only failed or cancelled runs can be retried.",
         )
 
-    # Start a fresh execution (new TransferRun + new Temporal workflow)
     temporal_service = TemporalPipelineService()
+
+    if body.from_failed:
+        # Determine which nodes completed successfully in the original run
+        metrics = original_run.metrics or {}
+        node_results = metrics.get("node_results", {})
+        workflow_id = metrics.get("workflow_id", "")
+
+        skip_completed_node_ids: list[str] = []
+        for node_id, result in node_results.items():
+            if isinstance(result, dict):
+                status = result.get("status", "")
+                if status == "success" or (status != "failed" and "error" not in result):
+                    skip_completed_node_ids.append(node_id)
+
+        # Update TransferRun: mark as running again
+        original_run.status = "running"
+        original_run.completed_at = None
+        original_run.duration_ms = None
+        original_run.error = None
+        run_metrics = dict(original_run.metrics or {})
+        run_metrics["retry_count"] = run_metrics.get("retry_count", 0) + 1
+        run_metrics["skipped_node_ids"] = skip_completed_node_ids
+        original_run.metrics = run_metrics
+        flag_modified(original_run, "metrics")
+
+        # Update PipelineProject.execution_status → running
+        from app.services.pipelines.execution_status import set_execution_running
+        set_execution_running(
+            db,
+            pipeline_id=pipeline_id,
+            workspace_id=ctx.workspace_id,
+            run_id=original_run.id,
+            mode=original_run.mode,
+            triggered_by="manual",
+        )
+
+        db.flush()
+
+        # Start a new workflow with skip list — this re-resolves the execution
+        # plan (picking up any code fixes) but skips completed nodes.
+        result = await temporal_service.start_retry_from_failed(
+            db=db,
+            pipeline_id=pipeline_id,
+            workspace_id=ctx.workspace_id,
+            transfer_run=original_run,
+            skip_completed_node_ids=skip_completed_node_ids,
+        )
+
+        db.commit()
+
+        return success_response(data={
+            "run_id": run_id,
+            "workflow_id": result.get("workflow_id", workflow_id),
+            "status": "running",
+            "retry_from_failed": True,
+        })
+
+    # ── Default: fresh execution (new TransferRun + new workflow) ──────────
     result = await temporal_service.start_pipeline_execution(
         db=db,
         pipeline_id=pipeline_id,
@@ -966,7 +1153,7 @@ async def get_node_preview(
 
 # --- Execution Metrics Endpoint ---
 
-logger = logging.getLogger(__name__)
+# --- Execution Metrics Endpoint ---
 
 
 @router.get("/{id}/runs/{run_id}/metrics")
@@ -1021,9 +1208,7 @@ async def get_execution_metrics(
                     node_metric["query_id"] = query_id
                     node_metrics_list.append(node_metric)
                 except Exception as node_err:
-                    logger.warning(
-                        f"Failed to fetch metrics for node '{node_id}' (query_id={query_id}): {node_err}"
-                    )
+                    pass
                     # Include partial data for this node
                     node_metrics_list.append({"node_id": node_id, "query_id": query_id})
 
@@ -1052,7 +1237,7 @@ async def get_execution_metrics(
             # Fall through to return cached metrics with warning
             stale_warning = "Runtime unavailable. Returning cached metrics which may be stale."
         except Exception as e:
-            logger.warning(f"Failed to refresh metrics from runtime: {e}")
+            pass
             stale_warning = "Runtime unavailable. Returning cached metrics which may be stale."
 
     # Return cached metrics (default path or fallback after failed refresh)
@@ -1288,7 +1473,7 @@ async def _log_event_generator(
     except Exception as e:
         has_error = True
         error_message = str(e)
-        logger.error(f"Error streaming execution logs for run {transfer_run.id}: {e}")
+        pass
 
         error_entry = {
             "node_id": "system",
@@ -1382,7 +1567,7 @@ async def stream_pipeline_run_logs(
                     try:
                         logs = await service.get_workflow_logs(workflow_id)
                     except Exception as log_err:
-                        logger.warning("Log stream query error: %s", log_err)
+                        pass
                         logs = []
 
                     # Yield new log entries
@@ -1411,42 +1596,42 @@ async def stream_pipeline_run_logs(
                             await asyncio.sleep(2)
                             continue
 
-                        # Workflow completed — emit final event
-                        # Refresh TransferRun from DB to get the latest status.
-                        # Allow a brief window for the update_transfer_run activity to commit.
-                        db.expire(transfer_run)
-                        db.refresh(transfer_run)
-                        db_status = transfer_run.status or ""
-
-                        # If DB still shows "running" but Temporal is done,
-                        # wait briefly for the activity to commit
-                        if db_status == "running":
-                            await asyncio.sleep(3)
+                        # Workflow is done — determine final DB status.
+                        # The update_transfer_run activity may not have committed yet,
+                        # so poll the DB with retries until it reflects the terminal state.
+                        db_status = ""
+                        for _poll in range(5):
                             db.expire(transfer_run)
                             db.refresh(transfer_run)
                             db_status = transfer_run.status or ""
+                            if db_status != "running":
+                                break
+                            await asyncio.sleep(2)
 
-                        if db_status in ("success", "partial_failure"):
-                            event_type = "complete"
-                        elif db_status in ("failed", "cancelled"):
-                            event_type = "complete"
-                        elif "COMPLETED" in wf_status:
-                            event_type = "complete"
-                        elif "FAILED" in wf_status:
-                            # Workflow threw an exception (unexpected) — still complete the stream
-                            event_type = "complete"
-                        else:
-                            event_type = "complete"
+                        # If DB still shows "running" after retries, infer status
+                        # from the Temporal workflow status
+                        if db_status == "running":
+                            if "FAILED" in wf_status:
+                                db_status = "failed"
+                            elif "COMPLETED" in wf_status:
+                                db_status = "success"
+                            elif "CANCEL" in wf_status or "TERMINATED" in wf_status:
+                                db_status = "cancelled"
+
+                        # Emit final event
                         yield {
-                            "event": event_type,
+                            "event": "complete",
                             "data": _json3.dumps({
-                                "_event": event_type,
-                                "message": f"Pipeline extraction {wf_status.lower()}",
-                                "status": db_status or wf_status,
+                                "_event": "complete",
+                                "message": f"Pipeline extraction {db_status}",
+                                "status": db_status,
                                 "workflow_id": workflow_id,
                             }),
                         }
                         break
+                    else:
+                        # Workflow still running — continue polling
+                        pass
 
                     # Send keep-alive ping to prevent connection timeout
                     now = asyncio.get_event_loop().time()

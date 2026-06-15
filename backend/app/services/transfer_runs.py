@@ -24,6 +24,9 @@ class TransferRunService:
         status: str,
         node_results: dict[str, Any] | None = None,
         logs: list[dict[str, Any]] | None = None,
+        error: str | None = None,
+        failed_node_id: str | None = None,
+        artifacts: dict[str, list[str]] | None = None,
     ) -> str:
         """
         Update a TransferRun record with final status and results.
@@ -35,6 +38,7 @@ class TransferRunService:
             status: Final status (e.g., "success", "failed", "cancelled").
             node_results: Dict of node_id → result dict from workflow execution.
             logs: List of log entries accumulated during workflow execution.
+            error: Error message for failed/cancelled runs.
 
         Returns:
             "updated" if successful, "not_found" if the record doesn't exist.
@@ -63,19 +67,39 @@ class TransferRunService:
                 return "not_found"
 
             transfer_run.status = status
-            transfer_run.completed_at = datetime.now(timezone.utc)
 
-            # Calculate duration
-            if transfer_run.started_at:
-                duration = (
-                    transfer_run.completed_at - transfer_run.started_at
-                ).total_seconds()
-                transfer_run.duration_ms = int(duration * 1000)
+            # Only set completed_at for terminal states
+            if status in ("success", "failed", "cancelled", "partial_failure"):
+                transfer_run.completed_at = datetime.now(timezone.utc)
+
+                # Calculate duration
+                if transfer_run.started_at:
+                    duration = (
+                        transfer_run.completed_at - transfer_run.started_at
+                    ).total_seconds()
+                    transfer_run.duration_ms = int(duration * 1000)
+            elif status == "running":
+                # Resuming execution — clear completed_at
+                transfer_run.completed_at = None
+                transfer_run.duration_ms = None
+                transfer_run.error = None
+
+            # Store error message
+            if error:
+                transfer_run.error = error
 
             # Merge metrics
             metrics = dict(transfer_run.metrics or {})
             metrics["node_results"] = node_results
             metrics["logs"] = logs
+
+            # Store failed node ID for retry-from-failed
+            if failed_node_id:
+                metrics["failed_node_id"] = failed_node_id
+
+            # Store artifacts for retry-from-failed (output paths from completed nodes)
+            if artifacts:
+                metrics["artifacts"] = artifacts
 
             # Aggregate variable results from all nodes into a single map
             all_variable_results: dict = {}
@@ -96,13 +120,25 @@ class TransferRunService:
             transfer_run.metrics = metrics
             flag_modified(transfer_run, "metrics")
 
-            # Clear PipelineProject.execution_status → idle
-            if transfer_run.runner_type == "pipeline" and transfer_run.runner_id:
+            # Update PipelineProject.execution_status with terminal status
+            if (
+                transfer_run.runner_type == "pipeline"
+                and transfer_run.runner_id
+                and status in ("success", "failed", "cancelled", "partial_failure")
+            ):
                 from app.services.pipelines.execution_status import set_execution_idle
+                # Map TransferRun status to project execution status
+                terminal_map = {
+                    "success": "completed",
+                    "failed": "failed",
+                    "cancelled": "cancelled",
+                    "partial_failure": "failed",
+                }
                 set_execution_idle(
                     db,
                     pipeline_id=transfer_run.runner_id,
                     workspace_id=transfer_run.workspace_id,
+                    terminal_status=terminal_map.get(status, "idle"),
                 )
 
             db.commit()

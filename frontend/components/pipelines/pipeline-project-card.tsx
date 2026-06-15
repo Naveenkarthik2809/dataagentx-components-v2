@@ -66,6 +66,27 @@ export function PipelineProjectCard({ project, onOpen, onDelete }: PipelineProje
               Running
             </span>
           )}
+          {project.execution_status?.status === "paused" && (
+            <span className="flex items-center gap-1 text-[10px] font-semibold rounded-md px-1.5 py-0.5 bg-amber-500/10 text-amber-600 border border-amber-500/20">
+              <Icon name="pause" size={10} />
+              Paused
+            </span>
+          )}
+          {project.execution_status?.status === "failed" && (
+            <span className="text-[10px] font-semibold rounded-md px-1.5 py-0.5 bg-error/10 text-error border border-error/20">
+              Failed
+            </span>
+          )}
+          {project.execution_status?.status === "cancelled" && (
+            <span className="text-[10px] font-semibold rounded-md px-1.5 py-0.5 bg-amber-500/10 text-amber-600 border border-amber-500/20">
+              Cancelled
+            </span>
+          )}
+          {project.execution_status?.status === "completed" && (
+            <span className="text-[10px] font-semibold rounded-md px-1.5 py-0.5 bg-tertiary/10 text-tertiary border border-tertiary/20">
+              Completed
+            </span>
+          )}
           <span className={`text-[10px] font-semibold rounded-md px-1.5 py-0.5 ${statusBadge}`}>
             {statusLabel}
           </span>

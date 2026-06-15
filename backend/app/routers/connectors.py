@@ -34,6 +34,7 @@ def _build_catalog_entry(connector_type: str) -> dict:
         "capabilities": {
             "auth_methods": connection_def.get("auth_methods", []),
             "load_types": instance.get_load_types(),
+            "schema_discovery": instance.get_capabilities().schema_discovery,
         },
     }
 
