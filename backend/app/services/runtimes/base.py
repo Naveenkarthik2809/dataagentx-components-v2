@@ -162,6 +162,16 @@ class RuntimeProviderBase(ABC):
         """
         ...
 
+    @abstractmethod
+    def get_supported_data_types(self) -> list[str]:
+        """Return the list of column data types supported by this runtime.
+
+        Each provider returns its own well-known set — no network call required.
+        Used by the frontend column editor to populate the data type dropdown
+        with only the types valid for the connected runtime.
+        """
+        ...
+
     # ─── Staging Methods (non-abstract, opt-in for batch extraction) ──────────
 
     def ensure_staging_area(self, stage_name: str, file_format: str = "PARQUET") -> dict:

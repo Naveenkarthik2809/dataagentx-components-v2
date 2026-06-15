@@ -1190,10 +1190,17 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
         comment = config.get("comment", "")
         data_retention = config.get("data_retention") or config.get("dataRetention")
         ddl_collation = config.get("ddl_collation") or config.get("ddlCollation", "")
+        masking_policy = config.get("masking_policy") or config.get("maskingPolicy", "")
 
         # Build fully qualified table name
         parts = [p for p in (database, schema, table_name) if p]
         full_table_name = ".".join(self.quote_identifier(p) for p in parts)
+
+        # Create method (CREATE, CREATE OR REPLACE, CREATE IF NOT EXISTS)
+        create_method = config.get("create_method") or config.get("createMethod", "")
+        create_prefix = "CREATE"
+        if create_method == "create_or_replace":
+            create_prefix = "CREATE OR REPLACE"
 
         # Table type modifier
         type_modifier = ""
@@ -1202,7 +1209,9 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
         elif table_type == "transient":
             type_modifier = "TRANSIENT "
 
-        ine_clause = "IF NOT EXISTS " if if_not_exists else ""
+        ine_clause = ""
+        if if_not_exists and create_method != "create_or_replace":
+            ine_clause = "IF NOT EXISTS "
 
         # Column definitions
         col_lines = []
@@ -1248,6 +1257,15 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
                 else:
                     qualified_policy = self.quote_identifier(col_mask)
                 parts_col.append(f"WITH MASKING POLICY {qualified_policy}")
+            elif masking_policy and masking_policy.lower() not in ("", "none"):
+                # Table-level masking policy applies to all columns
+                if database and schema:
+                    qualified_policy = f'{self.quote_identifier(database)}.{self.quote_identifier(schema)}.{self.quote_identifier(masking_policy)}'
+                elif schema:
+                    qualified_policy = f'{self.quote_identifier(schema)}.{self.quote_identifier(masking_policy)}'
+                else:
+                    qualified_policy = self.quote_identifier(masking_policy)
+                parts_col.append(f"WITH MASKING POLICY {qualified_policy}")
 
             col_lines.append(" ".join(parts_col))
 
@@ -1258,7 +1276,7 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
             pk_parts = [self.quote_identifier(k.strip()) for k in primary_keys.split(",") if k.strip()]
             pk_clause = f",\n  PRIMARY KEY ({', '.join(pk_parts)})"
 
-        stmt_parts = [f"CREATE {type_modifier}TABLE {ine_clause}{full_table_name} (\n{column_defs}{pk_clause}\n)"]
+        stmt_parts = [f"{create_prefix} {type_modifier}TABLE {ine_clause}{full_table_name} (\n{column_defs}{pk_clause}\n)"]
 
         if clustering_keys:
             ck_parts = [self.quote_identifier(k.strip()) for k in clustering_keys.split(",") if k.strip()]
@@ -1267,7 +1285,11 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
             safe_collation = ddl_collation.replace("'", "''")
             stmt_parts.append(f"DEFAULT_DDL_COLLATION = '{safe_collation}'")
         if data_retention:
-            stmt_parts.append(f"DATA_RETENTION_TIME_IN_DAYS = {data_retention}")
+            # Transient/temporary tables only support 0 or 1 days retention
+            retention_val = int(data_retention)
+            if table_type in ("transient", "temporary") and retention_val > 1:
+                retention_val = 1
+            stmt_parts.append(f"DATA_RETENTION_TIME_IN_DAYS = {retention_val}")
         if comment:
             safe_comment = comment.replace("'", "''")
             stmt_parts.append(f"COMMENT = '{safe_comment}'")
@@ -1697,23 +1719,26 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
                     mp_name = col["masking_policy"]
                     col_def += f' WITH MASKING POLICY "{mp_db}"."{mp_schema}"."{mp_name}"'
                 elif definition.get("masking_policy"):
-                    # Table-level masking policy applies to all string columns as default
-                    base_upper = data_type.upper().split("(")[0]
-                    if base_upper in ("VARCHAR", "CHAR", "TEXT", "STRING"):
-                        mp_db = definition.get("database", "")
-                        mp_schema = definition.get("schema", "")
-                        mp_name = definition["masking_policy"]
-                        col_def += f' WITH MASKING POLICY "{mp_db}"."{mp_schema}"."{mp_name}"'
+                    # Table-level masking policy applies to all columns
+                    mp_db = definition.get("database", "")
+                    mp_schema = definition.get("schema", "")
+                    mp_name = definition["masking_policy"]
+                    col_def += f' WITH MASKING POLICY "{mp_db}"."{mp_schema}"."{mp_name}"'
                 col_defs.append(col_def)
 
             cols_sql = ", ".join(col_defs)
 
             # Build CREATE prefix
             create_prefix = "CREATE"
+            create_method = definition.get("create_method") or definition.get("createMethod", "")
+            if create_method == "create_or_replace":
+                create_prefix = "CREATE OR REPLACE"
             table_type_clause = ""
             if table_type and table_type != "permanent":
                 table_type_clause = f" {table_type.upper()}"
-            if_not_exists_clause = " IF NOT EXISTS" if if_not_exists else ""
+            if_not_exists_clause = ""
+            if if_not_exists and create_method != "create_or_replace":
+                if_not_exists_clause = " IF NOT EXISTS"
 
             fqn = self._build_fqn(db, schema, table_name)
             sql = f"{create_prefix}{table_type_clause} TABLE{if_not_exists_clause} {fqn} ({cols_sql}"
@@ -1732,7 +1757,11 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
                 sql += f" CLUSTER BY ({ck_cols})"
             data_retention = definition.get("data_retention")
             if data_retention is not None:
-                sql += f" DATA_RETENTION_TIME_IN_DAYS = {data_retention}"
+                # Transient/temporary tables only support 0 or 1 days retention
+                retention_val = int(data_retention)
+                if table_type in ("transient", "temporary") and retention_val > 1:
+                    retention_val = 1
+                sql += f" DATA_RETENTION_TIME_IN_DAYS = {retention_val}"
             comment = definition.get("comment", "")
             if comment:
                 sql += f" COMMENT = '{comment.replace(chr(39), chr(39)+chr(39))}'"
@@ -1808,6 +1837,16 @@ class SnowflakeRuntimeProvider(RuntimeProviderBase):
             parts.append(f'"{schema}"')
         parts.append(f'"{table}"')
         return ".".join(parts)
+
+    def get_supported_data_types(self) -> list[str]:
+        return [
+            "VARCHAR", "CHAR", "TEXT",
+            "INTEGER", "BIGINT", "SMALLINT", "NUMBER", "DECIMAL", "FLOAT", "DOUBLE",
+            "BOOLEAN",
+            "TIMESTAMP", "DATE", "TIME",
+            "BINARY", "VARIANT", "OBJECT", "ARRAY",
+            "UUID", "JSON",
+        ]
 
     # ─── Masking Policy Methods ───────────────────────────────────────────────
 

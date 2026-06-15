@@ -50,13 +50,16 @@ export interface ColumnEditorModalProps {
   maskingPolicies?: Array<{ name: string; qualified_name?: string }>;
   /** Callback to open the create masking policy UI */
   onCreatePolicy?: () => void;
+  /** Runtime-specific data types; falls back to COLUMN_TYPE_OPTIONS when absent */
+  availableDataTypes?: string[];
 }
 
-export function ColumnEditorModal({ open, columns, onSave, onClose, maskingPolicies, onCreatePolicy }: ColumnEditorModalProps) {
+export function ColumnEditorModal({ open, columns, onSave, onClose, maskingPolicies, onCreatePolicy, availableDataTypes }: ColumnEditorModalProps) {
   const [rows, setRows] = useState<ModalColumn[]>(() => toModalColumns(columns));
   const [editingNameIdx, setEditingNameIdx] = useState<number | null>(null);
   const [editingNameVal, setEditingNameVal] = useState("");
   const dragFromIdx = useRef<number | null>(null);
+  const typeOptions = availableDataTypes?.length ? availableDataTypes : COLUMN_TYPE_OPTIONS;
 
   React.useEffect(() => {
     if (open) {
@@ -217,7 +220,7 @@ export function ColumnEditorModal({ open, columns, onSave, onClose, maskingPolic
                     onChange={(e) => updateRow(idx, "type", e.target.value)}
                     className="w-full border border-outline-variant bg-surface-container-lowest px-2 py-1 text-sm text-on-surface focus:border-primary focus:outline-none"
                   >
-                    {COLUMN_TYPE_OPTIONS.map((t) => (
+                    {typeOptions.map((t) => (
                       <option key={t} value={t}>{t}</option>
                     ))}
                   </select>
@@ -285,15 +288,10 @@ export function ColumnEditorModal({ open, columns, onSave, onClose, maskingPolic
                     className="w-full border border-outline-variant bg-surface-container-lowest px-2 py-1 text-sm text-on-surface focus:border-primary focus:outline-none min-w-[100px]"
                   >
                     <option value="">None</option>
-                    {maskingPolicies && maskingPolicies.length > 0 ? (
+                    {maskingPolicies && maskingPolicies.length > 0 && (
                       maskingPolicies.map((p) => (
                         <option key={p.name} value={p.name}>{p.name}</option>
                       ))
-                    ) : (
-                      <>
-                        <option value="full_mask">Full Mask</option>
-                        <option value="partial_mask">Partial Mask</option>
-                      </>
                     )}
                   </select>
                   {onCreatePolicy && (!maskingPolicies || maskingPolicies.length === 0) && (

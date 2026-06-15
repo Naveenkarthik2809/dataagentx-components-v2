@@ -7,7 +7,9 @@ import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
 import { useSchemaDiscoveryStore } from "@/stores/schema-discovery-store";
 import { ColumnEditorModal } from "./column-editor-modal";
 import { CreateMaskingPolicyModal } from "./create-masking-policy-modal";
+import { MaskingPolicyManagerModal } from "./masking-policy-manager-modal";
 import { fetchMaskingPolicies, type MaskingPolicyInfo } from "@/lib/api/masking-policies";
+import { fetchDataTypes } from "@/lib/api/data-types";
 import { mockSchemaTree } from "./source-config-wizard";
 import { WorkspaceModal, ModalCancelButton, ModalPrimaryButton } from "./workspace-modal";
 import type { ColumnDef } from "@/lib/pipeline-workspace/types";
@@ -89,7 +91,11 @@ export function CreateTableWizard({
   const [pkPickerOpen, setPkPickerOpen] = useState(false);
   const [ckPickerOpen, setCkPickerOpen] = useState(false);
   const [maskingPolicies, setMaskingPolicies] = useState<Array<{ name: string }>>([]);
+  const [maskingPoliciesLoading, setMaskingPoliciesLoading] = useState(false);
+  const [maskingPoliciesError, setMaskingPoliciesError] = useState<string | null>(null);
   const [createPolicyModalOpen, setCreatePolicyModalOpen] = useState(false);
+  const [policyManagerOpen, setPolicyManagerOpen] = useState(false);
+  const [availableDataTypes, setAvailableDataTypes] = useState<string[]>([]);
 
   const createTableMode = (currentConfig.createTableMode as "select-existing" | "create-new") ?? "create-new";
   const columns = (currentConfig.createTableColumns as ColumnDef[]) ?? [];
@@ -107,11 +113,27 @@ export function CreateTableWizard({
   // Fetch masking policies from runtime
   useEffect(() => {
     if (discoveryContext.runtimeId) {
+      setMaskingPoliciesLoading(true);
+      setMaskingPoliciesError(null);
       fetchMaskingPolicies(discoveryContext.runtimeId, database || undefined, schema || undefined)
-        .then((policies) => setMaskingPolicies(policies.map((p) => ({ name: p.name }))))
-        .catch(() => setMaskingPolicies([]));
+        .then((policies) => {
+          setMaskingPolicies(policies.map((p) => ({ name: p.name })));
+          setMaskingPoliciesLoading(false);
+        })
+        .catch((err) => {
+          setMaskingPolicies([]);
+          setMaskingPoliciesError(err?.message || "Failed to load masking policies");
+          setMaskingPoliciesLoading(false);
+        });
     }
   }, [discoveryContext.runtimeId, database, schema]);
+
+  // Fetch supported data types from runtime
+  useEffect(() => {
+    if (discoveryContext.runtimeId) {
+      fetchDataTypes(discoveryContext.runtimeId).then(setAvailableDataTypes);
+    }
+  }, [discoveryContext.runtimeId]);
 
   // Derive mapped count from workspace store column mappings
   const columnMappings = useWorkspaceStore((s) => s.columnMappings);
@@ -627,10 +649,18 @@ export function CreateTableWizard({
       <ColumnEditorModal
         open={columnModalOpen}
         columns={columns}
-        onSave={(updated) => onFieldChange("createTableColumns", updated)}
+        onSave={(updated) => {
+          onFieldChange("createTableColumns", updated);
+          // Reset column-dependent fields to defaults when columns change
+          onFieldChange("primaryKeys", "");
+          onFieldChange("clusteringKeys", "");
+          onFieldChange("maskingPolicy", "");
+          onFieldChange("comment", "");
+        }}
         onClose={() => setColumnModalOpen(false)}
         maskingPolicies={maskingPolicies}
         onCreatePolicy={() => setCreatePolicyModalOpen(true)}
+        availableDataTypes={availableDataTypes}
       />
 
       {/* Create Masking Policy Modal */}
@@ -652,7 +682,14 @@ export function CreateTableWizard({
         <label className="block text-xs font-medium text-gray-700">Table Type</label>
         <select
           value={tableType}
-          onChange={(e) => onFieldChange("tableType", e.target.value)}
+          onChange={(e) => {
+            const newType = e.target.value;
+            onFieldChange("tableType", newType);
+            // Transient/temporary tables only support 0 or 1 days retention
+            if (newType !== "permanent" && dataRetention && Number(dataRetention) > 1) {
+              onFieldChange("dataRetention", "1");
+            }
+          }}
           className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
         >
           {TABLE_TYPE_OPTIONS.map((opt) => (
@@ -836,11 +873,16 @@ export function CreateTableWizard({
           type="number"
           value={dataRetention}
           onChange={(e) => onFieldChange("dataRetention", e.target.value)}
-          placeholder="e.g. 7"
+          placeholder={tableType !== "permanent" ? "0 or 1" : "e.g. 7"}
           min={0}
-          max={90}
+          max={tableType !== "permanent" ? 1 : 90}
           className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
         />
+        {tableType !== "permanent" && (
+          <p className="text-xs text-amber-600">
+            Transient/temporary tables only support 0 or 1 day retention
+          </p>
+        )}
       </div>
 
       {/* Comment */}
@@ -862,49 +904,76 @@ export function CreateTableWizard({
         <label className="block text-xs font-medium text-gray-700">
           Masking Policy <span className="text-gray-400 font-normal">(optional)</span>
         </label>
-        <select
-          value={(currentConfig.maskingPolicy as string) ?? ""}
-          onChange={(e) => onFieldChange("maskingPolicy", e.target.value)}
-          className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-        >
-          <option value="">None</option>
-          {maskingPolicies.length > 0 ? (
-            maskingPolicies.map((p) => (
-              <option key={p.name} value={p.name}>{p.name}</option>
-            ))
-          ) : (
-            <>
-              <option value="full_mask">Full Mask</option>
-              <option value="partial_mask">Partial Mask</option>
-            </>
-          )}
-        </select>
-        <p className="text-xs text-gray-400">
-          {maskingPolicies.length > 0
-            ? "Select an existing masking policy from your Snowflake account"
-            : "No policies found — create one using the button below"}
-        </p>
-        <button
-          type="button"
-          onClick={() => setCreatePolicyModalOpen(true)}
-          className="mt-1 inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 font-medium"
-        >
-          <Icon name="add_circle" size={14} />
-          Create New Policy
-        </button>
+        <div className="relative">
+          <input
+            type="text"
+            value={(currentConfig.maskingPolicy as string) || "None"}
+            readOnly
+            placeholder="None"
+            className="w-full rounded border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-blue-500 focus:outline-none cursor-pointer"
+            onClick={() => setPolicyManagerOpen(true)}
+          />
+          <button
+            type="button"
+            onClick={() => setPolicyManagerOpen(true)}
+            className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-blue-600 transition-colors"
+          >
+            <Icon name="settings" size={14} />
+          </button>
+        </div>
+        {maskingPoliciesLoading && (
+          <p className="text-xs text-gray-400">Loading policies...</p>
+        )}
       </div>
 
-      {/* IF NOT EXISTS */}
+      {/* Masking Policy Manager Modal */}
+      <MaskingPolicyManagerModal
+        open={policyManagerOpen}
+        onClose={() => setPolicyManagerOpen(false)}
+        policies={maskingPolicies}
+        selectedPolicy={(currentConfig.maskingPolicy as string) ?? ""}
+        onSelect={(policyName) => onFieldChange("maskingPolicy", policyName)}
+        onCreatePolicy={() => {
+          setCreatePolicyModalOpen(true);
+        }}
+        onPolicyDeleted={(policyName) => {
+          setMaskingPolicies((prev) => prev.filter((p) => p.name !== policyName));
+        }}
+        onPolicyUpdated={(oldName, newName) => {
+          setMaskingPolicies((prev) => prev.map((p) => p.name === oldName ? { name: newName } : p));
+          if ((currentConfig.maskingPolicy as string) === oldName) {
+            onFieldChange("maskingPolicy", newName);
+          }
+        }}
+        database={database}
+        schema={schema}
+        runtimeId={discoveryContext.runtimeId}
+      />
+
+      {/* Create Method */}
       <div className="space-y-1">
-        <label className="flex items-center gap-2 text-sm text-gray-700">
-          <input
-            type="checkbox"
-            checked={ifNotExists}
-            onChange={(e) => onFieldChange("ifNotExists", e.target.checked)}
-            className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-          />
-          IF NOT EXISTS
-        </label>
+        <label className="block text-xs font-medium text-gray-700">Create Method</label>
+        <select
+          value={(currentConfig.createMethod as string) ?? "create_if_not_exists"}
+          onChange={(e) => {
+            const method = e.target.value;
+            onFieldChange("createMethod", method);
+            // Sync the ifNotExists flag for backward compatibility
+            onFieldChange("ifNotExists", method === "create_if_not_exists");
+          }}
+          className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+        >
+          <option value="create_if_not_exists">CREATE IF NOT EXISTS</option>
+          <option value="create_or_replace">CREATE OR REPLACE</option>
+          <option value="create">CREATE (fail if exists)</option>
+        </select>
+        <p className="text-xs text-gray-400">
+          {(currentConfig.createMethod as string) === "create_or_replace"
+            ? "⚠️ This will drop and recreate the table if it already exists — all data will be lost"
+            : (currentConfig.createMethod as string) === "create"
+              ? "Will fail with an error if the table already exists"
+              : "Creates the table only if it does not already exist (recommended)"}
+        </p>
       </div>
     </div>
   );

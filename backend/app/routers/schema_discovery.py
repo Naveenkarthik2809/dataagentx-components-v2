@@ -588,6 +588,7 @@ class CreateTableRequest(BaseModel):
     data_retention: Optional[int] = Field(None, description="Data retention time in days")
     comment: Optional[str] = Field(None, description="Table comment")
     masking_policy: Optional[str] = Field(None, description="Table-level masking policy")
+    create_method: Optional[str] = Field(None, description="Create method: create_if_not_exists, create_or_replace, create")
 
     model_config = {"populate_by_name": True}
 
@@ -681,8 +682,8 @@ async def execute_ddl(
             "table_type": body.table_type,
         }
 
-        # Add IF NOT EXISTS
-        if body.if_not_exists:
+        # Add IF NOT EXISTS (not applicable for CREATE OR REPLACE)
+        if body.if_not_exists and body.create_method != "create_or_replace":
             definition["if_not_exists"] = True
 
         # Add optional table-level properties
@@ -696,12 +697,17 @@ async def execute_ddl(
             definition["comment"] = body.comment
         if body.masking_policy:
             definition["masking_policy"] = body.masking_policy
+        if body.create_method:
+            definition["create_method"] = body.create_method
 
         # Auto-create masking policies referenced by columns (if they don't exist)
         masking_policies_to_create = set()
         for col in body.columns:
             if col.masking_policy:
                 masking_policies_to_create.add(col.masking_policy)
+        # Also include table-level masking policy
+        if body.masking_policy:
+            masking_policies_to_create.add(body.masking_policy)
 
         for policy_name in masking_policies_to_create:
             # Determine the masking SQL based on the policy type
@@ -1222,6 +1228,47 @@ async def infer_stage_schema(
             pass
 
 
+# ─── Data Type Discovery ──────────────────────────────────────────────────────
+
+
+class DataTypesRequest(SchemaDiscoveryRequest):
+    """Request the supported column data types for a runtime."""
+
+
+class DataTypesResponse(BaseModel):
+    """Response listing the column data types valid for the runtime."""
+    data_types: list[str]
+    runtime_type: str
+    resolution_mode: str
+
+
+@router.post("/data-types", response_model=DataTypesResponse)
+async def get_data_types(
+    body: DataTypesRequest,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Return the column data types supported by the connected runtime.
+
+    Resolves the runtime type from the runtime_id, then instantiates the
+    provider WITHOUT creating a session (no DB connection needed — the type
+    list is static per provider). Used by the frontend column editor dropdown.
+    """
+    try:
+        runtime_type = _get_runtime_type_from_id(db, body.runtime_id)
+        provider = get_runtime_provider(runtime_type, {})
+        return DataTypesResponse(
+            data_types=provider.get_supported_data_types(),
+            runtime_type=runtime_type,
+            resolution_mode="static",
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to fetch data types for runtime '%s': %s", body.runtime_id, e)
+        raise HTTPException(status_code=500, detail=f"Failed to fetch data types: {str(e)}")
+
+
 # ─── Masking Policy Discovery & Creation ──────────────────────────────────────
 
 
@@ -1384,6 +1431,48 @@ async def create_masking_policy(
     except Exception as e:
         logger.error("Create masking policy failed: %s", e)
         raise HTTPException(status_code=500, detail=f"Create masking policy failed: {str(e)}")
+    finally:
+        try:
+            if hasattr(provider, "close_session"):
+                provider.close_session()
+        except Exception:
+            pass
+
+
+class DeleteMaskingPolicyRequest(BaseModel):
+    """Request to delete a masking policy."""
+    runtime_id: Optional[str] = Field(None, description="System runtime ID")
+    database: str = Field(..., description="Database name")
+    schema_name: str = Field(..., alias="schema", description="Schema name")
+    policy_name: str = Field(..., description="Policy name to delete")
+
+    model_config = {"populate_by_name": True}
+
+
+@router.post("/delete-masking-policy")
+async def delete_masking_policy(
+    body: DeleteMaskingPolicyRequest,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Delete a masking policy from the runtime."""
+    try:
+        provider, runtime_type, resolution_mode = _resolve_runtime_provider(
+            db, ctx.workspace_id, body.runtime_id
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to resolve runtime provider for delete-masking-policy: %s", e)
+        raise HTTPException(status_code=500, detail=f"Failed to connect to runtime: {str(e)}")
+
+    try:
+        sql = f'DROP MASKING POLICY IF EXISTS "{body.database}"."{body.schema_name}"."{body.policy_name}"'
+        provider.execute_query(sql)
+        return {"status": "success", "sql": sql}
+    except Exception as e:
+        logger.error("Delete masking policy failed: %s", e)
+        raise HTTPException(status_code=500, detail=f"Delete masking policy failed: {str(e)}")
     finally:
         try:
             if hasattr(provider, "close_session"):
