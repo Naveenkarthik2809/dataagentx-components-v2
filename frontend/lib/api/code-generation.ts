@@ -26,6 +26,8 @@ export async function generateCodeFromApi(
   let nodeType: string = node.type;
   if (node.type === "transform-pipeline" && configWithoutCode.transformType) {
     nodeType = `transform-pipeline:${configWithoutCode.transformType}`;
+  } else if ((node.type === "ddl" || node.type === "transaction") && configWithoutCode.subtype) {
+    nodeType = `${node.type}:${configWithoutCode.subtype}`;
   } else if (node.type === "custom" && configWithoutCode.action) {
     nodeType = `custom:${configWithoutCode.action}`;
   } else if (node.type === "custom" && node.label) {

@@ -1547,105 +1547,63 @@ async def stream_pipeline_run_logs(
         workflow_id = (transfer_run.metrics or {}).get("workflow_id")
 
         if execution_mode in ("temporal", "component_orchestrator") and workflow_id:
-            # Stream logs from Temporal workflow queries (real-time)
-            async def _stream_temporal_logs():
+            # Stream logs from Redis stream (fed by activity heartbeats).
+            # Activities push logs via activity.heartbeat() + push_log() → Redis XADD.
+            # This endpoint consumes via XREAD (blocking, near-instant delivery).
+            last_event_id = request.headers.get("Last-Event-ID", "0")
+
+            async def _stream_redis_logs():
                 import asyncio
                 import json as _json3
-                from app.temporal.pipeline_service import TemporalPipelineService
+                from app.temporal.log_stream import stream_logs
 
-                service = TemporalPipelineService()
-                last_idx = 0
-                ping_interval = 15  # Send keep-alive every 15 seconds
-                last_ping = asyncio.get_event_loop().time()
-
-                while True:
-                    # Check if client disconnected
+                async for log_entry in stream_logs(
+                    workflow_id, last_id=last_event_id
+                ):
                     if await request.is_disconnected():
                         break
 
-                    # Query workflow for logs
-                    try:
-                        logs = await service.get_workflow_logs(workflow_id)
-                    except Exception as log_err:
-                        pass
-                        logs = []
+                    # Heartbeat keep-alive (no data to emit)
+                    if log_entry.get("_event") == "heartbeat":
+                        yield {"event": "ping", "data": ""}
+                        continue
 
-                    # Yield new log entries
-                    for log_entry in logs[last_idx:]:
-                        payload = {**log_entry, "_event": "log"}
-                        yield {
-                            "event": "log",
-                            "data": _json3.dumps(payload),
-                        }
-                    last_idx = len(logs)
+                    # Terminal completion event
+                    if log_entry.get("_event") == "complete":
+                        db_status = log_entry.get("status", "")
+                        if not db_status or db_status == "running":
+                            for _poll in range(5):
+                                db.expire(transfer_run)
+                                db.refresh(transfer_run)
+                                db_status = transfer_run.status or ""
+                                if db_status != "running":
+                                    break
+                                await asyncio.sleep(1)
 
-                    # Check if workflow is done
-                    try:
-                        status_info = await service.get_workflow_status(workflow_id)
-                    except Exception as status_err:
-                        logger.warning("Log stream status error: %s", status_err)
-                        status_info = {"is_running": True}
-
-                    if not status_info.get("is_running", False):
-                        # Double-check: if status is NOT_FOUND or error, it might be
-                        # a transient gRPC issue. Only close if we got a definitive
-                        # terminal status from Temporal.
-                        wf_status = status_info.get("status", "UNKNOWN")
-                        if wf_status in ("NOT_FOUND", "UNKNOWN") and not status_info.get("close_time"):
-                            # Transient error — keep polling
-                            await asyncio.sleep(1)
-                            continue
-
-                        # Workflow is done — determine final DB status.
-                        # The update_transfer_run activity may not have committed yet,
-                        # so poll the DB with retries until it reflects the terminal state.
-                        db_status = ""
-                        for _poll in range(5):
-                            db.expire(transfer_run)
-                            db.refresh(transfer_run)
-                            db_status = transfer_run.status or ""
-                            if db_status != "running":
-                                break
-                            await asyncio.sleep(1)
-
-                        # If DB still shows "running" after retries, infer status
-                        # from the Temporal workflow status
                         if db_status == "running":
-                            if "FAILED" in wf_status:
-                                db_status = "failed"
-                            elif "COMPLETED" in wf_status:
-                                db_status = "success"
-                            elif "CANCEL" in wf_status or "TERMINATED" in wf_status:
-                                db_status = "cancelled"
+                            db_status = log_entry.get("status", "success")
 
-                        # Emit final event
                         yield {
                             "event": "complete",
                             "data": _json3.dumps({
                                 "_event": "complete",
-                                "message": f"Pipeline extraction {db_status}",
+                                "message": log_entry.get("message", f"Pipeline extraction {db_status}"),
                                 "status": db_status,
                                 "workflow_id": workflow_id,
                             }),
                         }
                         break
-                    else:
-                        # Workflow still running — continue polling
-                        pass
 
-                    # Send keep-alive ping to prevent connection timeout
-                    now = asyncio.get_event_loop().time()
-                    if now - last_ping >= ping_interval:
-                        yield {
-                            "event": "ping",
-                            "data": "",
-                        }
-                        last_ping = now
-
-                    await asyncio.sleep(0.5)
+                    # Regular log line
+                    log_entry.pop("_stream_id", "")
+                    payload = {**log_entry, "_event": "log"}
+                    yield {
+                        "event": "log",
+                        "data": _json3.dumps(payload),
+                    }
 
             return EventSourceResponse(
-                _stream_temporal_logs(),
+                _stream_redis_logs(),
                 ping=20,
                 ping_message_factory=lambda: {"comment": "keep-alive"},
             )
@@ -1802,26 +1760,32 @@ def _regenerate_code_for_component(
     node_id: str,
     config: dict,
     db: Session,
+    node_type: str | None = None,
 ) -> str | None:
-    """Generate SQL from config when the component has a transformType.
+    """Generate SQL from config using the component factory.
 
+    Resolves the node_type from the provided parameter, or falls back to
+    config-based detection (transformType for transform nodes).
     Returns the generated SQL string, or None if generation is not applicable
     or fails.
     """
-    transform_type = config.get("transformType")
-    if not transform_type:
+    from app.services.pipelines.components import build_component
+
+    # Resolve qualified node_type
+    resolved_type: str | None = node_type
+    if not resolved_type:
+        transform_type = config.get("transformType")
+        if transform_type:
+            resolved_type = f"transform-pipeline:{transform_type}"
+
+    if not resolved_type:
         return None
 
     try:
-        from app.services.pipelines.components import build_component
-
-        # Determine node_type from the transform type
-        node_type = f"transform-pipeline:{transform_type}"
-
         # Strip frontend-cached generatedCode from config before generation
         clean_config = {k: v for k, v in config.items() if k != "generatedCode"}
 
-        component = build_component(node_type)
+        component = build_component(resolved_type)
         sql = component.config_to_code(clean_config, "sql").strip()
         return sql if sql and "No template" not in sql and "{{" not in sql else None
     except Exception:
@@ -1850,13 +1814,16 @@ async def upsert_pipeline_component(
 
     update_data = body.model_dump(exclude_unset=True)
 
-    # Regenerate SQL whenever config contains a transformType so the stored
-    # code stays in sync with the user's current settings.
+    # node_type is used only for code generation, not stored on the model
+    incoming_node_type = update_data.pop("node_type", None)
+
+    # Regenerate SQL whenever config is updated so the stored code stays in
+    # sync with the user's current settings.
     # SKIP regeneration if code_modified is true — user manually edited code takes priority.
     if "config" in update_data and update_data["config"]:
         is_user_modified = update_data.get("code_modified", False)
         if not is_user_modified:
-            new_sql = _regenerate_code_for_component(UUID(id), node_id, update_data["config"], db)
+            new_sql = _regenerate_code_for_component(UUID(id), node_id, update_data["config"], db, incoming_node_type)
             if new_sql:
                 update_data["code"] = new_sql
 
@@ -1921,9 +1888,9 @@ async def batch_sync_pipeline_components(
     new_components = []
     for item in body:
         code = item.code
-        # Only regenerate code if user hasn't manually modified it
-        if not item.code_modified and item.config and item.config.get("transformType"):
-            new_sql = _regenerate_code_for_component(pipeline_id, item.node_id, item.config, db)
+        # Regenerate code from config if user hasn't manually modified it
+        if not item.code_modified and item.config:
+            new_sql = _regenerate_code_for_component(pipeline_id, item.node_id, item.config, db, item.node_type)
             if new_sql:
                 code = new_sql
         component = PipelineComponent(

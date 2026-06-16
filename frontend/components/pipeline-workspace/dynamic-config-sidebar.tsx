@@ -681,9 +681,9 @@ export function DynamicConfigSidebar() {
       const isUserModified = existingComponent?.codeModified ?? false;
 
       if (!SKIP_CODE_GEN.has(selectedNode.type) && !isUserModified) {
-        // For nodes with backend-only code generation (transform-pipeline, rules, custom),
-        // skip client-side code gen — the backend API handles these on Save
-        const BACKEND_ONLY_CODE_GEN = new Set(["transform-pipeline", "rules", "custom"]);
+        // For nodes with backend-only code generation, skip client-side code gen
+        // — the backend API (or the node's own Save handler) handles these
+        const BACKEND_ONLY_CODE_GEN = new Set(["transform-pipeline", "rules", "custom", "ddl", "transaction"]);
         if (BACKEND_ONLY_CODE_GEN.has(selectedNode.type)) {
           setComponent(selectedNodeId, { config: updatedConfig }, currentPipelineId);
         } else {
