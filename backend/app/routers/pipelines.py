@@ -485,6 +485,36 @@ async def pause_pipeline_run(
 
     db.commit()
 
+    # Push "Paused" log to SSE stream so the frontend sees it in real-time
+    if workflow_id:
+        try:
+            from app.temporal.log_stream import push_log, SSE_LOG_STREAMING_MODE
+            if SSE_LOG_STREAMING_MODE == "python":
+                from app.temporal.log_stream_memory import push_log_to_queue
+                push_log_to_queue(workflow_id, {
+                    "stage": "pause",
+                    "message": "Pipeline paused",
+                    "level": "info",
+                    "tag": "INFO",
+                    "state": "pause",
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "node_name": None,
+                    "node_id": None,
+                })
+            else:
+                push_log(workflow_id, {
+                    "stage": "pause",
+                    "message": "Pipeline paused",
+                    "level": "info",
+                    "tag": "INFO",
+                    "state": "pause",
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "node_name": None,
+                    "node_id": None,
+                })
+        except Exception:
+            pass
+
     return success_response(data={
         "status": "paused",
         "run_id": run_id,
@@ -549,6 +579,36 @@ async def resume_pipeline_run(
     )
 
     db.commit()
+
+    # Push "Resumed" log to SSE stream so the frontend sees it in real-time
+    if workflow_id:
+        try:
+            from app.temporal.log_stream import push_log, SSE_LOG_STREAMING_MODE
+            if SSE_LOG_STREAMING_MODE == "python":
+                from app.temporal.log_stream_memory import push_log_to_queue
+                push_log_to_queue(workflow_id, {
+                    "stage": "resume",
+                    "message": "Pipeline resumed",
+                    "level": "info",
+                    "tag": "INFO",
+                    "state": "resume",
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "node_name": None,
+                    "node_id": None,
+                })
+            else:
+                push_log(workflow_id, {
+                    "stage": "resume",
+                    "message": "Pipeline resumed",
+                    "level": "info",
+                    "tag": "INFO",
+                    "state": "resume",
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "node_name": None,
+                    "node_id": None,
+                })
+        except Exception:
+            pass
 
     return success_response(data={
         "status": "running",

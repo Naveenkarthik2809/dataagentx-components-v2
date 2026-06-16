@@ -106,6 +106,7 @@ async def execute_node_code(params: dict[str, Any]) -> dict[str, Any]:
         - JVM: query_ids
     """
     from app.pipeline.language_executors import get_language_executor
+    from app.temporal.activity_logger import ActivityLogger
 
     node_id = params["node_id"]
     node_name = params.get("node_name", node_id)
@@ -120,30 +121,8 @@ async def execute_node_code(params: dict[str, Any]) -> dict[str, Any]:
         len(code),
     )
 
-    # Structured heartbeat + Redis push for real-time log delivery
-    def _heartbeat_log(stage: str, message: str, level: str = "info", **kwargs: Any) -> None:
-        from datetime import datetime, timezone as tz
-        entry = {
-            "stage": stage,
-            "message": message,
-            "level": level,
-            "tag": level.upper(),
-            "state": stage,
-            "timestamp": datetime.now(tz.utc).isoformat(),
-            "node_name": node_name,
-            "node_id": node_id,
-        }
-        if kwargs.get("error"):
-            entry["error"] = kwargs["error"]
-        activity.heartbeat(entry)
-        if _workflow_id:
-            try:
-                from app.temporal.log_stream import push_log
-                push_log(_workflow_id, entry)
-            except Exception:
-                pass
-
-    _heartbeat_log("code_exec_start", f"Node '{node_name}': executing ({language})")
+    _log = ActivityLogger(_workflow_id, node_id, node_name)
+    _log.log("code_exec_start", f"Node '{node_name}': executing ({language})")
 
     # Resolve language executor
     try:

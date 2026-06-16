@@ -755,28 +755,48 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
   pauseRun: async (id, runId) => {
     set({ error: null });
 
+    // Optimistic update — show paused immediately while API processes
+    set((state) => ({
+      currentExecution: state.currentExecution
+        ? { ...state.currentExecution, phase: "paused" }
+        : null,
+    }));
+
     try {
       const res = await apiClient.post<unknown>(
         `/pipelines/${id}/runs/${runId}/pause`,
         {},
       );
 
-      if (res.success) {
+      if (!res.success) {
+        // Revert on failure
         set((state) => ({
           currentExecution: state.currentExecution
-            ? { ...state.currentExecution, phase: "paused" }
+            ? { ...state.currentExecution, phase: "running" }
             : null,
+          error: res.message || "Failed to pause execution",
         }));
-      } else {
-        set({ error: res.message || "Failed to pause execution" });
       }
     } catch (e) {
-      set({ error: (e as Error).message });
+      // Revert on error
+      set((state) => ({
+        currentExecution: state.currentExecution
+          ? { ...state.currentExecution, phase: "running" }
+          : null,
+        error: (e as Error).message,
+      }));
     }
   },
 
   resumeRun: async (id, runId) => {
     set({ error: null });
+
+    // Optimistic update — show running immediately while API processes
+    set((state) => ({
+      currentExecution: state.currentExecution
+        ? { ...state.currentExecution, phase: "running" }
+        : null,
+    }));
 
     try {
       const res = await apiClient.post<unknown>(
@@ -784,17 +804,23 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
         {},
       );
 
-      if (res.success) {
+      if (!res.success) {
+        // Revert on failure
         set((state) => ({
           currentExecution: state.currentExecution
-            ? { ...state.currentExecution, phase: "running" }
+            ? { ...state.currentExecution, phase: "paused" }
             : null,
+          error: res.message || "Failed to resume execution",
         }));
-      } else {
-        set({ error: res.message || "Failed to resume execution" });
       }
     } catch (e) {
-      set({ error: (e as Error).message });
+      // Revert on error
+      set((state) => ({
+        currentExecution: state.currentExecution
+          ? { ...state.currentExecution, phase: "paused" }
+          : null,
+        error: (e as Error).message,
+      }));
     }
   },
 
