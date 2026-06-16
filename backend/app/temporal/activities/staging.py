@@ -77,7 +77,33 @@ async def stage_batch_file(params: dict[str, Any]) -> dict[str, Any]:
     stage_name = params["stage_name"]
 
     activity.logger.info("Staging file %s to @%s", file_name, stage_name)
-    activity.heartbeat(f"Staging {file_name}")
+
+    # Structured heartbeat + Redis push
+    _workflow_id = params.get("workflow_id", "")
+    _node_id = params.get("node_id", "")
+    _node_name = params.get("node_name", "")
+
+    def _heartbeat_log(stage: str, message: str) -> None:
+        from datetime import datetime, timezone as tz
+        entry = {
+            "stage": stage,
+            "message": message,
+            "level": "info",
+            "tag": "INFO",
+            "state": stage,
+            "timestamp": datetime.now(tz.utc).isoformat(),
+            "node_name": _node_name,
+            "node_id": _node_id,
+        }
+        activity.heartbeat(entry)
+        if _workflow_id:
+            try:
+                from app.temporal.log_stream import push_log
+                push_log(_workflow_id, entry)
+            except Exception:
+                pass
+
+    _heartbeat_log("staging", f"Staging {file_name}")
 
     with runtime_session(params["runtime_type"], params["runtime_config"]) as provider:
         provider.stage_file(
@@ -128,7 +154,33 @@ async def load_to_target(params: dict[str, Any]) -> LoadResult:
         target_table,
         len(column_mappings),
     )
-    activity.heartbeat(f"Loading into {target_table}")
+
+    # Structured heartbeat + Redis push
+    _workflow_id = params.get("workflow_id", "")
+    _node_id = params.get("node_id", "")
+    _node_name = params.get("node_name", "")
+
+    def _heartbeat_log(stage: str, message: str) -> None:
+        from datetime import datetime, timezone as tz
+        entry = {
+            "stage": stage,
+            "message": message,
+            "level": "info",
+            "tag": "INFO",
+            "state": stage,
+            "timestamp": datetime.now(tz.utc).isoformat(),
+            "node_name": _node_name,
+            "node_id": _node_id,
+        }
+        activity.heartbeat(entry)
+        if _workflow_id:
+            try:
+                from app.temporal.log_stream import push_log
+                push_log(_workflow_id, entry)
+            except Exception:
+                pass
+
+    _heartbeat_log("load_start", f"Loading into {target_table}")
 
     try:
         with runtime_session(params["runtime_type"], params["runtime_config"]) as provider:

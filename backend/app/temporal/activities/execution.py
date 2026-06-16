@@ -111,6 +111,7 @@ async def execute_node_code(params: dict[str, Any]) -> dict[str, Any]:
     node_name = params.get("node_name", node_id)
     code = params.get("code", "")
     language = params.get("language", "sql")
+    _workflow_id = params.get("workflow_id", "")
 
     activity.logger.info(
         "execute_node_code: node='%s' language='%s' code_len=%d",
@@ -118,7 +119,31 @@ async def execute_node_code(params: dict[str, Any]) -> dict[str, Any]:
         language,
         len(code),
     )
-    activity.heartbeat(f"Node '{node_name}': executing ({language})")
+
+    # Structured heartbeat + Redis push for real-time log delivery
+    def _heartbeat_log(stage: str, message: str, level: str = "info", **kwargs: Any) -> None:
+        from datetime import datetime, timezone as tz
+        entry = {
+            "stage": stage,
+            "message": message,
+            "level": level,
+            "tag": level.upper(),
+            "state": stage,
+            "timestamp": datetime.now(tz.utc).isoformat(),
+            "node_name": node_name,
+            "node_id": node_id,
+        }
+        if kwargs.get("error"):
+            entry["error"] = kwargs["error"]
+        activity.heartbeat(entry)
+        if _workflow_id:
+            try:
+                from app.temporal.log_stream import push_log
+                push_log(_workflow_id, entry)
+            except Exception:
+                pass
+
+    _heartbeat_log("code_exec_start", f"Node '{node_name}': executing ({language})")
 
     # Resolve language executor
     try:

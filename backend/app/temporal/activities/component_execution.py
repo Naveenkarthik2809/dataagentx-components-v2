@@ -134,6 +134,10 @@ async def execute_component(params: dict[str, Any]) -> dict[str, Any]:
     execution context, and calls component.execute(). Returns the result
     as a serializable dict.
 
+    Heartbeat behavior:
+    - Emits structured log entries via activity.heartbeat() for liveness
+    - Pushes log entries to Redis stream for real-time SSE delivery
+
     Input params:
         node_id: str — node identifier
         node_type: str — component type for factory lookup
@@ -142,6 +146,7 @@ async def execute_component(params: dict[str, Any]) -> dict[str, Any]:
             pipeline_id, run_id, workspace_id, runtime_type, runtime_config,
             intermediate_dir, input_artifacts, is_dry_run, dry_run_row_limit,
             stage_name, node_name
+        workflow_id: str (optional) — workflow ID for Redis log stream
 
     Output:
         {
@@ -156,11 +161,18 @@ async def execute_component(params: dict[str, Any]) -> dict[str, Any]:
     node_type = params["node_type"]
     config = params.get("config", {})
     context_data = params.get("context", {})
+    _workflow_id = params.get("workflow_id", "")
 
     activity.logger.info(
         "execute_component: node=%s type=%s", node_id[:8], node_type
     )
-    activity.heartbeat(f"Executing component: {node_type}")
+
+    # Reusable logger for heartbeat + stream push
+    from app.temporal.activity_logger import ActivityLogger, format_metrics_detail
+    _node_name = context_data.get('node_name', node_type)
+    _log = ActivityLogger(_workflow_id, node_id, _node_name)
+
+    _log.log("component_start", f"{_node_name} — Running...")
 
     # ── 1. Build component instance ───────────────────────────────────────
     from app.services.pipelines.components.factory import build_component
@@ -346,6 +358,30 @@ async def execute_component(params: dict[str, Any]) -> dict[str, Any]:
             "metadata": {"cancelled_by": "pause"},
         }
 
+    # Push completion/failure log to Redis for real-time SSE delivery
+    if result.status == "failed":
+        _log.log(
+            "component_failed",
+            f"{_node_name} — Failed: {result.error or 'Unknown error'}",
+            level="error",
+            error=result.error,
+        )
+    else:
+        # Push sub-pipeline logs (from Run Transformation / action nodes) in real-time
+        sub_logs = (result.metadata or {}).get("sub_logs", [])
+        for sub_log in sub_logs:
+            _log.log_sub(
+                sub_log.get("stage", "component"),
+                sub_log.get("message", ""),
+                level=sub_log.get("level", "info"),
+                node_name=sub_log.get("node_name"),
+                node_id=sub_log.get("node_id"),
+            )
+
+        # Build completion message with metrics
+        _detail_str = format_metrics_detail(result.metrics or {})
+        _log.log("component_complete", f"{_node_name} — Completed{_detail_str}")
+
     return {
         "status": result.status,
         "output_artifacts": result.output_artifacts,
@@ -400,6 +436,7 @@ async def resolve_component_execution_plan(params: dict[str, Any]) -> dict[str, 
     Resolve the pipeline's execution plan: node order, configs, and upstream dependencies.
 
     Returns a list of steps the workflow can dispatch one-by-one as execute_component activities.
+    Also pushes the "Pipeline started" log to Redis for real-time SSE delivery.
     """
     from uuid import UUID
     from app.core.database import SessionLocal
@@ -411,6 +448,15 @@ async def resolve_component_execution_plan(params: dict[str, Any]) -> dict[str, 
 
     pipeline_id = params["pipeline_id"]
     workspace_id = params["workspace_id"]
+
+    # Push "Pipeline started" log to stream
+    _workflow_id = params.get("workflow_id", "")
+    _is_dry_run = params.get("is_dry_run", False)
+    _mode_label = "DRY RUN" if _is_dry_run else "RUN"
+
+    from app.temporal.activity_logger import ActivityLogger
+    _log = ActivityLogger(_workflow_id)
+    _log.log("start", f"Pipeline {_mode_label} started")
 
     db = SessionLocal()
     try:
@@ -527,14 +573,19 @@ async def execute_component_pipeline(params: dict[str, Any]) -> dict[str, Any]:
     )
     activity.heartbeat("Starting component orchestration")
 
+    # Reusable logger for heartbeat + stream push
+    from app.temporal.activity_logger import ActivityLogger, format_metrics_detail
+    _workflow_id = params.get("workflow_id", "")
+    _log = ActivityLogger(_workflow_id)
+
     # Collect per-node logs for the workflow to replay
     node_logs: list[dict[str, Any]] = []
 
     def on_node_start(node_id: str, node_name: str):
-        activity.heartbeat(f"Executing: {node_name}")
+        _log.log_sub("component_start", f"{node_name} \u2014 Running...", node_name=node_name, node_id=node_id)
         node_logs.append({
             "stage": "component_start",
-            "message": f'"{node_name}" — Running...',
+            "message": f"  \u21b3 {node_name} \u2014 Running...",
             "level": "info",
             "node_name": node_name,
             "node_id": node_id,
@@ -542,38 +593,21 @@ async def execute_component_pipeline(params: dict[str, Any]) -> dict[str, Any]:
 
     def on_node_complete(node_id: str, node_name: str, result: Any):
         if result.is_failed:
+            _log.log_sub("component_failed", f"{node_name} \u2014 Failed: {result.error[:200]}", level="error", node_name=node_name, node_id=node_id, error=result.error[:500])
             node_logs.append({
                 "stage": "component_failed",
-                "message": f'"{node_name}" — Failed: {result.error[:200]}',
+                "message": f"  \u21b3 {node_name} \u2014 Failed: {result.error[:200]}",
                 "level": "error",
                 "node_name": node_name,
                 "node_id": node_id,
                 "error": result.error[:500],
             })
         else:
-            # Build metrics summary
-            metrics = result.metrics or {}
-            row_count = metrics.get("row_count", "")
-            duration_ms = metrics.get("duration_ms", "")
-            size_bytes = metrics.get("size_bytes", 0)
-
-            details = []
-            if row_count != "":
-                details.append(f"{row_count:,} rows" if isinstance(row_count, int) else f"{row_count} rows")
-            if duration_ms:
-                details.append(f"{duration_ms}ms")
-            if size_bytes:
-                size_mb = size_bytes / (1024 * 1024)
-                if size_mb >= 1:
-                    details.append(f"{size_mb:.1f} MB")
-                else:
-                    size_kb = size_bytes / 1024
-                    details.append(f"{size_kb:.0f} KB")
-
-            detail_str = f" ({', '.join(details)})" if details else ""
+            detail_str = format_metrics_detail(result.metrics or {})
+            _log.log_sub("component_complete", f"{node_name} \u2014 Completed{detail_str}", node_name=node_name, node_id=node_id)
             node_logs.append({
                 "stage": "component_complete",
-                "message": f'"{node_name}" — Completed{detail_str}',
+                "message": f"  \u21b3 {node_name} \u2014 Completed{detail_str}",
                 "level": "info",
                 "node_name": node_name,
                 "node_id": node_id,

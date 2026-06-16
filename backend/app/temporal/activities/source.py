@@ -133,7 +133,33 @@ async def extract_batch_to_file(params: dict[str, Any]) -> dict[str, Any]:
     activity.logger.info(
         "Batch %d: starting Polars extraction (pipeline=%s)", batch_num, pipeline_id
     )
-    activity.heartbeat(f"Batch {batch_num}: initializing connector")
+
+    # Structured heartbeat + Redis log push
+    _workflow_id = params.get("workflow_id", "")
+    _node_id = params.get("node_id", "")
+    _node_name = params.get("node_name", f"Source (batch {batch_num})")
+
+    def _heartbeat_log(stage: str, message: str) -> None:
+        from datetime import datetime, timezone as tz
+        entry = {
+            "stage": stage,
+            "message": message,
+            "level": "info",
+            "tag": "INFO",
+            "state": stage,
+            "timestamp": datetime.now(tz.utc).isoformat(),
+            "node_name": _node_name,
+            "node_id": _node_id,
+        }
+        activity.heartbeat(entry)
+        if _workflow_id:
+            try:
+                from app.temporal.log_stream import push_log
+                push_log(_workflow_id, entry)
+            except Exception:
+                pass
+
+    _heartbeat_log("extract_init", f"Batch {batch_num}: initializing connector")
 
     # Build connector
     connector = build_connector(params["connector_type"])
@@ -143,7 +169,7 @@ async def extract_batch_to_file(params: dict[str, Any]) -> dict[str, Any]:
     partition_num = params.get("partition_num", 1)
     max_rows = params.get("max_rows")
 
-    activity.heartbeat(f"Batch {batch_num}: extracting to Parquet via Polars")
+    _heartbeat_log("extract_run", f"Batch {batch_num}: extracting to Parquet via Polars")
 
     try:
         # Single call — connector picks its fastest path
