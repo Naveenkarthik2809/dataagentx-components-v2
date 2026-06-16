@@ -282,12 +282,17 @@ class MappingComponent(BasePipelineComponent):
                 if val:
                     logger.info("[mapping] node=%s — found config[%s]=%s", node_id[:8], key, str(val)[:200])
 
-        # ── 3. Detect artifact type: table_ref or parquet file ────────────
+        # ── 3. Detect artifact type: table_ref, stage_ref, or parquet file ────────────
         is_table_ref = input_path.startswith("table_ref::")
+        is_stage_ref = input_path.startswith("stage_ref::")
 
         if is_table_ref:
             # Execute mapping as SQL on the runtime (INSERT INTO ... SELECT col AS target FROM source)
             return await self._execute_on_runtime(config, context, input_path, node_id, mappings, start_time)
+
+        if is_stage_ref:
+            # S3 Load upstream — execute COPY INTO from stage to target table
+            return await self._execute_copy_from_stage(config, context, input_path, node_id, mappings, start_time)
 
         # ── Parquet path: stage and load with column mapping ──────────────
         if not os.path.exists(input_path):
@@ -423,6 +428,187 @@ class MappingComponent(BasePipelineComponent):
                 "mappings_applied": len(sf_column_mappings),
                 "mode": "stage_and_load",
             },
+        )
+
+    async def _execute_copy_from_stage(
+        self,
+        config: dict[str, Any],
+        context: "Any",
+        stage_ref_artifact: str,
+        node_id: str,
+        mappings: list,
+        start_time: float,
+    ) -> "Any":
+        """Execute COPY INTO from an S3 stage to the target table with column mapping."""
+        from app.pipeline.component_context import ComponentResult
+        from app.services.runtimes.factory import get_runtime_provider
+        from app.temporal.activities._session import create_provider_session
+        import time
+        import logging
+
+        logger = logging.getLogger(__name__)
+
+        # Parse stage_ref artifact: stage_ref::db.schema.stage/prefix|file_type|credential_id
+        ref_data = stage_ref_artifact.replace("stage_ref::", "")
+        parts = ref_data.split("|")
+        stage_path = parts[0] if len(parts) > 0 else ""
+        file_type = parts[1] if len(parts) > 1 else "PARQUET"
+        credential_id = parts[2] if len(parts) > 2 else ""
+
+        # Resolve target table from Mapping node's own config
+        target_database = config.get("targetDatabase") or config.get("target_database") or config.get("database", "")
+        target_schema = config.get("targetSchema") or config.get("target_schema") or config.get("schema", "")
+        target_table = config.get("targetTable") or config.get("target_table") or config.get("table", "")
+
+        if not target_database or not target_schema or not target_table:
+            return ComponentResult.failed(
+                "Mapping: target database, schema, and table are required"
+            )
+
+        # Connect to runtime
+        try:
+            provider = get_runtime_provider(context.runtime_type, context.runtime_config)
+            create_provider_session(provider, context.runtime_config)
+        except Exception as e:
+            return ComponentResult.failed(f"Failed to connect to runtime: {e}")
+
+        # Build qualified stage source
+        if "/" in stage_path:
+            path_parts = stage_path.split("/", 1)
+            base = path_parts[0]
+            prefix = path_parts[1]
+            base_quoted = ".".join(f'"{p}"' for p in base.split("."))
+            stage_source = f"@{base_quoted}/{prefix}"
+        else:
+            stage_source = "@" + ".".join(f'"{p}"' for p in stage_path.split("."))
+
+        target_fqn = f'"{target_database}"."{target_schema}"."{target_table}"'
+
+        # Build COPY INTO with column mappings
+        # Extract mappings from mappingConfig or direct mappings list
+        if not mappings:
+            mapping_config = config.get("mappingConfig") or config.get("mapping_config") or {}
+            mappings = mapping_config.get("mappings", [])
+
+        if mappings and file_type in ("PARQUET", "AVRO", "ORC"):
+            # Use SELECT-based COPY INTO for explicit column mapping
+            # Snowflake syntax: COPY INTO table (target_cols) FROM (SELECT $1:src_col FROM @stage)
+            target_cols = []
+            select_exprs = []
+            for m in mappings:
+                src_col = m.get("sourceColumn") or m.get("source_column", "")
+                tgt_col = m.get("targetColumn") or m.get("target_column", "")
+                if not src_col or not tgt_col:
+                    continue
+                target_cols.append(f'"{tgt_col}"')
+                # For Parquet: $1:column_name, for AVRO/ORC similar
+                select_exprs.append(f'$1:"{src_col}"')
+
+            if target_cols and select_exprs:
+                target_col_list = ", ".join(target_cols)
+                select_list = ", ".join(select_exprs)
+                copy_sql = (
+                    f"COPY INTO {target_fqn} ({target_col_list})\n"
+                    f"FROM (SELECT {select_list} FROM {stage_source})\n"
+                    f"FILE_FORMAT = (TYPE = '{file_type}')"
+                )
+            else:
+                # No valid mappings — fall back to MATCH_BY_COLUMN_NAME
+                copy_sql = (
+                    f"COPY INTO {target_fqn}\n"
+                    f"FROM {stage_source}\n"
+                    f"FILE_FORMAT = (TYPE = '{file_type}')\n"
+                    f"MATCH_BY_COLUMN_NAME = CASE_INSENSITIVE"
+                )
+        elif mappings and file_type == "CSV":
+            # CSV: map by position — columns are in order
+            # Use explicit target column list so Snowflake maps positionally
+            target_cols = []
+            for m in mappings:
+                tgt_col = m.get("targetColumn") or m.get("target_column", "")
+                if tgt_col:
+                    target_cols.append(f'"{tgt_col}"')
+
+            if target_cols:
+                target_col_list = ", ".join(target_cols)
+                copy_sql = (
+                    f"COPY INTO {target_fqn} ({target_col_list})\n"
+                    f"FROM {stage_source}\n"
+                    f"FILE_FORMAT = (TYPE = 'CSV'"
+                )
+            else:
+                copy_sql = (
+                    f"COPY INTO {target_fqn}\n"
+                    f"FROM {stage_source}\n"
+                    f"FILE_FORMAT = (TYPE = 'CSV'"
+                )
+
+            # CSV format options
+            skip_header = config.get("skipHeader") or config.get("skip_header", 0)
+            if skip_header:
+                copy_sql += f", SKIP_HEADER = {skip_header}"
+            field_delimiter = config.get("fieldDelimiter") or config.get("field_delimiter", "")
+            if field_delimiter and field_delimiter != ",":
+                copy_sql += f", FIELD_DELIMITER = '{field_delimiter}'"
+            copy_sql += ")"
+        else:
+            # No mappings — use MATCH_BY_COLUMN_NAME for structured formats
+            copy_sql = (
+                f"COPY INTO {target_fqn}\n"
+                f"FROM {stage_source}\n"
+                f"FILE_FORMAT = (TYPE = '{file_type}')"
+            )
+            if file_type in ("PARQUET", "AVRO", "ORC"):
+                copy_sql += "\nMATCH_BY_COLUMN_NAME = CASE_INSENSITIVE"
+
+        # Add common options
+        on_error = config.get("onError") or config.get("on_error", "")
+        if on_error:
+            copy_sql += f"\nON_ERROR = '{on_error}'"
+
+        purge = config.get("purge", False)
+        if purge:
+            copy_sql += "\nPURGE = TRUE"
+
+        copy_sql += ";"
+
+        # Resolve credentials via generic credential resolver
+        if credential_id and context.db:
+            from app.services.pipelines.credential_resolver import (
+                resolve_cloud_credential,
+                build_credentials_clause,
+            )
+
+            creds = resolve_cloud_credential(context.db, credential_id)
+            cred_clause = build_credentials_clause(creds)
+            if cred_clause:
+                copy_sql = copy_sql.replace("FILE_FORMAT =", f"{cred_clause}\nFILE_FORMAT =")
+
+        logger.info("[mapping] node=%s — executing COPY INTO: %s", node_id[:8], copy_sql[:400])
+
+        # Execute
+        try:
+            # Send heartbeat before long-running query
+            try:
+                from temporalio import activity as _activity
+                _activity.heartbeat(f"Executing COPY INTO for node {node_id[:8]}")
+            except Exception:
+                pass  # Not in activity context (e.g. direct orchestrator call)
+
+            provider.execute_query(copy_sql)
+        except Exception as e:
+            return ComponentResult.failed(f"COPY INTO from stage failed: {e}")
+
+        duration_ms = int((time.perf_counter() - start_time) * 1000)
+
+        # Output: table_ref to the target table for downstream nodes
+        output_artifact = f"table_ref::{target_database}.{target_schema}.{target_table}"
+
+        logger.info("[mapping] node=%s — COPY INTO completed in %dms → %s", node_id[:8], duration_ms, target_fqn)
+
+        return ComponentResult.success(
+            output_artifacts=[output_artifact],
+            metrics={"duration_ms": duration_ms, "mode": "copy_into_from_stage"},
         )
 
     async def _execute_on_runtime(

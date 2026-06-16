@@ -222,3 +222,84 @@ class S3LoadComponent(BasePipelineComponent):
                 config["force"] = True
 
         return config
+
+    # ─── Component Execution ──────────────────────────────────────────────
+
+    def get_input_contract(self) -> dict[str, Any]:
+        return {"requires_parquet": False, "min_inputs": 0}
+
+    def get_output_contract(self) -> dict[str, Any]:
+        return {"produces_parquet": False}
+
+    async def execute(self, config: dict[str, Any], context: "Any") -> "Any":
+        """
+        Execute S3 Load — validates stage access and produces a stage_ref artifact
+        so the downstream Mapping node can build the COPY INTO statement.
+
+        S3 Load doesn't write to a target table directly — it provides the stage
+        reference and file format metadata for the Mapping node to consume.
+        """
+        from app.pipeline.component_context import ComponentResult
+        from app.services.runtimes.factory import get_runtime_provider
+        from app.temporal.activities._session import create_provider_session
+        import time
+        import logging
+
+        logger = logging.getLogger(__name__)
+        start_time = time.perf_counter()
+        node_id = config.get("node_id", context.node_id)
+
+        # Resolve config keys (frontend uses camelCase)
+        stage_name = config.get("stageName") or config.get("stage_name", "")
+        stage_database = config.get("stageDatabase") or config.get("database", "")
+        stage_schema = config.get("stageSchema") or config.get("schema", "")
+        s3_prefix = config.get("s3Prefix") or config.get("s3_prefix", "")
+        file_type = config.get("fileType") or config.get("file_type", "PARQUET")
+        credential_id = config.get("credentialId") or config.get("credential_id", "")
+
+        if not stage_name:
+            return ComponentResult.failed("S3 Load: stage name is required")
+
+        # Connect to runtime
+        try:
+            provider = get_runtime_provider(context.runtime_type, context.runtime_config)
+            create_provider_session(provider, context.runtime_config)
+        except Exception as e:
+            return ComponentResult.failed(f"Failed to connect to runtime: {e}")
+
+        # Validate stage exists by listing files
+        qualified_stage = f'@"{stage_database}"."{stage_schema}"."{stage_name}"'
+        if s3_prefix:
+            qualified_stage += f"/{s3_prefix}"
+
+        try:
+            list_sql = f"LIST {qualified_stage}"
+            logger.info("[s3-load] node=%s — validating stage: %s", node_id[:8], list_sql)
+            result = provider.execute_query(list_sql)
+            # Count files found
+            file_count = len(result) if isinstance(result, list) else 0
+            logger.info("[s3-load] node=%s — stage valid, %d files found", node_id[:8], file_count)
+        except Exception as e:
+            return ComponentResult.failed(f"S3 Load: stage validation failed — {e}")
+
+        duration_ms = int((time.perf_counter() - start_time) * 1000)
+
+        # Produce a stage_ref artifact for downstream Mapping node
+        # Format: stage_ref::database.schema.stage_name/prefix|file_type|credential_id
+        stage_ref = f"{stage_database}.{stage_schema}.{stage_name}"
+        if s3_prefix:
+            stage_ref += f"/{s3_prefix}"
+        artifact = f"stage_ref::{stage_ref}|{file_type}|{credential_id}"
+        output_artifacts = [artifact]
+
+        logger.info("[s3-load] node=%s — completed in %dms → %s", node_id[:8], duration_ms, stage_ref)
+
+        return ComponentResult.success(
+            output_artifacts=output_artifacts,
+            metrics={
+                "duration_ms": duration_ms,
+                "mode": "stage_validation",
+                "file_count": file_count,
+                "stage": qualified_stage,
+            },
+        )

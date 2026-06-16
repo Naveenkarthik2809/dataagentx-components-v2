@@ -876,8 +876,8 @@ function StageSelector({ value, onChange, onStageCreated, error, credentialId }:
             title={value || "Select a stage"}
           >
             <option value="">{loading ? "Loading stages..." : "Select a stage..."}</option>
-            {stages.map((s) => (
-              <option key={s.name} value={s.name}>
+            {stages.map((s, idx) => (
+              <option key={`${s.database_name}.${s.schema_name}.${s.name}_${idx}`} value={s.name}>
                 {s.name.length > 25 ? s.name.slice(0, 25) + "…" : s.name}
               </option>
             ))}

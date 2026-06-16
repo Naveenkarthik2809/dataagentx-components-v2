@@ -126,6 +126,7 @@ export interface SchemaDiscoveryActions {
       dataRetention?: number;
       comment?: string;
       maskingPolicy?: string;
+      createMethod?: string;
     },
     ctx?: SchemaDiscoveryContext,
   ) => Promise<{ success: boolean; sql?: string; error?: string }>;
@@ -389,6 +390,7 @@ export const useSchemaDiscoveryStore = create<
         ...(params.dataRetention != null ? { data_retention: params.dataRetention } : {}),
         ...(params.comment ? { comment: params.comment } : {}),
         ...(params.maskingPolicy ? { masking_policy: params.maskingPolicy } : {}),
+        ...(params.createMethod ? { create_method: params.createMethod } : {}),
       });
 
       const res = await apiClient.post<{

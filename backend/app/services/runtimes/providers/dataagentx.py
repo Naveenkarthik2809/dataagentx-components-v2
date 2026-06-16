@@ -87,3 +87,18 @@ class DataAgentXRuntimeProvider(RuntimeProviderBase):
     def classify_error(self, error: Exception) -> str:
         """Classify an error as 'transient', 'permanent', or 'timeout'."""
         raise NotImplementedError("DataAgentX provider not yet implemented")
+
+    def build_time_travel_clause(self, time_offset: str) -> str:
+        """DataAgentX does not support time travel."""
+        return ""
+
+    def get_supported_data_types(self) -> list[str]:
+        return [
+            "VARCHAR", "CHAR", "TEXT",
+            "INTEGER", "BIGINT", "SMALLINT", "SERIAL", "BIGSERIAL",
+            "DECIMAL", "NUMERIC", "FLOAT", "DOUBLE PRECISION",
+            "BOOLEAN",
+            "TIMESTAMP", "TIMESTAMPTZ", "DATE", "TIME",
+            "BYTEA", "UUID",
+            "JSON", "JSONB",
+        ]
