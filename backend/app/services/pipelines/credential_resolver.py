@@ -208,3 +208,46 @@ def encrypt_credential_config(provider: str, raw_config: dict[str, str]) -> dict
             encrypted[key] = value
 
     return encrypted
+
+
+# ── SQL CREDENTIALS clause builder ────────────────────────────────────────────
+
+def build_credentials_clause(creds: dict[str, str]) -> str:
+    """Build the CREDENTIALS clause for COPY INTO based on the cloud provider.
+
+    Automatically detects the provider from the credential keys present.
+    Supports AWS, Azure, and GCP.
+
+    Args:
+        creds: Resolved credential dict from resolve_cloud_credential().
+
+    Returns:
+        SQL CREDENTIALS clause string, or empty string if no valid credentials found.
+    """
+    if not creds:
+        return ""
+
+    # AWS
+    aws_key = creds.get("AWS_KEY_ID") or creds.get("access_key_id") or creds.get("aws_access_key_id", "")
+    aws_secret = creds.get("AWS_SECRET_KEY") or creds.get("secret_access_key") or creds.get("aws_secret_access_key", "")
+    if aws_key and aws_secret:
+        aws_token = creds.get("AWS_TOKEN") or creds.get("session_token") or creds.get("aws_session_token", "")
+        if aws_token:
+            return (
+                f"CREDENTIALS = (AWS_KEY_ID = '{aws_key}' "
+                f"AWS_SECRET_KEY = '{aws_secret}' "
+                f"AWS_TOKEN = '{aws_token}')"
+            )
+        return f"CREDENTIALS = (AWS_KEY_ID = '{aws_key}' AWS_SECRET_KEY = '{aws_secret}')"
+
+    # Azure
+    azure_sas = creds.get("AZURE_SAS_TOKEN") or creds.get("azure_sas_token", "")
+    if azure_sas:
+        return f"CREDENTIALS = (AZURE_SAS_TOKEN = '{azure_sas}')"
+
+    # GCP
+    gcs_key = creds.get("GCS_SERVICE_ACCOUNT_KEY") or creds.get("gcs_service_account_key") or creds.get("service_account_key", "")
+    if gcs_key:
+        return f"CREDENTIALS = (GCS_SERVICE_ACCOUNT_KEY = '{gcs_key}')"
+
+    return ""

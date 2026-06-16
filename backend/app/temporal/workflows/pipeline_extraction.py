@@ -985,7 +985,7 @@ class PipelineExtractionWorkflow:
                     },
                 },
                 start_to_close_timeout=timedelta(hours=1),
-                heartbeat_timeout=timedelta(minutes=5),
+                heartbeat_timeout=timedelta(minutes=30),
                 retry_policy=RetryPolicy(
                     maximum_attempts=2,
                     initial_interval=timedelta(seconds=5),
@@ -1053,6 +1053,18 @@ class PipelineExtractionWorkflow:
                 node_name=sub_log.get("node_name"),
                 node_id=sub_log.get("node_id"),
             )
+
+        # Handle skipped components (no execute() support)
+        if status == "skipped":
+            reason = metadata.get("reason", "skipped")
+            self._log(
+                "component_skipped",
+                f'"{node_name}" — Skipped ({reason})',
+                level="warning",
+                node_name=node_name,
+                node_id=node_id,
+            )
+            return "success"
 
         # Store artifacts
         if output_artifacts:
