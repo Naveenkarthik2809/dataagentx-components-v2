@@ -4,7 +4,10 @@ import React, { useState, useMemo, useCallback, useEffect } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
+import { usePipelineComponentsStore } from "@/stores/pipeline-components-store";
+import { useFileSyncStore } from "@/stores/file-sync-store";
 import { useSchemaDiscoveryStore } from "@/stores/schema-discovery-store";
+import { apiClient } from "@/lib/api/client";
 import { ColumnEditorModal } from "./column-editor-modal";
 import { CreateMaskingPolicyModal } from "./create-masking-policy-modal";
 import { MaskingPolicyManagerModal } from "./masking-policy-manager-modal";
@@ -49,6 +52,8 @@ export function CreateTableWizard({
 }: CreateTableWizardProps) {
   const runtimeEnvironment = useWorkspaceStore((s) => s.runtimeEnvironment);
   const deselectAll = useWorkspaceStore((s) => s.deselectAll);
+  const setComponent = usePipelineComponentsStore((s) => s.setComponent);
+  const [isSaving, setIsSaving] = useState(false);
   const setColumnMapperOpen = useWorkspaceStore((s) => s.setColumnMapperOpen);
   const connections = useWorkspaceStore((s) => s.connections);
   const nodes = useWorkspaceStore((s) => s.nodes);
@@ -469,14 +474,66 @@ export function CreateTableWizard({
     setColumnMapperOpen(true, destinations);
   }, [sourceTablesWithColumns, columns, setColumnMapperOpen]);
 
-  const handleSave = useCallback(() => {
-    onFieldChange("createTableWizardStage", currentStage);
+  const handleSave = useCallback(async () => {
+    setIsSaving(true);
     const currentMappings = useWorkspaceStore.getState().columnMappings;
-    onFieldChange("columnMappings", currentMappings.filter((m) => m.mapped));
-    onFieldChange("mappedColumnCount", currentMappings.filter((m) => m.mapped).length);
+    const finalConfig: Record<string, unknown> = {
+      ...currentConfig,
+      createTableWizardStage: currentStage,
+      columnMappings: currentMappings.filter((m) => m.mapped),
+      mappedColumnCount: currentMappings.filter((m) => m.mapped).length,
+      nodeConfigured: true,
+    };
+
+    // Persist all config fields at once
+    onFieldChange("createTableWizardStage", currentStage);
+    onFieldChange("columnMappings", finalConfig.columnMappings);
+    onFieldChange("mappedColumnCount", finalConfig.mappedColumnCount);
     onFieldChange("nodeConfigured", true);
+
+    // Generate SQL from backend and push it into both the component store and the file editor
+    if (currentPipelineId) {
+      try {
+        const { generatedCode: _drop, ...cleanConfig } = finalConfig as Record<string, unknown> & { generatedCode?: unknown };
+        const res = await apiClient.post<{ sql?: string; snowsql?: string; python?: string; yaml?: string; json?: string }>("/code-generation/generate", {
+          node_type: "ddl:create-table",
+          node_label: "Create Table",
+          config: cleanConfig,
+        });
+        const sql = ((res.data?.sql || res.data?.snowsql) ?? "").trim();
+        if (sql && !sql.includes("{{")) {
+          const languageMap = {
+            sql,
+            snowsql: res.data?.snowsql ?? sql,
+            python: res.data?.python ?? "",
+            yaml: res.data?.yaml ?? "",
+            json: res.data?.json ?? "",
+          };
+          // Update component store (persisted on next batch sync)
+          setComponent(nodeId, { code: sql, config: finalConfig, nodeType: "ddl:create-table" }, currentPipelineId);
+          // Update file editor immediately
+          const { tabs } = usePipelineBuilderStore.getState();
+          const activeTab = tabs.find((t) => t.isActive);
+          if (activeTab) {
+            const { selectedCodeLanguage } = useWorkspaceStore.getState();
+            const content = languageMap[selectedCodeLanguage as keyof typeof languageMap] ?? sql;
+            useFileSyncStore.getState().updateNodeFileContent(activeTab.id, nodeId, content, languageMap);
+          }
+          useWorkspaceStore.getState().updateNodeConfig(nodeId, { generatedCode: languageMap });
+        } else {
+          setComponent(nodeId, { config: finalConfig, nodeType: "ddl:create-table" }, currentPipelineId);
+        }
+      } catch {
+        setComponent(nodeId, { config: finalConfig, nodeType: "ddl:create-table" }, currentPipelineId);
+      } finally {
+        setIsSaving(false);
+      }
+    } else {
+      setIsSaving(false);
+    }
+
     deselectAll();
-  }, [onFieldChange, currentStage, deselectAll]);
+  }, [onFieldChange, currentStage, deselectAll, currentConfig, nodeId, currentPipelineId, setComponent]);
 
   // ── Stage 1 Render ──────────────────────────────────────────────────────────
 
@@ -493,13 +550,12 @@ export function CreateTableWizard({
             onFieldChange("database", e.target.value);
             onFieldChange("schema", "");
             onFieldChange("tableName", "");
-            // Masking policies are scoped to a database+schema — clear them from all columns.
-            const stripped = columns.map((c) => ({ ...c, maskingPolicy: "" }));
-            onFieldChange("createTableColumns", stripped);
-            // In select-existing mode, columns come from the chosen table — clear them entirely.
-            if (createTableMode === "select-existing") {
-              onFieldChange("createTableColumns", []);
-            }
+            onFieldChange("createTableColumns", []);
+            onFieldChange("primaryKeys", "");
+            onFieldChange("clusteringKeys", "");
+            onFieldChange("maskingPolicy", "");
+            onFieldChange("comment", "");
+            onFieldChange("dataRetention", "");
           }}
           disabled={schemaLoading}
           className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-50"
@@ -527,12 +583,12 @@ export function CreateTableWizard({
           onChange={(e) => {
             onFieldChange("schema", e.target.value);
             onFieldChange("tableName", "");
-            // Masking policies are scoped to the schema — clear them from all columns.
-            const stripped = columns.map((c) => ({ ...c, maskingPolicy: "" }));
-            onFieldChange("createTableColumns", stripped);
-            if (createTableMode === "select-existing") {
-              onFieldChange("createTableColumns", []);
-            }
+            onFieldChange("createTableColumns", []);
+            onFieldChange("primaryKeys", "");
+            onFieldChange("clusteringKeys", "");
+            onFieldChange("maskingPolicy", "");
+            onFieldChange("comment", "");
+            onFieldChange("dataRetention", "");
           }}
           className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
         >
@@ -1011,9 +1067,20 @@ export function CreateTableWizard({
         <button
           type="button"
           onClick={handleSave}
-          className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+          disabled={isSaving}
+          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-70 disabled:cursor-not-allowed"
         >
-          Save
+          {isSaving ? (
+            <>
+              <svg className="animate-spin h-3.5 w-3.5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+              </svg>
+              Saving…
+            </>
+          ) : (
+            "Save"
+          )}
         </button>
       </div>
     </div>
