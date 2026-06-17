@@ -448,12 +448,18 @@ class MappingComponent(BasePipelineComponent):
 
         logger = logging.getLogger(__name__)
 
-        # Parse stage_ref artifact: stage_ref::db.schema.stage/prefix|file_type|credential_id
+        # Parse stage_ref artifact:
+        # stage_ref::db.schema.stage/prefix|file_type|credential_id|force|purge|truncate|on_error
         ref_data = stage_ref_artifact.replace("stage_ref::", "")
         parts = ref_data.split("|")
-        stage_path = parts[0] if len(parts) > 0 else ""
-        file_type = parts[1] if len(parts) > 1 else "PARQUET"
+        stage_path    = parts[0] if len(parts) > 0 else ""
+        file_type     = parts[1] if len(parts) > 1 else "PARQUET"
         credential_id = parts[2] if len(parts) > 2 else ""
+        # Copy options encoded by S3 Load node (fields 3-6)
+        artifact_force    = parts[3] == "1" if len(parts) > 3 else False
+        artifact_purge    = parts[4] == "1" if len(parts) > 4 else False
+        artifact_truncate = parts[5] == "1" if len(parts) > 5 else False
+        artifact_on_error = parts[6].strip() if len(parts) > 6 else ""
 
         # Resolve target table from Mapping node's own config
         target_database = config.get("targetDatabase") or config.get("target_database") or config.get("database", "")
@@ -490,9 +496,17 @@ class MappingComponent(BasePipelineComponent):
             mapping_config = config.get("mappingConfig") or config.get("mapping_config") or {}
             mappings = mapping_config.get("mappings", [])
 
+        # Resolve copy options early — needed to choose SQL form below
+        on_error = artifact_on_error or config.get("onError") or config.get("on_error", "")
+        force = artifact_force or config.get("force", False)
+        purge = artifact_purge or config.get("purge", False)
+        truncate = artifact_truncate or config.get("truncateColumns") or config.get("truncate_columns", False)
+
         if mappings and file_type in ("PARQUET", "AVRO", "ORC"):
-            # Use SELECT-based COPY INTO for explicit column mapping
-            # Snowflake syntax: COPY INTO table (target_cols) FROM (SELECT $1:src_col FROM @stage)
+            # Snowflake FORCE = TRUE is silently ignored when using the transformation
+            # subquery form (FROM (SELECT ... FROM @stage)).
+            # When FORCE is requested, switch to the direct stage form with
+            # MATCH_BY_COLUMN_NAME so Snowflake actually reloads the file.
             target_cols = []
             select_exprs = []
             for m in mappings:
@@ -501,10 +515,10 @@ class MappingComponent(BasePipelineComponent):
                 if not src_col or not tgt_col:
                     continue
                 target_cols.append(f'"{tgt_col}"')
-                # For Parquet: $1:column_name, for AVRO/ORC similar
                 select_exprs.append(f'$1:"{src_col}"')
 
-            if target_cols and select_exprs:
+            if target_cols and select_exprs and not force:
+                # Normal path: subquery form with explicit column mapping
                 target_col_list = ", ".join(target_cols)
                 select_list = ", ".join(select_exprs)
                 copy_sql = (
@@ -513,7 +527,7 @@ class MappingComponent(BasePipelineComponent):
                     f"FILE_FORMAT = (TYPE = '{file_type}')"
                 )
             else:
-                # No valid mappings — fall back to MATCH_BY_COLUMN_NAME
+                # FORCE requested or no valid mappings — direct stage form so FORCE works
                 copy_sql = (
                     f"COPY INTO {target_fqn}\n"
                     f"FROM {stage_source}\n"
@@ -561,14 +575,15 @@ class MappingComponent(BasePipelineComponent):
             if file_type in ("PARQUET", "AVRO", "ORC"):
                 copy_sql += "\nMATCH_BY_COLUMN_NAME = CASE_INSENSITIVE"
 
-        # Add common options
-        on_error = config.get("onError") or config.get("on_error", "")
+        # Apply copy options to SQL (on_error/force/purge/truncate resolved earlier)
         if on_error:
-            copy_sql += f"\nON_ERROR = '{on_error}'"
-
-        purge = config.get("purge", False)
+            copy_sql += f"\nON_ERROR = '{on_error.upper()}'"
+        if force:
+            copy_sql += "\nFORCE = TRUE"
         if purge:
             copy_sql += "\nPURGE = TRUE"
+        if truncate:
+            copy_sql += "\nTRUNCATECOLUMNS = TRUE"
 
         copy_sql += ";"
 
