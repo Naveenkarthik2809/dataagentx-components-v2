@@ -51,6 +51,7 @@ from app.routers import (
     domain_models,
     github,
     health,
+    internal_logs,
     model_versions,
     node_types,
     notifications,
@@ -79,6 +80,8 @@ from app.routers import (
 ROUTER_REGISTRY = [
     # Health (no auth, no prefix versioning)
     {"router": health.router, "prefix": "", "tags": ["Health"]},
+    # Internal (worker → FastAPI log push, no auth)
+    {"router": internal_logs.router, "prefix": "", "tags": ["Internal"]},
     # ── Workspace Domain ──
     {"router": workspaces.router, "prefix": "/api/v1/workspaces", "tags": ["Workspaces"]},
     {"router": users.router, "prefix": "/api/v1/users", "tags": ["Users"]},

@@ -133,7 +133,14 @@ async def extract_batch_to_file(params: dict[str, Any]) -> dict[str, Any]:
     activity.logger.info(
         "Batch %d: starting Polars extraction (pipeline=%s)", batch_num, pipeline_id
     )
-    activity.heartbeat(f"Batch {batch_num}: initializing connector")
+
+    from app.temporal.activity_logger import ActivityLogger
+    _workflow_id = params.get("workflow_id", "")
+    _node_id = params.get("node_id", "")
+    _node_name = params.get("node_name", f"Source (batch {batch_num})")
+    _log = ActivityLogger(_workflow_id, _node_id, _node_name)
+
+    _log.log("extract_init", f"Batch {batch_num}: initializing connector")
 
     # Build connector
     connector = build_connector(params["connector_type"])
@@ -143,7 +150,7 @@ async def extract_batch_to_file(params: dict[str, Any]) -> dict[str, Any]:
     partition_num = params.get("partition_num", 1)
     max_rows = params.get("max_rows")
 
-    activity.heartbeat(f"Batch {batch_num}: extracting to Parquet via Polars")
+    _log.log("extract_run", f"Batch {batch_num}: extracting to Parquet via Polars")
 
     try:
         # Single call — connector picks its fastest path

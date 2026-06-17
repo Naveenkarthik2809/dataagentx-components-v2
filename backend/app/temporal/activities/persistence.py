@@ -64,12 +64,17 @@ async def update_transfer_run(params: dict[str, Any]) -> dict[str, Any]:
     Called at the end of the workflow to persist the outcome to the database.
     Delegates to TransferRunService which handles the DB transaction.
 
+    Also pushes a completion event (and any workflow-level logs) to the Redis
+    stream so SSE clients receive the terminal signal. This replaces the
+    separate emit_completion_event activity.
+
     Input:
         transfer_run_id: str — UUID of the TransferRun
         status: str — final status (success, failed, cancelled, etc.)
         node_results: dict — per-node execution results
         logs: list — workflow log entries
         error: str — error message (for failed/cancelled runs)
+        workflow_id: str — Temporal workflow ID (for Redis stream push)
 
     Output:
         {"status": "updated" | "not_found"}
@@ -85,6 +90,7 @@ async def update_transfer_run(params: dict[str, Any]) -> dict[str, Any]:
     error = params.get("error")
     failed_node_id = params.get("failed_node_id")
     artifacts = params.get("artifacts")
+    workflow_id = params.get("workflow_id", "")
 
     activity.logger.info(
         "Updating TransferRun %s → status=%s", transfer_run_id, status
@@ -100,6 +106,21 @@ async def update_transfer_run(params: dict[str, Any]) -> dict[str, Any]:
         failed_node_id=failed_node_id,
         artifacts=artifacts,
     )
+
+    # Push completion event so SSE clients get the terminal signal.
+    # Logs were already pushed in real-time during execution via activity heartbeats.
+    if workflow_id:
+        try:
+            from app.temporal.activity_logger import ActivityLogger
+            _log = ActivityLogger(workflow_id)
+            _log.log("complete", f"Pipeline execution {status}")
+
+            from app.temporal.log_stream import push_completion
+            push_completion(workflow_id, status, f"Pipeline execution {status}")
+        except Exception as e:
+            activity.logger.warning("Redis completion push failed: %s", e)
+
+    activity.heartbeat({"status": result, "transfer_run_id": str(transfer_run_id)})
 
     activity.logger.info("TransferRun %s: %s", transfer_run_id, result)
     return {"status": result}

@@ -77,7 +77,14 @@ async def stage_batch_file(params: dict[str, Any]) -> dict[str, Any]:
     stage_name = params["stage_name"]
 
     activity.logger.info("Staging file %s to @%s", file_name, stage_name)
-    activity.heartbeat(f"Staging {file_name}")
+
+    from app.temporal.activity_logger import ActivityLogger
+    _workflow_id = params.get("workflow_id", "")
+    _node_id = params.get("node_id", "")
+    _node_name = params.get("node_name", "")
+    _log = ActivityLogger(_workflow_id, _node_id, _node_name)
+
+    _log.log("staging", f"Staging {file_name}")
 
     with runtime_session(params["runtime_type"], params["runtime_config"]) as provider:
         provider.stage_file(
@@ -128,7 +135,14 @@ async def load_to_target(params: dict[str, Any]) -> LoadResult:
         target_table,
         len(column_mappings),
     )
-    activity.heartbeat(f"Loading into {target_table}")
+
+    from app.temporal.activity_logger import ActivityLogger
+    _workflow_id = params.get("workflow_id", "")
+    _node_id = params.get("node_id", "")
+    _node_name = params.get("node_name", "")
+    _log = ActivityLogger(_workflow_id, _node_id, _node_name)
+
+    _log.log("load_start", f"Loading into {target_table}")
 
     try:
         with runtime_session(params["runtime_type"], params["runtime_config"]) as provider:

@@ -106,11 +106,13 @@ async def execute_node_code(params: dict[str, Any]) -> dict[str, Any]:
         - JVM: query_ids
     """
     from app.pipeline.language_executors import get_language_executor
+    from app.temporal.activity_logger import ActivityLogger
 
     node_id = params["node_id"]
     node_name = params.get("node_name", node_id)
     code = params.get("code", "")
     language = params.get("language", "sql")
+    _workflow_id = params.get("workflow_id", "")
 
     activity.logger.info(
         "execute_node_code: node='%s' language='%s' code_len=%d",
@@ -118,7 +120,9 @@ async def execute_node_code(params: dict[str, Any]) -> dict[str, Any]:
         language,
         len(code),
     )
-    activity.heartbeat(f"Node '{node_name}': executing ({language})")
+
+    _log = ActivityLogger(_workflow_id, node_id, node_name)
+    _log.log("code_exec_start", f"Node '{node_name}': executing ({language})")
 
     # Resolve language executor
     try:

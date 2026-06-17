@@ -159,10 +159,17 @@ let activeStreamController: AbortController | null = null;
 let reconnectAttempts = 0;
 const MAX_RECONNECT_ATTEMPTS = 10;
 
+/** Last received SSE event ID — used for cursor-based reconnect */
+let lastEventId = "0";
+
 /**
  * Starts a streaming connection to receive execution logs.
  * Uses fetch with the same auth headers as apiClient (Authorization + X-Workspace-Id).
  * Appends each log line to the store as it arrives.
+ *
+ * The backend sends each SSE event with an `id:` field (Redis stream cursor).
+ * On reconnect, we pass this as `Last-Event-ID` header so the server resumes
+ * from the last received entry (no duplicates, no gaps).
  */
 function startLogStream(
   pipelineId: string,
@@ -174,8 +181,10 @@ function startLogStream(
     activeStreamController.abort();
     activeStreamController = null;
   }
-  // Reset reconnect counter on fresh stream start
-  reconnectAttempts = 0;
+  // Reset reconnect counter on fresh stream start (but preserve lastEventId for reconnect)
+  if (reconnectAttempts === 0) {
+    lastEventId = "0";
+  }
 
   const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
   const url = `${baseUrl}/api/v1/pipelines/${pipelineId}/runs/${runId}/logs/stream`;
@@ -206,6 +215,7 @@ function startLogStream(
       "Authorization": `Bearer ${token}`,
       "X-Workspace-Id": workspaceId,
       "Accept": "text/event-stream",
+      ...(lastEventId !== "0" ? { "Last-Event-ID": lastEventId } : {}),
     },
     signal: controller.signal,
   })
@@ -230,7 +240,19 @@ function startLogStream(
         const lines = buffer.split("\n");
         buffer = lines.pop() ?? "";
 
+        // Track the id field from SSE events for reconnect support
+        let currentEventId = "";
+
         for (const line of lines) {
+          // Capture SSE event ID for Last-Event-ID reconnect
+          if (line.startsWith("id: ") || line.startsWith("id:")) {
+            currentEventId = line.slice(line.indexOf(":") + 1).trim();
+            if (currentEventId) {
+              lastEventId = currentEventId;
+            }
+            continue;
+          }
+
           if (!line.startsWith("data: ")) continue;
           const data = line.slice(6).trim();
           if (!data) continue;
@@ -733,28 +755,48 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
   pauseRun: async (id, runId) => {
     set({ error: null });
 
+    // Optimistic update — show paused immediately while API processes
+    set((state) => ({
+      currentExecution: state.currentExecution
+        ? { ...state.currentExecution, phase: "paused" }
+        : null,
+    }));
+
     try {
       const res = await apiClient.post<unknown>(
         `/pipelines/${id}/runs/${runId}/pause`,
         {},
       );
 
-      if (res.success) {
+      if (!res.success) {
+        // Revert on failure
         set((state) => ({
           currentExecution: state.currentExecution
-            ? { ...state.currentExecution, phase: "paused" }
+            ? { ...state.currentExecution, phase: "running" }
             : null,
+          error: res.message || "Failed to pause execution",
         }));
-      } else {
-        set({ error: res.message || "Failed to pause execution" });
       }
     } catch (e) {
-      set({ error: (e as Error).message });
+      // Revert on error
+      set((state) => ({
+        currentExecution: state.currentExecution
+          ? { ...state.currentExecution, phase: "running" }
+          : null,
+        error: (e as Error).message,
+      }));
     }
   },
 
   resumeRun: async (id, runId) => {
     set({ error: null });
+
+    // Optimistic update — show running immediately while API processes
+    set((state) => ({
+      currentExecution: state.currentExecution
+        ? { ...state.currentExecution, phase: "running" }
+        : null,
+    }));
 
     try {
       const res = await apiClient.post<unknown>(
@@ -762,17 +804,23 @@ export const usePipelineExecutionStore = create<PipelineExecutionStore>((set) =>
         {},
       );
 
-      if (res.success) {
+      if (!res.success) {
+        // Revert on failure
         set((state) => ({
           currentExecution: state.currentExecution
-            ? { ...state.currentExecution, phase: "running" }
+            ? { ...state.currentExecution, phase: "paused" }
             : null,
+          error: res.message || "Failed to resume execution",
         }));
-      } else {
-        set({ error: res.message || "Failed to resume execution" });
       }
     } catch (e) {
-      set({ error: (e as Error).message });
+      // Revert on error
+      set((state) => ({
+        currentExecution: state.currentExecution
+          ? { ...state.currentExecution, phase: "paused" }
+          : null,
+        error: (e as Error).message,
+      }));
     }
   },
 

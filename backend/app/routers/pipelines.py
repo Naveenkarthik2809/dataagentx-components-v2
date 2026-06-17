@@ -485,6 +485,36 @@ async def pause_pipeline_run(
 
     db.commit()
 
+    # Push "Paused" log to SSE stream so the frontend sees it in real-time
+    if workflow_id:
+        try:
+            from app.temporal.log_stream import push_log, SSE_LOG_STREAMING_MODE
+            if SSE_LOG_STREAMING_MODE == "python":
+                from app.temporal.log_stream_memory import push_log_to_queue
+                push_log_to_queue(workflow_id, {
+                    "stage": "pause",
+                    "message": "Pipeline paused",
+                    "level": "info",
+                    "tag": "INFO",
+                    "state": "pause",
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "node_name": None,
+                    "node_id": None,
+                })
+            else:
+                push_log(workflow_id, {
+                    "stage": "pause",
+                    "message": "Pipeline paused",
+                    "level": "info",
+                    "tag": "INFO",
+                    "state": "pause",
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "node_name": None,
+                    "node_id": None,
+                })
+        except Exception:
+            pass
+
     return success_response(data={
         "status": "paused",
         "run_id": run_id,
@@ -549,6 +579,36 @@ async def resume_pipeline_run(
     )
 
     db.commit()
+
+    # Push "Resumed" log to SSE stream so the frontend sees it in real-time
+    if workflow_id:
+        try:
+            from app.temporal.log_stream import push_log, SSE_LOG_STREAMING_MODE
+            if SSE_LOG_STREAMING_MODE == "python":
+                from app.temporal.log_stream_memory import push_log_to_queue
+                push_log_to_queue(workflow_id, {
+                    "stage": "resume",
+                    "message": "Pipeline resumed",
+                    "level": "info",
+                    "tag": "INFO",
+                    "state": "resume",
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "node_name": None,
+                    "node_id": None,
+                })
+            else:
+                push_log(workflow_id, {
+                    "stage": "resume",
+                    "message": "Pipeline resumed",
+                    "level": "info",
+                    "tag": "INFO",
+                    "state": "resume",
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "node_name": None,
+                    "node_id": None,
+                })
+        except Exception:
+            pass
 
     return success_response(data={
         "status": "running",
@@ -1547,23 +1607,27 @@ async def stream_pipeline_run_logs(
         workflow_id = (transfer_run.metrics or {}).get("workflow_id")
 
         if execution_mode in ("temporal", "component_orchestrator") and workflow_id:
-            # Stream logs from Redis stream (fed by activity heartbeats).
-            # Activities push logs via activity.heartbeat() + push_log() → Redis XADD.
-            # This endpoint consumes via XREAD (blocking, near-instant delivery).
-            last_event_id = request.headers.get("Last-Event-ID", "0")
+            # Stream logs from the configured backend (Redis or Python/memory).
+            # Both backends expose an async generator yielding log dicts.
+            import os
+            import asyncio
+            import json as _json3
+            streaming_mode = (os.getenv("SSE_LOG_STREAMING_MODE", "redis")).strip().lower()
 
-            async def _stream_redis_logs():
-                import asyncio
-                import json as _json3
+            if streaming_mode == "python":
+                from app.temporal.log_stream_memory import stream_logs_memory
+                log_source = stream_logs_memory(workflow_id)
+            else:
                 from app.temporal.log_stream import stream_logs
+                last_event_id = request.headers.get("Last-Event-ID", "0")
+                log_source = stream_logs(workflow_id, last_id=last_event_id)
 
-                async for log_entry in stream_logs(
-                    workflow_id, last_id=last_event_id
-                ):
+            async def _stream_sse():
+                async for log_entry in log_source:
                     if await request.is_disconnected():
                         break
 
-                    # Heartbeat keep-alive (no data to emit)
+                    # Keep-alive heartbeat
                     if log_entry.get("_event") == "heartbeat":
                         yield {"event": "ping", "data": ""}
                         continue
@@ -1572,14 +1636,13 @@ async def stream_pipeline_run_logs(
                     if log_entry.get("_event") == "complete":
                         db_status = log_entry.get("status", "")
                         if not db_status or db_status == "running":
-                            for _poll in range(5):
+                            for _ in range(5):
                                 db.expire(transfer_run)
                                 db.refresh(transfer_run)
                                 db_status = transfer_run.status or ""
                                 if db_status != "running":
                                     break
                                 await asyncio.sleep(1)
-
                         if db_status == "running":
                             db_status = log_entry.get("status", "success")
 
@@ -1595,15 +1658,14 @@ async def stream_pipeline_run_logs(
                         break
 
                     # Regular log line
-                    log_entry.pop("_stream_id", "")
-                    payload = {**log_entry, "_event": "log"}
+                    log_entry.pop("_stream_id", None)
                     yield {
                         "event": "log",
-                        "data": _json3.dumps(payload),
+                        "data": _json3.dumps({**log_entry, "_event": "log"}),
                     }
 
             return EventSourceResponse(
-                _stream_redis_logs(),
+                _stream_sse(),
                 ping=20,
                 ping_message_factory=lambda: {"comment": "keep-alive"},
             )
