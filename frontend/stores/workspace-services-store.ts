@@ -17,7 +17,7 @@ import type { BaseStoreState, BaseStoreActions } from "./types";
 export interface WorkspaceServiceConfig {
   id: string;
   workspace_id: string;
-  service_type: "github" | "snowflake";
+  service_type: "github" | "gitlab" | "snowflake";
   name: string;
   auth_method: "oauth" | "manual" | "pat";
   config: Record<string, unknown>;
@@ -29,7 +29,7 @@ export interface WorkspaceServiceConfig {
 }
 
 export interface WorkspaceServiceConfigCreate {
-  service_type: "github" | "snowflake";
+  service_type: "github" | "gitlab" | "snowflake";
   name: string;
   auth_method: "oauth" | "manual" | "pat";
   credentials: Record<string, unknown>;

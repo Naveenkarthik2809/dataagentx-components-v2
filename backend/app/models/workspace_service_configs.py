@@ -51,7 +51,7 @@ class WorkspaceServiceConfig(Base, BaseModel):
 
     __table_args__ = (
         CheckConstraint(
-            "service_type IN ('github', 'snowflake', 'postgres', 'mysql', 'mongodb', "
+            "service_type IN ('github', 'gitlab', 'snowflake', 'postgres', 'mysql', 'mongodb', "
             "'api', 'http', 's3', 'file', 'bigquery', 'quickbooks', 'salesforce')",
             name="ck_wsc_service_type",
         ),

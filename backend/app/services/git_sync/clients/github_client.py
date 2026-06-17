@@ -1,0 +1,477 @@
+"""
+GitHubClient — wrapper around the GitHub REST API for git-sync operations.
+
+Handles:
+- Authentication validation
+- File tree retrieval
+- Single-commit file changes (via Git Trees API)
+- Pull request creation
+- Branch listing and comparison
+- Rate limit handling
+"""
+
+import base64
+import logging
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Optional
+
+import httpx
+
+from app.services.git_sync.models import BranchInfo, CommitInfo, PromotionResult
+
+logger = logging.getLogger(__name__)
+
+GITHUB_API_BASE = "https://api.github.com"
+
+
+@dataclass
+class FileChange:
+    """Represents a file change to commit."""
+
+    path: str
+    content: str
+    action: str = "upsert"  # "upsert" or "delete"
+
+
+class GitHubAPIError(Exception):
+    """Raised when the GitHub API returns an error."""
+
+    def __init__(self, message: str, status_code: int = 0):
+        self.status_code = status_code
+        super().__init__(message)
+
+
+class GitHubRateLimitError(GitHubAPIError):
+    """Raised when the GitHub API rate limit is exceeded."""
+
+    def __init__(self, reset_at: Optional[int] = None):
+        self.reset_at = reset_at
+        super().__init__("GitHub API rate limit exceeded", 429)
+
+
+class GitHubClient:
+    """Wrapper around GitHub REST API for git-sync operations."""
+
+    PROVIDER = "github"
+    DISPLAY_NAME = "GitHub"
+    DESCRIPTION = "Connect your GitHub account for version control integration."
+    ICON = "github"
+
+    @staticmethod
+    def get_connection_fields() -> dict:
+        """Return the form field definitions for frontend rendering."""
+        return {
+            "provider": "github",
+            "display_name": "GitHub",
+            "description": "Connect your GitHub account for version control integration.",
+            "icon": "github",
+            "auth_methods": [
+                {
+                    "id": "pat",
+                    "name": "Personal Access Token",
+                    "description": "Authenticate using a GitHub personal access token",
+                    "fields": [
+                        {
+                            "name": "name",
+                            "label": "Connection Name",
+                            "type": "text",
+                            "required": True,
+                            "placeholder": "My GitHub Account",
+                        },
+                        {
+                            "name": "token",
+                            "label": "Personal Access Token",
+                            "type": "password",
+                            "required": True,
+                            "placeholder": "ghp_xxxxxxxxxxxx",
+                            "help": "Generate a token at GitHub → Settings → Developer settings → Personal access tokens",
+                        },
+                        {
+                            "name": "username",
+                            "label": "Username",
+                            "type": "text",
+                            "required": False,
+                            "placeholder": "your-github-username (optional)",
+                        },
+                        {
+                            "name": "org",
+                            "label": "Organization",
+                            "type": "text",
+                            "required": False,
+                            "placeholder": "your-org (optional)",
+                        },
+                    ],
+                },
+                {
+                    "id": "oauth",
+                    "name": "OAuth",
+                    "description": "Authenticate using GitHub OAuth flow",
+                    "fields": [],
+                },
+            ],
+        }
+
+    def __init__(self, token: str, repo_owner: str, repo_name: str):
+        self.token = token
+        self.repo_owner = repo_owner
+        self.repo_name = repo_name
+        self._base_url = f"{GITHUB_API_BASE}/repos/{repo_owner}/{repo_name}"
+        self._headers = {
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        }
+
+    async def validate_write_access(self) -> bool:
+        """Check if the authenticated user has push access to the repository."""
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(
+                self._base_url, headers=self._headers, timeout=30
+            )
+            self._check_rate_limit(resp)
+            if resp.status_code != 200:
+                return False
+            data = resp.json()
+            permissions = data.get("permissions", {})
+            return permissions.get("push", False) or permissions.get("admin", False)
+
+    async def get_file_tree(
+        self, branch: str, path_prefix: str = ""
+    ) -> list[dict]:
+        """Retrieve the file tree for a branch/path.
+
+        Returns list of {path, type, sha, size} dicts.
+        """
+        async with httpx.AsyncClient() as client:
+            # Get the tree SHA for the branch
+            ref_resp = await client.get(
+                f"{self._base_url}/git/ref/heads/{branch}",
+                headers=self._headers,
+                timeout=30,
+            )
+            self._check_rate_limit(ref_resp)
+            if ref_resp.status_code != 200:
+                raise GitHubAPIError(
+                    f"Branch '{branch}' not found", ref_resp.status_code
+                )
+
+            commit_sha = ref_resp.json()["object"]["sha"]
+
+            # Get recursive tree
+            tree_resp = await client.get(
+                f"{self._base_url}/git/trees/{commit_sha}?recursive=1",
+                headers=self._headers,
+                timeout=60,
+            )
+            self._check_rate_limit(tree_resp)
+            if tree_resp.status_code != 200:
+                raise GitHubAPIError(
+                    "Failed to retrieve file tree", tree_resp.status_code
+                )
+
+            tree = tree_resp.json().get("tree", [])
+
+            # Filter by path prefix if provided
+            if path_prefix:
+                prefix = path_prefix.rstrip("/") + "/"
+                tree = [
+                    item for item in tree
+                    if item.get("path", "").startswith(prefix)
+                    or item.get("path", "") == path_prefix.rstrip("/")
+                ]
+
+            return [
+                {
+                    "path": item["path"],
+                    "type": item["type"],
+                    "sha": item["sha"],
+                    "size": item.get("size", 0),
+                }
+                for item in tree
+                if item["type"] == "blob"
+            ]
+
+    async def get_file_content(self, branch: str, path: str) -> str:
+        """Read a single file's content from the repository."""
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(
+                f"{self._base_url}/contents/{path}",
+                params={"ref": branch},
+                headers=self._headers,
+                timeout=30,
+            )
+            self._check_rate_limit(resp)
+            if resp.status_code != 200:
+                raise GitHubAPIError(
+                    f"File not found: {path}", resp.status_code
+                )
+            data = resp.json()
+            content = data.get("content", "")
+            return base64.b64decode(content).decode("utf-8")
+
+    async def create_commit(
+        self, branch: str, files: list[FileChange], message: str
+    ) -> str:
+        """Create a single commit with multiple file changes using Git Trees API.
+
+        Returns the commit SHA.
+        """
+        async with httpx.AsyncClient() as client:
+            # 1. Get the current commit SHA for the branch
+            ref_resp = await client.get(
+                f"{self._base_url}/git/ref/heads/{branch}",
+                headers=self._headers,
+                timeout=30,
+            )
+            self._check_rate_limit(ref_resp)
+            if ref_resp.status_code != 200:
+                raise GitHubAPIError(
+                    f"Branch '{branch}' not found", ref_resp.status_code
+                )
+            current_commit_sha = ref_resp.json()["object"]["sha"]
+
+            # 2. Get the tree SHA of the current commit
+            commit_resp = await client.get(
+                f"{self._base_url}/git/commits/{current_commit_sha}",
+                headers=self._headers,
+                timeout=30,
+            )
+            self._check_rate_limit(commit_resp)
+            base_tree_sha = commit_resp.json()["tree"]["sha"]
+
+            # 3. Create blobs for each file
+            tree_items = []
+            for file_change in files:
+                if file_change.action == "delete":
+                    tree_items.append({
+                        "path": file_change.path,
+                        "mode": "100644",
+                        "type": "blob",
+                        "sha": None,  # null SHA deletes the file
+                    })
+                else:
+                    blob_resp = await client.post(
+                        f"{self._base_url}/git/blobs",
+                        headers=self._headers,
+                        json={
+                            "content": file_change.content,
+                            "encoding": "utf-8",
+                        },
+                        timeout=30,
+                    )
+                    self._check_rate_limit(blob_resp)
+                    if blob_resp.status_code != 201:
+                        raise GitHubAPIError(
+                            f"Failed to create blob for {file_change.path}",
+                            blob_resp.status_code,
+                        )
+                    blob_sha = blob_resp.json()["sha"]
+                    tree_items.append({
+                        "path": file_change.path,
+                        "mode": "100644",
+                        "type": "blob",
+                        "sha": blob_sha,
+                    })
+
+            # 4. Create a new tree
+            tree_resp = await client.post(
+                f"{self._base_url}/git/trees",
+                headers=self._headers,
+                json={
+                    "base_tree": base_tree_sha,
+                    "tree": tree_items,
+                },
+                timeout=30,
+            )
+            self._check_rate_limit(tree_resp)
+            if tree_resp.status_code != 201:
+                raise GitHubAPIError(
+                    "Failed to create tree", tree_resp.status_code
+                )
+            new_tree_sha = tree_resp.json()["sha"]
+
+            # 5. Create the commit
+            new_commit_resp = await client.post(
+                f"{self._base_url}/git/commits",
+                headers=self._headers,
+                json={
+                    "message": message,
+                    "tree": new_tree_sha,
+                    "parents": [current_commit_sha],
+                },
+                timeout=30,
+            )
+            self._check_rate_limit(new_commit_resp)
+            if new_commit_resp.status_code != 201:
+                raise GitHubAPIError(
+                    "Failed to create commit", new_commit_resp.status_code
+                )
+            new_commit_sha = new_commit_resp.json()["sha"]
+
+            # 6. Update the branch reference
+            ref_update_resp = await client.patch(
+                f"{self._base_url}/git/refs/heads/{branch}",
+                headers=self._headers,
+                json={"sha": new_commit_sha},
+                timeout=30,
+            )
+            self._check_rate_limit(ref_update_resp)
+            if ref_update_resp.status_code != 200:
+                raise GitHubAPIError(
+                    "Failed to update branch ref", ref_update_resp.status_code
+                )
+
+            return new_commit_sha
+
+    async def create_pull_request(
+        self, head: str, base: str, title: str, body: str
+    ) -> PromotionResult:
+        """Create a pull request."""
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(
+                f"{self._base_url}/pulls",
+                headers=self._headers,
+                json={
+                    "title": title,
+                    "body": body,
+                    "head": head,
+                    "base": base,
+                },
+                timeout=30,
+            )
+            self._check_rate_limit(resp)
+            if resp.status_code == 422:
+                # Check if it's a "no diff" error
+                error_msg = resp.json().get("message", "")
+                if "no commits between" in error_msg.lower() or "no diff" in error_msg.lower():
+                    raise GitHubAPIError(
+                        "No changes between branches to promote", 422
+                    )
+                raise GitHubAPIError(
+                    f"Failed to create PR: {error_msg}", 422
+                )
+            if resp.status_code != 201:
+                raise GitHubAPIError(
+                    "Failed to create pull request", resp.status_code
+                )
+
+            pr_data = resp.json()
+
+            # Check if branch protection requires reviews
+            approval_required = False
+            try:
+                protection_resp = await client.get(
+                    f"{self._base_url}/branches/{base}/protection",
+                    headers=self._headers,
+                    timeout=10,
+                )
+                if protection_resp.status_code == 200:
+                    protection = protection_resp.json()
+                    reviews = protection.get("required_pull_request_reviews")
+                    if reviews:
+                        approval_required = True
+            except Exception:
+                pass  # Non-critical — default to False
+
+            return PromotionResult(
+                pr_url=pr_data["html_url"],
+                pr_number=pr_data["number"],
+                head_branch=head,
+                base_branch=base,
+                approval_required=approval_required,
+            )
+
+    async def list_branches(self) -> list[BranchInfo]:
+        """List repository branches with metadata (max 100)."""
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(
+                f"{self._base_url}/branches",
+                headers=self._headers,
+                params={"per_page": 100},
+                timeout=30,
+            )
+            self._check_rate_limit(resp)
+            if resp.status_code != 200:
+                raise GitHubAPIError(
+                    "Failed to list branches", resp.status_code
+                )
+
+            branches = []
+            for b in resp.json():
+                branches.append(
+                    BranchInfo(
+                        name=b["name"],
+                        last_commit_sha=b["commit"]["sha"],
+                    )
+                )
+            return branches
+
+    async def get_commit_history(
+        self, branch: str, page: int = 1, per_page: int = 50
+    ) -> list[CommitInfo]:
+        """Get commit history for a branch (paginated)."""
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(
+                f"{self._base_url}/commits",
+                headers=self._headers,
+                params={"sha": branch, "page": page, "per_page": per_page},
+                timeout=30,
+            )
+            self._check_rate_limit(resp)
+            if resp.status_code != 200:
+                raise GitHubAPIError(
+                    "Failed to get commit history", resp.status_code
+                )
+
+            commits = []
+            for c in resp.json():
+                commit_data = c.get("commit", {})
+                author_data = commit_data.get("author", {})
+                commits.append(
+                    CommitInfo(
+                        sha=c["sha"],
+                        message=commit_data.get("message", ""),
+                        author=author_data.get("name", ""),
+                        date=datetime.fromisoformat(
+                            author_data.get("date", "2000-01-01T00:00:00Z").replace("Z", "+00:00")
+                        ),
+                        files_changed=0,  # Not available in list endpoint
+                    )
+                )
+            return commits
+
+    async def compare_branches(
+        self, base: str, head: str
+    ) -> dict[str, int]:
+        """Compare two branches. Returns {ahead_by, behind_by}."""
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(
+                f"{self._base_url}/compare/{base}...{head}",
+                headers=self._headers,
+                timeout=30,
+            )
+            self._check_rate_limit(resp)
+            if resp.status_code != 200:
+                return {"ahead_by": 0, "behind_by": 0}
+
+            data = resp.json()
+            return {
+                "ahead_by": data.get("ahead_by", 0),
+                "behind_by": data.get("behind_by", 0),
+            }
+
+    def _check_rate_limit(self, response: httpx.Response) -> None:
+        """Check response for rate limit errors."""
+        if response.status_code == 403:
+            remaining = response.headers.get("X-RateLimit-Remaining", "")
+            if remaining == "0":
+                reset_at = response.headers.get("X-RateLimit-Reset")
+                raise GitHubRateLimitError(
+                    reset_at=int(reset_at) if reset_at else None
+                )
+        if response.status_code == 429:
+            reset_at = response.headers.get("X-RateLimit-Reset")
+            raise GitHubRateLimitError(
+                reset_at=int(reset_at) if reset_at else None
+            )

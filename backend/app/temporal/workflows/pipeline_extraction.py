@@ -248,7 +248,7 @@ class PipelineExtractionWorkflow:
 
                     self._log(
                         "sql_start",
-                        f'{node_name} — Running...',
+                        f'"{node_name}" — Running...',
                         node_name=node_name,
                         node_id=node_id,
                     )
@@ -259,7 +259,7 @@ class PipelineExtractionWorkflow:
                             sub_id = sub_step.get("node_id", "")
                             self._log(
                                 "sql_start",
-                                f'{sub_name} — Running...',
+                                f'"{sub_name}" — Running...',
                                 node_name=sub_name,
                                 node_id=sub_id,
                             )
@@ -303,7 +303,7 @@ class PipelineExtractionWorkflow:
                             error_desc, full_error = self._format_error(error_msg, step)
                             self._log(
                                 "sql_failed",
-                                f'{node_name} — Failed: {error_desc}',
+                                f'"{node_name}" — Failed: {error_desc}',
                                 level="error",
                                 node_name=node_name,
                                 node_id=node_id,
@@ -334,7 +334,7 @@ class PipelineExtractionWorkflow:
                             )
                             self._log(
                                 "post_processing",
-                                f'{node_name} — Variables: {var_summary}',
+                                f'"{node_name}" — Variables: {var_summary}',
                                 node_name=node_name,
                                 node_id=node_id,
                             )
@@ -343,13 +343,13 @@ class PipelineExtractionWorkflow:
                         if rows_written:
                             self._log(
                                 "post_processing",
-                                f'{node_name} — {rows_written:,} rows written',
+                                f'"{node_name}" — {rows_written:,} rows written',
                                 node_name=node_name,
                                 node_id=node_id,
                             )
                         self._log(
                             "sql_complete",
-                            f'{node_name} — Completed successfully',
+                            f'"{node_name}" — Completed successfully',
                             node_name=node_name,
                             node_id=node_id,
                         )
@@ -360,7 +360,7 @@ class PipelineExtractionWorkflow:
                                 sub_id = sub_step.get("node_id", "")
                                 self._log(
                                     "sql_complete",
-                                    f'{sub_name} — Completed successfully',
+                                    f'"{sub_name}" — Completed successfully',
                                     node_name=sub_name,
                                     node_id=sub_id,
                                 )
@@ -398,7 +398,7 @@ class PipelineExtractionWorkflow:
                         node_results[node_id] = {"status": "failed", "error": str(e)}
                         self._log(
                             "sql_failed",
-                            f'{node_name} — Failed: {error_desc}',
+                            f'"{node_name}" — Failed: {error_desc}',
                             level="error",
                             node_name=node_name,
                             node_id=node_id,
@@ -437,7 +437,7 @@ class PipelineExtractionWorkflow:
 
                     self._log(
                         "mapping_start",
-                        f'{node_name} — Loading data into {target_table}...',
+                        f'"{node_name}" — Loading data into {target_table}...',
                         node_name=node_name,
                         node_id=node_id,
                     )
@@ -452,7 +452,7 @@ class PipelineExtractionWorkflow:
                         rows_loaded = result.get("rows_loaded", 0)
                         self._log(
                             "mapping_complete",
-                            f'{node_name} — Completed successfully '
+                            f'"{node_name}" — Completed successfully '
                             f"({self._format_count(rows_loaded)} rows loaded)",
                             node_name=node_name,
                             node_id=node_id,
@@ -468,7 +468,7 @@ class PipelineExtractionWorkflow:
                         node_results[node_id] = {"status": "failed", "error": error_msg}
                         self._log(
                             "mapping_failed",
-                            f'{node_name} — Failed: {error_desc}',
+                            f'"{node_name}" — Failed: {error_desc}',
                             level="error",
                             node_name=node_name,
                             node_id=node_id,
@@ -1355,7 +1355,7 @@ class PipelineExtractionWorkflow:
                 if result.get("has_failure"):
                     self._log(
                         "parallel_branch_failed",
-                        f'{label} — Failed',
+                        f'"{label}" — Failed',
                         level="error",
                         node_id=b_id,
                     )
@@ -1363,7 +1363,7 @@ class PipelineExtractionWorkflow:
             except Exception as e:
                 self._log(
                     "parallel_branch_failed",
-                    f'{label} — Failed: {str(e)[:200]}',
+                    f'"{label}" — Failed: {str(e)[:200]}',
                     level="error",
                     node_id=b_id,
                 )
@@ -1382,7 +1382,7 @@ class PipelineExtractionWorkflow:
             if isinstance(r, Exception):
                 self._log(
                     "parallel_branch_failed",
-                    f'{branch_labels[i]} — Failed: {str(r)[:200]}',
+                    f'"{branch_labels[i]}" — Failed: {str(r)[:200]}',
                     level="error",
                 )
                 branch_results.append({"has_failure": True, "status": "failed", "error": str(r)})
@@ -1577,7 +1577,7 @@ class PipelineExtractionWorkflow:
 
             self._log(
                 "sql_start",
-                f'{node_name} — Running...',
+                f'"{node_name}" — Running...',
                 node_name=node_name,
                 node_id=node_id,
             )
@@ -1588,7 +1588,7 @@ class PipelineExtractionWorkflow:
                     sub_id = sub_step.get("node_id", "")
                     self._log(
                         "sql_start",
-                        f'{sub_name} — Running...',
+                        f'"{sub_name}" — Running...',
                         node_name=sub_name,
                         node_id=sub_id,
                     )
@@ -1628,7 +1628,7 @@ class PipelineExtractionWorkflow:
                     error_desc, full_error = self._format_error(error_msg, step)
                     self._log(
                         "sql_failed",
-                        f'{node_name} — Failed: {error_desc}',
+                        f'"{node_name}" — Failed: {error_desc}',
                         level="error",
                         node_name=node_name,
                         node_id=node_id,
@@ -1646,7 +1646,7 @@ class PipelineExtractionWorkflow:
                     )
                     self._log(
                         "post_processing",
-                        f'{node_name} — Variables: {var_summary}',
+                        f'"{node_name}" — Variables: {var_summary}',
                         node_name=node_name,
                         node_id=node_id,
                     )
@@ -1654,13 +1654,13 @@ class PipelineExtractionWorkflow:
                 if rows_written:
                     self._log(
                         "post_processing",
-                        f'{node_name} — {rows_written:,} rows written',
+                        f'"{node_name}" — {rows_written:,} rows written',
                         node_name=node_name,
                         node_id=node_id,
                     )
                 self._log(
                     "sql_complete",
-                    f'{node_name} — Completed successfully',
+                    f'"{node_name}" — Completed successfully',
                     node_name=node_name,
                     node_id=node_id,
                 )
@@ -1670,7 +1670,7 @@ class PipelineExtractionWorkflow:
                         sub_id = sub_step.get("node_id", "")
                         self._log(
                             "sql_complete",
-                            f'{sub_name} — Completed successfully',
+                            f'"{sub_name}" — Completed successfully',
                             node_name=sub_name,
                             node_id=sub_id,
                         )
@@ -1681,7 +1681,7 @@ class PipelineExtractionWorkflow:
                 node_results[node_id] = {"status": "failed", "error": str(e)}
                 self._log(
                     "sql_failed",
-                    f'{node_name} — Failed: {error_desc}',
+                    f'"{node_name}" — Failed: {error_desc}',
                     level="error",
                     node_name=node_name,
                     node_id=node_id,
@@ -1707,7 +1707,7 @@ class PipelineExtractionWorkflow:
 
             self._log(
                 "mapping_start",
-                f'{node_name} — Loading data into {target_table}...',
+                f'"{node_name}" — Loading data into {target_table}...',
                 node_name=node_name,
                 node_id=node_id,
             )
@@ -1724,7 +1724,7 @@ class PipelineExtractionWorkflow:
                 rows_loaded = result.get("rows_loaded", 0)
                 self._log(
                     "mapping_complete",
-                    f'{node_name} — Completed successfully '
+                    f'"{node_name}" — Completed successfully '
                     f"({self._format_count(rows_loaded)} rows loaded)",
                     node_name=node_name,
                     node_id=node_id,
@@ -1740,7 +1740,7 @@ class PipelineExtractionWorkflow:
                 node_results[node_id] = {"status": "failed", "error": error_msg}
                 self._log(
                     "mapping_failed",
-                    f'{node_name} — Failed: {error_desc}',
+                    f'"{node_name}" — Failed: {error_desc}',
                     level="error",
                     node_name=node_name,
                     node_id=node_id,
@@ -1775,7 +1775,7 @@ class PipelineExtractionWorkflow:
 
         self._log(
             "source_start",
-            f'{_node_label} — Extracting data from '
+            f'"{_node_label}" — Extracting data from '
             f"{source_cfg['schema_name']}.{source_cfg['table_name']}...",
             node_name=source_cfg.get("node_name"),
             node_id=node_id,
@@ -2355,7 +2355,7 @@ class PipelineExtractionWorkflow:
     def _node_label(self, node_cfg: dict[str, Any]) -> str:
         """Return a formatted label for log messages."""
         if node_cfg.get("node_name"):
-            return f'"{node_cfg["node_name"]}"'
+            return node_cfg["node_name"]
         return f'[{node_cfg["node_id"][:8]}]'
 
     def _format_count(self, value: int) -> str:

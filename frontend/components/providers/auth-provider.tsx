@@ -18,6 +18,7 @@ import { useConnectorsStore } from "@/stores/connectors-store";
 import { usePipelineNodeTypesStore } from "@/stores/pipeline-node-types-store";
 import { useSystemRuntimesStore } from "@/stores/system-runtimes-store";
 import { useCodeTemplatesStore } from "@/stores/code-templates-store";
+import { useGitProvidersStore } from "@/stores/git-providers-store";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -289,6 +290,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     // Pre-load code templates (non-blocking)
     useCodeTemplatesStore.getState().fetch().catch(() => {
+      // Swallow error — non-critical pre-load
+    });
+
+    // Pre-load git provider definitions (non-blocking)
+    useGitProvidersStore.getState().fetchProviders().catch(() => {
       // Swallow error — non-critical pre-load
     });
   }, [user, isLoading]);

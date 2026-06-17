@@ -8,11 +8,11 @@ import {
   type WorkspaceServiceConfig,
 } from "@/stores/workspace-services-store";
 import { ServiceConfigCard } from "./service-config-card";
-import { GitHubConfigForm } from "./github-config-form";
+import { DynamicGitConfigForm } from "./dynamic-git-config-form";
 import { SnowflakeConfigForm } from "./snowflake-config-form";
 
 type EditingService = {
-  type: "github" | "snowflake";
+  type: "github" | "gitlab" | "snowflake";
   config: WorkspaceServiceConfig | null;
 };
 
@@ -35,14 +35,17 @@ export function IntegrationsSection() {
   const githubConfig = data.find(
     (s) => s.service_type === "github" && s.status === "active"
   );
+  const gitlabConfig = data.find(
+    (s) => s.service_type === "gitlab" && s.status === "active"
+  );
   const snowflakeConfig = data.find(
     (s) => s.service_type === "snowflake" && s.status === "active"
   );
 
-  const configuredCount = (githubConfig ? 1 : 0) + (snowflakeConfig ? 1 : 0);
+  const configuredCount = (githubConfig ? 1 : 0) + (gitlabConfig ? 1 : 0) + (snowflakeConfig ? 1 : 0);
 
-  const handleConfigure = (type: "github" | "snowflake") => {
-    const existing = type === "github" ? githubConfig : snowflakeConfig;
+  const handleConfigure = (type: "github" | "gitlab" | "snowflake") => {
+    const existing = type === "github" ? githubConfig : type === "gitlab" ? gitlabConfig : snowflakeConfig;
     setEditing({ type, config: existing ?? null });
   };
 
@@ -51,8 +54,8 @@ export function IntegrationsSection() {
     fetchServices();
   };
 
-  const handleDelete = async (type: "github" | "snowflake") => {
-    const config = type === "github" ? githubConfig : snowflakeConfig;
+  const handleDelete = async (type: "github" | "gitlab" | "snowflake") => {
+    const config = type === "github" ? githubConfig : type === "gitlab" ? gitlabConfig : snowflakeConfig;
     if (config) {
       await useWorkspaceServicesStore.getState().deleteService(config.id);
       fetchServices();
@@ -85,7 +88,15 @@ export function IntegrationsSection() {
           </button>
 
           {editing.type === "github" ? (
-            <GitHubConfigForm
+            <DynamicGitConfigForm
+              provider="github"
+              existingConfig={editing.config}
+              onSaved={handleClose}
+              onCancel={() => setEditing(null)}
+            />
+          ) : editing.type === "gitlab" ? (
+            <DynamicGitConfigForm
+              provider="gitlab"
               existingConfig={editing.config}
               onSaved={handleClose}
               onCancel={() => setEditing(null)}
@@ -118,7 +129,7 @@ export function IntegrationsSection() {
           Integrations
         </span>
         <span className="inline-flex items-center justify-center min-w-[28px] h-7 px-2 bg-surface-container-high font-label text-[length:var(--text-label-sm)] font-bold text-on-surface-variant">
-          {configuredCount}/2
+          {configuredCount}/3
         </span>
         <Icon
           name={expanded ? "expand_less" : "expand_more"}
@@ -142,6 +153,12 @@ export function IntegrationsSection() {
                 config={githubConfig ?? null}
                 onConfigure={() => handleConfigure("github")}
                 onDelete={() => handleDelete("github")}
+              />
+              <ServiceConfigCard
+                serviceType="gitlab"
+                config={gitlabConfig ?? null}
+                onConfigure={() => handleConfigure("gitlab")}
+                onDelete={() => handleDelete("gitlab")}
               />
               <ServiceConfigCard
                 serviceType="snowflake"

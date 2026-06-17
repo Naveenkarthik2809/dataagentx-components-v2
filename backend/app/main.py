@@ -49,6 +49,7 @@ from app.routers import (
     contracts,
     data_sources,
     domain_models,
+    git_sync,
     github,
     health,
     internal_logs,
@@ -122,6 +123,7 @@ ROUTER_REGISTRY = [
     {"router": audit_logs.router, "prefix": "/api/v1/audit-logs", "tags": ["Audit Logs"]},
     {"router": billing.router, "prefix": "/api/v1/billing", "tags": ["Billing"]},
     {"router": schema_lineage.router, "prefix": "/api/v1/schema-lineage", "tags": ["Schema Lineage"]},
+    {"router": git_sync.router, "prefix": "/api/v1/git-sync", "tags": ["Git Sync"]},
 ]
 
 
