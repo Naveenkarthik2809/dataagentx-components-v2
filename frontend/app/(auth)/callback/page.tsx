@@ -87,18 +87,36 @@ function CallbackHandler() {
     }
   }
 
+  const orbBackground = (
+    <div className="pointer-events-none absolute inset-0 overflow-hidden">
+      <div
+        className="absolute -top-48 -right-48 w-[40rem] h-[40rem] rounded-full blur-[80px]"
+        style={{ animation: "floatOrb1 24s ease-in-out infinite", background: "rgba(99,102,241,0.5)" }}
+      />
+      <div
+        className="absolute -bottom-32 -left-32 w-[34rem] h-[34rem] rounded-full blur-[80px]"
+        style={{ animation: "floatOrb2 30s ease-in-out infinite", background: "rgba(129,140,248,0.4)" }}
+      />
+      <div
+        className="absolute top-[35%] right-[10%] w-[28rem] h-[28rem] rounded-full blur-[80px]"
+        style={{ animation: "floatOrb3 20s ease-in-out infinite", background: "rgba(165,180,252,0.35)" }}
+      />
+    </div>
+  );
+
   if (error) {
     return (
-      <div className="flex h-screen flex-col items-center justify-center gap-4 bg-surface">
-        <p className="font-label text-[length:var(--text-label-md)] text-error">
+      <div className="relative flex h-screen flex-col items-center justify-center gap-4 bg-surface overflow-hidden">
+        {orbBackground}
+        <p className="relative z-10 font-label text-[length:var(--text-label-md)] text-error">
           Authentication Error
         </p>
-        <p className="max-w-md text-center font-body text-[length:var(--text-body-md)] text-on-surface-variant">
+        <p className="relative z-10 max-w-md text-center font-body text-[length:var(--text-body-md)] text-on-surface-variant">
           {error}
         </p>
         <a
           href="/login"
-          className="font-label text-[length:var(--text-label-md)] text-primary underline"
+          className="relative z-10 font-label text-[length:var(--text-label-md)] text-primary underline"
         >
           Try again
         </a>
@@ -107,8 +125,9 @@ function CallbackHandler() {
   }
 
   return (
-    <div className="flex h-screen items-center justify-center bg-surface">
-      <p className="font-label text-[length:var(--text-label-md)] text-on-surface-variant">
+    <div className="relative flex h-screen items-center justify-center bg-surface overflow-hidden">
+      {orbBackground}
+      <p className="relative z-10 font-label text-[length:var(--text-label-md)] text-on-surface-variant">
         Completing authentication...
       </p>
     </div>
@@ -119,8 +138,22 @@ export default function CallbackPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex h-screen items-center justify-center bg-surface">
-          <p className="font-label text-[length:var(--text-label-md)] text-on-surface-variant">
+        <div className="relative flex h-screen items-center justify-center bg-surface overflow-hidden">
+          <div className="pointer-events-none absolute inset-0 overflow-hidden">
+            <div
+              className="absolute -top-48 -right-48 w-[40rem] h-[40rem] rounded-full blur-[80px]"
+              style={{ animation: "floatOrb1 24s ease-in-out infinite", background: "rgba(99,102,241,0.5)" }}
+            />
+            <div
+              className="absolute -bottom-32 -left-32 w-[34rem] h-[34rem] rounded-full blur-[80px]"
+              style={{ animation: "floatOrb2 30s ease-in-out infinite", background: "rgba(129,140,248,0.4)" }}
+            />
+            <div
+              className="absolute top-[35%] right-[10%] w-[28rem] h-[28rem] rounded-full blur-[80px]"
+              style={{ animation: "floatOrb3 20s ease-in-out infinite", background: "rgba(165,180,252,0.35)" }}
+            />
+          </div>
+          <p className="relative z-10 font-label text-[length:var(--text-label-md)] text-on-surface-variant">
             Loading...
           </p>
         </div>

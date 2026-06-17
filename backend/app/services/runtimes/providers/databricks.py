@@ -87,3 +87,17 @@ class DatabricksRuntimeProvider(RuntimeProviderBase):
     def classify_error(self, error: Exception) -> str:
         """Classify an error as 'transient', 'permanent', or 'timeout'."""
         raise NotImplementedError("Databricks provider not yet implemented")
+
+    def build_time_travel_clause(self, time_offset: str) -> str:
+        """Build a Databricks time travel clause (VERSION AS OF / TIMESTAMP AS OF)."""
+        raise NotImplementedError("Databricks provider not yet implemented")
+
+    def get_supported_data_types(self) -> list[str]:
+        return [
+            "STRING", "INT", "BIGINT", "SMALLINT", "TINYINT",
+            "DECIMAL", "FLOAT", "DOUBLE",
+            "BOOLEAN",
+            "TIMESTAMP", "DATE",
+            "BINARY",
+            "ARRAY", "MAP", "STRUCT",
+        ]

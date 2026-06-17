@@ -15,8 +15,13 @@ export default function AuthErrorPage() {
   }, []);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-surface p-8">
-      <div className="flex max-w-md flex-col items-center gap-6 text-center">
+    <div className="relative flex min-h-screen items-center justify-center bg-surface overflow-hidden p-8">
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div className="absolute -top-48 -right-48 w-[40rem] h-[40rem] rounded-full blur-[80px]" style={{ animation: "floatOrb1 24s ease-in-out infinite", background: "rgba(99,102,241,0.5)" }} />
+        <div className="absolute -bottom-32 -left-32 w-[34rem] h-[34rem] rounded-full blur-[80px]" style={{ animation: "floatOrb2 30s ease-in-out infinite", background: "rgba(129,140,248,0.4)" }} />
+        <div className="absolute top-[35%] right-[10%] w-[28rem] h-[28rem] rounded-full blur-[80px]" style={{ animation: "floatOrb3 20s ease-in-out infinite", background: "rgba(165,180,252,0.35)" }} />
+      </div>
+      <div className="relative z-10 flex max-w-md flex-col items-center gap-6 text-center">
         <div className="flex h-16 w-16 items-center justify-center bg-error/10">
           <Icon name="cloud_off" size={32} className="text-on-error-container" />
         </div>

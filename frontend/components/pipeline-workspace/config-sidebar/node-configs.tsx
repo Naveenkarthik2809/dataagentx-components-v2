@@ -12,6 +12,7 @@ import {
 import { WorkspaceModal, ModalCancelButton, ModalPrimaryButton } from "@/components/pipeline-workspace/workspace-modal";
 import { Icon } from "@/components/ui/icon";
 import { SidebarHeader, SidebarField, SidebarSelect, SidebarTextInput, SidebarSubValue, SidebarSaveBtn } from "./sidebar-primitives";
+import { TableCombobox } from "./table-combobox";
 import { buildSourceQuery, resolveUpstreamColumns } from "./helpers";
 
 export interface DestNodeConfigProps {
@@ -343,19 +344,15 @@ export function RewriteTableConfig({ nodeId, label, currentConfig, onFieldChange
           {schemaValue && <SidebarSubValue>{schemaValue}</SidebarSubValue>}
         </SidebarField>
 
-        {/* Target table — select from existing tables */}
+        {/* Target table — themed combobox: select existing or type new name */}
         <SidebarField label="Target table">
-          <SelectWrapper>
-            <select
-              value={table}
-              onChange={(e) => onFieldChange("table", e.target.value)}
-              disabled={!schemaNode}
-              className="w-full appearance-none border border-outline/30 bg-surface-container-lowest px-3 py-2 pr-8 text-sm text-on-surface focus:border-primary focus:outline-none disabled:opacity-50"
-            >
-              <option value="">Select table…</option>
-              {tables.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
-            </select>
-          </SelectWrapper>
+          <TableCombobox
+            value={table}
+            onChange={(v) => onFieldChange("table", v)}
+            options={tables.map((t) => t.name)}
+            disabled={!schemaNode}
+            placeholder="Select or type table name…"
+          />
         </SidebarField>
 
         {/* Order by */}

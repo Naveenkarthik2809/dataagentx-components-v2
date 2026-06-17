@@ -11,16 +11,111 @@ Activities:
 
 from __future__ import annotations
 
+import json
 import logging
 import os
+from datetime import datetime, timezone
 from typing import Any
 
+from sqlalchemy import text
 from temporalio import activity
 
 logger = logging.getLogger(__name__)
 
 # Maximum error message size to prevent Temporal payload size limit errors
 _MAX_ERROR_LENGTH = 2048
+
+
+from app.temporal.cancel_phrases import (
+    CANCEL_PHRASES as _CANCEL_PHRASES,
+    is_query_cancelled_error as _is_query_cancelled_error,
+    is_query_cancelled_error_msg as _is_query_cancelled_error_msg,
+)
+
+
+def _update_session_id_in_marker(db: Any, run_id: str, node_id: str, session_id: str) -> None:
+    """Add snowflake_session_id to an existing active_queries marker.
+
+    Called from the _on_session_ready callback injected into runtime_config.
+    Uses the activity's own DB session — no extra connection needed.
+    """
+    safe_key = node_id.replace(":", "_").replace("-", "_")
+    try:
+        db.execute(
+            text("""
+                UPDATE transfer_runs
+                SET metrics = jsonb_set(
+                    COALESCE(metrics, '{}'::jsonb),
+                    CAST(:path AS text[]),
+                    CAST(:value AS jsonb),
+                    true
+                )
+                WHERE id = CAST(:run_id AS uuid)
+            """),
+            {
+                "path": "{active_queries," + safe_key + ",snowflake_session_id}",
+                "value": json.dumps(session_id),
+                "run_id": run_id,
+            },
+        )
+        db.commit()
+    except Exception as e:
+        logger.warning(
+            "Could not store snowflake_session_id for node %s run %s: %s",
+            node_id[:8], run_id[:8], e,
+        )
+
+
+def _write_active_query_marker(db: Any, run_id: str, node_id: str, node_name: str) -> None:
+    """Atomically register a node as in-flight inside TransferRun.metrics[active_queries].
+
+    Uses raw PostgreSQL jsonb_set so parallel nodes do not overwrite each other —
+    each call is a targeted path-level mutation, not a full JSONB replacement.
+    """
+    safe_key = node_id.replace(":", "_").replace("-", "_")
+    try:
+        db.execute(
+            text("""
+                UPDATE transfer_runs
+                SET metrics = jsonb_set(
+                    COALESCE(metrics, '{}'::jsonb),
+                    CAST(:path AS text[]),
+                    CAST(:value AS jsonb),
+                    true
+                )
+                WHERE id = CAST(:run_id AS uuid)
+            """),
+            {
+                "path": "{active_queries," + safe_key + "}",
+                "value": json.dumps({
+                    "status": "executing",
+                    "node_id": node_id,
+                    "node_name": node_name,
+                    "started_at": datetime.now(timezone.utc).isoformat(),
+                }),
+                "run_id": run_id,
+            },
+        )
+        db.commit()
+    except Exception as e:
+        logger.warning("Could not write active query marker for node %s: %s", node_id[:8], e)
+
+
+def _remove_active_query_marker(db: Any, run_id: str, node_id: str) -> None:
+    """Remove a node's in-flight marker from TransferRun.metrics[active_queries]."""
+    safe_key = node_id.replace(":", "_").replace("-", "_")
+    try:
+        db.execute(
+            text("""
+                UPDATE transfer_runs
+                SET metrics = metrics #- CAST(:path AS text[])
+                WHERE id = CAST(:run_id AS uuid)
+            """),
+            {"path": "{active_queries," + safe_key + "}", "run_id": run_id},
+        )
+        db.commit()
+    except Exception:
+        pass
 
 
 def _truncate_error(error: str, max_length: int = _MAX_ERROR_LENGTH) -> str:
@@ -39,6 +134,10 @@ async def execute_component(params: dict[str, Any]) -> dict[str, Any]:
     execution context, and calls component.execute(). Returns the result
     as a serializable dict.
 
+    Heartbeat behavior:
+    - Emits structured log entries via activity.heartbeat() for liveness
+    - Pushes log entries to Redis stream for real-time SSE delivery
+
     Input params:
         node_id: str — node identifier
         node_type: str — component type for factory lookup
@@ -47,6 +146,7 @@ async def execute_component(params: dict[str, Any]) -> dict[str, Any]:
             pipeline_id, run_id, workspace_id, runtime_type, runtime_config,
             intermediate_dir, input_artifacts, is_dry_run, dry_run_row_limit,
             stage_name, node_name
+        workflow_id: str (optional) — workflow ID for Redis log stream
 
     Output:
         {
@@ -61,11 +161,18 @@ async def execute_component(params: dict[str, Any]) -> dict[str, Any]:
     node_type = params["node_type"]
     config = params.get("config", {})
     context_data = params.get("context", {})
+    _workflow_id = params.get("workflow_id", "")
 
     activity.logger.info(
         "execute_component: node=%s type=%s", node_id[:8], node_type
     )
-    activity.heartbeat(f"Executing component: {node_type}")
+
+    # Reusable logger for heartbeat + stream push
+    from app.temporal.activity_logger import ActivityLogger, format_metrics_detail
+    _node_name = context_data.get('node_name', node_type)
+    _log = ActivityLogger(_workflow_id, node_id, _node_name)
+
+    _log.log("component_start", f"{_node_name} — Running...")
 
     # ── 1. Build component instance ───────────────────────────────────────
     from app.services.pipelines.components.factory import build_component
@@ -101,12 +208,81 @@ async def execute_component(params: dict[str, Any]) -> dict[str, Any]:
     except Exception as db_err:
         activity.logger.warning("Could not create DB session: %s", db_err)
 
+    run_id = context_data.get("run_id", "")
+
+    # Inject _run_id into runtime_config so the provider's create_session()
+    # calls tag_session(run_id) and fires the _on_session_ready callback.
+    # The callback writes the Snowflake session ID into TransferRun.metrics
+    # using the activity's own DB session — no cross-layer DB imports needed.
+    runtime_config = dict(context_data.get("runtime_config", {}))
+    if run_id:
+        runtime_config["_run_id"] = run_id
+
+        def _on_session_ready(snowflake_session_id: str) -> None:
+            """Called by create_session() once the Snowflake session is established.
+
+            1. Writes session_id to the active_queries marker so the pause endpoint
+               can call SYSTEM$CANCEL_ALL_QUERIES(session_id).
+            2. Checks the deferred_cancel flag — set by the pause endpoint when pause
+               was triggered before this session existed (race condition). If set,
+               cancels the session immediately so the query never starts.
+            """
+            if not db or not run_id:
+                return
+
+            _update_session_id_in_marker(db, run_id, node_id, snowflake_session_id)
+
+            # Deferred cancel: pause was clicked before this session was ready.
+            # The pause endpoint could not find a session_id, so it set this flag.
+            # Cancel the session now to prevent the query from running.
+            try:
+                row = db.execute(
+                    text(
+                        "SELECT metrics->>'deferred_cancel' "
+                        "FROM transfer_runs WHERE id = CAST(:run_id AS uuid)"
+                    ),
+                    {"run_id": run_id},
+                ).fetchone()
+                if row and row[0] == "true":
+                    activity.logger.info(
+                        "execute_component: deferred cancel — cancelling session %s "
+                        "for run %s before query starts",
+                        snowflake_session_id, run_id[:8],
+                    )
+                    # Import here to avoid circular at module level
+                    from app.services.runtimes.providers.snowflake import (
+                        SnowflakeRuntimeProvider,
+                    )
+                    clean_cfg = {
+                        k: v for k, v in runtime_config.items()
+                        if not k.startswith("_")
+                    }
+                    cancel_provider = SnowflakeRuntimeProvider(clean_cfg)
+                    try:
+                        cancel_provider.create_session(clean_cfg)
+                        cancel_provider._session.sql(
+                            f"SELECT SYSTEM$CANCEL_ALL_QUERIES({int(snowflake_session_id)})"
+                        ).collect()
+                    except Exception as cancel_err:
+                        activity.logger.warning(
+                            "execute_component: deferred cancel failed: %s", cancel_err
+                        )
+                    finally:
+                        cancel_provider.close_session()
+            except Exception as flag_err:
+                activity.logger.warning(
+                    "execute_component: could not check deferred_cancel flag: %s",
+                    flag_err,
+                )
+
+        runtime_config["_on_session_ready"] = _on_session_ready
+
     context = ComponentExecutionContext(
         pipeline_id=context_data.get("pipeline_id", ""),
-        run_id=context_data.get("run_id", ""),
+        run_id=run_id,
         workspace_id=context_data.get("workspace_id", ""),
         runtime_type=context_data.get("runtime_type", ""),
-        runtime_config=context_data.get("runtime_config", {}),
+        runtime_config=runtime_config,
         intermediate_dir=context_data.get("intermediate_dir", "/tmp/dataagentx_intermediate"),
         input_artifacts=context_data.get("input_artifacts", []),
         db=db,
@@ -115,15 +291,31 @@ async def execute_component(params: dict[str, Any]) -> dict[str, Any]:
         stage_name=context_data.get("stage_name"),
         node_id=node_id,
         node_name=context_data.get("node_name", ""),
+        pre_filter=context_data.get("pre_filter"),
     )
 
     # Ensure node_id is in config
     config["node_id"] = node_id
 
     # ── 3. Execute component ──────────────────────────────────────────────
+    # Write an in-flight marker so the pause endpoint can see this node is executing.
+    if db and run_id:
+        _write_active_query_marker(db, run_id, node_id, context_data.get("node_name", ""))
+
     try:
         result = await component.execute(config, context)
     except Exception as e:
+        if _is_query_cancelled_error(e):
+            activity.logger.info(
+                "execute_component: node=%s — query cancelled by pause signal", node_id[:8]
+            )
+            return {
+                "status": "cancelled_for_pause",
+                "output_artifacts": [],
+                "metrics": {},
+                "error": "Query cancelled by pipeline pause",
+                "metadata": {"cancelled_by": "pause"},
+            }
         activity.logger.exception("Component execution failed for %s", node_id[:8])
         return {
             "status": "failed",
@@ -133,6 +325,9 @@ async def execute_component(params: dict[str, Any]) -> dict[str, Any]:
             "metadata": {},
         }
     finally:
+        # Always remove the in-flight marker, whether the activity succeeded or failed.
+        if db and run_id:
+            _remove_active_query_marker(db, run_id, node_id)
         if db:
             try:
                 db.close()
@@ -144,6 +339,48 @@ async def execute_component(params: dict[str, Any]) -> dict[str, Any]:
         "execute_component: node=%s status=%s rows=%s",
         node_id[:8], result.status, result.metrics.get("row_count", "?"),
     )
+
+    # Many components catch ALL exceptions internally and return
+    # ComponentResult.failed(str(e)) — the exception never propagates up to
+    # the try/except above. Detect that pattern here so the workflow still
+    # knows this failure was caused by a pause-induced query cancellation.
+    if result.status == "failed" and result.error and _is_query_cancelled_error_msg(result.error):
+        activity.logger.info(
+            "execute_component: node=%s — component-level failure is a query "
+            "cancellation (caught internally by component)",
+            node_id[:8],
+        )
+        return {
+            "status": "cancelled_for_pause",
+            "output_artifacts": [],
+            "metrics": {},
+            "error": "Query cancelled by pipeline pause",
+            "metadata": {"cancelled_by": "pause"},
+        }
+
+    # Push completion/failure log to Redis for real-time SSE delivery
+    if result.status == "failed":
+        _log.log(
+            "component_failed",
+            f"{_node_name} — Failed: {result.error or 'Unknown error'}",
+            level="error",
+            error=result.error,
+        )
+    else:
+        # Push sub-pipeline logs (from Run Transformation / action nodes) in real-time
+        sub_logs = (result.metadata or {}).get("sub_logs", [])
+        for sub_log in sub_logs:
+            _log.log_sub(
+                sub_log.get("stage", "component"),
+                sub_log.get("message", ""),
+                level=sub_log.get("level", "info"),
+                node_name=sub_log.get("node_name"),
+                node_id=sub_log.get("node_id"),
+            )
+
+        # Build completion message with metrics
+        _detail_str = format_metrics_detail(result.metrics or {})
+        _log.log("component_complete", f"{_node_name} — Completed{_detail_str}")
 
     return {
         "status": result.status,
@@ -199,6 +436,7 @@ async def resolve_component_execution_plan(params: dict[str, Any]) -> dict[str, 
     Resolve the pipeline's execution plan: node order, configs, and upstream dependencies.
 
     Returns a list of steps the workflow can dispatch one-by-one as execute_component activities.
+    Also pushes the "Pipeline started" log to Redis for real-time SSE delivery.
     """
     from uuid import UUID
     from app.core.database import SessionLocal
@@ -210,6 +448,15 @@ async def resolve_component_execution_plan(params: dict[str, Any]) -> dict[str, 
 
     pipeline_id = params["pipeline_id"]
     workspace_id = params["workspace_id"]
+
+    # Push "Pipeline started" log to stream
+    _workflow_id = params.get("workflow_id", "")
+    _is_dry_run = params.get("is_dry_run", False)
+    _mode_label = "DRY RUN" if _is_dry_run else "RUN"
+
+    from app.temporal.activity_logger import ActivityLogger
+    _log = ActivityLogger(_workflow_id)
+    _log.log("start", f"Pipeline {_mode_label} started")
 
     db = SessionLocal()
     try:
@@ -275,12 +522,16 @@ async def resolve_component_execution_plan(params: dict[str, Any]) -> dict[str, 
             # Get upstream node IDs
             upstream_ids = graph.get_upstream_ids(node_id)
 
+            # Get incoming connections (needed for branch-aware routing from reroute nodes)
+            incoming_connections = graph.get_incoming_connections(node_id)
+
             steps.append({
                 "node_id": node_id,
                 "node_type": resolved_type,
                 "node_name": node_name,
                 "config": merged_config,
                 "upstream_ids": upstream_ids,
+                "incoming_connections": incoming_connections,
             })
 
         # Build execution levels for parallel support
@@ -322,14 +573,19 @@ async def execute_component_pipeline(params: dict[str, Any]) -> dict[str, Any]:
     )
     activity.heartbeat("Starting component orchestration")
 
+    # Reusable logger for heartbeat + stream push
+    from app.temporal.activity_logger import ActivityLogger, format_metrics_detail
+    _workflow_id = params.get("workflow_id", "")
+    _log = ActivityLogger(_workflow_id)
+
     # Collect per-node logs for the workflow to replay
     node_logs: list[dict[str, Any]] = []
 
     def on_node_start(node_id: str, node_name: str):
-        activity.heartbeat(f"Executing: {node_name}")
+        _log.log_sub("component_start", f"{node_name} \u2014 Running...", node_name=node_name, node_id=node_id)
         node_logs.append({
             "stage": "component_start",
-            "message": f'"{node_name}" — Running...',
+            "message": f"  \u21b3 {node_name} \u2014 Running...",
             "level": "info",
             "node_name": node_name,
             "node_id": node_id,
@@ -337,38 +593,21 @@ async def execute_component_pipeline(params: dict[str, Any]) -> dict[str, Any]:
 
     def on_node_complete(node_id: str, node_name: str, result: Any):
         if result.is_failed:
+            _log.log_sub("component_failed", f"{node_name} \u2014 Failed: {result.error[:200]}", level="error", node_name=node_name, node_id=node_id, error=result.error[:500])
             node_logs.append({
                 "stage": "component_failed",
-                "message": f'"{node_name}" — Failed: {result.error[:200]}',
+                "message": f"  \u21b3 {node_name} \u2014 Failed: {result.error[:200]}",
                 "level": "error",
                 "node_name": node_name,
                 "node_id": node_id,
                 "error": result.error[:500],
             })
         else:
-            # Build metrics summary
-            metrics = result.metrics or {}
-            row_count = metrics.get("row_count", "")
-            duration_ms = metrics.get("duration_ms", "")
-            size_bytes = metrics.get("size_bytes", 0)
-
-            details = []
-            if row_count != "":
-                details.append(f"{row_count:,} rows" if isinstance(row_count, int) else f"{row_count} rows")
-            if duration_ms:
-                details.append(f"{duration_ms}ms")
-            if size_bytes:
-                size_mb = size_bytes / (1024 * 1024)
-                if size_mb >= 1:
-                    details.append(f"{size_mb:.1f} MB")
-                else:
-                    size_kb = size_bytes / 1024
-                    details.append(f"{size_kb:.0f} KB")
-
-            detail_str = f" ({', '.join(details)})" if details else ""
+            detail_str = format_metrics_detail(result.metrics or {})
+            _log.log_sub("component_complete", f"{node_name} \u2014 Completed{detail_str}", node_name=node_name, node_id=node_id)
             node_logs.append({
                 "stage": "component_complete",
-                "message": f'"{node_name}" — Completed{detail_str}',
+                "message": f"  \u21b3 {node_name} \u2014 Completed{detail_str}",
                 "level": "info",
                 "node_name": node_name,
                 "node_id": node_id,

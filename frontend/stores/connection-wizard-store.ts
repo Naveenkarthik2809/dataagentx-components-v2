@@ -40,6 +40,27 @@ function getCurrentUserId(): string {
   }
 }
 
+/**
+ * Returns false for connectors that have no schema to discover (e.g. SMTP, email).
+ * Checks both the backend-provided capabilities.schema_discovery flag AND the
+ * connector category/slug as a fallback for cached data that predates the flag.
+ */
+export function _connectorSupportsSchemaDiscovery(connector: Connector | null): boolean {
+  if (!connector) return true;
+  const c = connector as unknown as Record<string, unknown>;
+  const cap = c.capabilities as Record<string, unknown> | undefined;
+  // If the backend explicitly set schema_discovery, trust it
+  if (cap && typeof cap.schema_discovery === "boolean") return cap.schema_discovery;
+  // Fallback: email/messaging connectors never have schemas
+  const noSchemaCategories = new Set(["email", "messaging", "notification"]);
+  const noSchemaSlugs = new Set(["smtp", "sendgrid", "mailgun", "ses"]);
+  const category = (c.category as string ?? "").toLowerCase();
+  const slug = (c.slug as string ?? c.icon as string ?? c.name as string ?? "").toLowerCase();
+  if (noSchemaCategories.has(category)) return false;
+  if (noSchemaSlugs.has(slug)) return false;
+  return true;
+}
+
 // ── Types ───────────────────────────────────────────────────────────────────
 
 export type WizardStep = 1 | 2 | 3 | 4;
@@ -181,17 +202,27 @@ export const useConnectionWizardStore = create<
   // ── Navigation ──────────────────────────────────────────────────────────
 
   nextStep: () => {
-    const { currentStep, canProceed } = get();
+    const { currentStep, canProceed, selectedConnector } = get();
     if (!canProceed()) return;
-    const next = Math.min(currentStep + 1, TOTAL_STEPS) as WizardStep;
+    const supportsSchemaDiscovery = _connectorSupportsSchemaDiscovery(selectedConnector);
+    // Skip step 3 (Discover Schema) for connectors that don't support it (e.g. SMTP)
+    let next = Math.min(currentStep + 1, TOTAL_STEPS) as WizardStep;
+    if (next === 3 && !supportsSchemaDiscovery) {
+      next = 4 as WizardStep;
+    }
     set({ currentStep: next });
   },
 
   prevStep: () => {
-    const { currentStep, editMode } = get();
+    const { currentStep, editMode, selectedConnector } = get();
     const minStep = editMode ? 2 : 1;
     if (currentStep <= minStep) return;
-    const prev = (currentStep - 1) as WizardStep;
+    const supportsSchemaDiscovery = _connectorSupportsSchemaDiscovery(selectedConnector);
+    // Skip step 3 when going back for connectors without schema discovery
+    let prev = (currentStep - 1) as WizardStep;
+    if (prev === 3 && !supportsSchemaDiscovery) {
+      prev = 2 as WizardStep;
+    }
     set({ currentStep: prev });
   },
 
@@ -221,10 +252,12 @@ export const useConnectionWizardStore = create<
   loadSourceSchemas: () => {
     const state = get();
     if (!state.selectedConnector) return;
-    
-    const connectorType = state.selectedConnector.name.toLowerCase();
+
+    const connectorType =
+      (state.selectedConnector as unknown as { slug?: string }).slug ??
+      state.selectedConnector.name.toLowerCase();
     const config = state.authConfig as Record<string, unknown>;
-    
+
     // Fetch schemas using the introspection store
     useConnectionIntrospectionStore.getState().fetchSchemas(connectorType, config);
     set({ sourceSchemas: [] });
@@ -233,10 +266,12 @@ export const useConnectionWizardStore = create<
   testCurrentConnection: async () => {
     const state = get();
     if (!state.selectedConnector) return;
-    
-    const connectorType = state.selectedConnector.name.toLowerCase();
+
+    const connectorType =
+      (state.selectedConnector as unknown as { slug?: string }).slug ??
+      state.selectedConnector.name.toLowerCase();
     const config = state.authConfig as Record<string, unknown>;
-    
+
     await useConnectionIntrospectionStore.getState().testConnection(connectorType, config);
   },
 

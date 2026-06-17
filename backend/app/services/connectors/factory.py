@@ -21,6 +21,7 @@ class ConnectorType(str, Enum):
     QUICKBOOKS = "quickbooks"
     SALESFORCE = "salesforce"
     GITHUB = "github"
+    SMTP = "smtp"
 
 
 CONNECTOR_REGISTRY: Dict[str, Type[BaseConnector]] = {}
@@ -36,6 +37,8 @@ def register_connector(connector_type: str):
 
 CONNECTOR_ALIASES: Dict[str, str] = {
     "postgresql": "postgres",
+    "smtp email": "smtp",
+    "smtp_email": "smtp",
 }
 
 

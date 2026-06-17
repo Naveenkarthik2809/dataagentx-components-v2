@@ -41,6 +41,8 @@ export function WorkspaceTopBar() {
   const executePipeline = usePipelineExecutionStore((s) => s.executePipeline);
   const currentExecution = usePipelineExecutionStore((s) => s.currentExecution);
   const cancelRun = usePipelineExecutionStore((s) => s.cancelRun);
+  const resumeRun = usePipelineExecutionStore((s) => s.resumeRun);
+  const retryRun = usePipelineExecutionStore((s) => s.retryRun);
   const attachToRun = usePipelineExecutionStore((s) => s.attachToRun);
 
   // Pipeline project execution status (persistent — survives page reloads/pipeline switches)
@@ -52,10 +54,25 @@ export function WorkspaceTopBar() {
   });
 
   // Derived: is a pipeline currently running?
-  // Use execution store (in-session) OR project execution_status (persistent from DB)
+  // In-memory currentExecution takes priority over persistent DB status.
+  const currentPhase = currentExecution?.phase;
   const isRunning =
-    currentExecution?.phase === "running" ||
-    (projectExecutionStatus?.status === "running" &&
+    currentPhase === "running" ||
+    (!currentPhase && projectExecutionStatus?.status === "running" &&
+      projectExecutionStatus?.pipeline_id === currentPipelineId);
+
+  // Derived: is a pipeline currently paused?
+  const isPaused =
+    currentPhase === "paused" ||
+    (!currentPhase && projectExecutionStatus?.status === "paused" &&
+      projectExecutionStatus?.pipeline_id === currentPipelineId);
+
+  // Derived: did the pipeline fail or get cancelled? (retryable states)
+  const isFailed =
+    currentPhase === "failed" ||
+    (!currentPhase && projectExecutionStatus?.status === "failed" &&
+      projectExecutionStatus?.pipeline_id === currentPipelineId) ||
+    (!currentPhase && projectExecutionStatus?.status === "cancelled" &&
       projectExecutionStatus?.pipeline_id === currentPipelineId);
 
   // Local loading state: true while saving + waiting for runner to open
@@ -66,9 +83,9 @@ export function WorkspaceTopBar() {
     async (mode: "run" | "dry-run") => {
       if (!currentPipelineId) return;
 
-      // If a pipeline is already running, just open the runner panel to show existing logs
+      // If a pipeline is already running or paused, just open the runner panel to show existing logs
       const { currentExecution } = usePipelineExecutionStore.getState();
-      if (currentExecution?.phase === "running") {
+      if (currentExecution?.phase === "running" || currentExecution?.phase === "paused") {
         useWorkspaceStore.getState().openRunner(mode);
         return;
       }
@@ -110,7 +127,7 @@ export function WorkspaceTopBar() {
     let mode: "run" | "dry-run" = execState.currentExecution?.mode === "dry-run" ? "dry-run" : "run";
 
     // Fallback to persistent project execution_status if in-memory state is empty
-    if (!runId && projectExecutionStatus?.status === "running") {
+    if (!runId && (projectExecutionStatus?.status === "running" || projectExecutionStatus?.status === "paused")) {
       runId = projectExecutionStatus.run_id;
       mode = projectExecutionStatus.mode === "dry_run" ? "dry-run" : "run";
     }
@@ -143,6 +160,24 @@ export function WorkspaceTopBar() {
       usePipelineProjectsStore.getState().fetchProjects();
     }
   }, [currentPipelineId, projectExecutionStatus, cancelRun, projectId]);
+
+  // Handler to resume a paused pipeline
+  const handleResumeExecution = useCallback(async () => {
+    if (!currentPipelineId) return;
+    const execState = usePipelineExecutionStore.getState();
+    const runId = execState.currentExecution?.id ?? projectExecutionStatus?.run_id;
+    if (!runId) return;
+    await resumeRun(currentPipelineId, runId);
+  }, [currentPipelineId, projectExecutionStatus, resumeRun]);
+
+  // Handler to retry from the failed step (signals existing workflow)
+  const handleRetryFromFailed = useCallback(async () => {
+    if (!currentPipelineId) return;
+    const execState = usePipelineExecutionStore.getState();
+    const runId = execState.currentExecution?.id ?? projectExecutionStatus?.run_id;
+    if (!runId) return;
+    await retryRun(currentPipelineId, runId, { fromFailed: true });
+  }, [currentPipelineId, projectExecutionStatus, retryRun]);
 
 
   // Ensure runtimes are loaded
@@ -393,7 +428,7 @@ export function WorkspaceTopBar() {
           <span className="hidden sm:inline">Dry Run</span>
         </button>
 
-        {/* Run / Running indicator */}
+        {/* Run / Running / Paused indicator */}
         {isRunning ? (
           <div className="flex items-center gap-1">
             {/* Running indicator — click to view logs */}
@@ -419,6 +454,90 @@ export function WorkspaceTopBar() {
               aria-label="Stop pipeline execution"
             >
               <Icon name="stop" size={14} />
+            </button>
+          </div>
+        ) : isPaused ? (
+          <div className="flex items-center gap-1">
+            {/* Paused indicator — click to open runner panel only */}
+            <button
+              type="button"
+              onClick={() => {
+                if (!currentPipelineId) return;
+                const { runnerOpen } = useWorkspaceStore.getState();
+                if (!runnerOpen) {
+                  useWorkspaceStore.getState().openRunner("run");
+                  const execState = usePipelineExecutionStore.getState();
+                  const runId = execState.currentExecution?.id ?? projectExecutionStatus?.run_id;
+                  if (runId) {
+                    attachToRun(currentPipelineId, runId, "run");
+                  }
+                } else {
+                  useWorkspaceStore.setState({ runnerCollapsed: false });
+                }
+              }}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 bg-amber-500/10 text-amber-600 font-medium text-xs rounded-lg border border-amber-500/30 transition-colors hover:bg-amber-500/20"
+              title="Click to view pipeline runner"
+            >
+              <Icon name="pause" size={12} className="shrink-0" />
+              <span>Paused</span>
+            </button>
+
+            {/* Resume button — resumes and opens runner */}
+            <button
+              type="button"
+              onClick={async () => {
+                await handleResumeExecution();
+                if (!useWorkspaceStore.getState().runnerOpen) {
+                  useWorkspaceStore.getState().openRunner("run");
+                }
+              }}
+              className="flex items-center justify-center w-7 h-7 rounded-lg bg-tertiary/10 text-tertiary border border-tertiary/20 transition-colors hover:bg-tertiary/20"
+              title="Resume pipeline"
+              aria-label="Resume pipeline execution"
+            >
+              <Icon name="play_arrow" size={14} />
+            </button>
+
+            {/* Stop button */}
+            <button
+              type="button"
+              onClick={handleStopExecution}
+              className="flex items-center justify-center w-7 h-7 rounded-lg bg-error/10 text-error border border-error/20 transition-colors hover:bg-error/20"
+              title="Stop pipeline"
+              aria-label="Stop pipeline execution"
+            >
+              <Icon name="stop" size={14} />
+            </button>
+          </div>
+        ) : isFailed ? (
+          <div className="flex items-center gap-1">
+            {/* Normal Run button — always available */}
+            <button
+              type="button"
+              onClick={() => handleStartExecution("run")}
+              disabled={isStartingRun}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 bg-primary text-on-primary font-medium text-xs rounded-lg transition-colors hover:opacity-90 disabled:opacity-70 disabled:cursor-not-allowed"
+            >
+              {isStartingRun ? (
+                <svg className="animate-spin" width="13" height="13" viewBox="0 0 24 24" fill="none">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+                </svg>
+              ) : (
+                <Icon name="play_arrow" size={13} />
+              )}
+              Run
+            </button>
+
+            {/* Retry from Failed button — next to Run */}
+            <button
+              type="button"
+              onClick={handleRetryFromFailed}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 bg-error/10 text-error font-medium text-xs rounded-lg border border-error/30 transition-colors hover:bg-error/20"
+              title="Retry from the failed step (skip completed steps)"
+            >
+              <Icon name="replay" size={13} className="shrink-0" />
+              <span>Retry from Failed</span>
             </button>
           </div>
         ) : (

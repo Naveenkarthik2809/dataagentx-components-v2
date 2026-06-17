@@ -44,13 +44,19 @@ class PostgresConnector(BaseConnector):
 
     def _get_connection(self, config: dict[str, Any]):
         """Build a psycopg2 connection from config dict."""
+        if "ssl_mode" in config:
+            sslmode = config["ssl_mode"]
+        elif config.get("ssl"):
+            sslmode = "require"
+        else:
+            sslmode = "prefer"
         return psycopg2.connect(
             host=config["host"],
-            port=config.get("port", 5432),
+            port=int(config.get("port", 5432)),
             database=config["database"],
             user=config["username"],
             password=config["password"],
-            sslmode=config.get("ssl_mode", "prefer"),
+            sslmode=sslmode,
             connect_timeout=10,
         )
 
@@ -688,6 +694,12 @@ class PostgresConnector(BaseConnector):
         database = config["database"]
         username = config["username"]
         password = quote_plus(str(config["password"]))  # Handle special chars
-        sslmode = config.get("ssl_mode", "prefer")
+        # Support both ssl_mode (snake) and ssl boolean (from wizard authConfig)
+        if "ssl_mode" in config:
+            sslmode = config["ssl_mode"]
+        elif config.get("ssl"):
+            sslmode = "require"
+        else:
+            sslmode = "prefer"
 
         return f"postgresql://{username}:{password}@{host}:{port}/{database}?sslmode={sslmode}"

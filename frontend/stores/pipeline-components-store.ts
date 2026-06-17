@@ -29,6 +29,8 @@ export interface ComponentData {
   nodeTimeoutMs: number | null;
   /** Whether the user manually edited the code in the Files view */
   codeModified: boolean;
+  /** Qualified node type (e.g. "ddl:create-table") used for backend code regeneration */
+  nodeType?: string;
 }
 
 interface PipelineComponentsState {
@@ -143,6 +145,7 @@ export const usePipelineComponentsStore = create<PipelineComponentsStore>((set, 
         config: data.config !== undefined ? data.config : (existing?.config ?? {}),
         nodeTimeoutMs: data.nodeTimeoutMs !== undefined ? data.nodeTimeoutMs : (existing?.nodeTimeoutMs ?? null),
         codeModified: data.codeModified !== undefined ? data.codeModified : (existing?.codeModified ?? false),
+        nodeType: data.nodeType !== undefined ? data.nodeType : existing?.nodeType,
       };
 
       const newDirty = new Set(state.dirtyPipelines);
@@ -192,6 +195,7 @@ export const usePipelineComponentsStore = create<PipelineComponentsStore>((set, 
       // Transform local components to the backend batch format
       const batchItems = Object.entries(components).map(([nodeId, data]) => ({
         node_id: nodeId,
+        node_type: data.nodeType ?? undefined,
         code: data.code,
         language: data.language,
         config: data.config,

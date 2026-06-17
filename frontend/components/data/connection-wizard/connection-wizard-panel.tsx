@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icon";
-import { useConnectionWizardStore, TOTAL_STEPS, type WizardStep } from "@/stores/connection-wizard-store";
+import { useConnectionWizardStore, TOTAL_STEPS, type WizardStep, _connectorSupportsSchemaDiscovery } from "@/stores/connection-wizard-store";
 import { useCopilotState } from "@/components/layout/app-shell";
 import { useProjectNavigatorStore } from "@/stores/project-navigator-store";
 import { useCreateProjectStore } from "@/stores/create-project-store";
@@ -117,10 +117,20 @@ export function ConnectionWizardPanel({ open, onClose }: ConnectionWizardPanelPr
   const visibleStepLabels = editMode ? STEP_LABELS.slice(1) : STEP_LABELS;
   const displayStep = currentStep - (minStep - 1);
 
-  const steps = visibleStepLabels.map((s, i) => ({
-    label: s.label,
-    completed: i + 1 < displayStep,
-  }));
+  // Detect if the selected connector skips schema discovery (e.g. SMTP)
+  const supportsSchemaDiscovery = _connectorSupportsSchemaDiscovery(selectedConnector);
+
+  const steps = visibleStepLabels.map((s, i) => {
+    const stepNum = i + 1; // 1-based within visible steps
+    // Step 3 in the full list = "Discover Schema" = index 2 (0-based) in full, index 1 in edit mode
+    const isSchemaStep = s.label === "Discover Schema";
+    const skipped = isSchemaStep && !supportsSchemaDiscovery;
+    return {
+      label: s.label,
+      completed: stepNum < displayStep || skipped,
+      skipped,
+    };
+  });
 
   // ── Resize logic ────────────────────────────────────────────────────────
 

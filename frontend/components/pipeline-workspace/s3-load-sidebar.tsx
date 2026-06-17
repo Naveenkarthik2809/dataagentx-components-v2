@@ -296,11 +296,13 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
         <SidebarField label="Field Delimiter" optional>
           <SidebarTextInput value={str("fieldDelimiter")} onChange={(v) => handleFieldChange("fieldDelimiter", v)}
             placeholder="e.g. ," />
+          <p className="text-[10px] text-amber-600 font-medium">CSV only</p>
         </SidebarField>
 
         <SidebarField label="Record Delimiter" optional>
           <SidebarTextInput value={str("recordDelimiter")} onChange={(v) => handleFieldChange("recordDelimiter", v)}
             placeholder="e.g. \\n" />
+          <p className="text-[10px] text-amber-600 font-medium">CSV only</p>
         </SidebarField>
 
         <SidebarField label="Skip Header Rows" optional>
@@ -310,19 +312,25 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
               placeholder="0"
               className="w-full border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none" />
           </div>
+          <p className="text-[10px] text-amber-600 font-medium">CSV only</p>
         </SidebarField>
 
-        <SidebarCheckbox id="skipBlankLines" label="Skip Blank Lines"
-          checked={bool("skipBlankLines")} onChange={(v) => handleFieldChange("skipBlankLines", v)} />
+        <div className="space-y-0.5">
+          <SidebarCheckbox id="skipBlankLines" label="Skip Blank Lines"
+            checked={bool("skipBlankLines")} onChange={(v) => handleFieldChange("skipBlankLines", v)} />
+          <p className="text-[10px] text-amber-600 font-medium pl-6">CSV only</p>
+        </div>
 
         <SidebarField label="Date Format" optional>
           <SidebarTextInput value={str("dateFormat")} onChange={(v) => handleFieldChange("dateFormat", v)}
             placeholder="e.g. YYYY-MM-DD" />
+          <p className="text-[10px] text-gray-400">Not applicable to Parquet</p>
         </SidebarField>
 
         <SidebarField label="Null If" optional>
           <SidebarTextInput value={str("nullIf")} onChange={(v) => handleFieldChange("nullIf", v)}
             placeholder="e.g. \\N, NULL" />
+          <p className="text-[10px] text-gray-400">Not applicable to Parquet</p>
         </SidebarField>
 
         <SectionGroup title="Error Handling" icon="error_outline" />
@@ -336,11 +344,17 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
           </SidebarSelect>
         </SidebarField>
 
-        <SidebarCheckbox id="errorOnColumnCountMismatch" label="Error on Column Count Mismatch"
-          checked={bool("errorOnColumnCountMismatch")} onChange={(v) => handleFieldChange("errorOnColumnCountMismatch", v)} />
+        <div className="space-y-0.5">
+          <SidebarCheckbox id="errorOnColumnCountMismatch" label="Error on Column Count Mismatch"
+            checked={bool("errorOnColumnCountMismatch")} onChange={(v) => handleFieldChange("errorOnColumnCountMismatch", v)} />
+          <p className="text-[10px] text-amber-600 font-medium pl-6">CSV only</p>
+        </div>
 
-        <SidebarCheckbox id="emptyFieldAsNull" label="Empty Field as Null"
-          checked={bool("emptyFieldAsNull")} onChange={(v) => handleFieldChange("emptyFieldAsNull", v)} />
+        <div className="space-y-0.5">
+          <SidebarCheckbox id="emptyFieldAsNull" label="Empty Field as Null"
+            checked={bool("emptyFieldAsNull")} onChange={(v) => handleFieldChange("emptyFieldAsNull", v)} />
+          <p className="text-[10px] text-amber-600 font-medium pl-6">CSV only</p>
+        </div>
 
         <SidebarCheckbox id="replaceInvalidCharacters" label="Replace Invalid Characters"
           checked={bool("replaceInvalidCharacters")} onChange={(v) => handleFieldChange("replaceInvalidCharacters", v)} />
@@ -348,6 +362,7 @@ export function S3LoadSidebar({ nodeId }: S3LoadSidebarProps) {
         <SidebarField label="Encoding Type" optional>
           <SidebarTextInput value={str("encodingType")} onChange={(v) => handleFieldChange("encodingType", v)}
             placeholder="e.g. UTF8" />
+          <p className="text-[10px] text-amber-600 font-medium">CSV only</p>
         </SidebarField>
 
         <SectionGroup title="Options" icon="tune" />
@@ -653,7 +668,7 @@ function InferredColumnsSection({ columns, stageName, s3Prefix, fileType, onInfe
 
       {columns.length > 0 && (
         <p className="text-[10px] text-gray-500 leading-tight">
-          These columns will be used for column mapping. Enable &quot;Match by Column Name&quot; above to map by name, or columns will be loaded by position order.
+          These columns will be used for mapping.
         </p>
       )}
     </div>
@@ -876,8 +891,8 @@ function StageSelector({ value, onChange, onStageCreated, error, credentialId }:
             title={value || "Select a stage"}
           >
             <option value="">{loading ? "Loading stages..." : "Select a stage..."}</option>
-            {stages.map((s) => (
-              <option key={s.name} value={s.name}>
+            {stages.map((s, idx) => (
+              <option key={`${s.database_name}.${s.schema_name}.${s.name}_${idx}`} value={s.name}>
                 {s.name.length > 25 ? s.name.slice(0, 25) + "…" : s.name}
               </option>
             ))}

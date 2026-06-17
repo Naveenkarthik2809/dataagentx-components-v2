@@ -70,3 +70,23 @@ export async function createMaskingPolicy(
   }
   return { success: false, error: res.message || "Failed to create masking policy" };
 }
+
+/**
+ * Delete a masking policy from the runtime.
+ */
+export async function deleteMaskingPolicy(
+  runtimeId?: string,
+  database?: string,
+  schema?: string,
+  policyName?: string,
+): Promise<{ success: boolean; error?: string }> {
+  const res = await apiClient.post<{ status: string; error?: string }>(
+    "/schema-discovery/delete-masking-policy",
+    { runtime_id: runtimeId ?? null, database, schema, policy_name: policyName },
+  );
+
+  if (res.success && res.data?.status === "success") {
+    return { success: true };
+  }
+  return { success: false, error: res.message || "Failed to delete masking policy" };
+}

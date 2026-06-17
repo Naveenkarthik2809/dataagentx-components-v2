@@ -17,6 +17,7 @@ interface DynamicFormRendererProps {
 
 export interface DynamicFormRendererHandle {
   submit: () => void;
+  getValues: () => Record<string, unknown>;
 }
 
 // ── Field Components ────────────────────────────────────────────────────────
@@ -227,6 +228,7 @@ export const DynamicFormRenderer = forwardRef<
     register,
     handleSubmit,
     watch,
+    getValues,
     formState: { errors },
   } = useForm<Record<string, unknown>>({
     resolver: zodResolver(schema),
@@ -245,11 +247,12 @@ export const DynamicFormRenderer = forwardRef<
     setTimeout(() => onSubmit(watchedValues), 0);
   }
 
-  // Expose submit method to parent via ref
+  // Expose submit and getValues methods to parent via ref
   useImperativeHandle(ref, () => ({
     submit: () => {
       handleSubmit(onSubmit)();
     },
+    getValues: () => getValues(),
   }));
 
   const togglePasswordVisibility = (fieldName: string) => {

@@ -100,7 +100,7 @@ class CreateTableComponent(BasePipelineComponent):
         database = config.get("database", "")
         schema = config.get("schema", "")
         table_name = config.get("table_name") or config.get("tableName", "")
-        columns = config.get("columns") or config.get("create_table_columns", [])
+        columns = config.get("columns") or config.get("create_table_columns") or config.get("createTableColumns", [])
         if_not_exists = config.get("if_not_exists") if config.get("if_not_exists") is not None else config.get("ifNotExists", True)
         table_type = config.get("table_type") or config.get("tableType", "permanent")
         clustering_keys = self._sanitize_identifier(config.get("clustering_keys") or config.get("clusteringKeys", ""))
@@ -109,10 +109,17 @@ class CreateTableComponent(BasePipelineComponent):
         data_retention = config.get("data_retention") or config.get("dataRetention")
         ddl_collation = self._sanitize_string_literal(config.get("ddl_collation") or config.get("ddlCollation", ""))
         masking_policy = self._sanitize_identifier(config.get("masking_policy") or config.get("maskingPolicy", ""))
+        masking_policy = self._sanitize_identifier(config.get("masking_policy") or config.get("maskingPolicy", ""))
 
         # Build fully qualified table name
         parts = [p for p in (database, schema, table_name) if p]
         full_table_name = ".".join(f'"{p}"' for p in parts) if parts else f'"{table_name}"'
+
+        # Create method (CREATE, CREATE OR REPLACE, CREATE IF NOT EXISTS)
+        create_method = config.get("create_method") or config.get("createMethod", "")
+        create_prefix = "CREATE"
+        if create_method == "create_or_replace":
+            create_prefix = "CREATE OR REPLACE"
 
         # Table type modifier
         type_modifier = ""
@@ -121,8 +128,10 @@ class CreateTableComponent(BasePipelineComponent):
         elif table_type == "transient":
             type_modifier = "TRANSIENT "
 
-        # IF NOT EXISTS
-        ine_clause = "IF NOT EXISTS " if if_not_exists else ""
+        # IF NOT EXISTS (not applicable for CREATE OR REPLACE)
+        ine_clause = ""
+        if if_not_exists and create_method != "create_or_replace":
+            ine_clause = "IF NOT EXISTS "
 
         # Column definitions
         col_lines = []
@@ -177,6 +186,15 @@ class CreateTableComponent(BasePipelineComponent):
                 else:
                     qualified_policy = f'"{col_mask}"'
                 parts_col.append(f"WITH MASKING POLICY {qualified_policy}")
+            elif masking_policy and masking_policy.lower() not in ("", "none"):
+                # Table-level masking policy applies to all columns
+                if database and schema:
+                    qualified_policy = f'"{database}"."{schema}"."{masking_policy}"'
+                elif schema:
+                    qualified_policy = f'"{schema}"."{masking_policy}"'
+                else:
+                    qualified_policy = f'"{masking_policy}"'
+                parts_col.append(f"WITH MASKING POLICY {qualified_policy}")
 
             col_lines.append(" ".join(parts_col))
 
@@ -188,7 +206,7 @@ class CreateTableComponent(BasePipelineComponent):
             pk_clause = f",\n  PRIMARY KEY ({primary_keys})"
 
         # Build full statement
-        stmt_parts = [f"CREATE {type_modifier}TABLE {ine_clause}{full_table_name} (\n{column_defs}{pk_clause}\n)"]
+        stmt_parts = [f"{create_prefix} {type_modifier}TABLE {ine_clause}{full_table_name} (\n{column_defs}{pk_clause}\n)"]
 
         # Clustering keys
         if clustering_keys:
@@ -200,7 +218,11 @@ class CreateTableComponent(BasePipelineComponent):
 
         # Data retention
         if data_retention:
-            stmt_parts.append(f"DATA_RETENTION_TIME_IN_DAYS = {data_retention}")
+            # Transient/temporary tables only support 0 or 1 days retention
+            retention_val = int(data_retention)
+            if table_type in ("transient", "temporary") and retention_val > 1:
+                retention_val = 1
+            stmt_parts.append(f"DATA_RETENTION_TIME_IN_DAYS = {retention_val}")
 
         # Table comment
         if comment:

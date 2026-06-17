@@ -35,7 +35,11 @@ export type NodeType =
   | "table-update"
   | "s3-load"
   | "mapping"
-  | "action";
+  | "action"
+  | "ai-parser"
+  | "files"
+  | "vision-model"
+  | "reroute";
 
 export type DdlSubtype = "create-table" | "alter-table" | "drop-table";
 
@@ -294,6 +298,12 @@ export interface NodeConfig {
     json: string;
     snowsql: string;
   };
+  // Reroute Node Config
+  routing_mode?: "inclusive";
+  default_branch_enabled?: boolean;
+  branches?: RerouteBranch[];
+  // Generic action discriminator (e.g. "email-report" for custom nodes)
+  action?: string;
 }
 
 export interface ColumnDef {
@@ -311,8 +321,65 @@ export interface CanvasConnection {
   id: string;
   sourceNodeId: string;
   targetNodeId: string;
-  sourceHandle: ConnectionSide;
-  targetHandle: ConnectionSide;
+  sourceHandle: string;   // "right" for standard nodes, branch ID for reroute nodes
+  targetHandle: string;   // "left" for standard nodes
+}
+
+// ── Reroute Node Types ──────────────────────────────────────────────────────
+
+export type OperandType =
+  | "column"
+  | "value"
+  | "function"
+  | "cast"
+  | "conditional"
+  | "config_param"
+  | "custom_code"
+  | "ask_ai";
+
+export type ComparisonOperator =
+  | "eq"
+  | "neq"
+  | "gt"
+  | "lt"
+  | "gte"
+  | "lte"
+  | "contains"
+  | "in"
+  | "is_null"
+  | "is_not_null";
+
+export interface Operand {
+  type: OperandType;
+  value: string;
+  function_name?: string;
+  function_args?: string[];
+  cast_type?: string;
+  source_operand?: Operand;
+}
+
+export interface ConditionExpression {
+  id: string;
+  left_operand: Operand;
+  operator: ComparisonOperator;
+  right_operand: Operand | null;
+}
+
+export interface RerouteBranch {
+  id: string;
+  label: string;
+  conditions: ConditionExpression[];
+  combinator: "and" | "or";
+  /** The downstream node this branch is assigned to */
+  target_node_id?: string;
+  /** Whether this is the fallback "Else" branch */
+  is_else?: boolean;
+}
+
+export interface RerouteNodeConfig {
+  routing_mode: "inclusive";
+  default_branch_enabled: boolean;
+  branches: RerouteBranch[];
 }
 
 // ── Transform Configs ───────────────────────────────────────────────────────
@@ -373,7 +440,8 @@ export type ExecutionPhase =
   | "starting"
   | "running"
   | "completed"
-  | "failed";
+  | "failed"
+  | "paused";
 
 export type TaskStatus = "pending" | "running" | "success" | "failed" | "skipped" | "dry_run_completed";
 
@@ -507,7 +575,7 @@ export interface CodeParseResult {
 
 // ── Execution Logs & Metrics ────────────────────────────────────────────────
 
-export type LogTag = "INFO" | "SUCC" | "WARN" | "ERR" | "DBT";
+export type LogTag = "INFO" | "SUCC" | "WARN" | "ERR" | "ERROR" | "DBT";
 
 export interface LogLine {
   timestamp: string;
@@ -668,7 +736,12 @@ export type ConfigFieldType =
   | "code-editor"
   | "rules-table"
   | "business-rules"
-  | "transform-config";
+  | "transform-config"
+  | "email-tags"
+  | "html-textarea"
+  | "connection-auth"
+  | "file-browser"
+  | "stage-selector";
 
 export interface ConfigFieldValidation {
   required?: boolean;

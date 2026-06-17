@@ -34,6 +34,7 @@ const tagColors: Record<string, string> = {
   WARN: "text-on-surface-variant",
   ERR: "text-error",
   DBT: "text-secondary",
+  SKIP: "text-on-surface-variant",
 };
 
 // ── Component ───────────────────────────────────────────────────────────────
@@ -62,6 +63,9 @@ export function PipelineRunner() {
     error: executionError,
     executePipeline,
     cancelRun,
+    pauseRun,
+    resumeRun,
+    retryRun,
     reset: resetExecution,
   } = usePipelineExecutionStore();
 
@@ -85,7 +89,7 @@ export function PipelineRunner() {
         const now = Date.now();
         setElapsed(Math.floor((now - startTime) / 1000));
       }, 1000);
-    } else if (currentExecution && (currentExecution.phase === "completed" || currentExecution.phase === "failed")) {
+    } else if (currentExecution && (currentExecution.phase === "completed" || currentExecution.phase === "failed" || currentExecution.phase === "paused")) {
       if (elapsedTimerRef.current) {
         clearInterval(elapsedTimerRef.current);
         elapsedTimerRef.current = null;
@@ -156,7 +160,8 @@ export function PipelineRunner() {
 
   const isComplete = currentExecution.phase === "completed";
   const isFailed = currentExecution.phase === "failed";
-  const isRunning = !isComplete && !isFailed;
+  const isPaused = currentExecution.phase === "paused";
+  const isRunning = currentExecution.phase === "running";
 
   const completedTasks = currentExecution.tasks.filter((t) => t.status === "success").length;
   const totalTasks = currentExecution.tasks.length;
@@ -192,8 +197,8 @@ export function PipelineRunner() {
   const executionDataPreview = dataPreview;
 
   // Status label
-  const statusLabel = isComplete ? "Completed" : isFailed ? "Failed" : executionLoading ? "Starting..." : "Running";
-  const statusDot = isComplete ? "bg-tertiary" : isFailed ? "bg-error" : "bg-primary animate-pulse";
+  const statusLabel = isComplete ? "Completed" : isFailed ? "Failed" : isPaused ? "Paused" : executionLoading ? "Starting..." : "Running";
+  const statusDot = isComplete ? "bg-tertiary" : isFailed ? "bg-error" : isPaused ? "bg-amber-500" : "bg-primary animate-pulse";
 
   // ── Handlers ──────────────────────────────────────────────────────────
   const handleStop = async () => {
@@ -209,10 +214,20 @@ export function PipelineRunner() {
     }
   };
 
+  const handlePauseResume = async () => {
+    if (!currentPipelineId || !currentExecution) return;
+    if (isPaused) {
+      await resumeRun(currentPipelineId, currentExecution.id);
+    } else if (isRunning) {
+      await pauseRun(currentPipelineId, currentExecution.id);
+    }
+  };
+
   const handleClose = () => {
-    // Only reset execution state if the pipeline is NOT actively running.
-    // This preserves the running status so the topbar still shows the indicator.
-    if (!isRunning) {
+    // Only reset execution state if the pipeline is NOT actively running, paused, or failed.
+    // For running/paused: preserves status so the topbar shows the indicator.
+    // For failed: preserves status so the topbar shows "Retry from Failed" button.
+    if (!isRunning && !isPaused && !isFailed) {
       resetExecution();
     }
     closeRunner();
@@ -221,6 +236,12 @@ export function PipelineRunner() {
       configSidebarOpen: false,
       selectedNodeIds: new Set(),
     });
+  };
+
+  const handleRetryFromFailed = async () => {
+    if (currentPipelineId && currentExecution) {
+      await retryRun(currentPipelineId, currentExecution.id, { fromFailed: true });
+    }
   };
 
   return (
@@ -251,10 +272,10 @@ export function PipelineRunner() {
       <div className="flex items-center justify-between px-4 py-2 border-b border-outline/30 shrink-0">
         <div className="flex items-center gap-3">
           <Icon
-            name={isComplete ? "check_circle" : isFailed ? "error" : "play_circle"}
+            name={isComplete ? "check_circle" : isFailed ? "error" : isPaused ? "pause_circle" : "play_circle"}
             size={20}
             filled
-            className={isComplete ? "text-tertiary" : isFailed ? "text-error" : "text-primary"}
+            className={isComplete ? "text-tertiary" : isFailed ? "text-error" : isPaused ? "text-amber-500" : "text-primary"}
           />
           <div>
             <span className="font-headline text-sm font-semibold text-on-surface">Pipeline Runner</span>
@@ -297,8 +318,17 @@ export function PipelineRunner() {
           <div className="flex items-center gap-0.5">
             <button
               type="button"
+              onClick={handlePauseResume}
+              disabled={!isRunning && !isPaused}
+              className="p-1.5 rounded-md hover:bg-surface-container-low transition-colors text-on-surface-variant disabled:text-on-surface-variant/30 disabled:cursor-not-allowed"
+              aria-label={isPaused ? "Resume execution" : "Pause execution"}
+            >
+              <Icon name={isPaused ? "play_arrow" : "pause"} size={14} />
+            </button>
+            <button
+              type="button"
               onClick={handleStop}
-              disabled={!isRunning}
+              disabled={!isRunning && !isPaused}
               className="p-1.5 rounded-md hover:bg-surface-container-low transition-colors text-error disabled:text-on-surface-variant/30 disabled:cursor-not-allowed"
               aria-label="Cancel execution"
             >
@@ -307,12 +337,26 @@ export function PipelineRunner() {
             <button
               type="button"
               onClick={handleReRun}
-              disabled={isRunning}
+              disabled={isRunning || isPaused}
               className="p-1.5 rounded-md hover:bg-surface-container-low transition-colors text-on-surface-variant disabled:text-on-surface-variant/30 disabled:cursor-not-allowed"
               aria-label="Re-run execution"
             >
               <Icon name="refresh" size={14} />
             </button>
+            {/* Retry from Failed — shown only when pipeline failed */}
+            {isFailed && (
+              <button
+                type="button"
+                onClick={handleRetryFromFailed}
+                disabled={executionLoading}
+                className="flex items-center gap-1 px-2 py-1 rounded-md bg-error/10 hover:bg-error/20 transition-colors text-error text-xs font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                aria-label="Retry from failed step"
+                title="Retry from the failed step (skip completed steps)"
+              >
+                <Icon name="replay" size={14} />
+                <span>Retry from Failed</span>
+              </button>
+            )}
           </div>
 
           {/* Collapse / Expand */}
@@ -335,8 +379,8 @@ export function PipelineRunner() {
       {/* ── Progress bar ───────────────────────────────────────────────── */}
       <div className="h-0.5 bg-outline/20 shrink-0 relative">
         <div
-          className={`h-full transition-all duration-700 ${isComplete ? "bg-tertiary" : isFailed ? "bg-error" : "bg-primary"}`}
-          style={{ width: `${isRunning ? Math.max(5, progressPct * 0.9 + 10) : 100}%` }}
+          className={`h-full transition-all duration-700 ${isComplete ? "bg-tertiary" : isFailed ? "bg-error" : isPaused ? "bg-amber-500" : "bg-primary"}`}
+          style={{ width: `${isRunning || isPaused ? Math.max(5, progressPct * 0.9 + 10) : 100}%` }}
         />
       </div>
 
@@ -461,7 +505,7 @@ export function PipelineRunner() {
                       key={i}
                       className={`flex gap-3 px-4 py-0.5 hover:bg-surface-container-low/50 transition-colors ${
                         line.tag === "DBT" ? "border-l-2 border-purple-500 bg-surface/30" : ""
-                      }`}
+                      } ${line.tag === "ERR" || line.tag === "ERROR" ? "bg-error/5" : ""}`}
                     >
                       <span className="text-on-surface-variant shrink-0 select-none w-24">{line.timestamp}</span>
                       <span className={`shrink-0 w-12 font-bold ${tagColors[line.tag] ?? "text-on-surface-variant"}`}>
@@ -470,7 +514,7 @@ export function PipelineRunner() {
                       <span className="shrink-0 w-36 truncate text-cyan-600 dark:text-cyan-400 font-medium">
                         {line.node_name ?? ""}
                       </span>
-                      <span className="text-on-surface">{line.message}</span>
+                      <span className={line.tag === "ERR" || line.tag === "ERROR" ? "text-error font-medium" : "text-on-surface"}>{line.message}</span>
                     </div>
                   ))}
                   {isRunning && (
