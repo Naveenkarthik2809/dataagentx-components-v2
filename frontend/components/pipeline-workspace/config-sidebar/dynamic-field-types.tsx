@@ -198,7 +198,7 @@ export function ConnectionAuthField({
   const handleTestConnection = async () => {
     if (!matchedConnector) return;
     const values = formRef.current?.getValues() ?? authConfig;
-    await testConnection(matchedConnector.icon ?? connectorSlug, selectedMethodId, values);
+    await testConnection(matchedConnector.icon ?? connectorSlug, values);
     setAuthConfig(values);
     onChange({ connectionId: "", authConfig: values, authMethodId: selectedMethodId });
   };
@@ -264,8 +264,8 @@ export function ConnectionAuthField({
         <DynamicFormRenderer
           ref={formRef}
           fields={activeMethod.fields}
-          initialValues={authConfig}
-          onChange={(values) => {
+          defaultValues={authConfig}
+          onSubmit={(values) => {
             setAuthConfig(values);
             onChange({ connectionId: "", authConfig: values, authMethodId: selectedMethodId });
           }}
@@ -405,7 +405,7 @@ export function StageSelectorField({
     if (!currentPipelineId) return;
     setLoading(true);
     try {
-      const res = await apiClient.get(`/pipelines/${currentPipelineId}/stages`);
+      const res = await apiClient.get<{ data: StageOption[] }>(`/pipelines/${currentPipelineId}/stages`);
       if (res.data?.data) {
         setStages(res.data.data);
       }

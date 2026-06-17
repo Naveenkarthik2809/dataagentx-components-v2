@@ -43,6 +43,8 @@ _ICON_MAP: dict[str, str] = {
     "hubspot": "hub", "stripe": "payments", "salesforce": "cloud",
     "quickbooks": "receipt_long", "google-analytics": "analytics",
     "rest-api": "api",
+    # AI / Custom
+    "ai-parser": "psychology", "files": "folder_open", "vision-model": "visibility",
     # Transform
     "filter": "filter_alt", "aggregation": "functions", "dedup": "content_copy",
     "deduplicate": "content_copy", "null-handling": "block",

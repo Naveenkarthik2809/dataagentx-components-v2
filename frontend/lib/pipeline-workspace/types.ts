@@ -36,6 +36,9 @@ export type NodeType =
   | "s3-load"
   | "mapping"
   | "action"
+  | "ai-parser"
+  | "files"
+  | "vision-model"
   | "reroute";
 
 export type DdlSubtype = "create-table" | "alter-table" | "drop-table";
@@ -299,6 +302,8 @@ export interface NodeConfig {
   routing_mode?: "inclusive";
   default_branch_enabled?: boolean;
   branches?: RerouteBranch[];
+  // Generic action discriminator (e.g. "email-report" for custom nodes)
+  action?: string;
 }
 
 export interface ColumnDef {
@@ -570,7 +575,7 @@ export interface CodeParseResult {
 
 // ── Execution Logs & Metrics ────────────────────────────────────────────────
 
-export type LogTag = "INFO" | "SUCC" | "WARN" | "ERR" | "DBT";
+export type LogTag = "INFO" | "SUCC" | "WARN" | "ERR" | "ERROR" | "DBT";
 
 export interface LogLine {
   timestamp: string;
@@ -731,7 +736,12 @@ export type ConfigFieldType =
   | "code-editor"
   | "rules-table"
   | "business-rules"
-  | "transform-config";
+  | "transform-config"
+  | "email-tags"
+  | "html-textarea"
+  | "connection-auth"
+  | "file-browser"
+  | "stage-selector";
 
 export interface ConfigFieldValidation {
   required?: boolean;

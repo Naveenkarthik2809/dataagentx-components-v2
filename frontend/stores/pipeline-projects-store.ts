@@ -34,7 +34,7 @@ export interface PipelineProject {
 
 /** Shape of the execution_status JSONB on PipelineProject. */
 export interface PipelineExecutionStatus {
-  status: "running" | "idle";
+  status: "running" | "idle" | "paused" | "failed" | "completed" | "cancelled";
   run_id?: string;
   pipeline_id?: string;
   pipeline_name?: string;

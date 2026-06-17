@@ -41,6 +41,9 @@ const NODE_TYPE_MAP: Record<NodeType, string> = {
   "table-update": "pipelineSourceTable",
   "s3-load": "pipelineTransform",
   "mapping": "pipelineTransform",
+  "ai-parser": "pipelineTransform",
+  "files": "pipelineTransform",
+  "vision-model": "pipelineTransform",
   reroute: "reroute",
 };
 

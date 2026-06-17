@@ -63,6 +63,12 @@ function getShapeConfig(node: CanvasNodeType): ShapeConfig {
       return { icon: "account_tree", gradient: "linear-gradient(135deg, #4db6ac, #00695c)", clipPath: "polygon(50% 0%, 100% 38%, 82% 100%, 18% 100%, 0% 38%)", typeLabel: "Domain Model" };
     case "s3-load":
       return { icon: "cloud_upload", gradient: "linear-gradient(135deg, #ff9800, #e65100)", borderRadius: "14px", typeLabel: "S3 Load" };
+    case "ai-parser":
+      return { icon: "psychology", gradient: "linear-gradient(135deg, #ab47bc, #7b1fa2)", borderRadius: "14px", typeLabel: "AI Parser" };
+    case "files":
+      return { icon: "folder_open", gradient: "linear-gradient(135deg, #66bb6a, #2e7d32)", borderRadius: "14px", typeLabel: "Files" };
+    case "vision-model":
+      return { icon: "visibility", gradient: "linear-gradient(135deg, #ec407a, #c2185b)", borderRadius: "14px", typeLabel: "Vision Model" };
     default:
       return { icon: "transform", gradient: "linear-gradient(135deg, #26c6da, #00897b)", borderRadius: "14px", typeLabel: "Node" };
   }
