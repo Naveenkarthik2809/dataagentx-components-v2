@@ -362,13 +362,17 @@ class GitSyncService:
     # ─── Private Helpers ──────────────────────────────────────────────────
 
     def _get_config_record(self, workspace_id: UUID) -> Optional[WorkspaceServiceConfig]:
-        """Get the git-sync WorkspaceServiceConfig record."""
+        """Get the workspace's GitHub or GitLab service config record.
+
+        This is the single record that holds both the credentials (token)
+        and the git-sync settings (repo, branch, status) in its config JSONB.
+        """
         return (
             self.db.query(WorkspaceServiceConfig)
             .filter(
                 WorkspaceServiceConfig.workspace_id == workspace_id,
-                WorkspaceServiceConfig.service_type == "github",
-                WorkspaceServiceConfig.name == "Git Sync",
+                WorkspaceServiceConfig.service_type.in_(["github", "gitlab"]),
+                WorkspaceServiceConfig.status == "active",
                 WorkspaceServiceConfig.deleted_at.is_(None),
             )
             .first()
