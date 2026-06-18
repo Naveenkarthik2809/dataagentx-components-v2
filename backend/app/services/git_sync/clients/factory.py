@@ -1,5 +1,5 @@
 """
-Git client factory — registry-based provider dispatch.
+Git client factory — registry, decorator, and builder in one file.
 
 Usage:
     client = build_git_client("github", token, owner, name)
@@ -7,17 +7,16 @@ Usage:
     client = build_git_client("gitlab", token, owner, name, base_url="https://gitlab.mycompany.com/api/v4")
 
 Adding a new provider:
-    1. Create a new client class (e.g. BitbucketClient)
-    2. Register it: git_client_registry.register("bitbucket", BitbucketClient)
+    1. Create a new client class (e.g. bitbucket_client.py)
+    2. Decorate it: @register_git_client("bitbucket")
+    3. Add one import at the bottom of this file
 """
 
-from typing import Any, Callable, Optional, Union
-
-from app.services.git_sync.clients.github_client import GitHubClient
-from app.services.git_sync.clients.gitlab_client import GitLabClient
+from typing import Any, Callable, Optional
 
 
-# Type alias for client constructor functions
+# ─── Registry + Decorator ─────────────────────────────────────────────────────
+
 ClientConstructor = Callable[..., Any]
 
 
@@ -28,34 +27,38 @@ class GitClientRegistry:
         self._providers: dict[str, ClientConstructor] = {}
 
     def register(self, provider: str, constructor: ClientConstructor) -> None:
-        """Register a client constructor for a provider name."""
         self._providers[provider] = constructor
 
     def get(self, provider: str) -> Optional[ClientConstructor]:
-        """Get the constructor for a provider, or None if not registered."""
         return self._providers.get(provider)
 
     @property
     def supported_providers(self) -> list[str]:
-        """Return all registered provider names."""
         return list(self._providers.keys())
 
 
-# ─── Default Registry ─────────────────────────────────────────────────────────
-
 git_client_registry = GitClientRegistry()
-git_client_registry.register("github", GitHubClient)
-git_client_registry.register("gitlab", GitLabClient)
 
 
-# ─── Factory Function ─────────────────────────────────────────────────────────
+def register_git_client(provider: str):
+    """Decorator for auto-registration of git client classes.
+
+    Usage:
+        @register_git_client("github")
+        class GitHubClient(BaseGitClient):
+            ...
+    """
+    def wrapper(cls):
+        git_client_registry.register(provider, cls)
+        return cls
+    return wrapper
+
+
+# ─── Factory Functions ────────────────────────────────────────────────────────
 
 
 def get_all_provider_fields() -> list[dict]:
-    """Return connection field definitions for all registered providers.
-
-    Used by the API to serve dynamic form schemas to the frontend.
-    """
+    """Return connection field definitions for all registered providers."""
     fields = []
     for provider in git_client_registry.supported_providers:
         constructor = git_client_registry.get(provider)
@@ -78,29 +81,21 @@ def build_git_client(
     repo_owner: str,
     repo_name: str,
     base_url: Optional[str] = None,
-) -> Union[GitHubClient, GitLabClient]:
+) -> Any:
     """Build the appropriate Git client based on provider.
 
-    Args:
-        provider: Registered provider name (e.g. "github", "gitlab")
-        token: Authentication token (PAT or OAuth)
-        repo_owner: Repository owner / namespace
-        repo_name: Repository name
-        base_url: Optional custom API base URL (for self-hosted instances)
-
-    Returns:
-        An instantiated Git client.
-
-    Raises:
-        ValueError if provider is not registered.
+    Raises ValueError if provider is not registered.
     """
     constructor = git_client_registry.get(provider)
     if constructor is None:
         supported = ", ".join(f"'{p}'" for p in git_client_registry.supported_providers)
-        raise ValueError(
-            f"Unsupported git provider: '{provider}'. Supported: {supported}"
-        )
+        raise ValueError(f"Unsupported git provider: '{provider}'. Supported: {supported}")
 
     if base_url:
         return constructor(token, repo_owner, repo_name, base_url=base_url)
     return constructor(token, repo_owner, repo_name)
+
+
+# ─── Trigger client registration (must be AFTER decorator definition) ─────────
+from app.services.git_sync.clients import github_client  # noqa: F401, E402
+from app.services.git_sync.clients import gitlab_client  # noqa: F401, E402

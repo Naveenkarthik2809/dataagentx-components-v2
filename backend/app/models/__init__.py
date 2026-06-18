@@ -26,6 +26,5 @@ from app.models.reports import Report, Contract  # noqa: F401
 from app.models.admin import AuditLog, Billing, SchemaLineage, StatusHistory  # noqa: F401
 from app.models.workspace_service_configs import WorkspaceServiceConfig  # noqa: F401
 from app.models.cloud_credentials import CloudCredential  # noqa: F401
-from app.models.git_sync import GitSyncConflict, GitSyncHistory  # noqa: F401
 
 __all__ = ["Base", "BaseModel", "AppendOnlyBase", "SoftDeleteMixin"]

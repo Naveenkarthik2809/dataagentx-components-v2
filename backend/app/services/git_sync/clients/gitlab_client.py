@@ -20,6 +20,8 @@ from urllib.parse import quote as url_quote
 
 import httpx
 
+from app.services.git_sync.clients.base_git_client import BaseGitClient
+from app.services.git_sync.clients.factory import register_git_client
 from app.services.git_sync.clients.github_client import FileChange, GitHubAPIError
 from app.services.git_sync.models import BranchInfo, CommitInfo, PromotionResult
 
@@ -46,7 +48,8 @@ class GitLabRateLimitError(GitLabAPIError):
         super().__init__("GitLab API rate limit exceeded", 429)
 
 
-class GitLabClient:
+@register_git_client("gitlab")
+class GitLabClient(BaseGitClient):
     """Wrapper around GitLab REST API for git-sync operations.
 
     Uses the same interface as GitHubClient so they're interchangeable.
@@ -501,3 +504,86 @@ class GitLabClient:
             raise GitLabRateLimitError(
                 retry_after=int(retry_after) if retry_after else None
             )
+
+    # ─── Conflict Detection ───────────────────────────────────────────────
+
+    async def detect_conflicts(
+        self, branch: str, base_branch: str, path_prefix: str = ""
+    ) -> list[dict]:
+        """Detect file-level conflicts using GitLab's compare API.
+
+        Compares `branch` against `base_branch` and identifies files
+        modified on both sides (potential merge conflicts).
+        """
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(
+                f"{self._base_url}/repository/compare",
+                headers=self._headers,
+                params={"from": base_branch, "to": branch},
+                timeout=30,
+            )
+            self._check_rate_limit(resp)
+            if resp.status_code != 200:
+                return []
+
+            data = resp.json()
+            diffs = data.get("diffs", [])
+
+            conflicts = []
+            for diff in diffs:
+                file_path = diff.get("new_path", diff.get("old_path", ""))
+                if path_prefix and not file_path.startswith(path_prefix):
+                    continue
+                # GitLab diffs include renamed/deleted/new — filter to modified
+                if not diff.get("new_file") and not diff.get("deleted_file"):
+                    conflicts.append({
+                        "path": file_path,
+                        "conflict_type": "both_modified",
+                        "base_sha": diff.get("diff", "")[:8],
+                        "head_sha": "",
+                    })
+
+            return conflicts
+
+    async def get_merge_conflicts(self, head: str, base: str) -> list[dict]:
+        """Check if merging head into base would produce conflicts.
+
+        Creates a temporary merge request check using GitLab's API to detect
+        if the merge would have conflicts.
+        """
+        async with httpx.AsyncClient() as client:
+            # Create a temporary MR to check mergeability (won't actually merge)
+            resp = await client.post(
+                f"{self._base_url}/merge_requests",
+                headers=self._headers,
+                json={
+                    "source_branch": head,
+                    "target_branch": base,
+                    "title": "[conflict-check] Temporary",
+                },
+                timeout=30,
+            )
+            self._check_rate_limit(resp)
+
+            if resp.status_code not in (200, 201):
+                return []
+
+            mr_data = resp.json()
+            mr_iid = mr_data.get("iid")
+
+            # Check merge status
+            conflicts = []
+            if mr_data.get("has_conflicts"):
+                conflicts = [{"path": "*", "message": "Merge conflict detected between branches"}]
+
+            # Close the temporary MR
+            if mr_iid:
+                await client.put(
+                    f"{self._base_url}/merge_requests/{mr_iid}",
+                    headers=self._headers,
+                    json={"state_event": "close"},
+                    timeout=10,
+                )
+
+            return conflicts
+

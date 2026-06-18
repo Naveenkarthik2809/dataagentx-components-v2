@@ -19,7 +19,7 @@ from app.services.git_sync.clients.gitlab_client import (
     GitLabClient,
     GitLabRateLimitError,
 )
-from app.services.git_sync.clients.protocol import GitClient
+from app.services.git_sync.clients.base_git_client import BaseGitClient
 
 __all__ = [
     "build_git_client",
@@ -27,7 +27,7 @@ __all__ = [
     "get_provider_fields",
     "git_client_registry",
     "FileChange",
-    "GitClient",
+    "BaseGitClient",
     "GitHubAPIError",
     "GitHubClient",
     "GitHubRateLimitError",

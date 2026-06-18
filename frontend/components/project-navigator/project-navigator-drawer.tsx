@@ -7,6 +7,7 @@ import { Icon } from "@/components/ui/icon";
 import { SearchInput } from "@/components/ui/search-filter";
 import { useProjectNavigatorStore } from "@/stores/project-navigator-store";
 import { useWorkspacesStore } from "@/stores/workspaces-store";
+import { useWorkspaceSetupStore } from "@/stores/workspace-store";
 import { usePipelinesStore } from "@/stores/pipelines-store";
 import { useAgentsStore } from "@/stores/agents-store";
 import { useAiModelsStore } from "@/stores/ai-models-store";
@@ -32,6 +33,7 @@ function CategoryFolder({
   listHref,
   items,
   searchQuery,
+  workspaceId,
 }: {
   groupId: string;
   label: string;
@@ -39,15 +41,24 @@ function CategoryFolder({
   listHref: string;
   items: ResourceItem[];
   searchQuery: string;
+  workspaceId: string;
 }) {
   const expandedGroups = useProjectNavigatorStore((s) => s.expandedGroups);
   const toggleGroup = useProjectNavigatorStore((s) => s.toggleGroup);
   const close = useProjectNavigatorStore((s) => s.close);
+  const setActiveWorkspace = useWorkspaceSetupStore((s) => s.setActiveWorkspace);
+  const router = useRouter();
   const isExpanded = expandedGroups.has(groupId);
 
   const filtered = searchQuery.trim()
     ? items.filter((i) => i.name.toLowerCase().includes(searchQuery.toLowerCase()))
     : items;
+
+  const handleNavigate = () => {
+    setActiveWorkspace(workspaceId);
+    close();
+    router.push(listHref);
+  };
 
   return (
     <div>
@@ -70,15 +81,15 @@ function CategoryFolder({
             {filtered.length}
           </span>
         </button>
-        {/* Navigate to full list */}
-        <Link
-          href={listHref}
-          onClick={close}
+        {/* Navigate to full list within the workspace */}
+        <button
+          type="button"
+          onClick={handleNavigate}
           className="px-2 py-1.5 text-on-surface-variant/50 hover:text-primary transition-colors shrink-0"
           title={`Open ${label}`}
         >
           <Icon name="open_in_new" size={13} />
-        </Link>
+        </button>
       </div>
 
       {/* Individual items */}
@@ -186,6 +197,7 @@ function WorkspaceSection({
             listHref="/pipelines/builder"
             items={pipelines}
             searchQuery={searchQuery}
+            workspaceId={workspaceId}
           />
           <CategoryFolder
             groupId={`${workspaceId}-data-sources`}
@@ -194,6 +206,7 @@ function WorkspaceSection({
             listHref="/data/connections"
             items={dataSources}
             searchQuery={searchQuery}
+            workspaceId={workspaceId}
           />
           <CategoryFolder
             groupId={`${workspaceId}-agents`}
@@ -202,6 +215,7 @@ function WorkspaceSection({
             listHref="/agents/library"
             items={agents}
             searchQuery={searchQuery}
+            workspaceId={workspaceId}
           />
           <CategoryFolder
             groupId={`${workspaceId}-ai-models`}
@@ -210,6 +224,7 @@ function WorkspaceSection({
             listHref="/ai-models/registry"
             items={aiModels}
             searchQuery={searchQuery}
+            workspaceId={workspaceId}
           />
           <CategoryFolder
             groupId={`${workspaceId}-semantic-models`}
@@ -218,6 +233,7 @@ function WorkspaceSection({
             listHref="/models/semantic"
             items={semanticModels}
             searchQuery={searchQuery}
+            workspaceId={workspaceId}
           />
           <CategoryFolder
             groupId={`${workspaceId}-domain-models`}
@@ -226,6 +242,7 @@ function WorkspaceSection({
             listHref="/models/domain-models"
             items={domainModels}
             searchQuery={searchQuery}
+            workspaceId={workspaceId}
           />
         </div>
       )}
@@ -243,6 +260,7 @@ export function ProjectNavigatorDrawer() {
 
   const workspaces = useWorkspacesStore((s) => s.data);
   const fetchWorkspaces = useWorkspacesStore((s) => s.fetch);
+  const activeWorkspaceId = useWorkspaceSetupStore((s) => s.activeWorkspaceId);
 
   const pipelines = usePipelinesStore((s) => s.data);
   const fetchPipelines = usePipelinesStore((s) => s.fetch);
@@ -390,12 +408,12 @@ export function ProjectNavigatorDrawer() {
               workspaceName={ws.name}
               workspaceStatus={ws.status}
               searchQuery={searchQuery}
-              pipelines={pipelineItems}
-              dataSources={dataSourceItems}
-              agents={agentItems}
-              aiModels={aiModelItems}
-              semanticModels={semanticItems}
-              domainModels={domainItems}
+              pipelines={ws.id === activeWorkspaceId ? pipelineItems : []}
+              dataSources={ws.id === activeWorkspaceId ? dataSourceItems : []}
+              agents={ws.id === activeWorkspaceId ? agentItems : []}
+              aiModels={ws.id === activeWorkspaceId ? aiModelItems : []}
+              semanticModels={ws.id === activeWorkspaceId ? semanticItems : []}
+              domainModels={ws.id === activeWorkspaceId ? domainItems : []}
             />
           ))
         )}

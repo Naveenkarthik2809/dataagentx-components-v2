@@ -1,15 +1,15 @@
 """Add gitlab to workspace_service_configs service_type check constraint.
 
-Revision ID: 0016
-Revises: 0015
+Revision ID: 0015
+Revises: 0014
 Create Date: 2026-06-17
 """
 from typing import Sequence, Union
 
 from alembic import op
 
-revision: str = "0016"
-down_revision: Union[str, None] = "0015"
+revision: str = "0015"
+down_revision: Union[str, None] = "0014"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

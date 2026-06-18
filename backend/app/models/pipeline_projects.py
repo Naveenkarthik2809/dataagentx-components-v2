@@ -44,6 +44,9 @@ class PipelineProject(Base, BaseModel):
     settings: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     execution_status: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
 
+    repository_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    git_provider: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
     __table_args__ = (
         Index(
             "uq_pipeline_projects_slug",

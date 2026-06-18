@@ -93,13 +93,6 @@ class PromoteRequest(BaseModel):
     target_branch: str
 
 
-class ConflictResolveRequest(BaseModel):
-    """Request body for conflict resolution."""
-
-    strategy: str  # platform_wins, git_wins, manual, skip
-    merged_content: Optional[dict] = None
-
-
 # ─── Endpoints ────────────────────────────────────────────────────────────────
 
 
@@ -279,63 +272,3 @@ async def get_commit_history(
         return success_response(data=commits)
     except GitSyncServiceError as e:
         return error_response(message=str(e), status_code=400)
-
-
-@router.get("/conflicts")
-async def list_conflicts(
-    ctx: WorkspaceContext = Depends(get_workspace_context),
-    db: Session = Depends(get_db),
-):
-    """List unresolved conflicts."""
-    service = GitSyncService(db)
-    conflicts = service.list_conflicts(ctx.workspace_id)
-    return success_response(data=conflicts)
-
-
-@router.post("/conflicts/{conflict_id}/resolve")
-async def resolve_conflict(
-    conflict_id: str,
-    body: ConflictResolveRequest,
-    ctx: WorkspaceContext = Depends(get_workspace_context),
-    db: Session = Depends(get_db),
-):
-    """Resolve a conflict with the given strategy."""
-    try:
-        service = GitSyncService(db)
-        result = service.resolve_conflict(
-            conflict_id=UUID(conflict_id),
-            strategy=body.strategy,
-            user_id=UUID(ctx.user.user_id),
-            merged_content=body.merged_content,
-        )
-        return success_response(data=result, message="Conflict resolved")
-    except GitSyncServiceError as e:
-        return error_response(message=str(e), status_code=400)
-
-
-@router.get("/history")
-async def get_history(
-    action_type: Optional[str] = Query(None),
-    ctx: WorkspaceContext = Depends(get_workspace_context),
-    db: Session = Depends(get_db),
-):
-    """Get sync operation history."""
-    from app.services.git_sync.utils.audit import GitSyncAuditLogger
-
-    audit = GitSyncAuditLogger(db)
-    entries = audit.get_history(ctx.workspace_id, action_type=action_type)
-    return success_response(
-        data=[
-            {
-                "id": str(e.id),
-                "action_type": e.action_type,
-                "branch": e.branch,
-                "commit_sha": e.commit_sha,
-                "result": e.result,
-                "error_message": e.error_message,
-                "started_at": e.started_at.isoformat() if e.started_at else None,
-                "completed_at": e.completed_at.isoformat() if e.completed_at else None,
-            }
-            for e in entries
-        ]
-    )

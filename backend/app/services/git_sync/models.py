@@ -255,3 +255,86 @@ class CommitInfo:
     author: str
     date: datetime
     files_changed: int = 0
+
+
+# ─── Pipeline Git Integration Models ─────────────────────────────────────────
+
+
+@dataclass
+class CreateRepoResult:
+    """Result of creating a new pipeline repository."""
+
+    pipeline_id: UUID
+    repo_url: str
+    default_branch: str
+    initial_commit_sha: str
+
+
+@dataclass
+class ImportFromRepoResult:
+    """Result of importing a pipeline from an existing repository."""
+
+    pipeline_id: UUID
+    repo_url: str
+    branch: str
+    import_result: ImportResult
+
+
+@dataclass
+class ImportFromZipResult:
+    """Result of importing a pipeline from a zip file."""
+
+    pipeline_id: UUID
+    repo_url: str
+    branch: str
+    initial_commit_sha: str
+    import_result: ImportResult
+
+
+@dataclass
+class PullResult:
+    """Result of pulling remote changes for a pipeline."""
+
+    has_conflicts: bool
+    import_result: Optional[ImportResult] = None
+    conflicts: list = field(default_factory=list)  # list[ConflictSection]
+
+
+@dataclass
+class ConflictSection:
+    """A single conflicting section during a pull operation."""
+
+    id: str
+    file_path: str
+    section_name: str
+    ours: str
+    theirs: str
+
+
+@dataclass
+class ConflictResolution:
+    """User's resolution choice for a single conflict."""
+
+    conflict_id: str
+    resolution: Literal["ours", "theirs", "manual"]
+    manual_content: Optional[str] = None
+
+
+@dataclass
+class DiffResult:
+    """Result of comparing two git refs."""
+
+    files: list  # list[DiffFile]
+    base_ref: str
+    head_ref: str
+
+
+@dataclass
+class DiffFile:
+    """A single file in a diff result."""
+
+    path: str
+    status: str  # "added", "modified", "deleted"
+    additions: int
+    deletions: int
+    patch: str
