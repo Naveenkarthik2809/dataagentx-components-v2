@@ -21,9 +21,11 @@ class CreateRepoRequest(BaseModel):
     """Request to create a new pipeline with a Git repository."""
     name: str = Field(min_length=1, max_length=100)
     provider: str  # "github" or "gitlab"
-    template_id: Optional[str] = None
-    runtime_id: Optional[str] = None
-    project_id: Optional[str] = None
+    template_id: Optional[str] = Field(default=None, alias="templateId")
+    runtime_id: Optional[str] = Field(default=None, alias="runtimeId")
+    project_id: Optional[str] = Field(default=None, alias="projectId")
+
+    model_config = {"populate_by_name": True}
 
     @field_validator("name")
     @classmethod
@@ -40,7 +42,9 @@ class CreateRepoRequest(BaseModel):
 class PushRequest(BaseModel):
     """Request to commit and push pipeline changes."""
     branch: str = Field(max_length=255)
-    commit_message: str = Field(min_length=1, max_length=72)
+    commit_message: str = Field(min_length=1, max_length=72, alias="commitMessage")
+
+    model_config = {"populate_by_name": True}
 
 
 class PullRequest(BaseModel):
@@ -50,8 +54,10 @@ class PullRequest(BaseModel):
 
 class CreateBranchRequest(BaseModel):
     """Request to create a new branch."""
-    source_branch: str = Field(max_length=255)
-    new_branch_name: str = Field(min_length=1, max_length=255)
+    source_branch: str = Field(max_length=255, alias="sourceBranch")
+    new_branch_name: str = Field(min_length=1, max_length=255, alias="newBranchName")
+
+    model_config = {"populate_by_name": True}
 
     @field_validator("new_branch_name")
     @classmethod
@@ -67,21 +73,27 @@ class CreateBranchRequest(BaseModel):
 
 class SwitchBranchRequest(BaseModel):
     """Request to switch to a different branch."""
-    target_branch: str = Field(max_length=255)
+    target_branch: str = Field(max_length=255, alias="targetBranch")
+
+    model_config = {"populate_by_name": True}
 
 
 class ImportRepoRequest(BaseModel):
     """Request to import a pipeline from an existing repository."""
     provider: str
-    repo_owner: str = Field(min_length=1, max_length=100)
-    repo_name: str = Field(min_length=1, max_length=100)
+    repo_owner: str = Field(min_length=1, max_length=100, alias="repoOwner")
+    repo_name: str = Field(min_length=1, max_length=100, alias="repoName")
+
+    model_config = {"populate_by_name": True}
 
 
 class ConflictResolutionItem(BaseModel):
     """A single conflict resolution choice."""
-    conflict_id: str
+    conflict_id: str = Field(alias="conflictId")
     resolution: str = Field(pattern=r"^(ours|theirs|manual)$")
-    manual_content: Optional[str] = None
+    manual_content: Optional[str] = Field(default=None, alias="manualContent")
+
+    model_config = {"populate_by_name": True}
 
     @field_validator("manual_content")
     @classmethod

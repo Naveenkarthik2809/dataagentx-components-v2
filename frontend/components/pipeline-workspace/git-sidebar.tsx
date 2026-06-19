@@ -1,0 +1,594 @@
+"use client";
+
+import React, { useState, useCallback, useRef, useEffect } from "react";
+import { Icon } from "@/components/ui/icon";
+import { usePipelineGitStore } from "@/stores/pipeline-git-store";
+import type { GitSidebarPanel, BranchInfo, ConflictSection, ConflictResolution } from "@/stores/pipeline-git-store";
+
+// ── Sidebar Shell ───────────────────────────────────────────────────────────
+
+interface GitSidebarProps {
+  panel: NonNullable<GitSidebarPanel>;
+}
+
+export function GitSidebar({ panel }: GitSidebarProps) {
+  const closeSidebar = usePipelineGitStore((s) => s.closeSidebar);
+  const [width, setWidth] = useState(380);
+
+  const handleResizeStart = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startWidth = width;
+      const handleMouseMove = (ev: MouseEvent) => {
+        const delta = startX - ev.clientX;
+        const newWidth = Math.min(Math.max(startWidth + delta, 300), 600);
+        setWidth(newWidth);
+      };
+      const handleMouseUp = () => {
+        document.removeEventListener("mousemove", handleMouseMove);
+        document.removeEventListener("mouseup", handleMouseUp);
+      };
+      document.addEventListener("mousemove", handleMouseMove);
+      document.addEventListener("mouseup", handleMouseUp);
+    },
+    [width]
+  );
+
+  return (
+    <div
+      className="absolute top-[64px] right-3 bottom-3 z-40 bg-surface-container-lowest/95 backdrop-blur-sm border border-outline/40 rounded-2xl shadow-lg overflow-hidden flex flex-col transition-all duration-200"
+      style={{ width: `${width}px`, maxWidth: "50vw" }}
+    >
+      {/* Resize handle — left edge */}
+      <div
+        className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize opacity-0 hover:opacity-100 hover:bg-primary/30 active:opacity-100 active:bg-primary/50 z-10 transition-opacity rounded-l-2xl"
+        onMouseDown={handleResizeStart}
+      />
+
+      {/* Header */}
+      <SidebarHeader panel={panel} onClose={closeSidebar} />
+
+      {/* Content */}
+      <div className="flex-1 overflow-y-auto">
+        {panel === "commit" && <CommitPanel />}
+        {panel === "compare" && <ComparePanel />}
+        {panel === "create-branch" && <CreateBranchPanel />}
+        {panel === "conflicts" && <ConflictsPanel />}
+      </div>
+    </div>
+  );
+}
+
+// ── Header ──────────────────────────────────────────────────────────────────
+
+const PANEL_TITLES: Record<NonNullable<GitSidebarPanel>, string> = {
+  commit: "Commit Changes",
+  compare: "Compare Changes",
+  "create-branch": "Create Branch",
+  conflicts: "Resolve Conflicts",
+};
+
+const PANEL_ICONS: Record<NonNullable<GitSidebarPanel>, string> = {
+  commit: "commit",
+  compare: "compare_arrows",
+  "create-branch": "add_circle",
+  conflicts: "warning",
+};
+
+function SidebarHeader({ panel, onClose }: { panel: NonNullable<GitSidebarPanel>; onClose: () => void }) {
+  return (
+    <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant/30 shrink-0">
+      <div className="flex items-center gap-2">
+        <Icon name={PANEL_ICONS[panel]} size={18} className="text-primary" />
+        <h3 className="text-sm font-semibold text-on-surface">{PANEL_TITLES[panel]}</h3>
+      </div>
+      <button
+        type="button"
+        onClick={onClose}
+        className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low rounded-lg transition-colors"
+        aria-label="Close"
+      >
+        <Icon name="close" size={16} />
+      </button>
+    </div>
+  );
+}
+
+
+// ── Commit Panel ────────────────────────────────────────────────────────────
+
+function CommitPanel() {
+  const config = usePipelineGitStore((s) => s.config);
+  const push = usePipelineGitStore((s) => s.push);
+  const operationInProgress = usePipelineGitStore((s) => s.operationInProgress);
+  const closeSidebar = usePipelineGitStore((s) => s.closeSidebar);
+
+  const [summary, setSummary] = useState("");
+  const [description, setDescription] = useState("");
+  const [descExpanded, setDescExpanded] = useState(false);
+  const summaryRef = useRef<HTMLInputElement>(null);
+
+  const pipelineId = config?.pipelineId || "";
+  const currentBranch = config?.currentBranch || "main";
+  const isBusy = operationInProgress !== null;
+
+  useEffect(() => {
+    summaryRef.current?.focus();
+  }, []);
+
+  const handleCommit = async () => {
+    if (!summary.trim() || !pipelineId) return;
+    const message = description.trim()
+      ? `${summary.trim()}\n\n${description.trim()}`
+      : summary.trim();
+    await push(pipelineId, currentBranch, message);
+    setSummary("");
+    setDescription("");
+    closeSidebar();
+  };
+
+  return (
+    <div className="flex flex-col h-full">
+      <div className="flex-1 px-4 py-4 space-y-4">
+        {/* Branch context */}
+        <div className="flex items-center gap-2 px-3 py-2 bg-surface-container-low rounded-lg">
+          <Icon name="fork_right" size={14} className="text-on-surface-variant" />
+          <span className="text-xs text-on-surface-variant">
+            Committing to <span className="font-medium text-on-surface">{currentBranch}</span>
+          </span>
+        </div>
+
+        {/* Summary input */}
+        <div className="space-y-1.5">
+          <label className="block text-xs font-medium text-on-surface-variant uppercase tracking-wider">
+            Summary <span className="text-error">*</span>
+          </label>
+          <input
+            ref={summaryRef}
+            type="text"
+            value={summary}
+            onChange={(e) => setSummary(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                handleCommit();
+              }
+            }}
+            placeholder="Describe your changes..."
+            maxLength={72}
+            className="w-full px-3 py-2 text-sm border border-outline-variant/30 rounded-lg bg-surface-container-lowest text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none transition-colors"
+          />
+          <div className="flex justify-between">
+            <span className="text-[10px] text-on-surface-variant/60">Required, max 72 characters</span>
+            <span className={`text-[10px] ${summary.length > 60 ? "text-error" : "text-on-surface-variant/60"}`}>
+              {summary.length}/72
+            </span>
+          </div>
+        </div>
+
+        {/* Description (expandable) */}
+        <div className="space-y-1.5">
+          <button
+            type="button"
+            onClick={() => setDescExpanded(!descExpanded)}
+            className="flex items-center gap-1 text-xs font-medium text-on-surface-variant hover:text-on-surface transition-colors"
+          >
+            <Icon name={descExpanded ? "expand_less" : "expand_more"} size={14} />
+            Description
+            <span className="text-on-surface-variant/50 font-normal">(optional)</span>
+          </button>
+          {descExpanded && (
+            <textarea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Add a more detailed description..."
+              rows={4}
+              className="w-full px-3 py-2 text-sm border border-outline-variant/30 rounded-lg bg-surface-container-lowest text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none resize-y min-h-[80px] transition-colors"
+            />
+          )}
+        </div>
+      </div>
+
+      {/* Footer with action button */}
+      <div className="border-t border-outline-variant/30 px-4 py-3 shrink-0">
+        <button
+          type="button"
+          onClick={handleCommit}
+          disabled={!summary.trim() || isBusy}
+          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-primary text-on-primary font-medium text-sm rounded-lg transition-colors hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {isBusy ? (
+            <svg className="animate-spin" width="14" height="14" viewBox="0 0 24 24" fill="none">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+            </svg>
+          ) : (
+            <Icon name="cloud_upload" size={16} />
+          )}
+          Commit &amp; Push
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ── Compare Panel ───────────────────────────────────────────────────────────
+
+function ComparePanel() {
+  const config = usePipelineGitStore((s) => s.config);
+  const branches = usePipelineGitStore((s) => s.branches);
+  const fetchBranches = usePipelineGitStore((s) => s.fetchBranches);
+  const openDiff = usePipelineGitStore((s) => s.openDiff);
+  const diffData = usePipelineGitStore((s) => s.diffData);
+  const operationInProgress = usePipelineGitStore((s) => s.operationInProgress);
+  const lastCommitSha = usePipelineGitStore((s) => s.lastCommitSha);
+
+  const [compareBranch, setCompareBranch] = useState("");
+  const pipelineId = config?.pipelineId || "";
+  const currentBranch = config?.currentBranch || "main";
+
+  useEffect(() => {
+    if (pipelineId) {
+      fetchBranches(pipelineId);
+    }
+  }, [pipelineId, fetchBranches]);
+
+  const handleCompare = async () => {
+    if (!pipelineId || !compareBranch) return;
+    await openDiff(pipelineId, compareBranch, currentBranch);
+  };
+
+  const statusBadge = (status: string) => {
+    const map: Record<string, { label: string; cls: string }> = {
+      added: { label: "A", cls: "bg-tertiary/20 text-tertiary" },
+      modified: { label: "M", cls: "bg-primary/20 text-primary" },
+      deleted: { label: "D", cls: "bg-error/20 text-error" },
+    };
+    const cfg = map[status] || { label: "?", cls: "bg-outline/20 text-on-surface-variant" };
+    return (
+      <span className={`inline-flex items-center justify-center w-5 h-5 text-[10px] font-bold rounded ${cfg.cls}`}>
+        {cfg.label}
+      </span>
+    );
+  };
+
+  return (
+    <div className="flex flex-col h-full">
+      <div className="px-4 py-4 space-y-4">
+        {/* Branch comparison dropdown */}
+        <div className="space-y-1.5">
+          <label className="block text-xs font-medium text-on-surface-variant uppercase tracking-wider">
+            Compare with branch
+          </label>
+          <div className="relative">
+            <select
+              value={compareBranch}
+              onChange={(e) => setCompareBranch(e.target.value)}
+              className="w-full appearance-none px-3 py-2 pr-8 text-sm border border-outline-variant/30 rounded-lg bg-surface-container-lowest text-on-surface focus:border-primary focus:outline-none"
+            >
+              <option value="">Select a branch...</option>
+              {branches
+                .filter((b) => b.name !== currentBranch)
+                .map((b) => (
+                  <option key={b.name} value={b.name}>
+                    {b.name}
+                  </option>
+                ))}
+            </select>
+            <Icon name="expand_more" size={16} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant" />
+          </div>
+        </div>
+
+        {/* Compare button */}
+        <button
+          type="button"
+          onClick={handleCompare}
+          disabled={!compareBranch || operationInProgress !== null}
+          className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-primary/10 text-primary font-medium text-sm rounded-lg border border-primary/20 transition-colors hover:bg-primary/20 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <Icon name="compare_arrows" size={16} />
+          Compare
+        </button>
+
+        {/* Info */}
+        {compareBranch && (
+          <div className="flex items-center gap-2 px-3 py-2 bg-surface-container-low rounded-lg text-xs text-on-surface-variant">
+            <Icon name="info" size={13} />
+            <span>
+              Comparing <span className="font-medium text-on-surface">{compareBranch}</span> → <span className="font-medium text-on-surface">{currentBranch}</span>
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* File list with diff indicators */}
+      {diffData && diffData.files.length > 0 && (
+        <div className="flex-1 overflow-y-auto border-t border-outline-variant/20">
+          <div className="px-4 py-2 bg-surface-container-low/50">
+            <span className="text-[10px] font-medium text-on-surface-variant uppercase tracking-wider">
+              {diffData.files.length} file{diffData.files.length !== 1 ? "s" : ""} changed
+            </span>
+          </div>
+          <div className="divide-y divide-outline-variant/10">
+            {diffData.files.map((file) => (
+              <div
+                key={file.path}
+                className="flex items-center gap-2 px-4 py-2.5 hover:bg-surface-container-low/50 transition-colors cursor-pointer"
+              >
+                {statusBadge(file.status)}
+                <span className="text-xs text-on-surface truncate flex-1 font-mono">{file.path}</span>
+                <span className="text-[10px] text-on-surface-variant font-mono shrink-0">
+                  {file.additions > 0 && <span className="text-tertiary">+{file.additions}</span>}
+                  {file.deletions > 0 && <span className="text-error ml-1">-{file.deletions}</span>}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {diffData && diffData.files.length === 0 && (
+        <div className="flex-1 flex flex-col items-center justify-center px-4 text-center">
+          <Icon name="check_circle" size={32} className="text-tertiary mb-2" />
+          <p className="text-sm font-medium text-on-surface">No differences</p>
+          <p className="text-xs text-on-surface-variant mt-1">Both branches are identical.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Create Branch Panel ─────────────────────────────────────────────────────
+
+function CreateBranchPanel() {
+  const config = usePipelineGitStore((s) => s.config);
+  const createBranch = usePipelineGitStore((s) => s.createBranch);
+  const operationInProgress = usePipelineGitStore((s) => s.operationInProgress);
+  const closeSidebar = usePipelineGitStore((s) => s.closeSidebar);
+
+  const [branchName, setBranchName] = useState("");
+  const [validationError, setValidationError] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const pipelineId = config?.pipelineId || "";
+  const currentBranch = config?.currentBranch || "main";
+  const isBusy = operationInProgress !== null;
+
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
+
+  // Git ref validation
+  const validateBranchName = (name: string): string => {
+    if (!name.trim()) return "";
+    if (/\s/.test(name)) return "Branch name cannot contain spaces";
+    if (/\.\./.test(name)) return "Cannot contain consecutive dots (..)";
+    if (/[~^:?*\[\\]/.test(name)) return "Contains invalid characters (~^:?*[\\)";
+    if (name.startsWith("-")) return "Cannot start with a hyphen";
+    if (name.endsWith(".")) return "Cannot end with a dot";
+    if (name.endsWith(".lock")) return "Cannot end with .lock";
+    if (name.startsWith("/") || name.endsWith("/")) return "Cannot start/end with a slash";
+    if (/\/\//.test(name)) return "Cannot contain consecutive slashes";
+    return "";
+  };
+
+  const handleNameChange = (value: string) => {
+    setBranchName(value);
+    setValidationError(validateBranchName(value));
+  };
+
+  const handleCreate = async () => {
+    if (!branchName.trim() || !pipelineId || validationError) return;
+    await createBranch(pipelineId, currentBranch, branchName.trim());
+    setBranchName("");
+    closeSidebar();
+  };
+
+  return (
+    <div className="flex flex-col h-full">
+      <div className="flex-1 px-4 py-4 space-y-4">
+        {/* Source branch indicator */}
+        <div className="flex items-center gap-2 px-3 py-2 bg-surface-container-low rounded-lg">
+          <Icon name="fork_right" size={14} className="text-on-surface-variant" />
+          <span className="text-xs text-on-surface-variant">
+            From: <span className="font-medium text-on-surface">{currentBranch}</span>
+          </span>
+        </div>
+
+        {/* Branch name input */}
+        <div className="space-y-1.5">
+          <label className="block text-xs font-medium text-on-surface-variant uppercase tracking-wider">
+            Branch name
+          </label>
+          <input
+            ref={inputRef}
+            type="text"
+            value={branchName}
+            onChange={(e) => handleNameChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                handleCreate();
+              }
+            }}
+            placeholder="feature/my-new-branch"
+            className={`w-full px-3 py-2 text-sm border rounded-lg bg-surface-container-lowest text-on-surface placeholder:text-on-surface-variant/50 focus:outline-none transition-colors ${
+              validationError
+                ? "border-error focus:border-error"
+                : "border-outline-variant/30 focus:border-primary"
+            }`}
+          />
+          {validationError && (
+            <p className="text-xs text-error flex items-center gap-1">
+              <Icon name="error" size={12} />
+              {validationError}
+            </p>
+          )}
+          {branchName.trim() && !validationError && (
+            <p className="text-xs text-tertiary flex items-center gap-1">
+              <Icon name="check_circle" size={12} />
+              Valid branch name
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* Footer with action button */}
+      <div className="border-t border-outline-variant/30 px-4 py-3 shrink-0">
+        <button
+          type="button"
+          onClick={handleCreate}
+          disabled={!branchName.trim() || !!validationError || isBusy}
+          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-primary text-on-primary font-medium text-sm rounded-lg transition-colors hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {isBusy ? (
+            <svg className="animate-spin" width="14" height="14" viewBox="0 0 24 24" fill="none">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+            </svg>
+          ) : (
+            <Icon name="add_circle" size={16} />
+          )}
+          Create Branch
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ── Conflicts Panel ─────────────────────────────────────────────────────────
+
+function ConflictsPanel() {
+  const config = usePipelineGitStore((s) => s.config);
+  const conflicts = usePipelineGitStore((s) => s.conflicts);
+  const resolveConflicts = usePipelineGitStore((s) => s.resolveConflicts);
+  const cancelConflictResolution = usePipelineGitStore((s) => s.cancelConflictResolution);
+  const operationInProgress = usePipelineGitStore((s) => s.operationInProgress);
+  const closeSidebar = usePipelineGitStore((s) => s.closeSidebar);
+
+  const pipelineId = config?.pipelineId || "";
+  const isBusy = operationInProgress !== null;
+
+  const [resolutions, setResolutions] = useState<Record<string, "ours" | "theirs" | "manual">>({});
+
+  const setResolution = (conflictId: string, resolution: "ours" | "theirs" | "manual") => {
+    setResolutions((prev) => ({ ...prev, [conflictId]: resolution }));
+  };
+
+  const allResolved = conflicts.every((c) => resolutions[c.id]);
+
+  const handleResolveAll = async () => {
+    if (!pipelineId || !allResolved) return;
+    const resolvedList: ConflictResolution[] = conflicts.map((c) => ({
+      conflictId: c.id,
+      resolution: resolutions[c.id] || "ours",
+    }));
+    await resolveConflicts(pipelineId, resolvedList);
+    closeSidebar();
+  };
+
+  const handleCancel = () => {
+    cancelConflictResolution();
+    closeSidebar();
+  };
+
+  if (conflicts.length === 0) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center px-4 text-center">
+        <Icon name="check_circle" size={32} className="text-tertiary mb-2" />
+        <p className="text-sm font-medium text-on-surface">No conflicts</p>
+        <p className="text-xs text-on-surface-variant mt-1">All changes merged cleanly.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col h-full">
+      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
+        {/* Conflict count badge */}
+        <div className="flex items-center gap-2 px-3 py-2 bg-error/10 border border-error/20 rounded-lg">
+          <Icon name="warning" size={14} className="text-error" />
+          <span className="text-xs font-medium text-error">
+            {conflicts.length} conflict{conflicts.length !== 1 ? "s" : ""} detected
+          </span>
+        </div>
+
+        {/* Conflict list */}
+        {conflicts.map((conflict) => (
+          <div
+            key={conflict.id}
+            className="border border-outline-variant/30 rounded-lg overflow-hidden"
+          >
+            <div className="px-3 py-2 bg-surface-container-low/50 border-b border-outline-variant/20">
+              <p className="text-xs font-mono text-on-surface truncate">{conflict.filePath}</p>
+              <p className="text-[10px] text-on-surface-variant">{conflict.sectionName}</p>
+            </div>
+            <div className="px-3 py-2 flex items-center gap-2">
+              <ResolutionToggle
+                label="Keep Ours"
+                active={resolutions[conflict.id] === "ours"}
+                onClick={() => setResolution(conflict.id, "ours")}
+              />
+              <ResolutionToggle
+                label="Accept Theirs"
+                active={resolutions[conflict.id] === "theirs"}
+                onClick={() => setResolution(conflict.id, "theirs")}
+              />
+              <ResolutionToggle
+                label="Manual Edit"
+                active={resolutions[conflict.id] === "manual"}
+                onClick={() => setResolution(conflict.id, "manual")}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Footer */}
+      <div className="border-t border-outline-variant/30 px-4 py-3 shrink-0 space-y-2">
+        <button
+          type="button"
+          onClick={handleResolveAll}
+          disabled={!allResolved || isBusy}
+          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-primary text-on-primary font-medium text-sm rounded-lg transition-colors hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {isBusy ? (
+            <svg className="animate-spin" width="14" height="14" viewBox="0 0 24 24" fill="none">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+            </svg>
+          ) : (
+            <Icon name="done_all" size={16} />
+          )}
+          Resolve All &amp; Commit
+        </button>
+        <button
+          type="button"
+          onClick={handleCancel}
+          className="w-full px-4 py-2 text-sm font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low rounded-lg transition-colors"
+        >
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ── Resolution Toggle ───────────────────────────────────────────────────────
+
+function ResolutionToggle({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`flex-1 px-2 py-1.5 text-[10px] font-medium rounded-md border transition-colors ${
+        active
+          ? "bg-primary/10 text-primary border-primary/30"
+          : "bg-surface-container-lowest text-on-surface-variant border-outline-variant/30 hover:bg-surface-container-low"
+      }`}
+    >
+      {label}
+    </button>
+  );
+}

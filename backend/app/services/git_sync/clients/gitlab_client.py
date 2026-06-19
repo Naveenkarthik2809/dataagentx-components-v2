@@ -132,6 +132,7 @@ class GitLabClient(BaseGitClient):
         self.token = token
         self.repo_owner = repo_owner
         self.repo_name = repo_name
+        self._api_base = base_url  # e.g. "https://gitlab.com/api/v4"
         # GitLab uses URL-encoded "namespace/project" as project identifier
         self._project_path = url_quote(f"{repo_owner}/{repo_name}", safe="")
         self._base_url = f"{base_url}/projects/{self._project_path}"
@@ -586,4 +587,253 @@ class GitLabClient(BaseGitClient):
                 )
 
             return conflicts
+
+    # ─── Repository Management ────────────────────────────────────────────
+
+    async def create_initial_commit(
+        self, branch: str, files: list[FileChange], message: str
+    ) -> str:
+        """Create the first commit on an empty GitLab repository.
+
+        GitLab's commits API handles empty repos gracefully — we can use
+        the same create action with start_branch omitted.
+        Returns the commit SHA.
+        """
+        actions = []
+        for file_change in files:
+            if file_change.action == "delete":
+                continue
+            actions.append({
+                "action": "create",
+                "file_path": file_change.path,
+                "content": file_change.content,
+            })
+
+        payload = {
+            "branch": branch,
+            "commit_message": message,
+            "actions": actions,
+        }
+
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(
+                f"{self._base_url}/repository/commits",
+                headers=self._headers,
+                json=payload,
+                timeout=120,
+            )
+            self._check_rate_limit(resp)
+
+            if resp.status_code not in (200, 201):
+                error_msg = ""
+                try:
+                    error_msg = str(resp.json().get("message", resp.text))
+                except Exception:
+                    error_msg = resp.text
+                raise GitLabAPIError(
+                    f"Failed to create initial commit: {error_msg}", resp.status_code
+                )
+
+            return resp.json()["id"]
+
+    async def create_repository(
+        self, name: str, description: str = "", private: bool = True
+    ) -> dict:
+        """Create a new repository (project) on GitLab.
+
+        Returns {"url": str, "default_branch": str, "full_name": str}.
+        """
+        payload: dict = {
+            "name": name,
+            "description": description,
+            "visibility": "private" if private else "public",
+            "initialize_with_readme": False,
+        }
+
+        # If repo_owner is a group/namespace (not the authenticated user),
+        # include namespace_id by looking up the group
+        if self.repo_owner:
+            async with httpx.AsyncClient() as client:
+                # Try to resolve the namespace ID for org/group repos
+                ns_resp = await client.get(
+                    f"{self._api_base}/namespaces",
+                    headers=self._headers,
+                    params={"search": self.repo_owner},
+                    timeout=30,
+                )
+                self._check_rate_limit(ns_resp)
+                if ns_resp.status_code == 200:
+                    namespaces = ns_resp.json()
+                    for ns in namespaces:
+                        if ns.get("path") == self.repo_owner or ns.get("full_path") == self.repo_owner:
+                            payload["namespace_id"] = ns["id"]
+                            break
+
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(
+                f"{self._api_base}/projects",
+                headers=self._headers,
+                json=payload,
+                timeout=30,
+            )
+            self._check_rate_limit(resp)
+
+            if resp.status_code not in (200, 201):
+                error_msg = ""
+                try:
+                    error_msg = str(resp.json().get("message", resp.text))
+                except Exception:
+                    error_msg = resp.text
+                raise GitLabAPIError(
+                    f"Failed to create repository: {error_msg}", resp.status_code
+                )
+
+            data = resp.json()
+            return {
+                "url": data.get("web_url", ""),
+                "default_branch": data.get("default_branch", "main"),
+                "full_name": data.get("path_with_namespace", ""),
+            }
+
+    async def check_repo_exists(self, name: str) -> bool:
+        """Check if a repository with the given name exists under the configured owner.
+
+        Returns True if the repository exists, False otherwise.
+        """
+        encoded_path = url_quote(f"{self.repo_owner}/{name}", safe="")
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(
+                f"{self._api_base}/projects/{encoded_path}",
+                headers=self._headers,
+                timeout=30,
+            )
+            self._check_rate_limit(resp)
+            return resp.status_code == 200
+
+    async def list_repositories(self) -> list[dict]:
+        """List repositories for the authenticated user/org.
+
+        Returns list of dicts with keys:
+        {name, full_name, default_branch, private, description}.
+        """
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(
+                f"{self._api_base}/projects",
+                headers=self._headers,
+                params={
+                    "membership": "true",
+                    "per_page": 100,
+                    "order_by": "updated_at",
+                },
+                timeout=30,
+            )
+            self._check_rate_limit(resp)
+            if resp.status_code != 200:
+                raise GitLabAPIError(
+                    "Failed to list repositories", resp.status_code
+                )
+
+            repos = []
+            for project in resp.json():
+                repos.append({
+                    "name": project.get("name", ""),
+                    "full_name": project.get("path_with_namespace", ""),
+                    "default_branch": project.get("default_branch", "main"),
+                    "private": project.get("visibility", "private") == "private",
+                    "description": project.get("description") or "",
+                })
+            return repos
+
+    # ─── Branch Creation ──────────────────────────────────────────────────
+
+    async def create_branch(self, source_branch: str, new_branch: str) -> dict:
+        """Create a new branch from the source branch on the remote.
+
+        Returns {"name": str, "sha": str}.
+        """
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(
+                f"{self._base_url}/repository/branches",
+                headers=self._headers,
+                json={
+                    "branch": new_branch,
+                    "ref": source_branch,
+                },
+                timeout=30,
+            )
+            self._check_rate_limit(resp)
+
+            if resp.status_code not in (200, 201):
+                error_msg = ""
+                try:
+                    error_msg = str(resp.json().get("message", resp.text))
+                except Exception:
+                    error_msg = resp.text
+                raise GitLabAPIError(
+                    f"Failed to create branch: {error_msg}", resp.status_code
+                )
+
+            data = resp.json()
+            commit = data.get("commit", {})
+            return {
+                "name": data.get("name", new_branch),
+                "sha": commit.get("id", ""),
+            }
+
+    # ─── Diff ─────────────────────────────────────────────────────────────
+
+    async def get_diff(self, base: str, head: str) -> dict:
+        """Get diff between two refs (branches or commits).
+
+        Returns {"files": [{"path": str, "status": str, "additions": int,
+        "deletions": int, "patch": str}]}.
+        """
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(
+                f"{self._base_url}/repository/compare",
+                headers=self._headers,
+                params={"from": base, "to": head},
+                timeout=30,
+            )
+            self._check_rate_limit(resp)
+
+            if resp.status_code != 200:
+                raise GitLabAPIError(
+                    "Failed to get diff", resp.status_code
+                )
+
+            data = resp.json()
+            diffs = data.get("diffs", [])
+
+            files = []
+            for diff in diffs:
+                # Determine file status
+                if diff.get("new_file"):
+                    status = "added"
+                elif diff.get("deleted_file"):
+                    status = "deleted"
+                elif diff.get("renamed_file"):
+                    status = "renamed"
+                else:
+                    status = "modified"
+
+                # Parse additions/deletions from the diff patch
+                patch = diff.get("diff", "")
+                additions = 0
+                deletions = 0
+                for line in patch.split("\n"):
+                    if line.startswith("+") and not line.startswith("+++"):
+                        additions += 1
+                    elif line.startswith("-") and not line.startswith("---"):
+                        deletions += 1
+
+                files.append({
+                    "path": diff.get("new_path", diff.get("old_path", "")),
+                    "status": status,
+                    "additions": additions,
+                    "deletions": deletions,
+                    "patch": patch,
+                })
+
+            return {"files": files}
 

@@ -49,6 +49,15 @@ class BaseGitClient(ABC):
         """
         ...
 
+    @abstractmethod
+    async def create_initial_commit(self, branch: str, files: list, message: str) -> str:
+        """Create the first commit on an empty repository (no existing branch).
+
+        Creates blobs, tree, commit (no parents), and the branch ref.
+        Returns the commit SHA.
+        """
+        ...
+
     # ─── Pull/Merge Requests ──────────────────────────────────────────────
 
     @abstractmethod

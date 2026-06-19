@@ -8,7 +8,7 @@ New pipeline-scoped operations are added as methods to the existing `GitSyncServ
 
 ## Tasks
 
-- [ ] 1. Extend BaseGitClient with repository management methods
+- [x] 1. Extend BaseGitClient with repository management methods
   - [x] 1.1 Add `create_repository` and `check_repo_exists` to BaseGitClient ABC
     - Add abstract methods to `backend/app/services/git_sync/clients/base_git_client.py`:
       - `async def create_repository(self, name: str, description: str = "", private: bool = True) -> dict` — creates a new repo, returns `{url, default_branch, full_name}`
@@ -18,7 +18,7 @@ New pipeline-scoped operations are added as methods to the existing `GitSyncServ
       - `async def get_diff(self, base: str, head: str) -> dict` — gets diff between two refs, returns `{files: [{path, status, additions, deletions, patch}]}`
     - _Requirements: 2.3, 2.5, 3.1, 6.2, 9.2, 11.1, 11.2, 11.5_
 
-  - [~] 1.2 Implement new methods in GitHubClient
+  - [x] 1.2 Implement new methods in GitHubClient
     - Implement in `backend/app/services/git_sync/clients/github_client.py`:
       - `create_repository()` — POST to `https://api.github.com/user/repos` (or `/orgs/{org}/repos` if org configured)
       - `check_repo_exists()` — GET `https://api.github.com/repos/{owner}/{name}`, return True if 200
@@ -27,7 +27,7 @@ New pipeline-scoped operations are added as methods to the existing `GitSyncServ
       - `get_diff()` — GET `/repos/{owner}/{repo}/compare/{base}...{head}`, parse files array
     - _Requirements: 2.3, 2.5, 3.1, 6.2, 9.2, 11.1, 11.2, 11.5_
 
-  - [~] 1.3 Implement new methods in GitLabClient
+  - [x] 1.3 Implement new methods in GitLabClient
     - Implement in `backend/app/services/git_sync/clients/gitlab_client.py`:
       - `create_repository()` — POST to `/projects`
       - `check_repo_exists()` — GET `/projects/{encoded_path}`
@@ -74,8 +74,8 @@ New pipeline-scoped operations are added as methods to the existing `GitSyncServ
     - Pipeline name validator: 1-100 chars, alphanumeric + hyphens, no leading/trailing hyphen
     - _Requirements: 11.1, 11.2, 11.3, 11.4, 11.5, 11.6_
 
-- [ ] 3. Add pipeline-scoped methods to GitSyncService
-  - [~] 3.1 Add `create_pipeline_repo` method to GitSyncService
+- [x] 3. Add pipeline-scoped methods to GitSyncService
+  - [x] 3.1 Add `create_pipeline_repo` method to GitSyncService
     - Add to `backend/app/services/git_sync/service.py`:
       - Accepts: workspace_id, user_id, name, provider, template_id, runtime_id, project_id
       - Calls `client.check_repo_exists(name)` — raise error if exists
@@ -85,7 +85,7 @@ New pipeline-scoped operations are added as methods to the existing `GitSyncServ
       - Returns `CreateRepoResult`
     - _Requirements: 2.3, 2.4, 2.5, 2.6, 2.7_
 
-  - [~] 3.2 Add `import_pipeline_from_repo` method to GitSyncService
+  - [x] 3.2 Add `import_pipeline_from_repo` method to GitSyncService
     - Accepts: workspace_id, user_id, provider, repo_owner, repo_name
     - Builds client for the specified repo using `build_git_client`
     - Calls existing import logic (reuse `trigger_import` internal flow: get file tree → deserialize → resolve identity)
@@ -93,7 +93,7 @@ New pipeline-scoped operations are added as methods to the existing `GitSyncServ
     - Returns `ImportFromRepoResult`
     - _Requirements: 3.1, 3.2, 3.3, 3.4_
 
-  - [~] 3.3 Add `import_pipeline_from_zip` method to GitSyncService
+  - [x] 3.3 Add `import_pipeline_from_zip` method to GitSyncService
     - Accepts: workspace_id, user_id, provider, zip_contents (bytes), pipeline_name
     - Extracts zip in memory, deserializes using `self.deserializer_registry`
     - Calls `client.create_repository(pipeline_name)`
@@ -102,7 +102,7 @@ New pipeline-scoped operations are added as methods to the existing `GitSyncServ
     - Returns `ImportFromZipResult`
     - _Requirements: 4.1, 4.2, 4.3, 4.4_
 
-  - [~] 3.4 Add `pipeline_push` method to GitSyncService
+  - [x] 3.4 Add `pipeline_push` method to GitSyncService
     - Accepts: pipeline_id, branch, commit_message
     - Loads single pipeline entity by ID (not all workspace entities)
     - Serializes using `self.serializer_registry`
@@ -112,7 +112,7 @@ New pipeline-scoped operations are added as methods to the existing `GitSyncServ
     - Handles push rejection (remote ahead) by catching appropriate API error and returning structured response
     - _Requirements: 7.2, 7.3, 7.4_
 
-  - [~] 3.5 Add `pipeline_pull` method to GitSyncService
+  - [x] 3.5 Add `pipeline_pull` method to GitSyncService
     - Accepts: pipeline_id, branch
     - Gets file tree from remote for pipeline path
     - Deserializes remote state
@@ -121,7 +121,7 @@ New pipeline-scoped operations are added as methods to the existing `GitSyncServ
     - If conflicts: returns `PullResult(has_conflicts=True, conflicts=[...])` without applying
     - _Requirements: 8.1, 8.2, 8.3_
 
-  - [~] 3.6 Add `pipeline_create_branch` and `pipeline_switch_branch` methods
+  - [x] 3.6 Add `pipeline_create_branch` and `pipeline_switch_branch` methods
     - `pipeline_create_branch(pipeline_id, source_branch, new_branch_name)`:
       - Validates branch doesn't exist (call `client.list_branches()`)
       - Calls `client.create_branch(source_branch, new_branch_name)`
@@ -133,7 +133,7 @@ New pipeline-scoped operations are added as methods to the existing `GitSyncServ
       - Reuses existing `list_branches` logic with pipeline-scoped config
     - _Requirements: 6.1, 6.2, 6.3, 6.4, 6.5_
 
-  - [~] 3.7 Add `pipeline_get_diff` and `pipeline_resolve_conflicts` methods
+  - [x] 3.7 Add `pipeline_get_diff` and `pipeline_resolve_conflicts` methods
     - `pipeline_get_diff(pipeline_id, base_ref, head_ref)`:
       - Calls `client.get_diff(base_ref, head_ref)`
       - Filters results to pipeline path prefix
@@ -154,11 +154,11 @@ New pipeline-scoped operations are added as methods to the existing `GitSyncServ
     - Generate random local/remote file modifications, verify conflict detection includes all double-modified files
     - **Validates: Requirements 8.3, 10.1**
 
-- [~] 4. Checkpoint - Backend service layer
+- [x] 4. Checkpoint - Backend service layer
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 5. Pipeline Git Router
-  - [~] 5.1 Create pipeline-git router with all endpoints
+- [x] 5. Pipeline Git Router
+  - [x] 5.1 Create pipeline-git router with all endpoints
     - Create `backend/app/routers/pipeline_git.py` with APIRouter prefix `/pipeline-git`
     - Endpoints (all delegate to `GitSyncService` methods):
       - `POST /repos` → `service.create_pipeline_repo(...)` — create repo + pipeline
@@ -176,7 +176,7 @@ New pipeline-scoped operations are added as methods to the existing `GitSyncServ
     - Use existing `success_response`/`error_response` helpers
     - _Requirements: 11.1, 11.2, 11.3, 11.4, 11.5, 11.6_
 
-  - [~] 5.2 Register pipeline-git router in app main
+  - [x] 5.2 Register pipeline-git router in app main
     - Add to the FastAPI app router registry (same pattern as existing git_sync router)
     - _Requirements: 11.1_
 
@@ -185,8 +185,8 @@ New pipeline-scoped operations are added as methods to the existing `GitSyncServ
     - Mock `GitSyncService` to isolate router logic
     - _Requirements: 11.6_
 
-- [ ] 6. Frontend pipeline-git-store
-  - [~] 6.1 Create pipeline-git-store with state and actions
+- [x] 6. Frontend pipeline-git-store
+  - [x] 6.1 Create pipeline-git-store with state and actions
     - Create `frontend/stores/pipeline-git-store.ts` using Zustand
     - State: `config`, `branches`, `syncStatus`, `lastCommitSha`, `lastSyncAt`, `error`, `operationInProgress`, `diffPanelOpen`, `diffData`, `conflictResolverOpen`, `conflicts`
     - Actions (all call `/pipeline-git/*` via `apiClient`):
@@ -218,11 +218,11 @@ New pipeline-scoped operations are added as methods to the existing `GitSyncServ
     - Generate arbitrary pre-pull states, simulate pull with conflicts, cancel, assert equality
     - **Validates: Requirements 10.5**
 
-- [~] 7. Checkpoint - Backend + Store complete
+- [x] 7. Checkpoint - Backend + Store complete
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 8. Onboarding Wizard extension
-  - [~] 8.1 Add creation-mode toggle to pipeline-onboarding
+- [x] 8. Onboarding Wizard extension
+  - [x] 8.1 Add creation-mode toggle to pipeline-onboarding
     - Extend `frontend/components/pipelines/pipeline-onboarding.tsx`:
       - Add toggle at top: "Create as New" (default) / "Import Existing"
       - "Create as New" → existing template + runtime flow + new Git provider + name step
@@ -230,7 +230,7 @@ New pipeline-scoped operations are added as methods to the existing `GitSyncServ
     - Follow existing UI patterns (same card styling, radio indicators, Material Symbols icons)
     - _Requirements: 1.1, 1.2, 1.3, 1.4_
 
-  - [~] 8.2 Implement Git provider selection and repo name validation
+  - [x] 8.2 Implement Git provider selection and repo name validation
     - After runtime selection, add Git provider step:
       - Fetch providers from `useGitProvidersStore` (already has `fetchProviders()`)
       - Render provider cards same style as runtime cards (icon + name + badge)
@@ -243,7 +243,7 @@ New pipeline-scoped operations are added as methods to the existing `GitSyncServ
     - Show Inline_Button_Loader during creation
     - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7_
 
-  - [~] 8.3 Implement repository import flow
+  - [x] 8.3 Implement repository import flow
     - "Import Existing" → "Import from Repository" card:
       - Fetch repos via `useGitHubStore.fetchRepos()` (already exists)
       - Display searchable/filterable repo list
@@ -252,7 +252,7 @@ New pipeline-scoped operations are added as methods to the existing `GitSyncServ
       - Handle partial import: display error summary with file paths, offer "Continue with partial" or "Cancel"
     - _Requirements: 3.1, 3.2, 3.3, 3.4_
 
-  - [~] 8.4 Implement zip file import flow
+  - [x] 8.4 Implement zip file import flow
     - "Import Existing" → "Import Zip File" card:
       - Render drag-and-drop file zone (accept `.zip` only, max 50MB)
       - On upload → call `pipeline-git-store.importFromZip()`
@@ -266,7 +266,7 @@ New pipeline-scoped operations are added as methods to the existing `GitSyncServ
     - _Requirements: 1.1, 1.2, 1.3, 1.4_
 
 - [ ] 9. Git Toolbar component
-  - [~] 9.1 Create git-toolbar component with branch display and status
+  - [x] 9.1 Create git-toolbar component with branch display and status
     - Create `frontend/components/pipeline-workspace/git-toolbar.tsx`
     - Render persistent bar (conditionally when pipeline has git config):
       - Branch name pill (clickable → dropdown)
@@ -278,7 +278,7 @@ New pipeline-scoped operations are added as methods to the existing `GitSyncServ
     - Wire all state/actions to `usePipelineGitStore` selectors
     - _Requirements: 5.1, 5.2, 5.3, 5.4_
 
-  - [~] 9.2 Implement branch dropdown and create-branch inline input
+  - [x] 9.2 Implement branch dropdown and create-branch inline input
     - Branch name click: call `fetchBranches()`, show dropdown with all branches + ahead/behind counts
     - Select branch: call `switchBranch()`, show Inline_Button_Loader, reload pipeline canvas after success
     - "Create Branch" button: show inline text input (slide-in animation), validate name (no spaces, git-ref compliant)
@@ -286,7 +286,7 @@ New pipeline-scoped operations are added as methods to the existing `GitSyncServ
     - Duplicate name: show inline validation error
     - _Requirements: 6.1, 6.2, 6.3, 6.4, 6.5_
 
-  - [~] 9.3 Implement commit/push/pull action buttons
+  - [x] 9.3 Implement commit/push/pull action buttons
     - "Commit" button: click → show inline commit message input (1-72 chars), submit → calls `push()` (serializes + commits + pushes in one call)
     - "Pull" button: calls `pull()`, on `has_conflicts=true` → opens Conflict Resolver, on success → reloads pipeline
     - Push rejection handling: show toast via `sonner` — "Push rejected: remote has newer changes. Pull first."
@@ -298,8 +298,8 @@ New pipeline-scoped operations are added as methods to the existing `GitSyncServ
     - Test branch dropdown open/close and selection
     - _Requirements: 5.4, 6.4_
 
-- [ ] 10. Diff Panel component
-  - [~] 10.1 Create diff-panel component with file list and Monaco diff viewer
+- [x] 10. Diff Panel component
+  - [x] 10.1 Create diff-panel component with file list and Monaco diff viewer
     - Create `frontend/components/pipeline-workspace/diff-panel.tsx`
     - Side panel (slides in from right, same pattern as existing sidebars):
       - File list header with change counts (N added, N modified, N deleted)
@@ -314,8 +314,8 @@ New pipeline-scoped operations are added as methods to the existing `GitSyncServ
     - Generate mock DiffResult responses, verify rendered file list matches
     - **Validates: Requirements 9.2, 9.3**
 
-- [ ] 11. Conflict Resolver component
-  - [~] 11.1 Create conflict-resolver component with per-section resolution
+- [x] 11. Conflict Resolver component
+  - [x] 11.1 Create conflict-resolver component with per-section resolution
     - Create `frontend/components/pipeline-workspace/conflict-resolver.tsx`
     - Full-width overlay panel (replaces canvas temporarily):
       - Header: "Resolve Conflicts (N remaining)"
@@ -335,14 +335,14 @@ New pipeline-scoped operations are added as methods to the existing `GitSyncServ
     - **Validates: Requirements 10.4**
 
 - [ ] 12. Integration wiring
-  - [~] 12.1 Integrate git-toolbar into pipeline builder workspace
+  - [x] 12.1 Integrate git-toolbar into pipeline builder workspace
     - Import `GitToolbar` in the workspace layout (likely `workspace-topbar.tsx` or adjacent)
     - Render conditionally: only when `usePipelineGitStore.config !== null`
     - Call `loadGitConfig(pipelineId)` when pipeline opens in builder
     - After `switchBranch` or `pull` (no conflicts): trigger `usePipelineBuilderStore.openPipeline()` to reload canvas
     - _Requirements: 5.1, 5.2, 6.5, 8.2_
 
-  - [~] 12.2 Integrate diff-panel and conflict-resolver into workspace layout
+  - [x] 12.2 Integrate diff-panel and conflict-resolver into workspace layout
     - Render `DiffPanel` when `diffPanelOpen === true` (from `usePipelineGitStore`)
     - Render `ConflictResolver` when `conflictResolverOpen === true`
     - Ensure panels overlay/replace canvas appropriately without losing pipeline state
@@ -354,11 +354,12 @@ New pipeline-scoped operations are added as methods to the existing `GitSyncServ
     - Test: Branch switch → verify pipeline state reload
     - _Requirements: 2.5, 2.6, 7.2, 8.2, 8.3, 6.5_
 
-- [~] 13. Final checkpoint - Ensure all tests pass
+- [x] 13. Final checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
 ## Notes
 
+- **Docker environment**: The project runs in Docker. All backend tests must be run inside the Docker container (e.g. `docker exec -it <container_name> pytest ...`). Do not attempt to run tests on the host directly.
 - Tasks marked with `*` are optional and can be skipped for faster MVP
 - **Architecture alignment**: All backend logic is added to existing `GitSyncService` in `backend/app/services/git_sync/service.py` — no separate service files
 - **Client pattern**: New Git operations added as abstract methods on `BaseGitClient`, implemented in both `GitHubClient` and `GitLabClient`

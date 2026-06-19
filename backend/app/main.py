@@ -58,6 +58,7 @@ from app.routers import (
     notifications,
     operations,
     pipeline_dry_run,
+    pipeline_git,
     pipeline_projects,
     pipeline_validation,
     pipelines,
@@ -124,6 +125,7 @@ ROUTER_REGISTRY = [
     {"router": billing.router, "prefix": "/api/v1/billing", "tags": ["Billing"]},
     {"router": schema_lineage.router, "prefix": "/api/v1/schema-lineage", "tags": ["Schema Lineage"]},
     {"router": git_sync.router, "prefix": "/api/v1/git-sync", "tags": ["Git Sync"]},
+    {"router": pipeline_git.router, "prefix": "/api/v1/pipeline-git", "tags": ["Pipeline Git"]},
 ]
 
 

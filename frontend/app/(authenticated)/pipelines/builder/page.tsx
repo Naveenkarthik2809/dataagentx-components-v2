@@ -35,6 +35,11 @@ import { DryRunResultsModal } from "@/components/pipeline-workspace/dry-run/dry-
 import { NodeHoverPopover } from "@/components/pipeline-workspace/node-hover-popover";
 import { Icon } from "@/components/ui/icon";
 import { CloudCredentialWizard } from "@/components/pipelines/cloud-credential-wizard";
+import { GitToolbar } from "@/components/pipeline-workspace/git-toolbar";
+import { DiffPanel } from "@/components/pipeline-workspace/diff-panel";
+import { ConflictResolver } from "@/components/pipeline-workspace/conflict-resolver";
+import { GitSidebar } from "@/components/pipeline-workspace/git-sidebar";
+import { usePipelineGitStore } from "@/stores/pipeline-git-store";
 import { useFileSyncStore } from "@/stores/file-sync-store";
 import { usePipelineComponentsStore } from "@/stores/pipeline-components-store";
 import { initForwardSync } from "@/lib/pipeline-workspace/forward-sync";
@@ -112,6 +117,11 @@ function PipelineWorkspacePage() {
   const [saveIndicator, setSaveIndicator] = useState(false);
   const [cloudWizardOpen, setCloudWizardOpen] = useState(false);
 
+  // Git panel state: diff panel (side panel) and conflict resolver (full overlay)
+  const diffPanelOpen = usePipelineGitStore((s) => s.diffPanelOpen);
+  const conflictResolverOpen = usePipelineGitStore((s) => s.conflictResolverOpen);
+  const gitSidebarPanel = usePipelineGitStore((s) => s.sidebarPanel);
+
   // Ensure agent chat sidebar is open by default when entering the workspace
   useEffect(() => {
     useAgentChatStore.getState().openChat();
@@ -154,6 +164,48 @@ function PipelineWorkspacePage() {
       fetchSchemaTree({ runtimeId: effectiveRuntimeId });
     }
   }, [effectiveRuntimeId, fetchSchemaTree]);
+
+  // ── Git integration: Load git config when pipeline opens ────────────────
+  const loadGitConfig = usePipelineGitStore((s) => s.loadGitConfig);
+  const openPipelineForReload = usePipelineBuilderStore((s) => s.openPipeline);
+
+  useEffect(() => {
+    if (currentPipelineId) {
+      loadGitConfig(currentPipelineId);
+    }
+    // Reset git store when pipeline changes or unmounts
+    return () => {
+      usePipelineGitStore.getState().reset();
+    };
+  }, [currentPipelineId, loadGitConfig]);
+
+  // ── Git integration: Reload pipeline after branch switch or pull (no conflicts) ──
+  useEffect(() => {
+    const unsubscribe = usePipelineGitStore.subscribe((state, prevState) => {
+      if (!currentPipelineId) return;
+
+      // After switchBranch completes: operationInProgress went from "switch-branch" to null with no error
+      if (
+        prevState.operationInProgress === "switch-branch" &&
+        state.operationInProgress === null &&
+        state.syncStatus !== "error"
+      ) {
+        openPipelineForReload(currentPipelineId);
+      }
+
+      // After pull completes without conflicts: operationInProgress went from "pull" to null, no conflicts, no error
+      if (
+        prevState.operationInProgress === "pull" &&
+        state.operationInProgress === null &&
+        state.syncStatus !== "error" &&
+        !state.conflictResolverOpen
+      ) {
+        openPipelineForReload(currentPipelineId);
+      }
+    });
+
+    return unsubscribe;
+  }, [currentPipelineId, openPipelineForReload]);
 
   // Initialize file sync store when project/pipeline context changes.
   // Re-initializes the virtual file tree whenever the project switches.
@@ -563,6 +615,19 @@ function PipelineWorkspacePage() {
 
         {/* Node Hover Popover */}
         <NodeHoverPopover />
+
+        {/* Git Sidebar — floating right panel for commit, compare, create-branch, conflicts */}
+        {gitSidebarPanel && <GitSidebar panel={gitSidebarPanel} />}
+
+        {/* Diff Panel — side panel sliding from right, driven by usePipelineGitStore.diffPanelOpen */}
+        {diffPanelOpen && <DiffPanel />}
+
+        {/* Conflict Resolver — full-width overlay replacing the canvas when conflicts are detected */}
+        {conflictResolverOpen && currentPipelineId && (
+          <div className="absolute inset-0 z-50 bg-surface flex flex-col overflow-hidden">
+            <ConflictResolver pipelineId={currentPipelineId} />
+          </div>
+        )}
       </div>
     </ReactFlowProvider>
   );

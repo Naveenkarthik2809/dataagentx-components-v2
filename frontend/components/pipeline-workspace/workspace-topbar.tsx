@@ -12,6 +12,8 @@ import { useSystemRuntimesStore } from "@/stores/system-runtimes-store";
 import { RUNTIME_CONFIGS } from "@/lib/pipeline-workspace/types";
 import { PipelineTabDropdown, ViewSwitcher } from "./pipeline-tab-bar";
 import { usePipelineValidationStore } from "@/stores/pipeline-validation-store";
+import { usePipelineGitStore } from "@/stores/pipeline-git-store";
+import { toast as sonnerToast } from "sonner";
 
 export function WorkspaceTopBar() {
   const router = useRouter();
@@ -382,6 +384,9 @@ export function WorkspaceTopBar() {
 
       {/* Right floating element: actions */}
       <div className="pointer-events-auto flex items-center gap-1 px-2 py-2 h-10 bg-surface-container-lowest/95 backdrop-blur-sm border border-outline/40 rounded-xl shadow-sm">
+        {/* Git Branch Dropdown with operations menu */}
+        <GitBranchMenu />
+
         {/* Schemas */}
         <button
           type="button"
@@ -404,12 +409,6 @@ export function WorkspaceTopBar() {
           <Icon name={runtimeIcon} size={13} />
           <span className="hidden md:inline">{runtimeLabel}</span>
           <Icon name="lock" size={10} className="opacity-40" />
-        </div>
-
-        {/* Branch */}
-        <div className="hidden md:flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-on-surface-variant/50 cursor-not-allowed">
-          <Icon name="fork_right" size={13} />
-          {branch}
         </div>
 
         {/* Divider */}
@@ -592,5 +591,194 @@ export function WorkspaceTopBar() {
         document.body,
       )}
     </div>
+  );
+}
+
+
+// ── Git Branch Menu ──────────────────────────────────────────────────────────
+
+/**
+ * Interactive branch dropdown in the top bar with git operations menu.
+ * Shows current branch name; clicking opens a dropdown with:
+ * - Git operations: Commit, Push, Pull, Compare
+ * - Branch creation
+ * - Branch list for switching
+ */
+function GitBranchMenu() {
+  const config = usePipelineGitStore((s) => s.config);
+  const branches = usePipelineGitStore((s) => s.branches);
+  const syncStatus = usePipelineGitStore((s) => s.syncStatus);
+  const operationInProgress = usePipelineGitStore((s) => s.operationInProgress);
+  const fetchBranches = usePipelineGitStore((s) => s.fetchBranches);
+  const switchBranch = usePipelineGitStore((s) => s.switchBranch);
+  const pull = usePipelineGitStore((s) => s.pull);
+  const openSidebar = usePipelineGitStore((s) => s.openSidebar);
+  const branch = useWorkspaceStore((s) => s.branch);
+
+  const [isOpen, setIsOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const currentBranch = config?.currentBranch || branch || "main";
+  const pipelineId = config?.pipelineId || "";
+
+  // Close on outside click
+  useEffect(() => {
+    if (!isOpen) return;
+    const handler = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [isOpen]);
+
+  const handleOpen = async () => {
+    setIsOpen(!isOpen);
+    if (!isOpen && pipelineId) {
+      await fetchBranches(pipelineId);
+    }
+  };
+
+  const handleSwitchBranch = async (branchName: string) => {
+    if (!pipelineId || branchName === currentBranch) return;
+    setIsOpen(false);
+    await switchBranch(pipelineId, branchName);
+  };
+
+  const handlePull = async () => {
+    if (!pipelineId) return;
+    setIsOpen(false);
+    await pull(pipelineId, currentBranch);
+    const state = usePipelineGitStore.getState();
+    if (state.conflictResolverOpen) {
+      // Open the conflicts panel in the sidebar
+      openSidebar("conflicts");
+    } else if (state.syncStatus !== "error") {
+      sonnerToast.success("Pull complete");
+    }
+  };
+
+  const handleOpenCommit = () => {
+    setIsOpen(false);
+    openSidebar("commit");
+  };
+
+  const handleOpenCompare = () => {
+    setIsOpen(false);
+    openSidebar("compare");
+  };
+
+  const handleOpenCreateBranch = () => {
+    setIsOpen(false);
+    openSidebar("create-branch");
+  };
+
+  // If no git config, show static branch indicator (old behavior)
+  if (!config) {
+    return (
+      <div className="hidden md:flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-on-surface-variant/50 cursor-not-allowed">
+        <Icon name="fork_right" size={13} />
+        {branch}
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative" ref={containerRef}>
+      {/* Branch pill button */}
+      <button
+        type="button"
+        onClick={handleOpen}
+        className={`hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+          isOpen
+            ? "bg-primary/10 text-primary border border-primary/20"
+            : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low"
+        }`}
+        aria-expanded={isOpen}
+        aria-haspopup="menu"
+      >
+        <Icon name="fork_right" size={13} />
+        <span>{currentBranch}</span>
+        {syncStatus === "syncing" && (
+          <Icon name="sync" size={11} className="animate-spin text-primary" />
+        )}
+        {syncStatus === "error" && (
+          <Icon name="error" size={11} className="text-error" />
+        )}
+        <Icon name={isOpen ? "expand_less" : "expand_more"} size={13} />
+      </button>
+
+      {/* Dropdown menu */}
+      {isOpen && (
+        <div className="absolute top-full right-0 mt-1 z-50 w-[280px] rounded-xl border border-outline-variant/30 bg-surface-container-lowest shadow-xl overflow-hidden">
+          {/* Git operations */}
+          <div className="py-1 border-b border-outline-variant/20">
+            <GitMenuOption icon="commit" label="Commit changes" description="Create a snapshot of your changes." onClick={handleOpenCommit} />
+            <GitMenuOption icon="cloud_download" label="Pull remote changes" description="Update your local branch with changes from the remote." onClick={handlePull} />
+            <GitMenuOption icon="compare_arrows" label="Compare changes" description="Compare local changes against another branch." onClick={handleOpenCompare} />
+          </div>
+
+          {/* Branch operations */}
+          <div className="py-1 border-b border-outline-variant/20">
+            <GitMenuOption icon="add_circle" label="Create branch" description={`New branch from ${currentBranch}`} onClick={handleOpenCreateBranch} />
+          </div>
+
+          {/* Branch list */}
+          {branches.length > 0 && (
+            <div className="py-1 max-h-[200px] overflow-y-auto">
+              <div className="px-3 py-1.5 text-[10px] font-medium text-on-surface-variant uppercase tracking-wider">
+                Switch branch
+              </div>
+              {branches.map((b) => (
+                <button
+                  key={b.name}
+                  type="button"
+                  onClick={() => handleSwitchBranch(b.name)}
+                  className={`w-full flex items-center gap-2 px-3 py-2 text-xs text-left transition-colors ${
+                    b.name === currentBranch
+                      ? "bg-primary/5 text-primary font-medium"
+                      : "text-on-surface hover:bg-surface-container-low"
+                  }`}
+                >
+                  <Icon name={b.name === currentBranch ? "check" : "fork_right"} size={13} className={b.name === currentBranch ? "text-primary" : "text-on-surface-variant"} />
+                  <span className="truncate flex-1">{b.name}</span>
+                  {(b.ahead > 0 || b.behind > 0) && (
+                    <span className="text-[10px] font-mono text-on-surface-variant">
+                      {b.ahead > 0 && <span className="text-tertiary">↑{b.ahead}</span>}
+                      {b.behind > 0 && <span className="text-error ml-1">↓{b.behind}</span>}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Single git menu option row */
+function GitMenuOption({ icon, label, description, onClick, disabled }: {
+  icon: string;
+  label: string;
+  description: string;
+  onClick: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="w-full flex items-start gap-3 px-3 py-2.5 text-left hover:bg-surface-container-low transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+    >
+      <Icon name={icon} size={16} className="text-on-surface-variant mt-0.5 shrink-0" />
+      <div className="min-w-0">
+        <div className="text-xs font-medium text-on-surface">{label}</div>
+        <div className="text-[10px] text-on-surface-variant leading-tight">{description}</div>
+      </div>
+    </button>
   );
 }

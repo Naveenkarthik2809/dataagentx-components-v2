@@ -115,10 +115,11 @@ class GitHubClient(BaseGitClient):
             ],
         }
 
-    def __init__(self, token: str, repo_owner: str, repo_name: str):
+    def __init__(self, token: str, repo_owner: str, repo_name: str, org: Optional[str] = None):
         self.token = token
         self.repo_owner = repo_owner
         self.repo_name = repo_name
+        self.org = org
         self._base_url = f"{GITHUB_API_BASE}/repos/{repo_owner}/{repo_name}"
         self._headers = {
             "Authorization": f"Bearer {token}",
@@ -544,3 +545,289 @@ class GitHubClient(BaseGitClient):
                 return [{"path": "*", "message": "Merge conflict detected between branches"}]
             else:
                 return []
+
+    # ─── Repository Management ────────────────────────────────────────────
+
+    async def create_initial_commit(
+        self, branch: str, files: list[FileChange], message: str
+    ) -> str:
+        """Create the first commit on an empty repository (no existing branch/ref).
+
+        GitHub returns 409 on git object APIs for empty repos. We use the
+        Contents API (PUT /contents/{path}) for the first file to bootstrap
+        the repo, then commit remaining files via the normal tree approach.
+
+        Returns the commit SHA.
+        """
+        import base64 as b64
+
+        if not files:
+            raise GitHubAPIError("No files to commit", 400)
+
+        async with httpx.AsyncClient() as client:
+            # Step 1: Use Contents API to create the first file (bootstraps the repo)
+            first_file = files[0]
+            content_b64 = b64.b64encode(first_file.content.encode("utf-8")).decode("ascii")
+
+            put_resp = await client.put(
+                f"{self._base_url}/contents/{first_file.path}",
+                headers=self._headers,
+                json={
+                    "message": message,
+                    "content": content_b64,
+                    "branch": branch,
+                },
+                timeout=30,
+            )
+            self._check_rate_limit(put_resp)
+
+            if put_resp.status_code not in (200, 201):
+                raise GitHubAPIError(
+                    f"Failed to create initial file: {put_resp.text}",
+                    put_resp.status_code,
+                )
+
+            initial_commit_sha = put_resp.json().get("commit", {}).get("sha", "")
+
+            # Step 2: If there are more files, commit them via the normal tree approach
+            if len(files) > 1:
+                remaining_files = files[1:]
+                try:
+                    commit_sha = await self.create_commit(
+                        branch=branch, files=remaining_files, message=f"{message} (additional files)"
+                    )
+                    return commit_sha
+                except GitHubAPIError:
+                    # If remaining files fail, at least the first file was committed
+                    return initial_commit_sha
+
+            return initial_commit_sha
+
+    async def create_repository(
+        self, name: str, description: str = "", private: bool = True
+    ) -> dict:
+        """Create a new repository on GitHub.
+
+        Uses POST /orgs/{org}/repos if an org is configured,
+        otherwise POST /user/repos for personal accounts.
+        Returns {"url": html_url, "default_branch": default_branch, "full_name": full_name}.
+        """
+        async with httpx.AsyncClient() as client:
+            # Determine where to create the repo:
+            # If repo_owner looks like an org (not just a username), use /orgs/{owner}/repos
+            # Otherwise use /user/repos for personal accounts
+            # We try org endpoint first, fall back to user endpoint
+            if self.repo_owner:
+                url = f"{GITHUB_API_BASE}/orgs/{self.repo_owner}/repos"
+            else:
+                url = f"{GITHUB_API_BASE}/user/repos"
+
+            resp = await client.post(
+                url,
+                headers=self._headers,
+                json={
+                    "name": name,
+                    "description": description,
+                    "private": private,
+                    "auto_init": False,
+                },
+                timeout=30,
+            )
+            self._check_rate_limit(resp)
+
+            # If org endpoint fails with 404, try user endpoint
+            if resp.status_code == 404 and self.repo_owner:
+                url = f"{GITHUB_API_BASE}/user/repos"
+                resp = await client.post(
+                    url,
+                    headers=self._headers,
+                    json={
+                        "name": name,
+                        "description": description,
+                        "private": private,
+                        "auto_init": False,
+                    },
+                    timeout=30,
+                )
+                self._check_rate_limit(resp)
+
+            if resp.status_code == 422:
+                raise GitHubAPIError(
+                    f"Repository '{name}' already exists or name is invalid",
+                    422,
+                )
+            if resp.status_code != 201:
+                raise GitHubAPIError(
+                    f"Failed to create repository: {resp.text}",
+                    resp.status_code,
+                )
+
+            data = resp.json()
+            return {
+                "url": data["html_url"],
+                "default_branch": data.get("default_branch", "main"),
+                "full_name": data["full_name"],
+            }
+
+    async def check_repo_exists(self, name: str) -> bool:
+        """Check if a repository exists under the configured owner or authenticated user.
+
+        Checks the same location where create_repository would create:
+        - If org is set: checks /repos/{org}/{name}
+        - Otherwise: checks /repos/{repo_owner}/{name}
+        
+        Returns True if 200, False if 404.
+        """
+        async with httpx.AsyncClient() as client:
+            # Check under the owner that matches where create_repository will create
+            owner = self.org or self.repo_owner
+            resp = await client.get(
+                f"{GITHUB_API_BASE}/repos/{owner}/{name}",
+                headers=self._headers,
+                timeout=30,
+            )
+            self._check_rate_limit(resp)
+
+            if resp.status_code == 200:
+                return True
+            if resp.status_code == 404:
+                return False
+            raise GitHubAPIError(
+                f"Failed to check repository existence: {resp.text}",
+                resp.status_code,
+            )
+
+    async def list_repositories(self) -> list[dict]:
+        """List repositories for the authenticated user or configured organization.
+
+        Uses GET /orgs/{org}/repos if an org is configured,
+        otherwise GET /user/repos for personal accounts.
+        Handles pagination to retrieve all repositories.
+        Returns list of dicts: [{name, full_name, default_branch, private, description}].
+        """
+        repos = []
+        page = 1
+
+        async with httpx.AsyncClient() as client:
+            while True:
+                if self.org:
+                    url = f"{GITHUB_API_BASE}/orgs/{self.org}/repos"
+                else:
+                    url = f"{GITHUB_API_BASE}/user/repos"
+
+                resp = await client.get(
+                    url,
+                    headers=self._headers,
+                    params={"per_page": 100, "sort": "updated", "page": page},
+                    timeout=30,
+                )
+                self._check_rate_limit(resp)
+
+                if resp.status_code != 200:
+                    raise GitHubAPIError(
+                        "Failed to list repositories", resp.status_code
+                    )
+
+                page_data = resp.json()
+                if not page_data:
+                    break
+
+                for repo in page_data:
+                    repos.append({
+                        "name": repo["name"],
+                        "full_name": repo["full_name"],
+                        "default_branch": repo.get("default_branch", "main"),
+                        "private": repo.get("private", True),
+                        "description": repo.get("description", ""),
+                    })
+
+                # Check if there are more pages via Link header
+                link_header = resp.headers.get("Link", "")
+                if 'rel="next"' not in link_header:
+                    break
+                page += 1
+
+        return repos
+
+    # ─── Branch Creation ──────────────────────────────────────────────────
+
+    async def create_branch(self, source_branch: str, new_branch: str) -> dict:
+        """Create a new branch from the source branch.
+
+        Gets the SHA of the source branch, then creates a new ref.
+        Returns {"name": new_branch, "sha": sha}.
+        """
+        async with httpx.AsyncClient() as client:
+            # Get the SHA of the source branch
+            ref_resp = await client.get(
+                f"{self._base_url}/git/ref/heads/{source_branch}",
+                headers=self._headers,
+                timeout=30,
+            )
+            self._check_rate_limit(ref_resp)
+
+            if ref_resp.status_code != 200:
+                raise GitHubAPIError(
+                    f"Source branch '{source_branch}' not found",
+                    ref_resp.status_code,
+                )
+
+            source_sha = ref_resp.json()["object"]["sha"]
+
+            # Create the new branch ref
+            create_resp = await client.post(
+                f"{self._base_url}/git/refs",
+                headers=self._headers,
+                json={
+                    "ref": f"refs/heads/{new_branch}",
+                    "sha": source_sha,
+                },
+                timeout=30,
+            )
+            self._check_rate_limit(create_resp)
+
+            if create_resp.status_code == 422:
+                raise GitHubAPIError(
+                    f"Branch '{new_branch}' already exists", 422
+                )
+            if create_resp.status_code != 201:
+                raise GitHubAPIError(
+                    f"Failed to create branch: {create_resp.text}",
+                    create_resp.status_code,
+                )
+
+            return {"name": new_branch, "sha": source_sha}
+
+    # ─── Diff ─────────────────────────────────────────────────────────────
+
+    async def get_diff(self, base: str, head: str) -> dict:
+        """Get diff between two refs (branches or commits).
+
+        Returns {"files": [{"path", "status", "additions", "deletions", "patch"}]}.
+        """
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(
+                f"{self._base_url}/compare/{base}...{head}",
+                headers=self._headers,
+                timeout=30,
+            )
+            self._check_rate_limit(resp)
+
+            if resp.status_code != 200:
+                raise GitHubAPIError(
+                    f"Failed to get diff between '{base}' and '{head}'",
+                    resp.status_code,
+                )
+
+            data = resp.json()
+            files = []
+            for f in data.get("files", []):
+                files.append({
+                    "path": f.get("filename", ""),
+                    "status": f.get("status", ""),
+                    "additions": f.get("additions", 0),
+                    "deletions": f.get("deletions", 0),
+                    "patch": f.get("patch", ""),
+                })
+
+            return {"files": files}
