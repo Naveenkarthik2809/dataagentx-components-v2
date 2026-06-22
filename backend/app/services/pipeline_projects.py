@@ -28,7 +28,6 @@ MAX_VARIABLES = 100
 # Allowed sort fields mapped to model columns
 SORT_FIELDS = {
     "name": PipelineProject.name,
-    "environment": PipelineProject.environment,
     "created_at": PipelineProject.created_at,
     "updated_at": PipelineProject.updated_at,
 }

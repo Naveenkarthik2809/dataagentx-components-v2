@@ -500,7 +500,6 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
           description: template
             ? `Pipeline project for ${template.name.toLowerCase()}`
             : "Pipeline project",
-          environment: "DEV",
           status: "draft",
           default_runtime_id: selectedRuntimeId,
           tags: template ? [template.type.toLowerCase()] : [],
@@ -539,7 +538,6 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
       const pipelineId = await createPipeline({
         name: pipelineLabel,
         pipelineType: template?.pipelineType ?? "orchestration",
-        environment: existingProject?.environment ?? "DEV",
         pipelineProjectId: projectId,
         systemRuntimeId: selectedRuntimeId,
         runtime: selectedRuntimeObj?.runtimeType ?? "dataagentx",
@@ -620,9 +618,6 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
           <div>
             <p className="font-label text-sm font-semibold text-on-surface">
               Adding pipeline to: {existingProject.name}
-            </p>
-            <p className="font-body text-xs text-on-surface-variant">
-              Environment: {existingProject.environment}
             </p>
           </div>
         </div>

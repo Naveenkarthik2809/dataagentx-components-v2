@@ -8,6 +8,7 @@ Git-provider-specific operations are delegated to the client (BaseGitClient).
 import io
 import logging
 import re
+import yaml
 import zipfile
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -41,6 +42,7 @@ from app.services.git_sync.models import (
     PromotionResult,
     PullResult,
     SerializationResult,
+    SerializedFile,
 )
 from app.services.git_sync.serializers import build_default_registry
 from app.services.git_sync.utils.commit_message import CommitMessageGenerator
@@ -473,7 +475,6 @@ class GitSyncService:
             name=pipeline_name,
             slug=slug,
             description=f"Imported from zip file",
-            environment="DEV",
             status="active",
             owner_id=user_id,
             created_by=user_id,
@@ -714,7 +715,6 @@ class GitSyncService:
                 workspace_id=workspace_id,
                 name=name,
                 slug=slug,
-                environment="DEV",
                 status="active",
                 owner_id=user_id,
                 default_runtime_id=UUID(runtime_id) if runtime_id else None,
@@ -725,6 +725,29 @@ class GitSyncService:
             self.db.flush()
 
         # 5. Create Pipeline entity inside the project
+        # Orchestration pipelines get a default "Start" node in their initial draft
+        initial_draft = {
+            "id": f"draft-initial",
+            "name": "Initial Draft",
+            "nodes": [
+                {
+                    "id": "node-start",
+                    "type": "start",
+                    "label": "Start",
+                    "position": {"x": 100, "y": 200},
+                    "width": 180,
+                    "height": 48,
+                    "selected": False,
+                    "config": {"nodeMode": "output-only"},
+                }
+            ],
+            "connections": [],
+            "savedAt": datetime.now(timezone.utc).isoformat(),
+            "nodeCount": 1,
+            "connectionCount": 0,
+            "status": "draft",
+        }
+
         pipeline = Pipeline(
             workspace_id=workspace_id,
             pipeline_project_id=pipeline_project.id,
@@ -735,6 +758,7 @@ class GitSyncService:
             system_runtime_id=UUID(runtime_id) if runtime_id else None,
             created_by=user_id,
             updated_by=user_id,
+            drafts=[initial_draft],
         )
         self.db.add(pipeline)
         self.db.flush()
@@ -896,22 +920,22 @@ class GitSyncService:
             base_url=base_url,
         )
 
-        # ─── Serialize the single pipeline ────────────────────────────────
-        serializer = self.serializer_registry.get("pipeline")
-        if serializer is None:
-            raise GitSyncServiceError("No serializer registered for pipeline entities")
+        # ─── Serialize using V2 serializer (standard folder structure) ─────
+        # Git stores structure only — no code or config goes to Git.
+        from app.services.git_sync.serializers.pipeline_v2_serializer import PipelineV2Serializer
 
-        serialization_result = serializer.serialize(pipeline, "")
+        v2_serializer = PipelineV2Serializer()
+        serialization_result = v2_serializer.serialize(pipeline, "")
 
         # ─── Build lock file ──────────────────────────────────────────────
         lock_entries: list[LockEntry] = []
-        metadata_file = next(
-            (f for f in serialization_result.files if f.extension == ".yaml"), None
+        pipeline_file = next(
+            (f for f in serialization_result.files if f.relative_path.endswith("pipeline.yaml")), None
         )
         lock_entries = self.lock_manager.update_entry(
             lock_entries,
             entity_id=serialization_result.entity_id,
-            new_path=metadata_file.relative_path if metadata_file else "",
+            new_path=pipeline_file.relative_path if pipeline_file else "",
             new_name=serialization_result.entity_slug,
             new_checksum=serialization_result.checksum,
             entity_type=serialization_result.entity_type,
@@ -1309,7 +1333,6 @@ class GitSyncService:
             name=pipeline_name,
             slug=slug,
             description=f"Imported from {provider} repository: {repo_owner}/{repo_name}",
-            environment="DEV",
             status="active",
             owner_id=user_id,
             created_by=user_id,
@@ -1392,6 +1415,28 @@ class GitSyncService:
         # Create the branch on the remote
         result = await client.create_branch(source_branch, new_branch_name)
 
+        # Update current_branch in the DB (creating a branch implies switching to it)
+        from app.models.pipeline_projects import PipelineProject
+        from app.models.pipelines import Pipeline
+
+        pipeline = (
+            self.db.query(Pipeline)
+            .filter(Pipeline.id == pipeline_id, Pipeline.deleted_at.is_(None))
+            .first()
+        )
+        if pipeline and pipeline.pipeline_project_id:
+            project = (
+                self.db.query(PipelineProject)
+                .filter(
+                    PipelineProject.id == pipeline.pipeline_project_id,
+                    PipelineProject.deleted_at.is_(None),
+                )
+                .first()
+            )
+            if project:
+                project.current_branch = new_branch_name
+                self.db.commit()
+
         return BranchInfo(
             name=result["name"],
             last_commit_sha=result["sha"],
@@ -1404,11 +1449,14 @@ class GitSyncService:
         pipeline_id: UUID,
         target_branch: str,
     ) -> ImportResult:
-        """Switch a pipeline to a different branch by reimporting state.
+        """Switch a pipeline to a different branch using V2 deserializer.
 
-        Fetches the file tree from the target branch and deserializes
-        the pipeline state, effectively reloading the pipeline from
-        that branch's HEAD.
+        Fetches all files from the target branch, deserializes using
+        PipelineV2Deserializer (reads pipeline.yaml + nodes/), and updates
+        the pipeline's drafts (canvas structure) in the DB.
+
+        Code and config in pipeline_components are NOT touched — they stay
+        as-is in the DB since Git only stores structure.
 
         Args:
             pipeline_id: The ID of the pipeline to switch.
@@ -1421,7 +1469,29 @@ class GitSyncService:
             GitSyncServiceError: If the pipeline is not found, has no git
                 config, or the target branch cannot be read.
         """
+        from app.models.pipeline_projects import PipelineProject
+        from app.models.pipelines import Pipeline
+        from app.services.git_sync.deserializers.pipeline_v2_deserializer import PipelineV2Deserializer
+
         client, _config_data = await self._get_pipeline_git_client(pipeline_id)
+
+        # Load pipeline and project
+        pipeline = (
+            self.db.query(Pipeline)
+            .filter(Pipeline.id == pipeline_id, Pipeline.deleted_at.is_(None))
+            .first()
+        )
+        if not pipeline:
+            raise GitSyncServiceError(f"Pipeline '{pipeline_id}' not found")
+
+        pipeline_project = (
+            self.db.query(PipelineProject)
+            .filter(
+                PipelineProject.id == pipeline.pipeline_project_id,
+                PipelineProject.deleted_at.is_(None),
+            )
+            .first()
+        ) if pipeline.pipeline_project_id else None
 
         # Get file tree from the target branch
         try:
@@ -1431,55 +1501,62 @@ class GitSyncService:
                 f"Failed to read branch '{target_branch}': {e}"
             )
 
-        # Read lock file if present
-        lock_entries = await self._read_lock_file(client, target_branch)
+        # Read all files from the branch
+        all_files: dict[str, str] = {}
+        for fp in file_tree:
+            try:
+                all_files[fp] = await client.get_file_content(target_branch, fp)
+            except GitHubAPIError:
+                pass
 
-        # Group files by entity directory and deserialize
-        entity_dirs = self._group_files_by_entity(file_tree, "")
-        all_results: list[DeserializationResult] = []
-        all_errors: list[DeserializationError] = []
+        # Deserialize using V2 deserializer (structure only)
+        v2_deserializer = PipelineV2Deserializer()
+        result = v2_deserializer.deserialize(all_files, "")
 
-        for entity_dir, file_paths in entity_dirs.items():
-            files: dict[str, str] = {}
-            for fp in file_paths:
-                try:
-                    files[fp] = await client.get_file_content(target_branch, fp)
-                except GitHubAPIError:
-                    all_errors.append(DeserializationError(
-                        file_path=fp, field_name=None,
-                        error_type="missing_file",
-                        message=f"Could not read: {fp}",
-                    ))
+        if result.entity_data is None:
+            return ImportResult(
+                created=0, updated=0, deleted=0,
+                skipped_validation=len(result.errors),
+                skipped_conflicts=0,
+                errors=result.errors,
+                conflicts=[],
+                actions=[],
+            )
 
-            if not files:
-                continue
+        entity_data = result.entity_data
+        nodes = entity_data.get("nodes", [])
+        connections = entity_data.get("connections", [])
 
-            entity_type = self._infer_entity_type(entity_dir, "")
-            if not entity_type:
-                continue
+        # ─── Update pipeline drafts (structure from Git) ──────────────────
+        new_draft = {
+            "id": f"draft-branch-{target_branch}",
+            "name": f"Branch: {target_branch}",
+            "nodes": nodes,
+            "connections": connections,
+            "savedAt": datetime.now(timezone.utc).isoformat(),
+            "nodeCount": len(nodes),
+            "connectionCount": len(connections),
+            "status": "draft",
+        }
+        pipeline.drafts = [new_draft]
+        self.db.flush()
 
-            deserializer = self.deserializer_registry.get(entity_type)
-            if not deserializer:
-                continue
+        # ─── Update current_branch on the project ─────────────────────────
+        if pipeline_project:
+            pipeline_project.current_branch = target_branch
+            self.db.flush()
 
-            result = deserializer.deserialize(files, entity_dir)
-            if result.errors:
-                all_errors.extend(result.errors)
-            if result.entity_data is not None:
-                all_results.append(result)
-
-        # Resolve identity (create/update/delete actions)
-        actions = self._resolve_import_actions(all_results, lock_entries)
+        self.db.commit()
 
         return ImportResult(
-            created=sum(1 for a in actions if a.action == ChangeAction.CREATED),
-            updated=sum(1 for a in actions if a.action == ChangeAction.UPDATED),
-            deleted=sum(1 for a in actions if a.action == ChangeAction.DELETED),
-            skipped_validation=len(all_errors),
+            created=0,
+            updated=1,  # pipeline drafts updated
+            deleted=0,
+            skipped_validation=len(result.errors),
             skipped_conflicts=0,
-            errors=all_errors,
+            errors=result.errors,
             conflicts=[],
-            actions=actions,
+            actions=[],
         )
 
     async def pipeline_list_branches(
@@ -1836,6 +1913,103 @@ class GitSyncService:
             )
 
         return repo_owner, repo_name
+
+    def _slugify_component_name(self, name: str) -> str:
+        """Convert a component/node name to a filesystem-safe slug.
+
+        e.g., "PostgreSQL Source" → "postgresql-source"
+             "node-abc123"       → "node-abc123"
+        """
+        slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+        return slug or "unnamed"
+
+    def _import_components_from_files(
+        self,
+        pipeline_id: UUID,
+        workspace_id: UUID,
+        component_files: dict[str, str],
+    ) -> int:
+        """Deserialize component YAML/code files and replace components in DB.
+
+        Reads the components/manifest.yaml (if present) to understand the
+        component list, then reads each component's .yaml descriptor and
+        optional code file. Replaces all existing components for the pipeline.
+
+        Args:
+            pipeline_id: The pipeline to import components into.
+            workspace_id: The workspace owning the pipeline.
+            component_files: Dict of file_path → content for all files under components/.
+
+        Returns:
+            Number of components imported.
+        """
+        from app.models.pipeline_components import PipelineComponent
+
+        # Parse manifest if present
+        manifest_content = None
+        for fp, content in component_files.items():
+            if fp.endswith("manifest.yaml"):
+                manifest_content = content
+                break
+
+        # Collect component descriptors (YAML files that aren't the manifest)
+        descriptors: dict[str, dict] = {}  # slug → parsed yaml
+        code_files: dict[str, str] = {}  # slug → code content
+
+        for fp, content in component_files.items():
+            if fp.endswith("manifest.yaml"):
+                continue
+            filename = fp.rsplit("/", 1)[-1]
+            name_without_ext = filename.rsplit(".", 1)[0]
+            ext = filename.rsplit(".", 1)[-1] if "." in filename else ""
+
+            if ext == "yaml":
+                try:
+                    parsed = yaml.safe_load(content)
+                    if isinstance(parsed, dict) and "node_id" in parsed:
+                        descriptors[name_without_ext] = parsed
+                except (yaml.YAMLError, ValueError):
+                    continue
+            elif ext in ("sql", "py", "python"):
+                code_files[name_without_ext] = content
+
+        if not descriptors:
+            return 0
+
+        # Delete all existing components for this pipeline
+        self.db.query(PipelineComponent).filter(
+            PipelineComponent.pipeline_id == pipeline_id,
+            PipelineComponent.workspace_id == workspace_id,
+        ).delete(synchronize_session="fetch")
+
+        # Insert deserialized components
+        imported_count = 0
+        for slug, desc in descriptors.items():
+            node_id = desc.get("node_id", "")
+            if not node_id:
+                continue
+
+            code = code_files.get(slug)
+            language = desc.get("language", "sql")
+            config = desc.get("config", {})
+            code_modified = desc.get("code_modified", False)
+            node_timeout_ms = desc.get("node_timeout_ms")
+
+            component = PipelineComponent(
+                pipeline_id=pipeline_id,
+                workspace_id=workspace_id,
+                node_id=node_id,
+                code=code,
+                language=language,
+                config=config if isinstance(config, dict) else {},
+                code_modified=code_modified,
+                node_timeout_ms=node_timeout_ms,
+            )
+            self.db.add(component)
+            imported_count += 1
+
+        self.db.flush()
+        return imported_count
 
     def _validate_pipeline_name(self, name: str) -> None:
         """Validate pipeline name meets naming rules.

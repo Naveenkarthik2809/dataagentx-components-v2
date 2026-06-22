@@ -292,6 +292,25 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
 
     switchBranch: async (pipelineId: string, targetBranch: string) => {
       if (get().operationInProgress) return;
+
+      // ── Dirty check guard ──────────────────────────────────────────────
+      // Block branch switch if there are uncommitted local changes
+      try {
+        const { usePipelineComponentsStore } = await import("@/stores/pipeline-components-store");
+        const componentsStore = usePipelineComponentsStore.getState();
+        const isDirty = componentsStore.dirtyPipelines.has(pipelineId);
+
+        if (isDirty) {
+          const dirtyCount = Object.keys(componentsStore.componentsMap[pipelineId] ?? {}).length;
+          toast.warning(
+            `You have ${dirtyCount} uncommitted change${dirtyCount !== 1 ? "s" : ""}. Commit or discard before switching branches.`
+          );
+          return;
+        }
+      } catch {
+        // If we can't check dirty state, proceed cautiously
+      }
+
       set({ operationInProgress: "switch-branch", syncStatus: "syncing", error: null });
       try {
         const res = await apiClient.post<{ branch: string }>(
@@ -305,6 +324,20 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
               : null,
             syncStatus: "idle",
           }));
+
+          // Reload components and pipeline data from the backend to reflect the branch state
+          try {
+            const { usePipelineComponentsStore } = await import("@/stores/pipeline-components-store");
+            const { usePipelineBuilderStore } = await import("@/stores/pipeline-builder-store");
+
+            // Reload components from the backend (they were replaced during branch switch)
+            await usePipelineComponentsStore.getState().loadFromBackend(pipelineId);
+
+            // Re-open the pipeline to reload its drafts/nodes from the backend
+            await usePipelineBuilderStore.getState().openPipeline(pipelineId);
+          } catch {
+            // Non-critical — UI may be slightly stale but won't break
+          }
         } else {
           set({ error: res.message || "Failed to switch branch", syncStatus: "error" });
           toast.error(res.message || "Failed to switch branch");
@@ -321,6 +354,18 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
       if (get().operationInProgress) return;
       set({ operationInProgress: "push", syncStatus: "syncing", error: null });
       try {
+        // Sync local components to backend before push so serializer has latest state
+        try {
+          const { usePipelineComponentsStore } = await import("@/stores/pipeline-components-store");
+          const { usePipelineBuilderStore } = await import("@/stores/pipeline-builder-store");
+          // Save canvas state (drafts) first
+          await usePipelineBuilderStore.getState().saveAllProgress();
+          // Then sync components
+          await usePipelineComponentsStore.getState().syncToBackend(pipelineId);
+        } catch {
+          // Non-critical — proceed with push using whatever is in backend
+        }
+
         const res = await apiClient.post<PushResponse>(
           `/pipeline-git/${encodeURIComponent(pipelineId)}/push`,
           { branch, commitMessage: message }

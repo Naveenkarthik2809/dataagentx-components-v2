@@ -18,7 +18,6 @@ class PipelineProjectCreate(SchemaBase):
     name: str
     slug: str
     description: Optional[str] = None
-    environment: str
     status: str = "draft"
     default_runtime_id: Optional[uuid.UUID] = None
     tags: list[str] = []
@@ -31,7 +30,6 @@ class PipelineProjectUpdate(SchemaBase):
     name: Optional[str] = None
     slug: Optional[str] = None
     description: Optional[str] = None
-    environment: Optional[str] = None
     status: Optional[str] = None
     default_runtime_id: Optional[uuid.UUID] = None
     tags: Optional[list[str]] = None
@@ -46,13 +44,15 @@ class PipelineProjectResponse(SchemaBase):
     name: str
     slug: str
     description: Optional[str] = None
-    environment: str
     status: str
     owner_id: uuid.UUID
     default_runtime_id: Optional[uuid.UUID] = None
     tags: list[str]
     settings: dict[str, Any]
     execution_status: dict[str, Any] = {}
+    current_branch: str = "main"
+    repository_url: Optional[str] = None
+    git_provider: Optional[str] = None
     created_at: datetime
     updated_at: datetime
     created_by: Optional[uuid.UUID] = None
