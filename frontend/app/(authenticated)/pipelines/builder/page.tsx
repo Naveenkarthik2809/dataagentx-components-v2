@@ -61,7 +61,7 @@ export default function PipelineBuilderPage() {
   const openPipeline = usePipelineBuilderStore((s) => s.openPipeline);
   const setCollapsed = useSidebarCollapseStore((s) => s.setCollapsed);
 
-  const idParam = searchParams.get("id");
+  const idParam = searchParams.get("id") || searchParams.get("pipelineId");
   const projectIdParam = searchParams.get("projectId");
   const mode = searchParams.get("mode");
   const openProject = usePipelineBuilderStore((s) => s.openProject);

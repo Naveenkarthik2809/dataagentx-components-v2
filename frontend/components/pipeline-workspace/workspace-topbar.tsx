@@ -738,6 +738,11 @@ function GitBranchMenu() {
     openSidebar("create-branch");
   };
 
+  const handleOpenHistory = () => {
+    setIsOpen(false);
+    openSidebar("history");
+  };
+
   // If no git config, show static branch indicator (old behavior)
   if (!config) {
     return (
@@ -781,6 +786,7 @@ function GitBranchMenu() {
             <GitMenuOption icon="commit" label="Commit changes" description="Create a snapshot of your changes." onClick={handleOpenCommit} />
             <GitMenuOption icon="cloud_download" label="Pull remote changes" description="Update your local branch with changes from the remote." onClick={handlePull} />
             <GitMenuOption icon="compare_arrows" label="Compare changes" description="Compare local changes against another branch." onClick={handleOpenCompare} />
+            <GitMenuOption icon="history" label="View commit history" description="View the commit history of your branch." onClick={handleOpenHistory} />
           </div>
 
           {/* Branch operations */}

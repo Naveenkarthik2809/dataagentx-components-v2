@@ -3,7 +3,7 @@
 import React, { useState, useCallback, useRef, useEffect } from "react";
 import { Icon } from "@/components/ui/icon";
 import { usePipelineGitStore } from "@/stores/pipeline-git-store";
-import type { GitSidebarPanel, BranchInfo, ConflictSection, ConflictResolution } from "@/stores/pipeline-git-store";
+import type { GitSidebarPanel, BranchInfo, ConflictSection, ConflictResolution, CommitHistoryItem } from "@/stores/pipeline-git-store";
 
 // ── Sidebar Shell ───────────────────────────────────────────────────────────
 
@@ -55,6 +55,7 @@ export function GitSidebar({ panel }: GitSidebarProps) {
         {panel === "compare" && <ComparePanel />}
         {panel === "create-branch" && <CreateBranchPanel />}
         {panel === "conflicts" && <ConflictsPanel />}
+        {panel === "history" && <CommitHistoryPanel />}
       </div>
     </div>
   );
@@ -67,6 +68,7 @@ const PANEL_TITLES: Record<NonNullable<GitSidebarPanel>, string> = {
   compare: "Compare Changes",
   "create-branch": "Create Branch",
   conflicts: "Resolve Conflicts",
+  history: "Commit History",
 };
 
 const PANEL_ICONS: Record<NonNullable<GitSidebarPanel>, string> = {
@@ -74,6 +76,7 @@ const PANEL_ICONS: Record<NonNullable<GitSidebarPanel>, string> = {
   compare: "compare_arrows",
   "create-branch": "add_circle",
   conflicts: "warning",
+  history: "history",
 };
 
 function SidebarHeader({ panel, onClose }: { panel: NonNullable<GitSidebarPanel>; onClose: () => void }) {
@@ -598,5 +601,139 @@ function ResolutionToggle({ label, active, onClick }: { label: string; active: b
     >
       {label}
     </button>
+  );
+}
+
+
+// ── Commit History Panel ────────────────────────────────────────────────────
+
+function CommitHistoryPanel() {
+  const config = usePipelineGitStore((s) => s.config);
+  const commitHistory = usePipelineGitStore((s) => s.commitHistory);
+  const commitHistoryLoading = usePipelineGitStore((s) => s.commitHistoryLoading);
+  const fetchCommitHistory = usePipelineGitStore((s) => s.fetchCommitHistory);
+
+  const pipelineId = config?.pipelineId || "";
+  const currentBranch = config?.currentBranch || "main";
+
+  useEffect(() => {
+    if (pipelineId) {
+      fetchCommitHistory(pipelineId, currentBranch);
+    }
+  }, [pipelineId, currentBranch, fetchCommitHistory]);
+
+  /** Format relative time (e.g., "2 hours ago", "3 days ago") */
+  const formatRelativeTime = (dateStr: string): string => {
+    try {
+      const date = new Date(dateStr);
+      const now = new Date();
+      const diffMs = now.getTime() - date.getTime();
+      const diffMins = Math.floor(diffMs / 60000);
+      const diffHours = Math.floor(diffMs / 3600000);
+      const diffDays = Math.floor(diffMs / 86400000);
+
+      if (diffMins < 1) return "just now";
+      if (diffMins < 60) return `${diffMins}m ago`;
+      if (diffHours < 24) return `${diffHours}h ago`;
+      if (diffDays < 30) return `${diffDays}d ago`;
+      return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    } catch {
+      return dateStr;
+    }
+  };
+
+  /** Truncate commit message to first line */
+  const getCommitTitle = (message: string): string => {
+    const firstLine = message.split("\n")[0] || message;
+    return firstLine.length > 72 ? firstLine.slice(0, 72) + "…" : firstLine;
+  };
+
+  /** Get commit description (lines after the first) */
+  const getCommitDescription = (message: string): string | null => {
+    const lines = message.split("\n");
+    if (lines.length <= 1) return null;
+    return lines.slice(1).join("\n").trim() || null;
+  };
+
+  return (
+    <div className="flex flex-col h-full">
+      {/* Branch context */}
+      <div className="px-4 py-3 border-b border-outline-variant/20">
+        <div className="flex items-center gap-2 px-3 py-2 bg-surface-container-low rounded-lg">
+          <Icon name="fork_right" size={14} className="text-on-surface-variant" />
+          <span className="text-xs text-on-surface-variant">
+            History for <span className="font-medium text-on-surface">{currentBranch}</span>
+          </span>
+        </div>
+      </div>
+
+      {/* Loading state */}
+      {commitHistoryLoading && (
+        <div className="flex items-center justify-center py-8 text-on-surface-variant gap-2">
+          <svg className="animate-spin" width="16" height="16" viewBox="0 0 24 24" fill="none">
+            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+          </svg>
+          <span className="text-xs">Loading commit history…</span>
+        </div>
+      )}
+
+      {/* Empty state */}
+      {!commitHistoryLoading && commitHistory.length === 0 && (
+        <div className="flex-1 flex flex-col items-center justify-center px-4 text-center">
+          <Icon name="history" size={32} className="text-on-surface-variant/30 mb-2" />
+          <p className="text-sm font-medium text-on-surface">No commits yet</p>
+          <p className="text-xs text-on-surface-variant mt-1">
+            This branch has no commit history.
+          </p>
+        </div>
+      )}
+
+      {/* Commit list */}
+      {!commitHistoryLoading && commitHistory.length > 0 && (
+        <div className="flex-1 overflow-y-auto">
+          <div className="divide-y divide-outline-variant/10">
+            {commitHistory.map((commit, idx) => (
+              <div key={commit.sha} className="px-4 py-3 hover:bg-surface-container-low/50 transition-colors">
+                {/* Commit timeline dot */}
+                <div className="flex items-start gap-3">
+                  <div className="flex flex-col items-center shrink-0 mt-1">
+                    <div className={`w-2.5 h-2.5 rounded-full ${idx === 0 ? "bg-primary" : "bg-outline-variant/50"}`} />
+                    {idx < commitHistory.length - 1 && (
+                      <div className="w-px flex-1 bg-outline-variant/30 mt-1 min-h-[20px]" />
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    {/* Commit message */}
+                    <p className="text-xs font-medium text-on-surface leading-snug">
+                      {getCommitTitle(commit.message)}
+                    </p>
+                    {getCommitDescription(commit.message) && (
+                      <p className="text-[10px] text-on-surface-variant mt-0.5 line-clamp-2">
+                        {getCommitDescription(commit.message)}
+                      </p>
+                    )}
+                    {/* Meta info */}
+                    <div className="flex items-center gap-2 mt-1.5">
+                      <span className="text-[10px] text-on-surface-variant font-medium">
+                        {commit.author}
+                      </span>
+                      <span className="text-[10px] text-on-surface-variant/50">•</span>
+                      <span className="text-[10px] text-on-surface-variant/70">
+                        {formatRelativeTime(commit.date)}
+                      </span>
+                      <span className="text-[10px] text-on-surface-variant/50">•</span>
+                      <span className="text-[10px] font-mono text-on-surface-variant/60">
+                        {commit.sha.slice(0, 7)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

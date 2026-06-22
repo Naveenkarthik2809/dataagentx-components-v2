@@ -80,7 +80,7 @@ export type GitOperation =
 
 export type SyncStatus = "idle" | "syncing" | "error";
 
-export type GitSidebarPanel = "commit" | "compare" | "create-branch" | "conflicts" | null;
+export type GitSidebarPanel = "commit" | "compare" | "create-branch" | "conflicts" | "history" | null;
 
 // ── Request/Response Types ──────────────────────────────────────────────────
 
@@ -159,6 +159,16 @@ export interface PipelineGitState {
   conflictResolverOpen: boolean;
   conflicts: ConflictSection[];
   sidebarPanel: GitSidebarPanel;
+  commitHistory: CommitHistoryItem[];
+  commitHistoryLoading: boolean;
+}
+
+export interface CommitHistoryItem {
+  sha: string;
+  message: string;
+  author: string;
+  date: string;
+  filesChanged: number;
 }
 
 export interface PipelineGitActions {
@@ -166,6 +176,8 @@ export interface PipelineGitActions {
   loadGitConfig: (pipelineId: string) => Promise<void>;
   /** Fetch all branches for the pipeline's repo */
   fetchBranches: (pipelineId: string) => Promise<void>;
+  /** Fetch commit history for the current branch */
+  fetchCommitHistory: (pipelineId: string, branch?: string) => Promise<void>;
   /** Create a new branch from source */
   createBranch: (pipelineId: string, sourceBranch: string, name: string) => Promise<void>;
   /** Switch to a different branch */
@@ -217,6 +229,8 @@ const initialState: PipelineGitState = {
   conflictResolverOpen: false,
   conflicts: [],
   sidebarPanel: null,
+  commitHistory: [],
+  commitHistoryLoading: false,
 };
 
 // ── Store ───────────────────────────────────────────────────────────────────
@@ -270,6 +284,35 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
         toast.error("Failed to fetch branches");
       } finally {
         set({ operationInProgress: null });
+      }
+    },
+
+    fetchCommitHistory: async (pipelineId: string, branch?: string) => {
+      set({ commitHistoryLoading: true, error: null });
+      try {
+        const params: Record<string, unknown> = { per_page: 30 };
+        if (branch) params.branch = branch;
+        const res = await apiClient.get<any[]>(
+          `/pipeline-git/${encodeURIComponent(pipelineId)}/commits`,
+          params
+        );
+        if (res.success && res.data) {
+          const commits: CommitHistoryItem[] = (Array.isArray(res.data) ? res.data : []).map((c: any) => ({
+            sha: c.sha ?? "",
+            message: c.message ?? "",
+            author: c.author ?? "",
+            date: c.date ?? "",
+            filesChanged: c.files_changed ?? c.filesChanged ?? 0,
+          }));
+          set({ commitHistory: commits });
+        } else {
+          set({ error: res.message || "Failed to fetch commit history" });
+        }
+      } catch (e) {
+        set({ error: (e as Error).message });
+        toast.error("Failed to fetch commit history");
+      } finally {
+        set({ commitHistoryLoading: false });
       }
     },
 

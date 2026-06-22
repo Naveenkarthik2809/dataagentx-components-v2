@@ -1575,6 +1575,65 @@ class GitSyncService:
             canvas_state={"nodes": nodes, "connections": connections},
         )
 
+    async def pipeline_commit_history(
+        self,
+        pipeline_id: UUID,
+        branch: Optional[str] = None,
+        page: int = 1,
+        per_page: int = 30,
+    ) -> list[dict]:
+        """Get commit history for a pipeline's repository branch.
+
+        Args:
+            pipeline_id: The ID of the pipeline whose repo history to fetch.
+            branch: Branch name. If None, uses the project's current_branch or "main".
+            page: Page number (1-based).
+            per_page: Number of commits per page (max 100).
+
+        Returns:
+            List of dicts with keys: sha, message, author, date, files_changed.
+
+        Raises:
+            GitSyncServiceError: If the pipeline is not found or has no git config.
+        """
+        from app.models.pipeline_projects import PipelineProject
+        from app.models.pipelines import Pipeline
+
+        client, _config_data = await self._get_pipeline_git_client(pipeline_id)
+
+        # Resolve branch name
+        if not branch:
+            pipeline = (
+                self.db.query(Pipeline)
+                .filter(Pipeline.id == pipeline_id, Pipeline.deleted_at.is_(None))
+                .first()
+            )
+            if pipeline and pipeline.pipeline_project_id:
+                project = (
+                    self.db.query(PipelineProject)
+                    .filter(
+                        PipelineProject.id == pipeline.pipeline_project_id,
+                        PipelineProject.deleted_at.is_(None),
+                    )
+                    .first()
+                )
+                branch = getattr(project, "current_branch", None) or "main"
+            else:
+                branch = "main"
+
+        commits = await client.get_commit_history(branch, page=page, per_page=per_page)
+
+        return [
+            {
+                "sha": c.sha,
+                "message": c.message,
+                "author": c.author,
+                "date": c.date.isoformat(),
+                "files_changed": c.files_changed,
+            }
+            for c in commits
+        ]
+
     async def pipeline_list_branches(
         self,
         pipeline_id: UUID,

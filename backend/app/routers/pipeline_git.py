@@ -302,6 +302,29 @@ async def pipeline_list_branches(
         return error_response(message=str(e), status_code=400)
 
 
+@router.get("/{pipeline_id}/commits")
+async def pipeline_commit_history(
+    pipeline_id: UUID,
+    branch: str = Query(None, description="Branch name (defaults to current branch)"),
+    page: int = Query(1, ge=1, description="Page number"),
+    per_page: int = Query(30, ge=1, le=100, description="Items per page"),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Get commit history for a pipeline's repository branch."""
+    try:
+        service = GitSyncService(db)
+        commits = await service.pipeline_commit_history(
+            pipeline_id=pipeline_id,
+            branch=branch,
+            page=page,
+            per_page=per_page,
+        )
+        return success_response(data=commits)
+    except GitSyncServiceError as e:
+        return error_response(message=str(e), status_code=400)
+
+
 @router.post("/{pipeline_id}/branches")
 async def pipeline_create_branch(
     pipeline_id: UUID,
