@@ -48,6 +48,7 @@ class Pipeline(Base, BaseModel):
     success_rate: Mapped[Optional[Decimal]] = mapped_column(Numeric(5, 2), default=0)
     avg_duration_ms: Mapped[Optional[int]] = mapped_column(Integer, default=0)
     drafts: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    branch_drafts: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
 
     __table_args__ = (
         CheckConstraint("status IN ('active', 'paused', 'failed', 'draft')", name="ck_pipelines_status"),

@@ -45,6 +45,25 @@ class GitHubConnector(BaseConnector):
     """
 
     # ═══════════════════════════════════════════════════════════════════════
+    # REQUIRED ABSTRACT METHODS
+    # ═══════════════════════════════════════════════════════════════════════
+
+    def get_name(self) -> str:
+        return "GitHub"
+
+    def get_slug(self) -> str:
+        return "github"
+
+    def get_description(self) -> str:
+        return "GitHub version control integration for repositories, branches, and collaboration."
+
+    def get_icon(self) -> str:
+        return "github"
+
+    def get_category(self) -> str:
+        return "version_control"
+
+    # ═══════════════════════════════════════════════════════════════════════
     # CAPABILITIES & CONNECTION DEFINITION
     # ═══════════════════════════════════════════════════════════════════════
 

@@ -180,9 +180,10 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
 
   // Filter repos by search query (client-side)
   const filteredRepos = useMemo(() => {
-    if (!repoSearch.trim()) return repos;
+    const repoList = Array.isArray(repos) ? repos : [];
+    if (!repoSearch.trim()) return repoList;
     const query = repoSearch.toLowerCase();
-    return repos.filter(
+    return repoList.filter(
       (r) =>
         r.name.toLowerCase().includes(query) ||
         (r.description && r.description.toLowerCase().includes(query))

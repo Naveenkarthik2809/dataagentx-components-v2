@@ -190,6 +190,10 @@ export interface PipelineGitActions {
   importFromZip: (file: File, name: string, provider: string) => Promise<ImportFromZipResult | undefined>;
   /** Check if repo name is available */
   checkRepoName: (provider: string, name: string) => Promise<boolean>;
+  /** Save current canvas state as a draft for a specific branch */
+  saveBranchDraft: (pipelineId: string, branch: string, nodes: any[], edges: any[]) => Promise<void>;
+  /** Get the saved draft for a specific branch */
+  getBranchDraft: (pipelineId: string, branch: string) => Promise<{ nodes: any[]; edges: any[]; savedAt: string } | null>;
   /** Reset store to initial state */
   reset: () => void;
   /** Open the git sidebar to a specific panel */
@@ -242,17 +246,24 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
     },
 
     fetchBranches: async (pipelineId: string) => {
-      if (get().operationInProgress) return;
+      // Don't block on operationInProgress — branch fetching is lightweight
       set({ operationInProgress: "fetch-branches", error: null });
       try {
-        const res = await apiClient.get<BranchInfo[]>(
+        const res = await apiClient.get<any[]>(
           `/pipeline-git/${encodeURIComponent(pipelineId)}/branches`
         );
         if (res.success && res.data) {
-          set({ branches: res.data });
+          const rawBranches = Array.isArray(res.data) ? res.data : [];
+          // Normalize snake_case backend response to camelCase BranchInfo
+          const branches: BranchInfo[] = rawBranches.map((b: any) => ({
+            name: b.name,
+            lastCommitSha: b.last_commit_sha ?? b.lastCommitSha ?? "",
+            ahead: b.ahead ?? 0,
+            behind: b.behind ?? 0,
+          }));
+          set({ branches });
         } else {
           set({ error: res.message || "Failed to fetch branches" });
-          toast.error("Failed to fetch branches");
         }
       } catch (e) {
         set({ error: (e as Error).message });
@@ -266,13 +277,20 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
       if (get().operationInProgress) return;
       set({ operationInProgress: "create-branch", syncStatus: "syncing", error: null });
       try {
-        const res = await apiClient.post<BranchInfo>(
+        const res = await apiClient.post<any>(
           `/pipeline-git/${encodeURIComponent(pipelineId)}/branches`,
           { sourceBranch, newBranchName: name }
         );
         if (res.success && res.data) {
+          const raw = res.data;
+          const newBranch: BranchInfo = {
+            name: raw.name,
+            lastCommitSha: raw.last_commit_sha ?? raw.lastCommitSha ?? "",
+            ahead: raw.ahead ?? 0,
+            behind: raw.behind ?? 0,
+          };
           set((state) => ({
-            branches: [...state.branches, res.data],
+            branches: [...state.branches, newBranch],
             config: state.config
               ? { ...state.config, currentBranch: name }
               : null,
@@ -293,27 +311,9 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
     switchBranch: async (pipelineId: string, targetBranch: string) => {
       if (get().operationInProgress) return;
 
-      // ── Dirty check guard ──────────────────────────────────────────────
-      // Block branch switch if there are uncommitted local changes
-      try {
-        const { usePipelineComponentsStore } = await import("@/stores/pipeline-components-store");
-        const componentsStore = usePipelineComponentsStore.getState();
-        const isDirty = componentsStore.dirtyPipelines.has(pipelineId);
-
-        if (isDirty) {
-          const dirtyCount = Object.keys(componentsStore.componentsMap[pipelineId] ?? {}).length;
-          toast.warning(
-            `You have ${dirtyCount} uncommitted change${dirtyCount !== 1 ? "s" : ""}. Commit or discard before switching branches.`
-          );
-          return;
-        }
-      } catch {
-        // If we can't check dirty state, proceed cautiously
-      }
-
       set({ operationInProgress: "switch-branch", syncStatus: "syncing", error: null });
       try {
-        const res = await apiClient.post<{ branch: string }>(
+        const res = await apiClient.post<{ canvasState?: { nodes: any[]; connections: any[] } | null }>(
           `/pipeline-git/${encodeURIComponent(pipelineId)}/branches/switch`,
           { targetBranch }
         );
@@ -325,16 +325,41 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
             syncStatus: "idle",
           }));
 
-          // Reload components and pipeline data from the backend to reflect the branch state
+          // Apply canvas state from the Git branch (do NOT reload components from DB)
           try {
-            const { usePipelineComponentsStore } = await import("@/stores/pipeline-components-store");
             const { usePipelineBuilderStore } = await import("@/stores/pipeline-builder-store");
+            const { useWorkspaceStore } = await import("@/lib/pipeline-workspace/workspace-store");
+            const { usePipelineComponentsStore } = await import("@/stores/pipeline-components-store");
+            const { skipNextComponentLoad } = await import("@/stores/pipeline-components-store");
 
-            // Reload components from the backend (they were replaced during branch switch)
-            await usePipelineComponentsStore.getState().loadFromBackend(pipelineId);
+            // Apply canvas state directly from Git — this is the source of truth for the target branch
+            const canvasState = res.data?.canvasState;
+            if (canvasState && canvasState.nodes) {
+              const nodes = canvasState.nodes || [];
+              const connections = canvasState.connections || [];
 
-            // Re-open the pipeline to reload its drafts/nodes from the backend
-            await usePipelineBuilderStore.getState().openPipeline(pipelineId);
+              // Clear the components cache and prevent any subsequent loadFromBackend from overriding
+              usePipelineComponentsStore.setState((s) => {
+                const newMap = { ...s.componentsMap };
+                delete newMap[pipelineId];
+                return { componentsMap: newMap };
+              });
+              skipNextComponentLoad(pipelineId);
+
+              // Update the workspace store with the branch's canvas state
+              useWorkspaceStore.setState({ nodes, connections });
+
+              // Also update the pipeline canvas map so tab switching preserves state
+              usePipelineBuilderStore.setState((s) => ({
+                pipelineCanvasMap: {
+                  ...s.pipelineCanvasMap,
+                  [pipelineId]: { nodes, connections },
+                },
+              }));
+            } else {
+              // No canvas state from Git — fall back to reloading from DB
+              await usePipelineBuilderStore.getState().openPipeline(pipelineId);
+            }
           } catch {
             // Non-critical — UI may be slightly stale but won't break
           }
@@ -524,23 +549,39 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
       if (get().operationInProgress) return undefined;
       set({ operationInProgress: "import-repo", syncStatus: "syncing", error: null });
       try {
-        const res = await apiClient.post<ImportFromRepoResult>(
+        const res = await apiClient.post<any>(
           "/pipeline-git/import-repo",
           req
         );
         if (res.success && res.data) {
+          // Normalize snake_case backend response to camelCase
+          const raw = res.data;
+          const result: ImportFromRepoResult = {
+            pipelineId: raw.pipeline_id ?? raw.pipelineId,
+            repoUrl: raw.repo_url ?? raw.repoUrl,
+            branch: raw.branch,
+            importResult: {
+              created: (raw.import_result ?? raw.importResult)?.created ?? 0,
+              updated: (raw.import_result ?? raw.importResult)?.updated ?? 0,
+              deleted: (raw.import_result ?? raw.importResult)?.deleted ?? 0,
+              errors: ((raw.import_result ?? raw.importResult)?.errors ?? []).map(
+                (e: any) => (typeof e === "string" ? e : e.message ?? `${e.file_path}: ${e.error_type}`)
+              ),
+            },
+          };
+
           set({
             config: {
-              pipelineId: res.data.pipelineId,
+              pipelineId: result.pipelineId,
               provider: req.provider,
               repoOwner: req.repoOwner,
               repoName: req.repoName,
-              currentBranch: res.data.branch,
-              defaultBranch: res.data.branch,
+              currentBranch: result.branch,
+              defaultBranch: result.branch,
             },
             syncStatus: "idle",
           });
-          return res.data;
+          return result;
         } else {
           set({ syncStatus: "error", error: res.message || "Failed to import from repository" });
           toast.error(res.message || "Failed to import from repository");
@@ -634,6 +675,32 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
         return false;
       } catch {
         return false;
+      }
+    },
+
+    saveBranchDraft: async (pipelineId: string, branch: string, nodes: any[], edges: any[]) => {
+      try {
+        await apiClient.post(
+          `/pipeline-git/${encodeURIComponent(pipelineId)}/drafts/save`,
+          { branch, nodes, edges }
+        );
+      } catch (e) {
+        console.error("Failed to save branch draft:", e);
+        toast.error("Failed to save branch draft");
+      }
+    },
+
+    getBranchDraft: async (pipelineId: string, branch: string) => {
+      try {
+        const res = await apiClient.get<{ nodes: any[]; edges: any[]; savedAt: string } | null>(
+          `/pipeline-git/${encodeURIComponent(pipelineId)}/drafts/${encodeURIComponent(branch)}`
+        );
+        if (res.success && res.data) {
+          return res.data;
+        }
+        return null;
+      } catch {
+        return null;
       }
     },
 

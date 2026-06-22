@@ -603,6 +603,9 @@ export function WorkspaceTopBar() {
  * - Git operations: Commit, Push, Pull, Compare
  * - Branch creation
  * - Branch list for switching
+ *
+ * When switching branches with uncommitted changes, shows a confirmation
+ * dialog with options: Discard, Save as Draft, or Commit First.
  */
 function GitBranchMenu() {
   const config = usePipelineGitStore((s) => s.config);
@@ -611,11 +614,13 @@ function GitBranchMenu() {
   const operationInProgress = usePipelineGitStore((s) => s.operationInProgress);
   const fetchBranches = usePipelineGitStore((s) => s.fetchBranches);
   const switchBranch = usePipelineGitStore((s) => s.switchBranch);
+  const saveBranchDraft = usePipelineGitStore((s) => s.saveBranchDraft);
   const pull = usePipelineGitStore((s) => s.pull);
   const openSidebar = usePipelineGitStore((s) => s.openSidebar);
   const branch = useWorkspaceStore((s) => s.branch);
 
   const [isOpen, setIsOpen] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState<{ targetBranch: string } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const currentBranch = config?.currentBranch || branch || "main";
@@ -640,10 +645,69 @@ function GitBranchMenu() {
     }
   };
 
+  /** Check if there are uncommitted changes (dirty state) */
+  const checkDirtyState = async (): Promise<boolean> => {
+    try {
+      const { usePipelineComponentsStore } = await import("@/stores/pipeline-components-store");
+      const componentsStore = usePipelineComponentsStore.getState();
+      return componentsStore.dirtyPipelines.has(pipelineId);
+    } catch {
+      return false;
+    }
+  };
+
+  /** Get current canvas state (nodes + connections/edges) */
+  const getCurrentCanvasState = (): { nodes: any[]; edges: any[] } => {
+    const ws = useWorkspaceStore.getState();
+    return {
+      nodes: ws.nodes ?? [],
+      edges: ws.connections ?? [],
+    };
+  };
+
   const handleSwitchBranch = async (branchName: string) => {
     if (!pipelineId || branchName === currentBranch) return;
     setIsOpen(false);
+
+    // Check for uncommitted changes
+    const isDirty = await checkDirtyState();
+    if (isDirty) {
+      // Show confirmation dialog
+      setConfirmDialog({ targetBranch: branchName });
+      return;
+    }
+
+    // No uncommitted changes — switch directly
     await switchBranch(pipelineId, branchName);
+  };
+
+  /** Handle "Discard changes" — switch without saving */
+  const handleDiscard = async () => {
+    if (!confirmDialog) return;
+    const target = confirmDialog.targetBranch;
+    setConfirmDialog(null);
+    await switchBranch(pipelineId, target);
+  };
+
+  /** Handle "Save as draft" — save canvas state for current branch, then switch */
+  const handleSaveAsDraft = async () => {
+    if (!confirmDialog) return;
+    const target = confirmDialog.targetBranch;
+    setConfirmDialog(null);
+
+    // Save current canvas state as draft for the CURRENT branch
+    const canvasState = getCurrentCanvasState();
+    await saveBranchDraft(pipelineId, currentBranch, canvasState.nodes, canvasState.edges);
+    sonnerToast.success(`Draft saved for branch "${currentBranch}"`);
+
+    // Now switch to the target branch
+    await switchBranch(pipelineId, target);
+  };
+
+  /** Handle "Commit first" — open commit sidebar */
+  const handleCommitFirst = () => {
+    setConfirmDialog(null);
+    openSidebar("commit");
   };
 
   const handlePull = async () => {
@@ -724,38 +788,135 @@ function GitBranchMenu() {
             <GitMenuOption icon="add_circle" label="Create branch" description={`New branch from ${currentBranch}`} onClick={handleOpenCreateBranch} />
           </div>
 
-          {/* Branch list */}
-          {branches.length > 0 && (
-            <div className="py-1 max-h-[200px] overflow-y-auto">
-              <div className="px-3 py-1.5 text-[10px] font-medium text-on-surface-variant uppercase tracking-wider">
-                Switch branch
-              </div>
-              {branches.map((b) => (
-                <button
-                  key={b.name}
-                  type="button"
-                  onClick={() => handleSwitchBranch(b.name)}
-                  className={`w-full flex items-center gap-2 px-3 py-2 text-xs text-left transition-colors ${
-                    b.name === currentBranch
-                      ? "bg-primary/5 text-primary font-medium"
-                      : "text-on-surface hover:bg-surface-container-low"
-                  }`}
-                >
-                  <Icon name={b.name === currentBranch ? "check" : "fork_right"} size={13} className={b.name === currentBranch ? "text-primary" : "text-on-surface-variant"} />
-                  <span className="truncate flex-1">{b.name}</span>
-                  {(b.ahead > 0 || b.behind > 0) && (
-                    <span className="text-[10px] font-mono text-on-surface-variant">
-                      {b.ahead > 0 && <span className="text-tertiary">↑{b.ahead}</span>}
-                      {b.behind > 0 && <span className="text-error ml-1">↓{b.behind}</span>}
-                    </span>
-                  )}
-                </button>
-              ))}
+          {/* Branch list with loading state */}
+          <div className="py-1 max-h-[200px] overflow-y-auto">
+            <div className="px-3 py-1.5 text-[10px] font-medium text-on-surface-variant uppercase tracking-wider">
+              Switch branch
             </div>
-          )}
+            {operationInProgress === "fetch-branches" && branches.length === 0 && (
+              <div className="flex items-center justify-center py-3 text-xs text-on-surface-variant gap-2">
+                <Icon name="sync" size={12} className="animate-spin" />
+                <span>Loading branches...</span>
+              </div>
+            )}
+            {branches.map((b) => (
+              <button
+                key={b.name}
+                type="button"
+                onClick={() => handleSwitchBranch(b.name)}
+                className={`w-full flex items-center gap-2 px-3 py-2 text-xs text-left transition-colors ${
+                  b.name === currentBranch
+                    ? "bg-primary/5 text-primary font-medium"
+                    : "text-on-surface hover:bg-surface-container-low"
+                }`}
+              >
+                <Icon name={b.name === currentBranch ? "check" : "fork_right"} size={13} className={b.name === currentBranch ? "text-primary" : "text-on-surface-variant"} />
+                <span className="truncate flex-1">{b.name}</span>
+                {(b.ahead > 0 || b.behind > 0) && (
+                  <span className="text-[10px] font-mono text-on-surface-variant">
+                    {b.ahead > 0 && <span className="text-tertiary">↑{b.ahead}</span>}
+                    {b.behind > 0 && <span className="text-error ml-1">↓{b.behind}</span>}
+                  </span>
+                )}
+              </button>
+            ))}
+            {operationInProgress !== "fetch-branches" && branches.length === 0 && (
+              <div className="px-3 py-2 text-xs text-on-surface-variant">No branches found</div>
+            )}
+          </div>
         </div>
       )}
+
+      {/* Branch switch confirmation dialog */}
+      {confirmDialog && (
+        <BranchSwitchConfirmDialog
+          currentBranch={currentBranch}
+          targetBranch={confirmDialog.targetBranch}
+          onDiscard={handleDiscard}
+          onSaveAsDraft={handleSaveAsDraft}
+          onCommitFirst={handleCommitFirst}
+          onCancel={() => setConfirmDialog(null)}
+        />
+      )}
     </div>
+  );
+}
+
+/**
+ * Confirmation dialog shown when switching branches with uncommitted changes.
+ * Rendered as a portal to avoid z-index issues with the dropdown.
+ */
+function BranchSwitchConfirmDialog({
+  currentBranch,
+  targetBranch,
+  onDiscard,
+  onSaveAsDraft,
+  onCommitFirst,
+  onCancel,
+}: {
+  currentBranch: string;
+  targetBranch: string;
+  onDiscard: () => void;
+  onSaveAsDraft: () => void;
+  onCommitFirst: () => void;
+  onCancel: () => void;
+}) {
+  return createPortal(
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center">
+      {/* Backdrop */}
+      <div className="absolute inset-0 bg-black/40" onClick={onCancel} />
+      {/* Dialog */}
+      <div className="relative bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant/30 w-[380px] p-5 animate-in fade-in zoom-in-95 duration-150">
+        <div className="flex items-start gap-3 mb-4">
+          <div className="p-2 rounded-lg bg-warning/10">
+            <Icon name="warning" size={20} className="text-warning" />
+          </div>
+          <div>
+            <h3 className="text-sm font-semibold text-on-surface">Uncommitted changes</h3>
+            <p className="text-xs text-on-surface-variant mt-1">
+              You have unsaved changes on <span className="font-medium">{currentBranch}</span>. What would you like to do before switching to <span className="font-medium">{targetBranch}</span>?
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={onCommitFirst}
+            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg bg-primary text-on-primary text-xs font-medium hover:bg-primary/90 transition-colors"
+          >
+            <Icon name="commit" size={14} />
+            Commit first
+          </button>
+          <button
+            type="button"
+            onClick={onSaveAsDraft}
+            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg border border-outline-variant/40 text-on-surface text-xs font-medium hover:bg-surface-container-low transition-colors"
+          >
+            <Icon name="save" size={14} />
+            Save as draft
+          </button>
+          <button
+            type="button"
+            onClick={onDiscard}
+            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg border border-outline-variant/40 text-on-surface-variant text-xs font-medium hover:bg-error/5 hover:text-error hover:border-error/20 transition-colors"
+          >
+            <Icon name="delete" size={14} />
+            Discard changes
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={onCancel}
+          className="absolute top-3 right-3 p-1 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors"
+          aria-label="Cancel"
+        >
+          <Icon name="close" size={16} />
+        </button>
+      </div>
+    </div>,
+    document.body
   );
 }
 

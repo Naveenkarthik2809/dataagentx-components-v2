@@ -184,15 +184,6 @@ function PipelineWorkspacePage() {
     const unsubscribe = usePipelineGitStore.subscribe((state, prevState) => {
       if (!currentPipelineId) return;
 
-      // After switchBranch completes: operationInProgress went from "switch-branch" to null with no error
-      if (
-        prevState.operationInProgress === "switch-branch" &&
-        state.operationInProgress === null &&
-        state.syncStatus !== "error"
-      ) {
-        openPipelineForReload(currentPipelineId);
-      }
-
       // After pull completes without conflicts: operationInProgress went from "pull" to null, no conflicts, no error
       if (
         prevState.operationInProgress === "pull" &&

@@ -122,6 +122,14 @@ function CommitPanel() {
     const message = description.trim()
       ? `${summary.trim()}\n\n${description.trim()}`
       : summary.trim();
+    // Save current canvas state to DB drafts BEFORE pushing
+    // (push reads drafts from DB to serialize to Git)
+    try {
+      const { usePipelineBuilderStore } = await import("@/stores/pipeline-builder-store");
+      await usePipelineBuilderStore.getState().saveAllProgress();
+    } catch {
+      // Non-critical — push will use whatever's in DB
+    }
     await push(pipelineId, currentBranch, message);
     setSummary("");
     setDescription("");

@@ -32,6 +32,7 @@ from app.routers.schemas.pipeline_git import (
     PullRequest,
     PushRequest,
     ResolveConflictsRequest,
+    SaveBranchDraftRequest,
     SwitchBranchRequest,
 )
 from app.services.git_sync.models import ConflictResolution
@@ -336,19 +337,21 @@ async def pipeline_switch_branch(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
-    """Switch a pipeline to a different branch."""
+    """Switch a pipeline to a different branch. Returns import result + any saved draft for the target branch."""
     try:
         service = GitSyncService(db)
         result = await service.pipeline_switch_branch(
             pipeline_id=pipeline_id,
             target_branch=body.target_branch,
         )
+
         return success_response(
             data={
                 "created": result.created,
                 "updated": result.updated,
                 "deleted": result.deleted,
                 "skipped_validation": result.skipped_validation,
+                "canvasState": result.canvas_state,
             },
             message="Branch switched successfully",
         )
@@ -470,4 +473,72 @@ async def check_repo_name(
             data={"exists": exists, "name": name, "provider": provider},
         )
     except GitSyncServiceError as e:
+        return error_response(message=str(e), status_code=400)
+
+
+# ─── Branch Draft Endpoints ───────────────────────────────────────────────────
+
+
+@router.post("/{pipeline_id}/drafts/save")
+async def save_branch_draft(
+    pipeline_id: UUID,
+    body: SaveBranchDraftRequest,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Save the current canvas state as a draft for a specific branch."""
+    try:
+        from app.models.pipelines import Pipeline
+
+        pipeline = (
+            db.query(Pipeline)
+            .filter(Pipeline.id == pipeline_id, Pipeline.deleted_at.is_(None))
+            .first()
+        )
+        if not pipeline:
+            return error_response(message="Pipeline not found", status_code=404)
+
+        # Update branch_drafts JSONB
+        branch_drafts = dict(pipeline.branch_drafts or {})
+        branch_drafts[body.branch] = {
+            "nodes": body.nodes,
+            "edges": body.edges,
+            "savedAt": __import__("datetime").datetime.utcnow().isoformat() + "Z",
+        }
+        pipeline.branch_drafts = branch_drafts
+        db.commit()
+
+        return success_response(
+            data={"branch": body.branch, "savedAt": branch_drafts[body.branch]["savedAt"]},
+            message="Branch draft saved",
+        )
+    except Exception as e:
+        db.rollback()
+        return error_response(message=str(e), status_code=400)
+
+
+@router.get("/{pipeline_id}/drafts/{branch:path}")
+async def get_branch_draft(
+    pipeline_id: UUID,
+    branch: str,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Get the saved draft for a specific branch, if any."""
+    try:
+        from app.models.pipelines import Pipeline
+
+        pipeline = (
+            db.query(Pipeline)
+            .filter(Pipeline.id == pipeline_id, Pipeline.deleted_at.is_(None))
+            .first()
+        )
+        if not pipeline:
+            return error_response(message="Pipeline not found", status_code=404)
+
+        branch_drafts = pipeline.branch_drafts or {}
+        draft = branch_drafts.get(branch)
+
+        return success_response(data=draft)
+    except Exception as e:
         return error_response(message=str(e), status_code=400)

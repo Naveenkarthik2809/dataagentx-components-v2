@@ -175,6 +175,7 @@ class ImportResult:
     errors: list[DeserializationError]
     conflicts: list[ConflictInfo]
     actions: list[ImportAction] = field(default_factory=list)
+    canvas_state: Optional[dict] = None  # { nodes: [...], connections: [...] }
 
 
 # ─── Auto-Sync Workflow Models ────────────────────────────────────────────────

@@ -112,3 +112,10 @@ class CheckRepoNameRequest(BaseModel):
     """Request to check if a repository name is available."""
     provider: str
     name: str = Field(min_length=1, max_length=100)
+
+
+class SaveBranchDraftRequest(BaseModel):
+    """Request to save the current canvas state as a draft for a specific branch."""
+    branch: str = Field(min_length=1, max_length=255)
+    nodes: list = Field(default_factory=list)
+    edges: list = Field(default_factory=list)

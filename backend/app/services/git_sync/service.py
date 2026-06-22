@@ -1504,8 +1504,9 @@ class GitSyncService:
         # Read all files from the branch
         all_files: dict[str, str] = {}
         for fp in file_tree:
+            file_path = fp["path"] if isinstance(fp, dict) else fp
             try:
-                all_files[fp] = await client.get_file_content(target_branch, fp)
+                all_files[file_path] = await client.get_file_content(target_branch, file_path)
             except GitHubAPIError:
                 pass
 
@@ -1557,6 +1558,7 @@ class GitSyncService:
             errors=result.errors,
             conflicts=[],
             actions=[],
+            canvas_state={"nodes": nodes, "connections": connections},
         )
 
     async def pipeline_list_branches(
