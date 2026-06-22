@@ -259,10 +259,15 @@ class PipelineV2Deserializer:
         for idx, conn in enumerate(workflow):
             if not isinstance(conn, dict):
                 continue
+            source_id = conn.get("source", "")
+            target_id = conn.get("target", "")
+            # Skip invalid connections with missing source or target
+            if not source_id or not target_id:
+                continue
             data.connections.append({
-                "id": f"conn-{idx}-{conn.get('source', '')}-{conn.get('target', '')}",
-                "sourceNodeId": conn.get("source", ""),
-                "targetNodeId": conn.get("target", ""),
+                "id": f"conn-{idx}-{source_id}-{target_id}",
+                "sourceNodeId": source_id,
+                "targetNodeId": target_id,
                 "sourceHandle": conn.get("source_handle", "right"),
                 "targetHandle": conn.get("target_handle", "left"),
             })

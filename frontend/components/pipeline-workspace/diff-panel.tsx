@@ -1,16 +1,16 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useCallback } from "react";
 import { usePipelineGitStore, DiffFile } from "@/stores/pipeline-git-store";
 import { Icon } from "@/components/ui/icon";
 import Editor from "@monaco-editor/react";
 
 /**
- * Diff Panel — slides in from the right to show file-level changes
+ * Diff Panel — Full-screen modal overlay showing file-level changes
  * with Monaco editor displaying the unified diff patch content.
  *
- * Triggered by the "Compare Changes" button in the Git Toolbar which calls
- * `openDiff(pipelineId, lastCommitSha, "HEAD")`.
+ * Triggered by the "Compare Changes" flow which calls
+ * `openDiff(pipelineId, baseRef, headRef)`.
  *
  * Requirements: 9.1, 9.2, 9.3, 9.4
  */
@@ -33,11 +33,40 @@ export function DiffPanel() {
     );
   }, [diffData]);
 
+  // Close on Escape key
+  const handleKeyDown = useCallback(
+    (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSelectedFile(null);
+        closeDiff();
+      }
+    },
+    [closeDiff]
+  );
+
+  useEffect(() => {
+    if (diffPanelOpen) {
+      document.addEventListener("keydown", handleKeyDown);
+      // Prevent body scroll while modal is open
+      document.body.style.overflow = "hidden";
+    }
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = "";
+    };
+  }, [diffPanelOpen, handleKeyDown]);
+
   if (!diffPanelOpen || !diffData) return null;
 
   const handleClose = () => {
     setSelectedFile(null);
     closeDiff();
+  };
+
+  const handleBackdropClick = (e: React.MouseEvent) => {
+    if (e.target === e.currentTarget) {
+      handleClose();
+    }
   };
 
   const handleFileSelect = (file: DiffFile) => {
@@ -46,78 +75,99 @@ export function DiffPanel() {
 
   return (
     <div
-      className="fixed top-0 right-0 h-full w-[500px] z-40 flex flex-col border-l border-outline-variant/30 bg-surface shadow-xl animate-in slide-in-from-right duration-200"
-      role="complementary"
-      aria-label="Diff panel"
+      className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/50 backdrop-blur-sm animate-in fade-in duration-150"
+      onClick={handleBackdropClick}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Compare Changes"
     >
-      {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant/30 shrink-0">
-        <div className="flex items-center gap-2">
-          <Icon name="compare_arrows" size={18} className="text-primary" />
-          <div>
-            <h3 className="text-sm font-semibold text-on-surface">Compare Changes</h3>
-            <p className="text-[11px] text-on-surface-variant">
-              {diffData.baseRef} → {diffData.headRef}
-            </p>
+      <div className="relative w-full max-w-5xl h-[85vh] bg-surface rounded-2xl shadow-2xl border border-outline-variant/30 flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 py-4 border-b border-outline-variant/30 shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
+              <Icon name="compare_arrows" size={20} className="text-primary" />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-on-surface">Compare Changes</h2>
+              <p className="text-xs text-on-surface-variant mt-0.5">
+                {diffData.baseRef} → {diffData.headRef}
+              </p>
+            </div>
+          </div>
+
+          {/* Change summary badges */}
+          <div className="flex items-center gap-2">
+            {changeCounts.added > 0 && (
+              <span className="flex items-center gap-1 text-xs font-medium text-green-700 bg-green-100 px-2.5 py-1 rounded-full">
+                <Icon name="add_circle" size={12} />
+                {changeCounts.added} added
+              </span>
+            )}
+            {changeCounts.modified > 0 && (
+              <span className="flex items-center gap-1 text-xs font-medium text-blue-700 bg-blue-100 px-2.5 py-1 rounded-full">
+                <Icon name="edit" size={12} />
+                {changeCounts.modified} modified
+              </span>
+            )}
+            {changeCounts.deleted > 0 && (
+              <span className="flex items-center gap-1 text-xs font-medium text-red-700 bg-red-100 px-2.5 py-1 rounded-full">
+                <Icon name="remove_circle" size={12} />
+                {changeCounts.deleted} deleted
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={handleClose}
+            className="p-2 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors"
+            aria-label="Close"
+          >
+            <Icon name="close" size={20} />
+          </button>
+        </div>
+
+        {/* Body — split layout: file list on left, diff viewer on right */}
+        <div className="flex-1 min-h-0 flex">
+          {/* File list panel */}
+          <div className="w-[280px] shrink-0 border-r border-outline-variant/20 flex flex-col">
+            <div className="px-4 py-2.5 border-b border-outline-variant/20 bg-surface-container-low/50">
+              <span className="text-[11px] font-medium text-on-surface-variant uppercase tracking-wider">
+                {diffData.files.length} file{diffData.files.length !== 1 ? "s" : ""} changed
+              </span>
+            </div>
+            <div className="flex-1 overflow-y-auto">
+              {diffData.files.length === 0 && (
+                <div className="flex flex-col items-center justify-center h-full text-on-surface-variant gap-2 px-4">
+                  <Icon name="check_circle" size={28} className="opacity-40" />
+                  <p className="text-xs text-center">No changes found between these branches</p>
+                </div>
+              )}
+              {diffData.files.map((file) => (
+                <FileListItem
+                  key={file.path}
+                  file={file}
+                  isSelected={selectedFile?.path === file.path}
+                  onSelect={() => handleFileSelect(file)}
+                />
+              ))}
+            </div>
+          </div>
+
+          {/* Diff viewer panel */}
+          <div className="flex-1 min-w-0 flex flex-col">
+            {selectedFile ? (
+              <DiffViewer file={selectedFile} />
+            ) : (
+              <div className="flex flex-col items-center justify-center h-full text-on-surface-variant gap-3">
+                <Icon name="description" size={40} className="opacity-30" />
+                <p className="text-sm">Select a file to view changes</p>
+                <p className="text-xs opacity-60">Click any file from the list on the left</p>
+              </div>
+            )}
           </div>
         </div>
-        <button
-          type="button"
-          onClick={handleClose}
-          className="p-1.5 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors"
-          aria-label="Close diff panel"
-        >
-          <Icon name="close" size={18} />
-        </button>
-      </div>
-
-      {/* Change summary badges */}
-      <div className="flex items-center gap-3 px-4 py-2 border-b border-outline-variant/20 shrink-0">
-        {changeCounts.added > 0 && (
-          <span className="flex items-center gap-1 text-xs font-medium text-green-700 bg-green-100 px-2 py-0.5 rounded-full">
-            <Icon name="add_circle" size={12} />
-            {changeCounts.added} added
-          </span>
-        )}
-        {changeCounts.modified > 0 && (
-          <span className="flex items-center gap-1 text-xs font-medium text-blue-700 bg-blue-100 px-2 py-0.5 rounded-full">
-            <Icon name="edit" size={12} />
-            {changeCounts.modified} modified
-          </span>
-        )}
-        {changeCounts.deleted > 0 && (
-          <span className="flex items-center gap-1 text-xs font-medium text-red-700 bg-red-100 px-2 py-0.5 rounded-full">
-            <Icon name="remove_circle" size={12} />
-            {changeCounts.deleted} deleted
-          </span>
-        )}
-        {diffData.files.length === 0 && (
-          <span className="text-xs text-on-surface-variant">No changes found</span>
-        )}
-      </div>
-
-      {/* File list */}
-      <div className="shrink-0 max-h-[240px] overflow-y-auto border-b border-outline-variant/20">
-        {diffData.files.map((file) => (
-          <FileListItem
-            key={file.path}
-            file={file}
-            isSelected={selectedFile?.path === file.path}
-            onSelect={() => handleFileSelect(file)}
-          />
-        ))}
-      </div>
-
-      {/* Diff viewer */}
-      <div className="flex-1 min-h-0 overflow-hidden">
-        {selectedFile ? (
-          <DiffViewer file={selectedFile} />
-        ) : (
-          <div className="flex flex-col items-center justify-center h-full text-on-surface-variant gap-2">
-            <Icon name="description" size={32} className="opacity-40" />
-            <p className="text-xs">Select a file to view changes</p>
-          </div>
-        )}
       </div>
     </div>
   );
@@ -168,7 +218,7 @@ function FileListItem({ file, isSelected, onSelect }: FileListItemProps) {
       type="button"
       onClick={onSelect}
       className={`
-        flex items-center gap-2 w-full px-4 py-2 text-left text-xs transition-colors
+        flex items-center gap-2 w-full px-4 py-2.5 text-left text-xs transition-colors
         ${isSelected
           ? "bg-primary/8 border-l-2 border-l-primary"
           : "hover:bg-surface-container-low border-l-2 border-l-transparent"
@@ -228,10 +278,6 @@ interface DiffViewerProps {
 /**
  * Renders the diff patch content using Monaco Editor with "diff" language mode.
  * The patch field contains unified diff format which Monaco highlights natively.
- *
- * For added files: shows the full patch as the new content.
- * For deleted files: shows the patch with deletion context.
- * For modified files: shows the unified diff with additions/deletions highlighted.
  */
 function DiffViewer({ file }: DiffViewerProps) {
   // Determine language from file extension for syntax context in header
@@ -255,16 +301,16 @@ function DiffViewer({ file }: DiffViewerProps) {
   return (
     <div className="flex flex-col h-full">
       {/* File header */}
-      <div className="flex items-center justify-between px-4 py-2 bg-surface-container-low border-b border-outline-variant/20 shrink-0">
+      <div className="flex items-center justify-between px-4 py-2.5 bg-surface-container-low border-b border-outline-variant/20 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <Icon name="description" size={14} className="text-on-surface-variant shrink-0" />
           <span className="text-xs font-mono text-on-surface truncate">
             {file.path}
           </span>
         </div>
-        <div className="flex items-center gap-2 shrink-0 text-[10px]">
+        <div className="flex items-center gap-3 shrink-0 text-[11px]">
           {fileLanguage && (
-            <span className="text-on-surface-variant uppercase">{fileLanguage}</span>
+            <span className="text-on-surface-variant uppercase font-medium">{fileLanguage}</span>
           )}
           <span className="text-green-600 font-mono">+{file.additions}</span>
           <span className="text-red-600 font-mono">-{file.deletions}</span>

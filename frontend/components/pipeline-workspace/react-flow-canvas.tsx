@@ -58,6 +58,7 @@ const nodeTypes: NodeTypes = {
   pipelineSemanticModel: SemanticModelFlowNode,
   pipelineDomainModel: DomainModelFlowNode,
   pipelineStart: StartFlowNode,
+  pipelineDestination: TransformFlowNode,
   reroute: RerouteFlowNode,
 };
 

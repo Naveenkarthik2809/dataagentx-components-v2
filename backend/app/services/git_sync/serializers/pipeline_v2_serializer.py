@@ -134,11 +134,19 @@ class PipelineV2Serializer(BaseSerializer):
         for conn in connections:
             if not isinstance(conn, dict):
                 continue
+            # Handle both camelCase (from frontend/deserializer) and snake_case (from Pydantic model_dump)
+            source_id = conn.get("sourceNodeId") or conn.get("source_node") or conn.get("source_node_id") or ""
+            target_id = conn.get("targetNodeId") or conn.get("target_node") or conn.get("target_node_id") or ""
+            source_handle = conn.get("sourceHandle") or conn.get("source_handle") or "right"
+            target_handle = conn.get("targetHandle") or conn.get("target_handle") or "left"
+            # Skip connections with missing source/target (invalid)
+            if not source_id or not target_id:
+                continue
             workflow.append({
-                "source": conn.get("sourceNodeId", ""),
-                "target": conn.get("targetNodeId", ""),
-                "source_handle": conn.get("sourceHandle", "right"),
-                "target_handle": conn.get("targetHandle", "left"),
+                "source": source_id,
+                "target": target_id,
+                "source_handle": source_handle,
+                "target_handle": target_handle,
             })
 
         # Build pipeline.yaml
@@ -262,7 +270,7 @@ class PipelineV2Serializer(BaseSerializer):
                 continue
             # Skip fields matching secret patterns (case-insensitive)
             key_lower = key.lower()
-            if any(pat in key_lower for pat in ("_secret", "_token", "_password", "_key", "auth_config")):
+            if any(pat in key_lower for pat in ("_secret", "_token", "_password", "_key", "auth_config", "authconfig")):
                 continue
             # Recurse into nested dicts
             if isinstance(value, dict):

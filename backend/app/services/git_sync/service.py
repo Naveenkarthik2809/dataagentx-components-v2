@@ -1344,6 +1344,20 @@ class GitSyncService:
         self.db.flush()
 
         # Create Pipeline entity
+        # Build the initial draft from deserialized nodes/connections
+        nodes = pipeline_data.get("nodes", []) if pipeline_data else []
+        connections = pipeline_data.get("connections", []) if pipeline_data else []
+        initial_draft = {
+            "id": f"draft-import-{default_branch}",
+            "name": f"Imported from {default_branch}",
+            "nodes": nodes,
+            "connections": connections,
+            "savedAt": datetime.now(timezone.utc).isoformat(),
+            "nodeCount": len(nodes),
+            "connectionCount": len(connections),
+            "status": "draft",
+        }
+
         pipeline = Pipeline(
             workspace_id=workspace_id,
             pipeline_project_id=pipeline_project.id,
@@ -1354,7 +1368,7 @@ class GitSyncService:
             owner_id=user_id,
             created_by=user_id,
             updated_by=user_id,
-            drafts=pipeline_data.get("drafts", []) if pipeline_data else [],
+            drafts=[initial_draft] if (nodes or connections) else [],
         )
         self.db.add(pipeline)
         self.db.flush()

@@ -160,10 +160,10 @@ class CanvasConnection(BaseModel):
         validation_alias=AliasChoices("target_node", "targetNodeId")
     )
     source_handle: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("source_handle", "sourceHandle")
+        default="right", validation_alias=AliasChoices("source_handle", "sourceHandle")
     )
     target_handle: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("target_handle", "targetHandle")
+        default="left", validation_alias=AliasChoices("target_handle", "targetHandle")
     )
     config: dict[str, Any] = {}
 
