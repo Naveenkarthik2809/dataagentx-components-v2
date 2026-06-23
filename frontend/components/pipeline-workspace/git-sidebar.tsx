@@ -3,7 +3,7 @@
 import React, { useState, useCallback, useRef, useEffect } from "react";
 import { Icon } from "@/components/ui/icon";
 import { usePipelineGitStore } from "@/stores/pipeline-git-store";
-import type { GitSidebarPanel, BranchInfo, ConflictSection, ConflictResolution, CommitHistoryItem } from "@/stores/pipeline-git-store";
+import type { GitSidebarPanel, BranchInfo, ConflictSection, ConflictResolution, CommitHistoryItem, ChangedFile } from "@/stores/pipeline-git-store";
 
 // ── Sidebar Shell ───────────────────────────────────────────────────────────
 
@@ -104,34 +104,92 @@ function SidebarHeader({ panel, onClose }: { panel: NonNullable<GitSidebarPanel>
 function CommitPanel() {
   const config = usePipelineGitStore((s) => s.config);
   const push = usePipelineGitStore((s) => s.push);
+  const fetchStatus = usePipelineGitStore((s) => s.fetchStatus);
+  const discardChanges = usePipelineGitStore((s) => s.discardChanges);
+  const changedFiles = usePipelineGitStore((s) => s.changedFiles);
+  const changedFilesLoading = usePipelineGitStore((s) => s.changedFilesLoading);
   const operationInProgress = usePipelineGitStore((s) => s.operationInProgress);
   const closeSidebar = usePipelineGitStore((s) => s.closeSidebar);
 
   const [summary, setSummary] = useState("");
   const [description, setDescription] = useState("");
   const [descExpanded, setDescExpanded] = useState(false);
+  const [selectedFiles, setSelectedFiles] = useState<Set<string>>(new Set());
   const summaryRef = useRef<HTMLInputElement>(null);
 
   const pipelineId = config?.pipelineId || "";
   const currentBranch = config?.currentBranch || "main";
   const isBusy = operationInProgress !== null;
 
+  // Fetch changed files when panel opens
+  useEffect(() => {
+    if (pipelineId) {
+      fetchStatus(pipelineId);
+    }
+  }, [pipelineId, fetchStatus]);
+
+  // Auto-select all files when changedFiles updates
+  useEffect(() => {
+    setSelectedFiles(new Set(changedFiles.map((f) => f.path)));
+  }, [changedFiles]);
+
   useEffect(() => {
     summaryRef.current?.focus();
   }, []);
 
+  const toggleFile = useCallback((path: string) => {
+    setSelectedFiles((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) {
+        next.delete(path);
+      } else {
+        next.add(path);
+      }
+      return next;
+    });
+  }, []);
+
+  const selectAll = useCallback(() => {
+    setSelectedFiles(new Set(changedFiles.map((f) => f.path)));
+  }, [changedFiles]);
+
+  const deselectAll = useCallback(() => {
+    setSelectedFiles(new Set());
+  }, []);
+
+  const handleDiscard = useCallback(
+    async (path: string) => {
+      if (!pipelineId) return;
+      await discardChanges(pipelineId, [path]);
+      setSelectedFiles((prev) => {
+        const next = new Set(prev);
+        next.delete(path);
+        return next;
+      });
+    },
+    [pipelineId, discardChanges]
+  );
+
+  const handleDiscardAll = useCallback(async () => {
+    if (!pipelineId || changedFiles.length === 0) return;
+    await discardChanges(
+      pipelineId,
+      changedFiles.map((f) => f.path)
+    );
+    setSelectedFiles(new Set());
+  }, [pipelineId, changedFiles, discardChanges]);
+
   const handleCommit = async () => {
-    if (!summary.trim() || !pipelineId) return;
+    if (!summary.trim() || !pipelineId || selectedFiles.size === 0) return;
     const message = description.trim()
       ? `${summary.trim()}\n\n${description.trim()}`
       : summary.trim();
     // Save current canvas state to DB drafts BEFORE pushing
-    // (push reads drafts from DB to serialize to Git)
     try {
       const { usePipelineBuilderStore } = await import("@/stores/pipeline-builder-store");
       await usePipelineBuilderStore.getState().saveAllProgress();
     } catch {
-      // Non-critical — push will use whatever's in DB
+      // Non-critical
     }
     await push(pipelineId, currentBranch, message);
     setSummary("");
@@ -139,9 +197,11 @@ function CommitPanel() {
     closeSidebar();
   };
 
+  const canCommit = summary.trim().length > 0 && selectedFiles.size > 0 && changedFiles.length > 0 && !isBusy;
+
   return (
     <div className="flex flex-col h-full">
-      <div className="flex-1 px-4 py-4 space-y-4">
+      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
         {/* Branch context */}
         <div className="flex items-center gap-2 px-3 py-2 bg-surface-container-low rounded-lg">
           <Icon name="fork_right" size={14} className="text-on-surface-variant" />
@@ -161,7 +221,7 @@ function CommitPanel() {
             value={summary}
             onChange={(e) => setSummary(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
+              if (e.key === "Enter" && !e.shiftKey && canCommit) {
                 e.preventDefault();
                 handleCommit();
               }
@@ -199,6 +259,78 @@ function CommitPanel() {
             />
           )}
         </div>
+
+        {/* Changed files list */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-on-surface-variant uppercase tracking-wider">
+              Changes
+              {changedFiles.length > 0 && (
+                <span className="ml-1.5 text-on-surface font-normal normal-case">
+                  ({selectedFiles.size}/{changedFiles.length} selected)
+                </span>
+              )}
+            </span>
+            <div className="flex items-center gap-1">
+              {changedFiles.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={selectedFiles.size === changedFiles.length ? deselectAll : selectAll}
+                    className="text-[10px] font-medium text-primary hover:text-primary/80 px-1.5 py-0.5 rounded transition-colors"
+                  >
+                    {selectedFiles.size === changedFiles.length ? "Deselect All" : "Select All"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDiscardAll}
+                    disabled={isBusy}
+                    className="text-[10px] font-medium text-error hover:text-error/80 px-1.5 py-0.5 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                    title="Discard all changes"
+                  >
+                    Discard All
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Loading state */}
+          {changedFilesLoading && (
+            <div className="flex items-center justify-center py-6">
+              <svg className="animate-spin mr-2" width="14" height="14" viewBox="0 0 24 24" fill="none">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+              </svg>
+              <span className="text-xs text-on-surface-variant">Detecting changes...</span>
+            </div>
+          )}
+
+          {/* Empty state */}
+          {!changedFilesLoading && changedFiles.length === 0 && (
+            <div className="flex flex-col items-center justify-center py-6 text-center">
+              <Icon name="check_circle" size={24} className="text-tertiary mb-1.5" />
+              <p className="text-xs text-on-surface-variant">No changes to commit</p>
+              <p className="text-[10px] text-on-surface-variant/60 mt-0.5">Your pipeline is up to date with remote</p>
+            </div>
+          )}
+
+          {/* File list */}
+          {!changedFilesLoading && changedFiles.length > 0 && (
+            <div className="rounded-lg border border-outline-variant/20 overflow-hidden divide-y divide-outline-variant/10">
+              {changedFiles.map((file) => (
+                <ChangedFileRow
+                  key={file.path}
+                  file={file}
+                  isSelected={selectedFiles.has(file.path)}
+                  onToggle={() => toggleFile(file.path)}
+                  onDiscard={() => handleDiscard(file.path)}
+                  disabled={isBusy}
+                />
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Footer with action button */}
@@ -206,10 +338,10 @@ function CommitPanel() {
         <button
           type="button"
           onClick={handleCommit}
-          disabled={!summary.trim() || isBusy}
+          disabled={!canCommit}
           className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-primary text-on-primary font-medium text-sm rounded-lg transition-colors hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          {isBusy ? (
+          {operationInProgress === "push" ? (
             <svg className="animate-spin" width="14" height="14" viewBox="0 0 24 24" fill="none">
               <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
               <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
@@ -218,8 +350,65 @@ function CommitPanel() {
             <Icon name="cloud_upload" size={16} />
           )}
           Commit &amp; Push
+          {selectedFiles.size > 0 && (
+            <span className="text-on-primary/70 text-xs">
+              ({selectedFiles.size} file{selectedFiles.size !== 1 ? "s" : ""})
+            </span>
+          )}
         </button>
       </div>
+    </div>
+  );
+}
+
+// ── Changed File Row ────────────────────────────────────────────────────────
+
+interface ChangedFileRowProps {
+  file: { path: string; status: "added" | "modified" | "deleted"; additions: number; deletions: number };
+  isSelected: boolean;
+  onToggle: () => void;
+  onDiscard: () => void;
+  disabled: boolean;
+}
+
+function ChangedFileRow({ file, isSelected, onToggle, onDiscard, disabled }: ChangedFileRowProps) {
+  const statusConfig: Record<string, { label: string; cls: string; icon: string }> = {
+    added: { label: "A", cls: "bg-tertiary/20 text-tertiary", icon: "add" },
+    modified: { label: "M", cls: "bg-primary/20 text-primary", icon: "edit" },
+    deleted: { label: "D", cls: "bg-error/20 text-error", icon: "remove" },
+  };
+  const cfg = statusConfig[file.status] || { label: "?", cls: "bg-outline/20 text-on-surface-variant", icon: "help" };
+
+  return (
+    <div className="flex items-center gap-2 px-3 py-2 hover:bg-surface-container-low/50 transition-colors group">
+      <input
+        type="checkbox"
+        checked={isSelected}
+        onChange={onToggle}
+        disabled={disabled}
+        className="h-3.5 w-3.5 rounded border-outline-variant/50 text-primary focus:ring-primary shrink-0 disabled:opacity-50"
+        aria-label={`Include ${file.path} in commit`}
+      />
+      <span className={`inline-flex items-center justify-center w-5 h-5 text-[10px] font-bold rounded shrink-0 ${cfg.cls}`}>
+        {cfg.label}
+      </span>
+      <span className="text-xs text-on-surface truncate flex-1 font-mono" title={file.path}>
+        {file.path}
+      </span>
+      <span className="text-[10px] text-on-surface-variant font-mono shrink-0">
+        {file.additions > 0 && <span className="text-tertiary">+{file.additions}</span>}
+        {file.deletions > 0 && <span className="text-error ml-1">-{file.deletions}</span>}
+      </span>
+      <button
+        type="button"
+        onClick={onDiscard}
+        disabled={disabled}
+        className="opacity-0 group-hover:opacity-100 p-1 text-on-surface-variant hover:text-error rounded transition-all disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+        title="Discard this change"
+        aria-label={`Discard changes to ${file.path}`}
+      >
+        <Icon name="undo" size={13} />
+      </button>
     </div>
   );
 }

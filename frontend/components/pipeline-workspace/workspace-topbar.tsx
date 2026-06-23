@@ -626,6 +626,27 @@ function GitBranchMenu() {
   const currentBranch = config?.currentBranch || branch || "main";
   const pipelineId = config?.pipelineId || "";
 
+  // Compute the behind count for the current branch
+  // If the remote branch HEAD differs from our last known commit, there are unpulled changes
+  const lastCommitSha = usePipelineGitStore((s) => s.lastCommitSha);
+  const currentBranchInfo = branches.find((b) => b.name === currentBranch);
+  // Only show unpulled indicator when we have a known local commit SHA to compare against
+  const hasUnpulledChanges = !!(
+    currentBranchInfo?.lastCommitSha &&
+    lastCommitSha &&
+    currentBranchInfo.lastCommitSha !== lastCommitSha
+  );
+  const behindCount = currentBranchInfo?.behind ?? 0;
+  // Show behind count (relative to main) if available, or unpulled indicator if SHA differs
+  const pullBadge = hasUnpulledChanges ? (behindCount > 0 ? behindCount : 1) : 0;
+
+  // Fetch branches on mount and when pipeline/branch changes to keep ahead/behind counts fresh
+  useEffect(() => {
+    if (pipelineId) {
+      fetchBranches(pipelineId);
+    }
+  }, [pipelineId, currentBranch, fetchBranches]);
+
   // Close on outside click
   useEffect(() => {
     if (!isOpen) return;
@@ -716,10 +737,12 @@ function GitBranchMenu() {
     await pull(pipelineId, currentBranch);
     const state = usePipelineGitStore.getState();
     if (state.conflictResolverOpen) {
-      // Open the conflicts panel in the sidebar
-      openSidebar("conflicts");
+      // Conflicts detected — they show in the modal overlay automatically
+      // No need to open the sidebar
     } else if (state.syncStatus !== "error") {
-      sonnerToast.success("Pull complete");
+      // Close any stale sidebar panel (e.g., previous conflict panel)
+      usePipelineGitStore.getState().closeSidebar();
+      sonnerToast.success("Pull complete — canvas updated");
     }
   };
 
@@ -784,7 +807,7 @@ function GitBranchMenu() {
           {/* Git operations */}
           <div className="py-1 border-b border-outline-variant/20">
             <GitMenuOption icon="commit" label="Commit changes" description="Create a snapshot of your changes." onClick={handleOpenCommit} />
-            <GitMenuOption icon="cloud_download" label="Pull remote changes" description="Update your local branch with changes from the remote." onClick={handlePull} />
+            <GitMenuOption icon="cloud_download" label="Pull remote changes" description="Update your local branch with changes from the remote." onClick={handlePull} badge={pullBadge} />
             <GitMenuOption icon="compare_arrows" label="Compare changes" description="Compare local changes against another branch." onClick={handleOpenCompare} />
             <GitMenuOption icon="history" label="View commit history" description="View the commit history of your branch." onClick={handleOpenHistory} />
           </div>
@@ -799,7 +822,7 @@ function GitBranchMenu() {
             <div className="px-3 py-1.5 text-[10px] font-medium text-on-surface-variant uppercase tracking-wider">
               Switch branch
             </div>
-            {operationInProgress === "fetch-branches" && branches.length === 0 && (
+            {branches.length === 0 && (
               <div className="flex items-center justify-center py-3 text-xs text-on-surface-variant gap-2">
                 <Icon name="sync" size={12} className="animate-spin" />
                 <span>Loading branches...</span>
@@ -826,9 +849,6 @@ function GitBranchMenu() {
                 )}
               </button>
             ))}
-            {operationInProgress !== "fetch-branches" && branches.length === 0 && (
-              <div className="px-3 py-2 text-xs text-on-surface-variant">No branches found</div>
-            )}
           </div>
         </div>
       )}
@@ -927,12 +947,13 @@ function BranchSwitchConfirmDialog({
 }
 
 /** Single git menu option row */
-function GitMenuOption({ icon, label, description, onClick, disabled }: {
+function GitMenuOption({ icon, label, description, onClick, disabled, badge }: {
   icon: string;
   label: string;
   description: string;
   onClick: () => void;
   disabled?: boolean;
+  badge?: number;
 }) {
   return (
     <button
@@ -942,8 +963,15 @@ function GitMenuOption({ icon, label, description, onClick, disabled }: {
       className="w-full flex items-start gap-3 px-3 py-2.5 text-left hover:bg-surface-container-low transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
     >
       <Icon name={icon} size={16} className="text-on-surface-variant mt-0.5 shrink-0" />
-      <div className="min-w-0">
-        <div className="text-xs font-medium text-on-surface">{label}</div>
+      <div className="min-w-0 flex-1">
+        <div className="text-xs font-medium text-on-surface flex items-center gap-2">
+          {label}
+          {badge != null && badge > 0 && (
+            <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold rounded-full bg-primary text-on-primary">
+              {badge}
+            </span>
+          )}
+        </div>
         <div className="text-[10px] text-on-surface-variant leading-tight">{description}</div>
       </div>
     </button>

@@ -97,6 +97,122 @@ async def get_pipeline_git_config(
         return error_response(message=str(e), status_code=400)
 
 
+@router.get("/providers/{provider}/repos")
+async def list_provider_repos(
+    provider: str,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """List repositories for the specified git provider (github or gitlab).
+
+    Resolves the workspace's active credentials for the given provider
+    and returns the accessible repositories.
+    """
+    from app.models.workspace_service_configs import WorkspaceServiceConfig
+
+    if provider not in ("github", "gitlab"):
+        return error_response(message=f"Unsupported provider: {provider}", status_code=400)
+
+    try:
+        # Resolve workspace credentials for the provider
+        config_record = (
+            db.query(WorkspaceServiceConfig)
+            .filter(
+                WorkspaceServiceConfig.workspace_id == ctx.workspace_id,
+                WorkspaceServiceConfig.service_type == provider,
+                WorkspaceServiceConfig.status == "active",
+                WorkspaceServiceConfig.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if not config_record:
+            return error_response(
+                message=f"No active {provider} configuration found for this workspace. "
+                "Configure in Settings → Integrations.",
+                status_code=422,
+            )
+
+        if provider == "github":
+            # Use the GitHub connector's list_repos operation
+            from app.services.connectors.factory import build_connector
+
+            connector = build_connector("github")
+            merged_config = {**(config_record.config or {}), **(config_record.credentials or {})}
+            result = connector.execute_operation("list_repos", merged_config, {
+                "per_page": 100, "page": 1, "sort": "updated",
+            })
+            # Normalize to common format
+            raw_repos = result.get("repositories", []) if isinstance(result, dict) else result
+            repos = []
+            for r in raw_repos:
+                repos.append({
+                    "name": r.get("name", ""),
+                    "full_name": r.get("full_name", f"{r.get('owner', {}).get('login', '')}/{r.get('name', '')}"),
+                    "default_branch": r.get("default_branch", "main"),
+                    "private": r.get("private", False),
+                    "description": r.get("description") or "",
+                    "owner": r.get("owner", {}).get("login", "") if isinstance(r.get("owner"), dict) else str(r.get("owner", "")),
+                })
+            return success_response(data={"repositories": repos})
+
+        elif provider == "gitlab":
+            # Use the GitLab client's list_repositories method
+            from app.services.git_sync.clients.factory import build_git_client
+
+            # Resolve token from credentials
+            credentials = config_record.credentials or {}
+            token = credentials.get("access_token") or credentials.get("token", "")
+            if not token:
+                return error_response(
+                    message="No GitLab token configured. Update your GitLab integration in Settings → Integrations.",
+                    status_code=422,
+                )
+
+            config_data = config_record.config or {}
+
+            # Resolve the API base URL from config.
+            # Config stores "base_url" as instance URL (e.g. "https://gitlab.com")
+            # or "api_base_url" as the full API path. Build accordingly.
+            api_base_url = config_data.get("api_base_url")
+            if not api_base_url:
+                instance_url = (config_data.get("base_url") or "https://gitlab.com").rstrip("/")
+                # If user provided full instance URL without /api/v4, append it
+                if not instance_url.endswith("/api/v4"):
+                    api_base_url = f"{instance_url}/api/v4"
+                else:
+                    api_base_url = instance_url
+
+            client = build_git_client(
+                provider="gitlab",
+                token=token,
+                repo_owner="",
+                repo_name="",
+                base_url=api_base_url,
+            )
+            repos_raw = await client.list_repositories()
+            # Normalize to common format
+            repos = []
+            for r in repos_raw:
+                repos.append({
+                    "name": r.get("name", ""),
+                    "full_name": r.get("full_name", ""),
+                    "default_branch": r.get("default_branch", "main"),
+                    "private": r.get("private", False),
+                    "description": r.get("description") or "",
+                    "owner": r.get("full_name", "").split("/")[0] if "/" in r.get("full_name", "") else "",
+                })
+            return success_response(data={"repositories": repos})
+
+    except GitSyncServiceError as e:
+        return error_response(message=str(e), status_code=400)
+    except Exception as e:
+        error_msg = str(e)
+        # Include status code hint for auth issues
+        if "401" in error_msg or "403" in error_msg:
+            error_msg = f"Authentication failed — check your {provider} token has the required scopes (api or read_api). Details: {error_msg}"
+        return error_response(message=f"Failed to list repositories: {error_msg}", status_code=500)
+
+
 @router.post("/repos")
 async def create_pipeline_repo(
     body: CreateRepoRequest,
@@ -220,6 +336,70 @@ async def import_pipeline_from_zip(
         return error_response(message=str(e), status_code=400)
 
 
+@router.get("/{pipeline_id}/status")
+async def pipeline_status(
+    pipeline_id: UUID,
+    branch: str = Query(default=None, description="Branch to compare against (defaults to current branch)"),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Get the list of changed files between local state and remote.
+
+    Compares the serialized local pipeline state against the specified
+    branch on the remote repository, returning files that differ.
+    """
+    try:
+        service = GitSyncService(db)
+        changes = await service.pipeline_status(pipeline_id=pipeline_id, branch=branch)
+        return success_response(
+            data={
+                "changes": [
+                    {
+                        "path": c["path"],
+                        "status": c["status"],
+                        "additions": c.get("additions", 0),
+                        "deletions": c.get("deletions", 0),
+                    }
+                    for c in changes
+                ],
+            },
+            message="Status retrieved successfully",
+        )
+    except GitSyncServiceError as e:
+        return error_response(message=str(e), status_code=400)
+
+
+@router.post("/{pipeline_id}/discard")
+async def pipeline_discard_changes(
+    pipeline_id: UUID,
+    body: dict,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Discard local changes for specific files by resetting to remote state.
+
+    Accepts a list of file paths to discard. For each file, fetches the
+    remote content and replaces the local pipeline state.
+    """
+    try:
+        file_paths = body.get("filePaths", [])
+        if not file_paths:
+            return error_response(message="No file paths provided", status_code=400)
+        branch = body.get("branch")
+        service = GitSyncService(db)
+        result = await service.pipeline_discard_changes(
+            pipeline_id=pipeline_id,
+            file_paths=file_paths,
+            branch=branch,
+        )
+        return success_response(
+            data={"files_reverted": result},
+            message="Changes discarded successfully",
+        )
+    except GitSyncServiceError as e:
+        return error_response(message=str(e), status_code=400)
+
+
 @router.post("/{pipeline_id}/push")
 async def pipeline_push(
     pipeline_id: UUID,
@@ -276,6 +456,7 @@ async def pipeline_pull(
                 for c in result.conflicts
             ]
         else:
+            data["last_commit_sha"] = result.last_commit_sha
             data["import_result"] = {
                 "created": result.import_result.created,
                 "updated": result.import_result.updated,
@@ -441,12 +622,15 @@ async def pipeline_resolve_conflicts(
             pipeline_id=pipeline_id,
             resolutions=resolutions,
         )
+        response_data = {
+            "commit_sha": result.commit_sha,
+            "files_changed": result.files_changed,
+            "branch": result.branch,
+        }
+        if result.canvas_state:
+            response_data["canvas_state"] = result.canvas_state
         return success_response(
-            data={
-                "commit_sha": result.commit_sha,
-                "files_changed": result.files_changed,
-                "branch": result.branch,
-            },
+            data=response_data,
             message="Conflicts resolved successfully",
         )
     except GitSyncServiceError as e:

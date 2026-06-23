@@ -75,6 +75,8 @@ export interface GitHubState {
 export interface GitHubActions {
   /** Fetch repositories for the configured GitHub org/user */
   fetchRepos: () => Promise<void>;
+  /** Fetch repositories for a specific provider (github or gitlab) */
+  fetchReposByProvider: (provider: string) => Promise<void>;
   /** Fetch branches for a specific repository */
   fetchBranches: (owner: string, repo: string) => Promise<void>;
   /** Fetch the file tree for a specific branch */
@@ -125,6 +127,37 @@ export const useGitHubStore = create<GitHubState & GitHubActions>((set) => ({
           id: r.id,
           name: r.name,
           fullName: r.full_name ?? r.fullName ?? `${r.owner?.login ?? r.owner}/${r.name}`,
+          owner: typeof r.owner === "string" ? r.owner : r.owner?.login ?? "",
+          private: r.private ?? false,
+          defaultBranch: r.default_branch ?? r.defaultBranch ?? "main",
+          description: r.description ?? undefined,
+          url: r.html_url ?? r.url ?? undefined,
+        }));
+
+        set({ repos: repoArray, loading: false });
+      } else {
+        set({ error: res.message || "Failed to fetch repositories", loading: false });
+      }
+    } catch (e) {
+      set({ error: (e as Error).message, loading: false });
+    }
+  },
+
+  fetchReposByProvider: async (provider: string) => {
+    set({ loading: true, error: null, repos: [] });
+    try {
+      const res = await apiClient.get<{ repositories: any[] }>(
+        `/pipeline-git/providers/${encodeURIComponent(provider)}/repos`
+      );
+      if (res.success && res.data) {
+        const rawArray = Array.isArray(res.data)
+          ? res.data
+          : (res.data as { repositories: any[] }).repositories ?? [];
+
+        const repoArray: GitHubRepo[] = rawArray.map((r: any) => ({
+          id: r.id ?? 0,
+          name: r.name ?? "",
+          fullName: r.full_name ?? r.fullName ?? `${r.owner ?? ""}/${r.name ?? ""}`,
           owner: typeof r.owner === "string" ? r.owner : r.owner?.login ?? "",
           private: r.private ?? false,
           defaultBranch: r.default_branch ?? r.defaultBranch ?? "main",

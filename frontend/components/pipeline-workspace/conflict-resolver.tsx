@@ -96,7 +96,7 @@ export function ConflictResolver({ pipelineId }: ConflictResolverProps) {
   };
 
   return (
-    <div className="absolute inset-0 z-40 flex flex-col bg-white dark:bg-surface-container">
+    <div className="flex flex-col h-full">
       {/* Header */}
       <header className="flex items-center justify-between px-6 py-4 border-b border-outline-variant/30 bg-surface-container-low">
         <div className="flex items-center gap-3">

@@ -830,6 +830,219 @@ class GitSyncService:
             initial_commit_sha=commit_sha,
         )
 
+    async def pipeline_status(
+        self,
+        pipeline_id: UUID,
+        branch: Optional[str] = None,
+    ) -> list[dict]:
+        """Compare local serialized state with the remote branch to determine changed files.
+
+        Serializes the current pipeline state and fetches the current files
+        from the specified remote branch. For each file, determines if it is
+        new (added), modified, or if remote files are missing locally (deleted).
+
+        Args:
+            pipeline_id: The ID of the pipeline to check status for.
+            branch: The remote branch to compare against. If None, uses the
+                pipeline project's current branch or falls back to default.
+
+        Returns:
+            List of dicts with keys: path, status, additions, deletions.
+
+        Raises:
+            GitSyncServiceError: If the pipeline/git config cannot be resolved.
+        """
+        from app.models.pipelines import Pipeline
+        from app.services.git_sync.serializers.pipeline_v2_serializer import PipelineV2Serializer
+
+        client, _config_data = await self._get_pipeline_git_client(pipeline_id)
+
+        # Load pipeline
+        pipeline = (
+            self.db.query(Pipeline)
+            .filter(Pipeline.id == pipeline_id, Pipeline.deleted_at.is_(None))
+            .first()
+        )
+        if not pipeline:
+            raise GitSyncServiceError(f"Pipeline '{pipeline_id}' not found")
+
+        # Serialize current local state
+        v2_serializer = PipelineV2Serializer()
+        serialization_result = v2_serializer.serialize(pipeline, "")
+
+        local_files: dict[str, str] = {}
+        for f in serialization_result.files:
+            local_files[f.relative_path] = f.content
+
+        # Also include lock file
+        lock_entries: list[LockEntry] = []
+        pipeline_file = next(
+            (f for f in serialization_result.files if f.relative_path.endswith("pipeline.yaml")), None
+        )
+        lock_entries = self.lock_manager.update_entry(
+            lock_entries,
+            entity_id=serialization_result.entity_id,
+            new_path=pipeline_file.relative_path if pipeline_file else "",
+            new_name=serialization_result.entity_slug,
+            new_checksum=serialization_result.checksum,
+            entity_type=serialization_result.entity_type,
+        )
+        lock_content = self.lock_manager.generate(lock_entries)
+        local_files[LockFileManager.LOCK_FILE_PATH] = lock_content
+
+        # Determine the target branch to compare against
+        current_branch = branch
+        if not current_branch:
+            # Fall back to discovering default branch from remote
+            branches = await client.list_branches()
+            current_branch = "main"
+            for b in branches:
+                if b.name in ("main", "master"):
+                    current_branch = b.name
+                    break
+
+        remote_files: dict[str, str] = {}
+        try:
+            file_tree = await client.get_file_tree(current_branch, "")
+            for fp in file_tree:
+                file_path = fp["path"] if isinstance(fp, dict) else fp
+                try:
+                    remote_files[file_path] = await client.get_file_content(current_branch, file_path)
+                except Exception:
+                    pass
+        except Exception:
+            # If we can't fetch remote, treat all local files as "added"
+            pass
+
+        # Compare and build change list
+        changes: list[dict] = []
+        all_paths = set(list(local_files.keys()) + list(remote_files.keys()))
+
+        for path in sorted(all_paths):
+            local_content = local_files.get(path)
+            remote_content = remote_files.get(path)
+
+            if local_content and not remote_content:
+                # New file locally
+                additions = local_content.count("\n") + 1
+                changes.append({
+                    "path": path,
+                    "status": "added",
+                    "additions": additions,
+                    "deletions": 0,
+                })
+            elif local_content and remote_content:
+                # Exists in both — check if modified
+                if local_content.strip() != remote_content.strip():
+                    local_lines = local_content.splitlines()
+                    remote_lines = remote_content.splitlines()
+                    additions = max(0, len(local_lines) - len(remote_lines))
+                    deletions = max(0, len(remote_lines) - len(local_lines))
+                    # More accurate: count differing lines
+                    if additions == 0 and deletions == 0:
+                        additions = 1
+                        deletions = 1
+                    changes.append({
+                        "path": path,
+                        "status": "modified",
+                        "additions": additions,
+                        "deletions": deletions,
+                    })
+            elif not local_content and remote_content:
+                # Deleted locally (remote has it but local doesn't serialize it)
+                deletions = remote_content.count("\n") + 1
+                changes.append({
+                    "path": path,
+                    "status": "deleted",
+                    "additions": 0,
+                    "deletions": deletions,
+                })
+
+        return changes
+
+    async def pipeline_discard_changes(
+        self,
+        pipeline_id: UUID,
+        file_paths: list[str],
+        branch: Optional[str] = None,
+    ) -> int:
+        """Discard local changes by resetting pipeline state from remote.
+
+        For each specified file path, fetches the remote version and
+        re-imports/deserializes it to overwrite local pipeline state.
+
+        Args:
+            pipeline_id: The ID of the pipeline to discard changes for.
+            file_paths: List of file paths to revert to remote state.
+            branch: The remote branch to revert from. If None, uses default.
+
+        Returns:
+            Number of files successfully reverted.
+
+        Raises:
+            GitSyncServiceError: If the pipeline or git config cannot be resolved.
+        """
+        from app.models.pipelines import Pipeline
+        from app.services.git_sync.deserializers.pipeline_v2_deserializer import PipelineV2Deserializer
+
+        client, _config_data = await self._get_pipeline_git_client(pipeline_id)
+
+        pipeline = (
+            self.db.query(Pipeline)
+            .filter(Pipeline.id == pipeline_id, Pipeline.deleted_at.is_(None))
+            .first()
+        )
+        if not pipeline:
+            raise GitSyncServiceError(f"Pipeline '{pipeline_id}' not found")
+
+        # Determine current branch
+        current_branch = branch
+        if not current_branch:
+            branches = await client.list_branches()
+            current_branch = "main"
+            for b in branches:
+                if b.name in ("main", "master"):
+                    current_branch = b.name
+                    break
+
+        # Fetch all remote files and rebuild pipeline state
+        reverted = 0
+        try:
+            file_tree = await client.get_file_tree(current_branch, "")
+            all_files: dict[str, str] = {}
+            for fp in file_tree:
+                file_path = fp["path"] if isinstance(fp, dict) else fp
+                try:
+                    all_files[file_path] = await client.get_file_content(current_branch, file_path)
+                except Exception:
+                    pass
+
+            if all_files:
+                v2_deserializer = PipelineV2Deserializer()
+                deser_result = v2_deserializer.deserialize(all_files, "")
+                if deser_result.entity_data:
+                    nodes = deser_result.entity_data.get("nodes", [])
+                    connections = deser_result.entity_data.get("connections", [])
+                    if nodes:
+                        new_draft = {
+                            "id": f"draft-reverted-{current_branch}",
+                            "name": f"Reverted to {current_branch}",
+                            "nodes": nodes,
+                            "connections": connections,
+                            "savedAt": datetime.now(timezone.utc).isoformat(),
+                            "nodeCount": len(nodes),
+                            "connectionCount": len(connections),
+                            "status": "draft",
+                        }
+                        pipeline.drafts = [new_draft]
+                        self.db.flush()
+                        self.db.commit()
+                        reverted = len(file_paths)
+        except Exception:
+            raise GitSyncServiceError("Failed to fetch remote state for discard")
+
+        return reverted
+
     async def pipeline_push(
         self,
         pipeline_id: UUID,
@@ -1187,10 +1400,43 @@ class GitSyncService:
             actions=actions,
         )
 
+        # ─── Update pipeline drafts with the pulled content ───────────────
+        # Find pipeline-type entities from deserialized results
+        pipeline_data: Optional[dict] = None
+        for result in all_results:
+            if result.entity_type == "pipeline" and result.entity_data:
+                pipeline_data = result.entity_data
+                break
+
+        if pipeline_data:
+            nodes = pipeline_data.get("nodes", [])
+            connections = pipeline_data.get("connections", [])
+            new_draft = {
+                "id": f"draft-pull-{branch}",
+                "name": f"Pulled from {branch}",
+                "nodes": nodes,
+                "connections": connections,
+                "savedAt": datetime.now(timezone.utc).isoformat(),
+                "nodeCount": len(nodes),
+                "connectionCount": len(connections),
+                "status": "draft",
+            }
+            pipeline.drafts = [new_draft]
+            self.db.flush()
+            self.db.commit()
+
+        # ─── Get latest commit SHA for the branch ─────────────────────────
+        latest_commit_sha = ""
+        for b in branches:
+            if b.name == branch:
+                latest_commit_sha = b.last_commit_sha
+                break
+
         return PullResult(
             has_conflicts=False,
             import_result=import_result,
             conflicts=[],
+            last_commit_sha=latest_commit_sha,
         )
 
     async def import_pipeline_from_repo(
@@ -1836,10 +2082,66 @@ class GitSyncService:
         except GitHubAPIError as e:
             raise GitSyncServiceError(f"Failed to create merge commit: {e}")
 
+        # ─── Update pipeline drafts with the resolved content ─────────────
+        # Use the same approach as pipeline_switch_branch: read all files from
+        # the branch (now containing the merge commit) and deserialize.
+        from app.services.git_sync.deserializers.pipeline_v2_deserializer import PipelineV2Deserializer
+
+        try:
+            file_tree = await client.get_file_tree(current_branch, "")
+            all_files: dict[str, str] = {}
+            for fp in file_tree:
+                file_path = fp["path"] if isinstance(fp, dict) else fp
+                try:
+                    all_files[file_path] = await client.get_file_content(current_branch, file_path)
+                except GitHubAPIError:
+                    pass
+
+            if all_files:
+                v2_deserializer = PipelineV2Deserializer()
+                deser_result = v2_deserializer.deserialize(all_files, "")
+                if deser_result.entity_data:
+                    nodes = deser_result.entity_data.get("nodes", [])
+                    connections = deser_result.entity_data.get("connections", [])
+                    if nodes:  # Only update if deserialization produced nodes
+                        new_draft = {
+                            "id": f"draft-resolved-{current_branch}",
+                            "name": f"Resolved conflicts on {current_branch}",
+                            "nodes": nodes,
+                            "connections": connections,
+                            "savedAt": datetime.now(timezone.utc).isoformat(),
+                            "nodeCount": len(nodes),
+                            "connectionCount": len(connections),
+                            "status": "draft",
+                        }
+                        pipeline.drafts = [new_draft]
+                        self.db.flush()
+                        self.db.commit()
+        except GitHubAPIError:
+            # If we can't read back from the repo, the drafts stay as-is.
+            # The frontend will call openPipeline which loads existing DB state.
+            pass
+
+        # Build canvas_state to return so frontend can render immediately
+        canvas_state = None
+        try:
+            if pipeline.drafts and len(pipeline.drafts) > 0:
+                latest_draft = pipeline.drafts[-1] if isinstance(pipeline.drafts, list) else pipeline.drafts[0]
+                draft_nodes = latest_draft.get("nodes", []) if isinstance(latest_draft, dict) else []
+                draft_connections = latest_draft.get("connections", []) if isinstance(latest_draft, dict) else []
+                if draft_nodes:
+                    canvas_state = {
+                        "nodes": draft_nodes,
+                        "connections": draft_connections,
+                    }
+        except Exception:
+            pass
+
         return ExportResult(
             commit_sha=commit_sha,
             files_changed=len(file_changes),
             branch=current_branch,
+            canvas_state=canvas_state,
         )
 
     def _conflict_id_to_path(self, conflict_id: str) -> str:

@@ -146,6 +146,7 @@ class ExportResult:
     commit_sha: str
     files_changed: int
     branch: str
+    canvas_state: Optional[dict] = None
 
 
 # ─── Import Models ────────────────────────────────────────────────────────────
@@ -299,6 +300,7 @@ class PullResult:
     has_conflicts: bool
     import_result: Optional[ImportResult] = None
     conflicts: list = field(default_factory=list)  # list[ConflictSection]
+    last_commit_sha: str = ""
 
 
 @dataclass

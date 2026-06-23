@@ -63,6 +63,13 @@ export interface ConflictResolution {
   manualContent?: string;
 }
 
+export interface ChangedFile {
+  path: string;
+  status: "added" | "modified" | "deleted";
+  additions: number;
+  deletions: number;
+}
+
 export type GitOperation =
   | "commit"
   | "push"
@@ -76,7 +83,9 @@ export type GitOperation =
   | "check-name"
   | "resolve-conflicts"
   | "load-config"
-  | "fetch-branches";
+  | "fetch-branches"
+  | "fetch-status"
+  | "discard";
 
 export type SyncStatus = "idle" | "syncing" | "error";
 
@@ -161,6 +170,9 @@ export interface PipelineGitState {
   sidebarPanel: GitSidebarPanel;
   commitHistory: CommitHistoryItem[];
   commitHistoryLoading: boolean;
+  /** Changed files detected between local and remote */
+  changedFiles: ChangedFile[];
+  changedFilesLoading: boolean;
 }
 
 export interface CommitHistoryItem {
@@ -206,6 +218,10 @@ export interface PipelineGitActions {
   saveBranchDraft: (pipelineId: string, branch: string, nodes: any[], edges: any[]) => Promise<void>;
   /** Get the saved draft for a specific branch */
   getBranchDraft: (pipelineId: string, branch: string) => Promise<{ nodes: any[]; edges: any[]; savedAt: string } | null>;
+  /** Fetch changed files between local and remote */
+  fetchStatus: (pipelineId: string) => Promise<void>;
+  /** Discard local changes for specific file paths */
+  discardChanges: (pipelineId: string, filePaths: string[]) => Promise<void>;
   /** Reset store to initial state */
   reset: () => void;
   /** Open the git sidebar to a specific panel */
@@ -231,6 +247,8 @@ const initialState: PipelineGitState = {
   sidebarPanel: null,
   commitHistory: [],
   commitHistoryLoading: false,
+  changedFiles: [],
+  changedFilesLoading: false,
 };
 
 // ── Store ───────────────────────────────────────────────────────────────────
@@ -260,8 +278,7 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
     },
 
     fetchBranches: async (pipelineId: string) => {
-      // Don't block on operationInProgress — branch fetching is lightweight
-      set({ operationInProgress: "fetch-branches", error: null });
+      // Don't block on operationInProgress — branch fetching is lightweight and non-blocking
       try {
         const res = await apiClient.get<any[]>(
           `/pipeline-git/${encodeURIComponent(pipelineId)}/branches`
@@ -276,14 +293,9 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
             behind: b.behind ?? 0,
           }));
           set({ branches });
-        } else {
-          set({ error: res.message || "Failed to fetch branches" });
         }
-      } catch (e) {
-        set({ error: (e as Error).message });
-        toast.error("Failed to fetch branches");
-      } finally {
-        set({ operationInProgress: null });
+      } catch {
+        // Non-critical — silently ignore branch fetch failures
       }
     },
 
@@ -443,7 +455,9 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
             lastCommitSha: res.data.commitSha,
             lastSyncAt: new Date().toISOString(),
             syncStatus: "idle",
+            changedFiles: [],
           });
+          toast.success("Committed and pushed successfully");
         } else {
           set({ syncStatus: "error", error: res.message || "Push failed" });
           toast.error(res.message || "Push rejected — remote has newer changes. Pull first.");
@@ -460,22 +474,48 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
       if (get().operationInProgress) return;
       set({ operationInProgress: "pull", syncStatus: "syncing", error: null });
       try {
-        const res = await apiClient.post<PullResponse>(
+        const res = await apiClient.post<any>(
           `/pipeline-git/${encodeURIComponent(pipelineId)}/pull`,
           { branch }
         );
         if (res.success && res.data) {
-          if (res.data.hasConflicts) {
+          const raw = res.data;
+          const hasConflicts = raw.has_conflicts ?? raw.hasConflicts ?? false;
+
+          if (hasConflicts) {
+            // Normalize conflicts from snake_case backend response
+            const rawConflicts = raw.conflicts ?? [];
+            const conflicts: ConflictSection[] = rawConflicts.map((c: any) => ({
+              id: c.id ?? "",
+              filePath: c.file_path ?? c.filePath ?? "",
+              sectionName: c.section_name ?? c.sectionName ?? "",
+              ours: c.ours ?? "",
+              theirs: c.theirs ?? "",
+            }));
             set({
-              conflicts: res.data.conflicts,
+              conflicts,
               conflictResolverOpen: true,
               syncStatus: "idle",
             });
           } else {
+            // After successful pull, update lastCommitSha to match the remote HEAD
+            // so the pull badge clears
+            const pulledBranchSha = raw.last_commit_sha ?? raw.lastCommitSha ?? null;
             set({
+              lastCommitSha: pulledBranchSha,
               lastSyncAt: new Date().toISOString(),
               syncStatus: "idle",
+              // Close any open conflict sidebar from previous attempts
+              conflictResolverOpen: false,
+              conflicts: [],
             });
+
+            // Canvas reload is handled by the page-level subscription that
+            // watches operationInProgress transition from "pull" → null.
+            // This avoids a duplicate openPipeline call that causes race conditions.
+
+            // Refresh branches to update ahead/behind counts
+            get().fetchBranches(pipelineId);
           }
         } else {
           set({ syncStatus: "error", error: res.message || "Pull failed" });
@@ -519,18 +559,62 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
       if (get().operationInProgress) return;
       set({ operationInProgress: "resolve-conflicts", syncStatus: "syncing", error: null });
       try {
-        const res = await apiClient.post<PushResponse>(
+        const res = await apiClient.post<any>(
           `/pipeline-git/${encodeURIComponent(pipelineId)}/conflicts/resolve`,
           { resolutions }
         );
         if (res.success && res.data) {
+          const raw = res.data;
           set({
             conflicts: [],
             conflictResolverOpen: false,
-            lastCommitSha: res.data.commitSha,
+            lastCommitSha: raw.commit_sha ?? raw.commitSha ?? null,
             lastSyncAt: new Date().toISOString(),
             syncStatus: "idle",
           });
+
+          // Apply the resolved canvas state directly if provided by backend
+          const canvasState = raw.canvas_state ?? raw.canvasState ?? null;
+
+          try {
+            const { usePipelineBuilderStore } = await import("@/stores/pipeline-builder-store");
+            const { useWorkspaceStore } = await import("@/lib/pipeline-workspace/workspace-store");
+            const { usePipelineComponentsStore, skipNextComponentLoad } = await import("@/stores/pipeline-components-store");
+
+            if (canvasState && canvasState.nodes && canvasState.nodes.length > 0) {
+              // Directly apply resolved canvas state — avoids race conditions from openPipeline
+              const nodes = canvasState.nodes;
+              const connections = canvasState.connections ?? [];
+
+              // Clear stale component cache and prevent loadFromBackend from overriding
+              usePipelineComponentsStore.setState((s) => {
+                const newMap = { ...s.componentsMap };
+                delete newMap[pipelineId];
+                return { componentsMap: newMap };
+              });
+              skipNextComponentLoad(pipelineId);
+
+              // Apply directly to workspace store (the canvas renderer source of truth)
+              useWorkspaceStore.setState({ nodes, connections });
+
+              // Update pipeline canvas map so tab switches and re-renders preserve state
+              usePipelineBuilderStore.setState((s) => ({
+                pipelineCanvasMap: {
+                  ...s.pipelineCanvasMap,
+                  [pipelineId]: { nodes, connections },
+                },
+              }));
+            } else {
+              // Fallback: reload from backend drafts when canvas_state is unavailable
+              await usePipelineBuilderStore.getState().openPipeline(pipelineId);
+            }
+          } catch {
+            // Non-critical — canvas may need manual refresh
+          }
+
+          // Refresh branches to update ahead/behind counts
+          get().fetchBranches(pipelineId);
+          toast.success("Conflicts resolved and committed successfully");
         } else {
           set({ syncStatus: "error", error: res.message || "Failed to resolve conflicts" });
           toast.error(res.message || "Failed to resolve conflicts");
@@ -744,6 +828,85 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
         return null;
       } catch {
         return null;
+      }
+    },
+
+    fetchStatus: async (pipelineId: string) => {
+      set({ changedFilesLoading: true, error: null });
+      try {
+        // Save canvas state to backend before computing status
+        try {
+          const { usePipelineBuilderStore } = await import("@/stores/pipeline-builder-store");
+          await usePipelineBuilderStore.getState().saveAllProgress();
+          const { usePipelineComponentsStore } = await import("@/stores/pipeline-components-store");
+          await usePipelineComponentsStore.getState().syncToBackend(pipelineId);
+        } catch {
+          // Non-critical
+        }
+
+        // Use the current branch from config so we compare against the correct remote branch
+        const currentBranch = get().config?.currentBranch;
+        const params: Record<string, string> = {};
+        if (currentBranch) {
+          params.branch = currentBranch;
+        }
+
+        const res = await apiClient.get<{ changes: ChangedFile[] }>(
+          `/pipeline-git/${encodeURIComponent(pipelineId)}/status`,
+          params
+        );
+        if (res.success && res.data) {
+          const rawChanges = res.data.changes ?? [];
+          const changes: ChangedFile[] = rawChanges.map((c: any) => ({
+            path: c.path ?? "",
+            status: c.status ?? "modified",
+            additions: c.additions ?? 0,
+            deletions: c.deletions ?? 0,
+          }));
+          set({ changedFiles: changes });
+        } else {
+          set({ error: res.message || "Failed to fetch status" });
+        }
+      } catch (e) {
+        set({ error: (e as Error).message });
+      } finally {
+        set({ changedFilesLoading: false });
+      }
+    },
+
+    discardChanges: async (pipelineId: string, filePaths: string[]) => {
+      if (get().operationInProgress) return;
+      set({ operationInProgress: "discard", syncStatus: "syncing", error: null });
+      try {
+        const currentBranch = get().config?.currentBranch;
+        const res = await apiClient.post<{ files_reverted: number }>(
+          `/pipeline-git/${encodeURIComponent(pipelineId)}/discard`,
+          { filePaths, branch: currentBranch }
+        );
+        if (res.success) {
+          // Remove discarded files from the changed files list
+          set((state) => ({
+            changedFiles: state.changedFiles.filter((f) => !filePaths.includes(f.path)),
+            syncStatus: "idle",
+          }));
+
+          // Reload pipeline canvas to reflect reverted state
+          try {
+            const { usePipelineBuilderStore } = await import("@/stores/pipeline-builder-store");
+            await usePipelineBuilderStore.getState().openPipeline(pipelineId);
+          } catch {
+            // Non-critical
+          }
+          toast.success("Changes discarded successfully");
+        } else {
+          set({ syncStatus: "error", error: res.message || "Failed to discard changes" });
+          toast.error(res.message || "Failed to discard changes");
+        }
+      } catch (e) {
+        set({ error: (e as Error).message, syncStatus: "error" });
+        toast.error("Failed to discard changes");
+      } finally {
+        set({ operationInProgress: null });
       }
     },
 

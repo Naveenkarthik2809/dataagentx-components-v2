@@ -185,6 +185,7 @@ function PipelineWorkspacePage() {
       if (!currentPipelineId) return;
 
       // After pull completes without conflicts: operationInProgress went from "pull" to null, no conflicts, no error
+      // Note: resolve-conflicts applies canvas state directly in the store action, so no reload needed for that case.
       if (
         prevState.operationInProgress === "pull" &&
         state.operationInProgress === null &&
@@ -613,10 +614,12 @@ function PipelineWorkspacePage() {
         {/* Diff Panel — side panel sliding from right, driven by usePipelineGitStore.diffPanelOpen */}
         {diffPanelOpen && <DiffPanel />}
 
-        {/* Conflict Resolver — full-width overlay replacing the canvas when conflicts are detected */}
+        {/* Conflict Resolver — modal overlay when conflicts are detected */}
         {conflictResolverOpen && currentPipelineId && (
-          <div className="absolute inset-0 z-50 bg-surface flex flex-col overflow-hidden">
-            <ConflictResolver pipelineId={currentPipelineId} />
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/50 backdrop-blur-sm animate-in fade-in duration-150">
+            <div className="relative w-full max-w-5xl h-[85vh] bg-surface rounded-2xl shadow-2xl border border-outline-variant/30 flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
+              <ConflictResolver pipelineId={currentPipelineId} />
+            </div>
           </div>
         )}
       </div>

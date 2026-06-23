@@ -118,7 +118,7 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
     repos,
     loading: reposLoading,
     error: reposError,
-    fetchRepos,
+    fetchReposByProvider,
   } = useGitHubStore();
 
   // ── Local state ──────────────────────────────────────────────────────────
@@ -190,12 +190,15 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
     );
   }, [repos, repoSearch]);
 
-  // ── Fetch repos when import method is "repo" ─────────────────────────────
+  // ── Fetch repos when import method is "repo" or provider changes ────────
   useEffect(() => {
-    if (importMethod === "repo") {
-      fetchRepos();
+    if (importMethod === "repo" && selectedProvider) {
+      fetchReposByProvider(selectedProvider);
+      // Clear selection when provider changes
+      setSelectedRepo(null);
+      setRepoSearch("");
     }
-  }, [importMethod, fetchRepos]);
+  }, [importMethod, selectedProvider, fetchReposByProvider]);
 
   // ── Debounced name validation ────────────────────────────────────────────
 
