@@ -301,6 +301,7 @@ class PullResult:
     import_result: Optional[ImportResult] = None
     conflicts: list = field(default_factory=list)  # list[ConflictSection]
     last_commit_sha: str = ""
+    canvas_state: Optional[dict] = None  # {nodes: [...], connections: [...]}
 
 
 @dataclass

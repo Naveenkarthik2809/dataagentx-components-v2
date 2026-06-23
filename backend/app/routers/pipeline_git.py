@@ -36,7 +36,13 @@ from app.routers.schemas.pipeline_git import (
     SwitchBranchRequest,
 )
 from app.services.git_sync.models import ConflictResolution
-from app.services.git_sync.service import GitSyncService, GitSyncServiceError
+from app.services.git_sync.git_services import (
+    GitSyncServiceError,
+    CommitService,
+    BranchService,
+    ConflictService,
+    ImportExportService,
+)
 
 router = APIRouter()
 
@@ -207,10 +213,15 @@ async def list_provider_repos(
         return error_response(message=str(e), status_code=400)
     except Exception as e:
         error_msg = str(e)
-        # Include status code hint for auth issues
-        if "401" in error_msg or "403" in error_msg:
-            error_msg = f"Authentication failed — check your {provider} token has the required scopes (api or read_api). Details: {error_msg}"
-        return error_response(message=f"Failed to list repositories: {error_msg}", status_code=500)
+        status_code = getattr(e, "status_code", 0)
+        # Check for auth failures via status_code attribute or string content
+        if status_code in (401, 403) or "401" in error_msg or "403" in error_msg:
+            error_msg = (
+                f"Authentication failed — your {provider} token is invalid or expired. "
+                f"Please update it in Settings → Integrations. "
+                f"Required scopes: 'api' or 'read_api'."
+            )
+        return error_response(message=error_msg, status_code=500)
 
 
 @router.post("/repos")
@@ -221,7 +232,7 @@ async def create_pipeline_repo(
 ):
     """Create a new Git repository and pipeline entity."""
     try:
-        service = GitSyncService(db)
+        service = ImportExportService(db)
         result = await service.create_pipeline_repo(
             workspace_id=ctx.workspace_id,
             user_id=UUID(ctx.user.user_id),
@@ -252,7 +263,7 @@ async def import_pipeline_from_repo(
 ):
     """Import a pipeline from an existing Git repository."""
     try:
-        service = GitSyncService(db)
+        service = ImportExportService(db)
         result = await service.import_pipeline_from_repo(
             workspace_id=ctx.workspace_id,
             user_id=UUID(ctx.user.user_id),
@@ -300,7 +311,7 @@ async def import_pipeline_from_zip(
         # Read the uploaded file contents
         zip_contents = await file.read()
 
-        service = GitSyncService(db)
+        service = ImportExportService(db)
         result = await service.import_pipeline_from_zip(
             workspace_id=ctx.workspace_id,
             user_id=UUID(ctx.user.user_id),
@@ -349,7 +360,7 @@ async def pipeline_status(
     branch on the remote repository, returning files that differ.
     """
     try:
-        service = GitSyncService(db)
+        service = CommitService(db)
         changes = await service.pipeline_status(pipeline_id=pipeline_id, branch=branch)
         return success_response(
             data={
@@ -386,7 +397,7 @@ async def pipeline_discard_changes(
         if not file_paths:
             return error_response(message="No file paths provided", status_code=400)
         branch = body.get("branch")
-        service = GitSyncService(db)
+        service = CommitService(db)
         result = await service.pipeline_discard_changes(
             pipeline_id=pipeline_id,
             file_paths=file_paths,
@@ -409,7 +420,7 @@ async def pipeline_push(
 ):
     """Commit and push pipeline changes to the remote repository."""
     try:
-        service = GitSyncService(db)
+        service = CommitService(db)
         result = await service.pipeline_push(
             pipeline_id=pipeline_id,
             branch=body.branch,
@@ -436,7 +447,7 @@ async def pipeline_pull(
 ):
     """Pull remote changes for a pipeline."""
     try:
-        service = GitSyncService(db)
+        service = ConflictService(db)
         result = await service.pipeline_pull(
             pipeline_id=pipeline_id,
             branch=body.branch,
@@ -463,6 +474,8 @@ async def pipeline_pull(
                 "deleted": result.import_result.deleted,
                 "skipped_validation": result.import_result.skipped_validation,
             } if result.import_result else None
+            if result.canvas_state:
+                data["canvas_state"] = result.canvas_state
         return success_response(data=data, message="Pull completed")
     except GitSyncServiceError as e:
         return error_response(message=str(e), status_code=400)
@@ -476,7 +489,7 @@ async def pipeline_list_branches(
 ):
     """List branches for a pipeline's repository."""
     try:
-        service = GitSyncService(db)
+        service = BranchService(db)
         branches = await service.pipeline_list_branches(pipeline_id)
         return success_response(data=branches)
     except GitSyncServiceError as e:
@@ -494,7 +507,7 @@ async def pipeline_commit_history(
 ):
     """Get commit history for a pipeline's repository branch."""
     try:
-        service = GitSyncService(db)
+        service = BranchService(db)
         commits = await service.pipeline_commit_history(
             pipeline_id=pipeline_id,
             branch=branch,
@@ -515,7 +528,7 @@ async def pipeline_create_branch(
 ):
     """Create a new branch on the pipeline's repository."""
     try:
-        service = GitSyncService(db)
+        service = BranchService(db)
         result = await service.pipeline_create_branch(
             pipeline_id=pipeline_id,
             source_branch=body.source_branch,
@@ -543,7 +556,7 @@ async def pipeline_switch_branch(
 ):
     """Switch a pipeline to a different branch. Returns import result + any saved draft for the target branch."""
     try:
-        service = GitSyncService(db)
+        service = BranchService(db)
         result = await service.pipeline_switch_branch(
             pipeline_id=pipeline_id,
             target_branch=body.target_branch,
@@ -573,7 +586,7 @@ async def pipeline_get_diff(
 ):
     """Get diff between two refs for a pipeline's repository."""
     try:
-        service = GitSyncService(db)
+        service = BranchService(db)
         result = await service.pipeline_get_diff(
             pipeline_id=pipeline_id,
             base_ref=base_ref,
@@ -608,7 +621,7 @@ async def pipeline_resolve_conflicts(
 ):
     """Resolve merge conflicts for a pipeline."""
     try:
-        service = GitSyncService(db)
+        service = ConflictService(db)
         # Convert schema items to domain model
         resolutions = [
             ConflictResolution(
@@ -646,7 +659,7 @@ async def check_repo_name(
 ):
     """Check if a repository name already exists on the provider."""
     try:
-        service = GitSyncService(db)
+        service = ImportExportService(db)
         from app.services.git_sync.clients.factory import build_git_client
 
         record = service._get_config_record_for_provider(ctx.workspace_id, provider)
@@ -680,6 +693,62 @@ async def check_repo_name(
             data={"exists": exists, "name": name, "provider": provider},
         )
     except GitSyncServiceError as e:
+        return error_response(message=str(e), status_code=400)
+
+
+# ─── Pull Request Endpoints ───────────────────────────────────────────────────
+
+
+@router.get("/{pipeline_id}/pull-request-url")
+async def get_pull_request_url(
+    pipeline_id: UUID,
+    branch: str = Query(..., description="Source branch for the PR"),
+    target_branch: str = Query(default="main", description="Target branch for the PR"),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Get the URL to create or view a pull request for the given branch.
+
+    Uses the git client's get_pull_request_url method which is implemented
+    per provider (GitHub/GitLab) via the factory pattern.
+    """
+    try:
+        from app.models.pipeline_projects import PipelineProject
+        from app.models.pipelines import Pipeline
+
+        pipeline = (
+            db.query(Pipeline)
+            .filter(Pipeline.id == pipeline_id, Pipeline.deleted_at.is_(None))
+            .first()
+        )
+        if not pipeline or not pipeline.pipeline_project_id:
+            return error_response(message="Pipeline not found or has no project", status_code=404)
+
+        project = (
+            db.query(PipelineProject)
+            .filter(
+                PipelineProject.id == pipeline.pipeline_project_id,
+                PipelineProject.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if not project or not project.repository_url or not project.git_provider:
+            return error_response(message="No Git repository configured", status_code=400)
+
+        # Resolve client via the standard pipeline git client resolution
+        service = BranchService(db)
+        client, _ = await service._get_pipeline_git_client(pipeline_id)
+
+        # Delegate to the provider-specific implementation
+        result = await client.get_pull_request_url(branch, target_branch)
+
+        return success_response(data={
+            **result,
+            "provider": project.git_provider,
+        })
+    except GitSyncServiceError as e:
+        return error_response(message=str(e), status_code=400)
+    except Exception as e:
         return error_response(message=str(e), status_code=400)
 
 

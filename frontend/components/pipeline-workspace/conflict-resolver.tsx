@@ -223,7 +223,7 @@ function ConflictCard({
         <div className="bg-surface-container-lowest">
           <div className="flex items-center gap-1.5 px-3 py-2 border-b border-outline-variant/20">
             <Icon name="person" size={14} className="text-primary" />
-            <span className="text-[11px] font-label font-medium text-primary">Ours (local)</span>
+            <span className="text-[11px] font-label font-medium text-primary">Current (local)</span>
           </div>
           <div className="h-[180px]">
             <MonacoEditor
@@ -251,7 +251,7 @@ function ConflictCard({
         <div className="bg-surface-container-lowest">
           <div className="flex items-center gap-1.5 px-3 py-2 border-b border-outline-variant/20">
             <Icon name="cloud" size={14} className="text-secondary" />
-            <span className="text-[11px] font-label font-medium text-secondary">Theirs (remote)</span>
+            <span className="text-[11px] font-label font-medium text-secondary">Incoming (remote)</span>
           </div>
           <div className="h-[180px]">
             <MonacoEditor
@@ -280,13 +280,13 @@ function ConflictCard({
       <div className="flex items-center gap-2 px-4 py-3 border-t border-outline-variant/20">
         <span className="text-[11px] font-label text-on-surface-variant mr-1">Resolution:</span>
         <ResolutionToggle
-          label="Keep Ours"
+          label="Keep Current"
           icon="person"
           isActive={currentResolution === "ours"}
           onClick={() => handleToggle("ours")}
         />
         <ResolutionToggle
-          label="Accept Theirs"
+          label="Accept Incoming"
           icon="cloud"
           isActive={currentResolution === "theirs"}
           onClick={() => handleToggle("theirs")}

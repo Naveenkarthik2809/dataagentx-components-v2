@@ -831,3 +831,35 @@ class GitHubClient(BaseGitClient):
                 })
 
             return {"files": files}
+
+    # ─── Pull Request URL ─────────────────────────────────────────────────
+
+    async def get_pull_request_url(
+        self, source_branch: str, target_branch: str
+    ) -> dict:
+        """Get URL to create or view a PR for the source branch on GitHub."""
+        repo_path = f"{self.repo_owner}/{self.repo_name}"
+        create_url = f"https://github.com/{repo_path}/compare/{target_branch}...{source_branch}?expand=1"
+
+        # Check if an open PR already exists for this branch
+        async with httpx.AsyncClient() as client:
+            try:
+                resp = await client.get(
+                    f"https://api.github.com/repos/{repo_path}/pulls",
+                    headers=self._headers,
+                    params={"state": "open", "head": f"{self.repo_owner}:{source_branch}"},
+                    timeout=10,
+                )
+                self._check_rate_limit(resp)
+                if resp.status_code == 200:
+                    prs = resp.json()
+                    if prs and len(prs) > 0:
+                        return {
+                            "has_pr": True,
+                            "url": prs[0].get("html_url", create_url),
+                            "action": "view",
+                        }
+            except Exception:
+                pass
+
+        return {"has_pr": False, "url": create_url, "action": "create"}

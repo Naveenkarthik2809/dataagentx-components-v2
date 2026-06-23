@@ -121,9 +121,11 @@ function CommitPanel() {
   const currentBranch = config?.currentBranch || "main";
   const isBusy = operationInProgress !== null;
 
-  // Fetch changed files when panel opens
+  // Fetch changed files when panel opens (guarded to prevent double-invoke)
+  const fetchedRef = useRef(false);
   useEffect(() => {
-    if (pipelineId) {
+    if (pipelineId && !fetchedRef.current) {
+      fetchedRef.current = true;
       fetchStatus(pipelineId);
     }
   }, [pipelineId, fetchStatus]);
@@ -726,12 +728,12 @@ function ConflictsPanel() {
             </div>
             <div className="px-3 py-2 flex items-center gap-2">
               <ResolutionToggle
-                label="Keep Ours"
+                label="Keep Current"
                 active={resolutions[conflict.id] === "ours"}
                 onClick={() => setResolution(conflict.id, "ours")}
               />
               <ResolutionToggle
-                label="Accept Theirs"
+                label="Accept Incoming"
                 active={resolutions[conflict.id] === "theirs"}
                 onClick={() => setResolution(conflict.id, "theirs")}
               />

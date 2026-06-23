@@ -766,6 +766,26 @@ function GitBranchMenu() {
     openSidebar("history");
   };
 
+  const handlePullRequest = async () => {
+    if (!pipelineId || !currentBranch) return;
+    setIsOpen(false);
+    try {
+      const { apiClient } = await import("@/lib/api/client");
+      const defaultBranch = config?.defaultBranch || "main";
+      const res = await apiClient.get<{ has_pr: boolean; url: string; action: string; provider: string }>(
+        `/pipeline-git/${encodeURIComponent(pipelineId)}/pull-request-url`,
+        { branch: currentBranch, target_branch: defaultBranch }
+      );
+      if (res.success && res.data?.url) {
+        window.open(res.data.url, "_blank", "noopener,noreferrer");
+      } else {
+        sonnerToast.error(res.message || "Failed to get PR URL");
+      }
+    } catch {
+      sonnerToast.error("Failed to get pull request URL");
+    }
+  };
+
   // If no git config, show static branch indicator (old behavior)
   if (!config) {
     return (
@@ -810,6 +830,7 @@ function GitBranchMenu() {
             <GitMenuOption icon="cloud_download" label="Pull remote changes" description="Update your local branch with changes from the remote." onClick={handlePull} badge={pullBadge} />
             <GitMenuOption icon="compare_arrows" label="Compare changes" description="Compare local changes against another branch." onClick={handleOpenCompare} />
             <GitMenuOption icon="history" label="View commit history" description="View the commit history of your branch." onClick={handleOpenHistory} />
+            <GitMenuOption icon="merge" label="Pull request" description={`Create or view PR for ${currentBranch}.`} onClick={handlePullRequest} />
           </div>
 
           {/* Branch operations */}

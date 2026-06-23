@@ -505,17 +505,46 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
               lastCommitSha: pulledBranchSha,
               lastSyncAt: new Date().toISOString(),
               syncStatus: "idle",
-              // Close any open conflict sidebar from previous attempts
               conflictResolverOpen: false,
               conflicts: [],
             });
 
-            // Canvas reload is handled by the page-level subscription that
-            // watches operationInProgress transition from "pull" → null.
-            // This avoids a duplicate openPipeline call that causes race conditions.
+            // Apply canvas state directly if provided by backend
+            const canvasState = raw.canvas_state ?? raw.canvasState ?? null;
+            try {
+              const { usePipelineBuilderStore } = await import("@/stores/pipeline-builder-store");
+              const { useWorkspaceStore } = await import("@/lib/pipeline-workspace/workspace-store");
+              const { usePipelineComponentsStore, skipNextComponentLoad } = await import("@/stores/pipeline-components-store");
+
+              if (canvasState && canvasState.nodes && canvasState.nodes.length > 0) {
+                const nodes = canvasState.nodes;
+                const connections = canvasState.connections ?? [];
+
+                usePipelineComponentsStore.setState((s) => {
+                  const newMap = { ...s.componentsMap };
+                  delete newMap[pipelineId];
+                  return { componentsMap: newMap };
+                });
+                skipNextComponentLoad(pipelineId);
+
+                useWorkspaceStore.setState({ nodes, connections });
+                usePipelineBuilderStore.setState((s) => ({
+                  pipelineCanvasMap: {
+                    ...s.pipelineCanvasMap,
+                    [pipelineId]: { nodes, connections },
+                  },
+                }));
+              } else {
+                // Fallback: reload from backend
+                await usePipelineBuilderStore.getState().openPipeline(pipelineId);
+              }
+            } catch {
+              // Non-critical
+            }
 
             // Refresh branches to update ahead/behind counts
             get().fetchBranches(pipelineId);
+            toast.success("Pulled remote changes successfully");
           }
         } else {
           set({ syncStatus: "error", error: res.message || "Pull failed" });

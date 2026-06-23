@@ -28,7 +28,7 @@ from app.core.database import get_db
 from app.core.response import error_response, success_response
 from app.core.workspace import WorkspaceContext, get_workspace_context
 from app.services.git_sync.clients.factory import get_all_provider_fields, get_provider_fields
-from app.services.git_sync.service import GitSyncService, GitSyncServiceError
+from app.services.git_sync.git_services import GitSyncService, GitSyncServiceError
 
 router = APIRouter()
 

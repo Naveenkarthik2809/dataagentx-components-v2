@@ -173,3 +173,23 @@ class BaseGitClient(ABC):
         "deletions": int, "patch": str}]}.
         """
         ...
+
+    # ─── Pull Request URL ─────────────────────────────────────────────────
+
+    @abstractmethod
+    async def get_pull_request_url(
+        self, source_branch: str, target_branch: str
+    ) -> dict:
+        """Get the URL to create or view a pull request for the given branch.
+
+        Checks if an open PR/MR already exists for the source branch.
+        If yes, returns the view URL. If no, returns the create URL.
+
+        Returns:
+            {
+                "has_pr": bool,
+                "url": str,
+                "action": "view" | "create",
+            }
+        """
+        ...

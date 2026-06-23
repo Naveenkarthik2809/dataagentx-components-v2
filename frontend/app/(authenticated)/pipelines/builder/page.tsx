@@ -180,25 +180,6 @@ function PipelineWorkspacePage() {
   }, [currentPipelineId, loadGitConfig]);
 
   // ── Git integration: Reload pipeline after branch switch or pull (no conflicts) ──
-  useEffect(() => {
-    const unsubscribe = usePipelineGitStore.subscribe((state, prevState) => {
-      if (!currentPipelineId) return;
-
-      // After pull completes without conflicts: operationInProgress went from "pull" to null, no conflicts, no error
-      // Note: resolve-conflicts applies canvas state directly in the store action, so no reload needed for that case.
-      if (
-        prevState.operationInProgress === "pull" &&
-        state.operationInProgress === null &&
-        state.syncStatus !== "error" &&
-        !state.conflictResolverOpen
-      ) {
-        openPipelineForReload(currentPipelineId);
-      }
-    });
-
-    return unsubscribe;
-  }, [currentPipelineId, openPipelineForReload]);
-
   // Initialize file sync store when project/pipeline context changes.
   // Re-initializes the virtual file tree whenever the project switches.
   useEffect(() => {

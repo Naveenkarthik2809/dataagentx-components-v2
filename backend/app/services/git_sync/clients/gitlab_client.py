@@ -837,3 +837,41 @@ class GitLabClient(BaseGitClient):
 
             return {"files": files}
 
+    # ─── Pull Request URL ─────────────────────────────────────────────────
+
+    async def get_pull_request_url(
+        self, source_branch: str, target_branch: str
+    ) -> dict:
+        """Get URL to create or view a merge request for the source branch on GitLab."""
+        # Build the web URL for the project (strip /api/v4 from base)
+        web_base = self._api_base.replace("/api/v4", "").rstrip("/")
+        project_web_url = f"{web_base}/{self.repo_owner}/{self.repo_name}"
+
+        create_url = (
+            f"{project_web_url}/-/merge_requests/new"
+            f"?merge_request[source_branch]={source_branch}"
+            f"&merge_request[target_branch]={target_branch}"
+        )
+
+        # Check if an open MR already exists for this branch
+        async with httpx.AsyncClient() as client:
+            try:
+                resp = await client.get(
+                    f"{self._base_url}/merge_requests",
+                    headers=self._headers,
+                    params={"state": "opened", "source_branch": source_branch},
+                    timeout=10,
+                )
+                self._check_rate_limit(resp)
+                if resp.status_code == 200:
+                    mrs = resp.json()
+                    if mrs and len(mrs) > 0:
+                        return {
+                            "has_pr": True,
+                            "url": mrs[0].get("web_url", create_url),
+                            "action": "view",
+                        }
+            except Exception:
+                pass
+
+        return {"has_pr": False, "url": create_url, "action": "create"}
