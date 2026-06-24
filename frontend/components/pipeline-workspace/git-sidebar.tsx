@@ -442,7 +442,7 @@ function ChangedFileRow({ file, isSelected, onToggle, onDiscard, onViewDiff, dis
       <button
         type="button"
         onClick={onViewDiff}
-        className="opacity-0 group-hover:opacity-100 p-1 text-on-surface-variant hover:text-primary rounded transition-all shrink-0"
+        className="p-1 text-on-surface-variant hover:text-primary rounded transition-all shrink-0"
         title="View diff"
         aria-label={`View diff for ${file.path}`}
       >
@@ -452,7 +452,7 @@ function ChangedFileRow({ file, isSelected, onToggle, onDiscard, onViewDiff, dis
         type="button"
         onClick={onDiscard}
         disabled={disabled}
-        className="opacity-0 group-hover:opacity-100 p-1 text-on-surface-variant hover:text-error rounded transition-all disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+        className="p-1 text-on-surface-variant hover:text-error rounded transition-all disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
         title="Discard this change"
         aria-label={`Discard changes to ${file.path}`}
       >
@@ -481,10 +481,10 @@ function FileDiffModal({ path, localContent, remoteContent, onClose }: FileDiffM
     return () => document.removeEventListener("keydown", handleKey);
   }, [onClose]);
 
-  const MonacoEditor = React.useMemo(
+  const MonacoDiffEditor = React.useMemo(
     () =>
       require("next/dynamic").default(
-        () => import("@monaco-editor/react").then((m: any) => m.default),
+        () => import("@monaco-editor/react").then((m: any) => m.DiffEditor),
         { ssr: false, loading: () => <div className="flex h-full items-center justify-center text-xs text-on-surface-variant">Loading editor…</div> }
       ),
     []
@@ -515,61 +515,40 @@ function FileDiffModal({ path, localContent, remoteContent, onClose }: FileDiffM
           </button>
         </div>
 
-        {/* Side-by-side diff panels */}
-        <div className="flex-1 grid grid-cols-2 gap-px bg-outline-variant/20 overflow-hidden min-h-0">
-          {/* Remote (before) */}
-          <div className="flex flex-col bg-surface-container-lowest overflow-hidden">
-            <div className="flex items-center gap-1.5 px-3 py-2 border-b border-outline-variant/20 shrink-0">
-              <Icon name="cloud" size={14} className="text-secondary" />
-              <span className="text-[11px] font-label font-medium text-secondary">Remote (on branch)</span>
-            </div>
-            <div className="flex-1 min-h-0">
-              <MonacoEditor
-                height="100%"
-                language="yaml"
-                value={remoteContent || "// File does not exist on remote"}
-                theme="vs-dark"
-                options={{
-                  readOnly: true,
-                  minimap: { enabled: false },
-                  lineNumbers: "on",
-                  fontSize: 12,
-                  scrollBeyondLastLine: false,
-                  automaticLayout: true,
-                  renderLineHighlight: "none",
-                  domReadOnly: true,
-                  wordWrap: "on",
-                }}
-              />
-            </div>
+        {/* Side-by-side labels */}
+        <div className="grid grid-cols-2 gap-px bg-outline-variant/20 shrink-0">
+          <div className="flex items-center gap-1.5 px-3 py-2 bg-surface-container-lowest border-b border-outline-variant/20">
+            <Icon name="cloud" size={14} className="text-secondary" />
+            <span className="text-[11px] font-label font-medium text-secondary">Remote (on branch)</span>
           </div>
+          <div className="flex items-center gap-1.5 px-3 py-2 bg-surface-container-lowest border-b border-outline-variant/20">
+            <Icon name="computer" size={14} className="text-primary" />
+            <span className="text-[11px] font-label font-medium text-primary">Local (your changes)</span>
+          </div>
+        </div>
 
-          {/* Local (after) */}
-          <div className="flex flex-col bg-surface-container-lowest overflow-hidden">
-            <div className="flex items-center gap-1.5 px-3 py-2 border-b border-outline-variant/20 shrink-0">
-              <Icon name="computer" size={14} className="text-primary" />
-              <span className="text-[11px] font-label font-medium text-primary">Local (your changes)</span>
-            </div>
-            <div className="flex-1 min-h-0">
-              <MonacoEditor
-                height="100%"
-                language="yaml"
-                value={localContent || "// File deleted locally"}
-                theme="vs-dark"
-                options={{
-                  readOnly: true,
-                  minimap: { enabled: false },
-                  lineNumbers: "on",
-                  fontSize: 12,
-                  scrollBeyondLastLine: false,
-                  automaticLayout: true,
-                  renderLineHighlight: "none",
-                  domReadOnly: true,
-                  wordWrap: "on",
-                }}
-              />
-            </div>
-          </div>
+        {/* Monaco Diff Editor — shows green/red highlighting for added/deleted lines */}
+        <div className="flex-1 min-h-0">
+          <MonacoDiffEditor
+            height="100%"
+            language="yaml"
+            original={remoteContent || ""}
+            modified={localContent || ""}
+            theme="vs-dark"
+            options={{
+              readOnly: true,
+              minimap: { enabled: false },
+              fontSize: 12,
+              scrollBeyondLastLine: false,
+              automaticLayout: true,
+              renderSideBySide: true,
+              renderLineHighlight: "none",
+              domReadOnly: true,
+              wordWrap: "on",
+              enableSplitViewResizing: true,
+              originalEditable: false,
+            }}
+          />
         </div>
       </div>
     </div>,

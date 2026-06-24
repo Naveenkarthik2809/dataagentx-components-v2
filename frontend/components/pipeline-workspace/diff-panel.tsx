@@ -276,8 +276,8 @@ interface DiffViewerProps {
 }
 
 /**
- * Renders the diff patch content using Monaco Editor with "diff" language mode.
- * The patch field contains unified diff format which Monaco highlights natively.
+ * Renders the diff patch content using Monaco Editor with line-level
+ * green/red background highlighting for added/deleted lines (GitHub Desktop style).
  */
 function DiffViewer({ file }: DiffViewerProps) {
   // Determine language from file extension for syntax context in header
@@ -298,8 +298,50 @@ function DiffViewer({ file }: DiffViewerProps) {
   };
   const fileLanguage = languageMap[extension] || extension;
 
+  // Apply green/red line decorations when the editor mounts
+  const handleEditorMount = useCallback((editor: any, monaco: any) => {
+    if (!file.patch) return;
+
+    const lines = file.patch.split("\n");
+    const addedDecorations: any[] = [];
+    const deletedDecorations: any[] = [];
+
+    lines.forEach((line: string, index: number) => {
+      const lineNumber = index + 1;
+      if (line.startsWith("+") && !line.startsWith("+++")) {
+        addedDecorations.push({
+          range: new monaco.Range(lineNumber, 1, lineNumber, 1),
+          options: {
+            isWholeLine: true,
+            className: "diff-line-added",
+            glyphMarginClassName: "diff-glyph-added",
+          },
+        });
+      } else if (line.startsWith("-") && !line.startsWith("---")) {
+        deletedDecorations.push({
+          range: new monaco.Range(lineNumber, 1, lineNumber, 1),
+          options: {
+            isWholeLine: true,
+            className: "diff-line-deleted",
+            glyphMarginClassName: "diff-glyph-deleted",
+          },
+        });
+      }
+    });
+
+    editor.deltaDecorations([], [...addedDecorations, ...deletedDecorations]);
+  }, [file.patch]);
+
   return (
     <div className="flex flex-col h-full">
+      {/* Inline styles for diff line highlighting */}
+      <style>{`
+        .diff-line-added { background-color: rgba(46, 160, 67, 0.15) !important; }
+        .diff-line-deleted { background-color: rgba(248, 81, 73, 0.15) !important; }
+        .diff-glyph-added { background-color: rgba(46, 160, 67, 0.4) !important; border-left: 3px solid #2ea043 !important; }
+        .diff-glyph-deleted { background-color: rgba(248, 81, 73, 0.4) !important; border-left: 3px solid #f85149 !important; }
+      `}</style>
+
       {/* File header */}
       <div className="flex items-center justify-between px-4 py-2.5 bg-surface-container-low border-b border-outline-variant/20 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
@@ -317,13 +359,15 @@ function DiffViewer({ file }: DiffViewerProps) {
         </div>
       </div>
 
-      {/* Monaco editor showing the patch */}
+      {/* Monaco editor showing the patch with line highlights */}
       <div className="flex-1 min-h-0">
         <Editor
+          key={file.path}
           height="100%"
           language="plaintext"
           value={file.patch || "// No diff content available"}
           theme="vs-dark"
+          onMount={handleEditorMount}
           options={{
             readOnly: true,
             minimap: { enabled: false },
@@ -334,7 +378,7 @@ function DiffViewer({ file }: DiffViewerProps) {
             wordWrap: "on",
             contextmenu: false,
             folding: false,
-            glyphMargin: false,
+            glyphMargin: true,
             lineDecorationsWidth: 0,
             lineNumbersMinChars: 0,
             overviewRulerLanes: 0,

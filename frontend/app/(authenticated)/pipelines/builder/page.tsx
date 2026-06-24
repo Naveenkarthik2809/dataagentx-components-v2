@@ -92,6 +92,13 @@ export default function PipelineBuilderPage() {
       ? mode
       : currentPipelineId ? "canvas" : "onboarding";
 
+  // Show loading state when pipeline data is still being fetched from the backend
+  // (e.g., right after an import navigates here with ?pipelineId=)
+  const pipelineLoading = usePipelineBuilderStore((s) => s.loading);
+  const isPipelineNotReady = effectiveMode === "canvas" && (
+    pipelineLoading || (idParam && currentPipelineId !== idParam) || (projectIdParam && !currentPipelineId)
+  );
+
   // Auto-collapse the pipeline sidebar when entering the builder
   useEffect(() => {
     setCollapsed("pipelines", true);
@@ -99,6 +106,15 @@ export default function PipelineBuilderPage() {
 
   if (effectiveMode === "onboarding") {
     return <PipelineOnboarding />;
+  }
+
+  if (isPipelineNotReady) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full gap-4">
+        <Icon name="progress_activity" size={32} className="text-primary animate-spin" />
+        <p className="font-body text-sm text-on-surface-variant">Loading pipeline…</p>
+      </div>
+    );
   }
 
   return <PipelineWorkspacePage />;
