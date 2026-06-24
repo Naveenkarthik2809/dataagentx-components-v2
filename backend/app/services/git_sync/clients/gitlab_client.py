@@ -223,21 +223,27 @@ class GitLabClient(BaseGitClient):
         return all_files
 
     async def get_file_content(self, branch: str, path: str) -> str:
-        """Read a single file's content from the repository."""
+        """Read a single file's content from the repository (with retry)."""
+        from app.services.git_sync.utils.http_retry import with_retry
+
         encoded_path = url_quote(path, safe="")
-        async with httpx.AsyncClient() as client:
-            resp = await client.get(
-                f"{self._base_url}/repository/files/{encoded_path}/raw",
-                headers=self._headers,
-                params={"ref": branch},
-                timeout=30,
-            )
-            self._check_rate_limit(resp)
-            if resp.status_code != 200:
-                raise GitLabAPIError(
-                    f"File not found: {path}", resp.status_code
+
+        async def _fetch():
+            async with httpx.AsyncClient() as client:
+                return await client.get(
+                    f"{self._base_url}/repository/files/{encoded_path}/raw",
+                    headers=self._headers,
+                    params={"ref": branch},
+                    timeout=30,
                 )
-            return resp.text
+
+        resp = await with_retry(_fetch)
+        self._check_rate_limit(resp)
+        if resp.status_code != 200:
+            raise GitLabAPIError(
+                f"File not found: {path}", resp.status_code
+            )
+        return resp.text
 
     async def create_commit(
         self, branch: str, files: list[FileChange], message: str

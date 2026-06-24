@@ -197,22 +197,27 @@ class GitHubClient(BaseGitClient):
             ]
 
     async def get_file_content(self, branch: str, path: str) -> str:
-        """Read a single file's content from the repository."""
-        async with httpx.AsyncClient() as client:
-            resp = await client.get(
-                f"{self._base_url}/contents/{path}",
-                params={"ref": branch},
-                headers=self._headers,
-                timeout=30,
-            )
-            self._check_rate_limit(resp)
-            if resp.status_code != 200:
-                raise GitHubAPIError(
-                    f"File not found: {path}", resp.status_code
+        """Read a single file's content from the repository (with retry)."""
+        from app.services.git_sync.utils.http_retry import with_retry
+
+        async def _fetch():
+            async with httpx.AsyncClient() as client:
+                return await client.get(
+                    f"{self._base_url}/contents/{path}",
+                    params={"ref": branch},
+                    headers=self._headers,
+                    timeout=30,
                 )
-            data = resp.json()
-            content = data.get("content", "")
-            return base64.b64decode(content).decode("utf-8")
+
+        resp = await with_retry(_fetch)
+        self._check_rate_limit(resp)
+        if resp.status_code != 200:
+            raise GitHubAPIError(
+                f"File not found: {path}", resp.status_code
+            )
+        data = resp.json()
+        content = data.get("content", "")
+        return base64.b64decode(content).decode("utf-8")
 
     async def create_commit(
         self, branch: str, files: list[FileChange], message: str

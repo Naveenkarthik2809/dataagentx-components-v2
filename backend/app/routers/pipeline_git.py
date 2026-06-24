@@ -696,6 +696,86 @@ async def check_repo_name(
         return error_response(message=str(e), status_code=400)
 
 
+# ─── File Diff Endpoint ────────────────────────────────────────────────────────
+
+
+@router.get("/{pipeline_id}/file-diff")
+async def get_file_diff(
+    pipeline_id: UUID,
+    path: str = Query(..., description="File path to diff"),
+    branch: str = Query(default="main", description="Branch to compare against"),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """Get local vs remote content for a specific file.
+
+    Returns both the locally-serialized version and the remote version
+    for side-by-side diff display.
+    """
+    try:
+        from app.models.pipeline_projects import PipelineProject
+        from app.models.pipelines import Pipeline
+        from app.services.git_sync.serializers.pipeline_serializer import PipelineSerializer
+
+        # Load pipeline and project
+        pipeline = (
+            db.query(Pipeline)
+            .filter(Pipeline.id == pipeline_id, Pipeline.deleted_at.is_(None))
+            .first()
+        )
+        if not pipeline or not pipeline.pipeline_project_id:
+            return error_response(message="Pipeline not found", status_code=404)
+
+        pipeline_project = (
+            db.query(PipelineProject)
+            .filter(
+                PipelineProject.id == pipeline.pipeline_project_id,
+                PipelineProject.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if not pipeline_project:
+            return error_response(message="Pipeline project not found", status_code=404)
+
+        # Serialize ALL project pipelines to get local content
+        all_pipelines = (
+            db.query(Pipeline)
+            .filter(
+                Pipeline.pipeline_project_id == pipeline_project.id,
+                Pipeline.deleted_at.is_(None),
+            )
+            .all()
+        )
+
+        serializer = PipelineSerializer()
+        local_files: dict[str, str] = {}
+        for p in all_pipelines:
+            result = serializer.serialize(p, "")
+            for f in result.files:
+                local_files[f.relative_path] = f.content
+
+        local_content = local_files.get(path, "")
+
+        # Fetch remote content
+        remote_content = ""
+        try:
+            service = BranchService(db)
+            client, _ = await service._get_pipeline_git_client(pipeline_id)
+            remote_content = await client.get_file_content(branch, path)
+        except Exception:
+            pass
+
+        return success_response(data={
+            "local": local_content,
+            "remote": remote_content,
+            "path": path,
+        })
+    except GitSyncServiceError as e:
+        return error_response(message=str(e), status_code=400)
+    except Exception as e:
+        return error_response(message=str(e), status_code=500)
+
+
 # ─── Pull Request Endpoints ───────────────────────────────────────────────────
 
 

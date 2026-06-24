@@ -157,6 +157,8 @@ class BranchService(GitServiceBase):
 
     async def pipeline_list_branches(self, pipeline_id: UUID) -> list[dict]:
         """List all branches for a pipeline's repository with ahead/behind counts."""
+        import asyncio
+
         client, _config_data = await self._get_pipeline_git_client(pipeline_id)
         branches = await client.list_branches()
 
@@ -166,18 +168,44 @@ class BranchService(GitServiceBase):
                 main_branch = b.name
                 break
 
+        # Fetch ahead/behind counts in parallel instead of sequentially
+        non_main_branches = [b for b in branches[:100] if b.name != main_branch]
+
+        async def compare_one(b: BranchInfo) -> dict:
+            try:
+                comp = await client.compare_branches(main_branch, b.name)
+                return {"name": b.name, "ahead": comp.get("ahead_by", 0), "behind": comp.get("behind_by", 0)}
+            except Exception:
+                return {"name": b.name, "ahead": 0, "behind": 0}
+
+        comparisons = await asyncio.gather(
+            *[compare_one(b) for b in non_main_branches],
+            return_exceptions=True,
+        )
+
+        # Build lookup from comparison results
+        comparison_map: dict[str, dict] = {}
+        for comp in comparisons:
+            if isinstance(comp, dict):
+                comparison_map[comp["name"]] = comp
+
         result = []
         for b in branches[:100]:
-            if b.name != main_branch:
-                comp = await client.compare_branches(main_branch, b.name)
-                b.ahead = comp.get("ahead_by", 0)
-                b.behind = comp.get("behind_by", 0)
-            result.append({
-                "name": b.name,
-                "last_commit_sha": b.last_commit_sha,
-                "ahead": b.ahead,
-                "behind": b.behind,
-            })
+            if b.name == main_branch:
+                result.append({
+                    "name": b.name,
+                    "last_commit_sha": b.last_commit_sha,
+                    "ahead": b.ahead,
+                    "behind": b.behind,
+                })
+            else:
+                comp_data = comparison_map.get(b.name, {})
+                result.append({
+                    "name": b.name,
+                    "last_commit_sha": b.last_commit_sha,
+                    "ahead": comp_data.get("ahead", 0),
+                    "behind": comp_data.get("behind", 0),
+                })
         return result
 
     async def pipeline_commit_history(

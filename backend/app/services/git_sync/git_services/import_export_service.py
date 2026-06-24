@@ -108,19 +108,33 @@ class ImportExportService(GitServiceBase):
             if not pipeline_project:
                 raise GitSyncServiceError(f"Pipeline project '{project_id}' not found")
         else:
-            slug = name.lower().replace(" ", "-")
-            pipeline_project = PipelineProject(
-                workspace_id=workspace_id,
-                name=name,
-                slug=slug,
-                status="active",
-                owner_id=user_id,
-                default_runtime_id=UUID(runtime_id) if runtime_id else None,
-                created_by=user_id,
-                updated_by=user_id,
-            )
-            self.db.add(pipeline_project)
-            self.db.flush()
+            # Check if a project already exists for this repo URL
+            existing_project = (
+                self.db.query(PipelineProject)
+                .filter(
+                    PipelineProject.workspace_id == workspace_id,
+                    PipelineProject.repository_url == repo_url,
+                    PipelineProject.deleted_at.is_(None),
+                )
+                .first()
+            ) if repo_url else None
+
+            if existing_project:
+                pipeline_project = existing_project
+            else:
+                slug = name.lower().replace(" ", "-")
+                pipeline_project = PipelineProject(
+                    workspace_id=workspace_id,
+                    name=name,
+                    slug=slug,
+                    status="active",
+                    owner_id=user_id,
+                    default_runtime_id=UUID(runtime_id) if runtime_id else None,
+                    created_by=user_id,
+                    updated_by=user_id,
+                )
+                self.db.add(pipeline_project)
+                self.db.flush()
 
         # Create Pipeline entity
         initial_draft = {
@@ -187,6 +201,24 @@ class ImportExportService(GitServiceBase):
         for f in serialization_result.files:
             file_changes.append(FileChange(path=f.relative_path, content=f.content))
         file_changes.append(FileChange(path=LockFileManager.LOCK_FILE_PATH, content=lock_content))
+
+        # Generate project manifest
+        from app.services.git_sync.utils.project_manifest import (
+            PROJECT_MANIFEST_PATH,
+            generate_project_manifest,
+        )
+        manifest_content = generate_project_manifest(
+            project_id=pipeline_project.id,
+            project_name=pipeline_project.name,
+            workspace_id=pipeline_project.workspace_id,
+            pipelines=[{
+                "id": pipeline.id,
+                "slug": serialization_result.entity_slug,
+                "name": name,
+                "path": f"pipelines/{serialization_result.entity_slug}",
+            }],
+        )
+        file_changes.append(FileChange(path=PROJECT_MANIFEST_PATH, content=manifest_content))
 
         self._validate_no_secrets(file_changes)
 
@@ -315,23 +347,35 @@ class ImportExportService(GitServiceBase):
         else:
             repo_url = f"https://{provider}.com/{repo_owner}/{repo_name}"
 
-        # Create PipelineProject
-        slug = re.sub(r"[^a-z0-9-]", "-", pipeline_name.lower()).strip("-") or repo_name.lower()
-
-        pipeline_project = PipelineProject(
-            workspace_id=workspace_id,
-            name=pipeline_name,
-            slug=slug,
-            description=f"Imported from {provider}: {repo_owner}/{repo_name}",
-            status="active",
-            owner_id=user_id,
-            created_by=user_id,
-            updated_by=user_id,
-            repository_url=repo_url,
-            git_provider=provider,
+        # Reuse existing PipelineProject if one already exists for this repo URL
+        existing_project = (
+            self.db.query(PipelineProject)
+            .filter(
+                PipelineProject.workspace_id == workspace_id,
+                PipelineProject.repository_url == repo_url,
+                PipelineProject.deleted_at.is_(None),
+            )
+            .first()
         )
-        self.db.add(pipeline_project)
-        self.db.flush()
+
+        if existing_project:
+            pipeline_project = existing_project
+        else:
+            slug = re.sub(r"[^a-z0-9-]", "-", pipeline_name.lower()).strip("-") or repo_name.lower()
+            pipeline_project = PipelineProject(
+                workspace_id=workspace_id,
+                name=pipeline_name,
+                slug=slug,
+                description=f"Imported from {provider}: {repo_owner}/{repo_name}",
+                status="active",
+                owner_id=user_id,
+                created_by=user_id,
+                updated_by=user_id,
+                repository_url=repo_url,
+                git_provider=provider,
+            )
+            self.db.add(pipeline_project)
+            self.db.flush()
 
         # Create Pipeline entity
         nodes = pipeline_data.get("nodes", []) if pipeline_data else []

@@ -663,6 +663,11 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
         syncStatus: "idle",
         error: null,
       });
+      // Refresh branches to reset stale ahead/behind indicators after cancel
+      const { config } = get();
+      if (config?.pipelineId) {
+        get().fetchBranches(config.pipelineId);
+      }
     },
 
     createRepoAndPipeline: async (req: CreateRepoRequest) => {

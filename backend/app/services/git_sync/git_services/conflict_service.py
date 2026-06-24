@@ -89,6 +89,65 @@ class ConflictService(GitServiceBase):
         # Read lock file
         lock_entries = await self._read_lock_file(client, branch)
 
+        # Fetch all remote file contents
+        remote_files: dict[str, str] = {}
+        for fp in file_tree:
+            file_path = fp["path"] if isinstance(fp, dict) else fp
+            if file_path.startswith("."):
+                continue  # Skip hidden files (.dataagentx/lock.yaml etc.)
+            try:
+                remote_files[file_path] = await client.get_file_content(branch, file_path)
+            except GitHubAPIError:
+                pass
+
+        # Serialize ALL pipelines in the project for local state comparison
+        serializer = self.serializer_registry.get("pipeline")
+        local_files: dict[str, str] = {}
+        if serializer and pipeline.pipeline_project_id:
+            all_project_pipelines = (
+                self.db.query(Pipeline)
+                .filter(
+                    Pipeline.pipeline_project_id == pipeline.pipeline_project_id,
+                    Pipeline.deleted_at.is_(None),
+                )
+                .all()
+            )
+            for p in all_project_pipelines:
+                result = serializer.serialize(p, "")
+                for f in result.files:
+                    local_files[f.relative_path] = f.content
+        elif serializer:
+            serialization_result = serializer.serialize(pipeline, "")
+            for f in serialization_result.files:
+                local_files[f.relative_path] = f.content
+
+        # ─── Real conflict detection: same file modified on BOTH sides ────
+        # A conflict exists only when a file is present on BOTH local and remote
+        # AND the content differs. Files only on one side are not conflicts.
+        conflict_sections: list[ConflictSection] = []
+        common_paths = set(local_files.keys()) & set(remote_files.keys())
+
+        for idx, path in enumerate(sorted(common_paths)):
+            local_content = local_files[path]
+            remote_content = remote_files[path]
+
+            if local_content.strip() != remote_content.strip():
+                # Same file, different content → genuine conflict
+                path_parts = path.split("/")
+                section_name = path_parts[-1] if path_parts else path
+
+                conflict_sections.append(ConflictSection(
+                    id=f"conflict|{idx}|{path}",
+                    file_path=path,
+                    section_name=section_name,
+                    ours=local_content,
+                    theirs=remote_content,
+                ))
+
+        if conflict_sections:
+            return PullResult(has_conflicts=True, import_result=None, conflicts=conflict_sections)
+
+        # ─── No conflicts — deserialize remote state and apply ─────────────
         # Group files by entity directory and deserialize
         entity_dirs = self._group_files_by_entity(file_tree, "")
         all_results: list[DeserializationResult] = []
@@ -97,14 +156,18 @@ class ConflictService(GitServiceBase):
         for entity_dir, file_paths in entity_dirs.items():
             files: dict[str, str] = {}
             for fp in file_paths:
-                try:
-                    files[fp] = await client.get_file_content(branch, fp)
-                except GitHubAPIError:
-                    all_errors.append(DeserializationError(
-                        file_path=fp, field_name=None,
-                        error_type="missing_file",
-                        message=f"Could not read: {fp}",
-                    ))
+                # Use already-fetched content where possible
+                if fp in remote_files:
+                    files[fp] = remote_files[fp]
+                else:
+                    try:
+                        files[fp] = await client.get_file_content(branch, fp)
+                    except GitHubAPIError:
+                        all_errors.append(DeserializationError(
+                            file_path=fp, field_name=None,
+                            error_type="missing_file",
+                            message=f"Could not read: {fp}",
+                        ))
 
             if not files:
                 continue
@@ -123,50 +186,11 @@ class ConflictService(GitServiceBase):
             if result.entity_data is not None:
                 all_results.append(result)
 
-        # Detect conflicts
-        branches = await client.list_branches()
-        base_branch = "main"
-        for b in branches:
-            if b.name in ("main", "master"):
-                base_branch = b.name
-                break
-
-        conflicts_data = await client.detect_conflicts(branch, base_branch, "")
-
-        if conflicts_data:
-            conflict_sections: list[ConflictSection] = []
-
-            serializer = self.serializer_registry.get("pipeline")
-            local_files: dict[str, str] = {}
-            if serializer:
-                serialization_result = serializer.serialize(pipeline, "")
-                for f in serialization_result.files:
-                    local_files[f.relative_path] = f.content
-
-            for idx, conflict in enumerate(conflicts_data):
-                conflict_path = conflict.get("path", "")
-                ours_content = local_files.get(conflict_path, "")
-                theirs_content = ""
-                try:
-                    theirs_content = await client.get_file_content(branch, conflict_path)
-                except GitHubAPIError:
-                    pass
-
-                path_parts = conflict_path.split("/")
-                section_name = path_parts[-1] if path_parts else conflict_path
-
-                conflict_sections.append(ConflictSection(
-                    id=f"conflict-{idx}-{conflict_path.replace('/', '-')}",
-                    file_path=conflict_path,
-                    section_name=section_name,
-                    ours=ours_content,
-                    theirs=theirs_content,
-                ))
-
-            return PullResult(has_conflicts=True, import_result=None, conflicts=conflict_sections)
-
-        # No conflicts — apply changes
+        # Resolve import actions
         actions = self._resolve_import_actions(all_results, lock_entries)
+
+        # Get branch list for commit SHA
+        branches = await client.list_branches()
 
         import_result = ImportResult(
             created=sum(1 for a in actions if a.action == ChangeAction.CREATED),
@@ -245,10 +269,24 @@ class ConflictService(GitServiceBase):
         if not pipeline:
             raise GitSyncServiceError(f"Pipeline '{pipeline_id}' not found")
 
-        # Get local serialized state for "ours" resolutions
+        # Get local serialized state for "ours" resolutions (ALL project pipelines)
         serializer = self.serializer_registry.get("pipeline")
         local_files: dict[str, str] = {}
-        if serializer:
+        if serializer and pipeline.pipeline_project_id:
+            all_project_pipelines = (
+                self.db.query(Pipeline)
+                .filter(
+                    Pipeline.pipeline_project_id == pipeline.pipeline_project_id,
+                    Pipeline.deleted_at.is_(None),
+                )
+                .all()
+            )
+            for p in all_project_pipelines:
+                result = serializer.serialize(p, "")
+                for f in result.files:
+                    local_files[f.relative_path] = f.content
+            serialization_result = serializer.serialize(pipeline, "")  # Keep for lock file
+        elif serializer:
             serialization_result = serializer.serialize(pipeline, "")
             for f in serialization_result.files:
                 local_files[f.relative_path] = f.content
@@ -284,6 +322,26 @@ class ConflictService(GitServiceBase):
         # Start with all local files as the base (this represents "ours" for everything)
         resolved_files: dict[str, str] = dict(local_files)
 
+        # Include lock file in the resolution commit
+        try:
+            lock_entries = await self._read_lock_file(client, current_branch)
+        except Exception:
+            lock_entries = []
+        if serializer:
+            pipeline_file = next(
+                (f for f in serialization_result.files if f.relative_path.endswith("pipeline.yaml")), None
+            )
+            lock_entries = self.lock_manager.update_entry(
+                lock_entries,
+                entity_id=serialization_result.entity_id,
+                new_path=pipeline_file.relative_path if pipeline_file else "",
+                new_name=serialization_result.entity_slug,
+                new_checksum=serialization_result.checksum,
+                entity_type=serialization_result.entity_type,
+            )
+            lock_content = self.lock_manager.generate(lock_entries)
+            resolved_files[LockFileManager.LOCK_FILE_PATH] = lock_content
+
         # For conflicts resolved as "theirs", replace with remote content
         for resolution in resolutions:
             if resolution.resolution == "theirs":
@@ -318,16 +376,29 @@ class ConflictService(GitServiceBase):
             if content  # skip empty content
         ]
 
-        # Detect deleted files: any file on remote that's not in resolved_files should be removed
-        try:
-            remote_tree = await client.get_file_tree(current_branch, "")
-            resolved_paths = set(resolved_files.keys())
-            for remote_file in remote_tree:
-                remote_path = remote_file["path"] if isinstance(remote_file, dict) else remote_file
-                if remote_path not in resolved_paths and not remote_path.startswith("."):
-                    file_changes.append(FileChange(path=remote_path, content="", action="delete"))
-        except Exception:
-            pass
+        # Detect deleted files — scoped to this pipeline's directory only
+        # Determine pipeline directory prefix from local files
+        pipeline_dir_prefix = ""
+        for path in resolved_files:
+            parts = path.split("/")
+            if len(parts) >= 2 and parts[0] == "pipelines":
+                pipeline_dir_prefix = "/".join(parts[:2]) + "/"
+                break
+
+        if pipeline_dir_prefix:
+            try:
+                remote_tree = await client.get_file_tree(current_branch, "")
+                resolved_paths = set(resolved_files.keys())
+                for remote_file in remote_tree:
+                    remote_path = remote_file["path"] if isinstance(remote_file, dict) else remote_file
+                    # Only delete files within THIS pipeline's scope
+                    if (
+                        remote_path.startswith(pipeline_dir_prefix)
+                        and remote_path not in resolved_paths
+                    ):
+                        file_changes.append(FileChange(path=remote_path, content="", action="delete"))
+            except Exception:
+                pass
 
         # Create merge commit
         num_conflicts = len(resolutions)
@@ -394,7 +465,17 @@ class ConflictService(GitServiceBase):
         )
 
     def _conflict_id_to_path(self, conflict_id: str) -> str:
-        """Convert a conflict ID back to a file path."""
+        """Convert a conflict ID back to a file path.
+
+        Format: "conflict|{idx}|{file_path}" — pipe separator is unambiguous.
+        Legacy format: "conflict-{idx}-{path-with-dashes}" — handled as fallback.
+        """
+        # New format: conflict|idx|path
+        if "|" in conflict_id:
+            parts = conflict_id.split("|", 2)
+            if len(parts) >= 3:
+                return parts[2]
+        # Legacy format fallback
         parts = conflict_id.split("-", 2)
         if len(parts) >= 3:
             return parts[2].replace("-", "/")
@@ -402,50 +483,45 @@ class ConflictService(GitServiceBase):
 
     def _find_local_path_for_conflict(self, conflict_id: str, local_files: dict[str, str]) -> str:
         """Find the local file path matching a conflict ID."""
-        # Try direct reconstruction
-        reconstructed = self._conflict_id_to_path(conflict_id)
-        if reconstructed in local_files:
-            return reconstructed
+        # Direct extraction from new format
+        path = self._conflict_id_to_path(conflict_id)
+        if path in local_files:
+            return path
 
-        # Try matching by checking path-as-dashes containment
+        # Fallback: match by filename
         for local_path in local_files:
-            path_as_dashes = local_path.replace("/", "-")
-            if path_as_dashes in conflict_id:
+            if local_path == path:
+                return local_path
+            # Check if filename matches
+            filename = local_path.rsplit("/", 1)[-1]
+            path_filename = path.rsplit("/", 1)[-1]
+            if filename and filename == path_filename:
                 return local_path
 
-        # Partial filename match
-        parts = conflict_id.split("-", 2)
-        if len(parts) >= 3:
-            suffix = parts[2]
-            for local_path in local_files:
-                filename = local_path.rsplit("/", 1)[-1]
-                if filename and filename in suffix:
-                    return local_path
-
-        return reconstructed
+        return path
 
     async def _find_remote_path_for_conflict(
         self, conflict_id: str, client, branch: str
     ) -> str:
         """Find the remote file path matching a conflict ID."""
-        reconstructed = self._conflict_id_to_path(conflict_id)
+        path = self._conflict_id_to_path(conflict_id)
 
-        # Try fetching the reconstructed path — if it works, it's correct
+        # Verify the path exists on remote
         try:
-            await client.get_file_content(branch, reconstructed)
-            return reconstructed
+            await client.get_file_content(branch, path)
+            return path
         except Exception:
             pass
 
-        # Fetch file tree and find match
+        # Fallback: search by filename in tree
         try:
+            filename = path.rsplit("/", 1)[-1]
             tree = await client.get_file_tree(branch, "")
             for fp in tree:
                 fp_path = fp["path"] if isinstance(fp, dict) else fp
-                fp_as_dashes = fp_path.replace("/", "-")
-                if fp_as_dashes in conflict_id:
+                if fp_path.endswith(f"/{filename}") or fp_path == filename:
                     return fp_path
         except Exception:
             pass
 
-        return reconstructed
+        return path

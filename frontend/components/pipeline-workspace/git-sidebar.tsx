@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useCallback, useRef, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "@/components/ui/icon";
 import { usePipelineGitStore } from "@/stores/pipeline-git-store";
 import type { GitSidebarPanel, BranchInfo, ConflictSection, ConflictResolution, CommitHistoryItem, ChangedFile } from "@/stores/pipeline-git-store";
@@ -115,6 +116,7 @@ function CommitPanel() {
   const [description, setDescription] = useState("");
   const [descExpanded, setDescExpanded] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<Set<string>>(new Set());
+  const [diffModal, setDiffModal] = useState<{ path: string; localContent: string; remoteContent: string } | null>(null);
   const summaryRef = useRef<HTMLInputElement>(null);
 
   const pipelineId = config?.pipelineId || "";
@@ -180,6 +182,30 @@ function CommitPanel() {
     );
     setSelectedFiles(new Set());
   }, [pipelineId, changedFiles, discardChanges]);
+
+  const handleViewDiff = useCallback(
+    async (path: string) => {
+      if (!pipelineId) return;
+      try {
+        const { apiClient } = await import("@/lib/api/client");
+        const currentBranch = config?.currentBranch || "main";
+        const res = await apiClient.get<{ local: string; remote: string }>(
+          `/pipeline-git/${encodeURIComponent(pipelineId)}/file-diff`,
+          { path, branch: currentBranch }
+        );
+        if (res.success && res.data) {
+          setDiffModal({
+            path,
+            localContent: res.data.local ?? "",
+            remoteContent: res.data.remote ?? "",
+          });
+        }
+      } catch {
+        // Non-critical
+      }
+    },
+    [pipelineId, config?.currentBranch]
+  );
 
   const handleCommit = async () => {
     if (!summary.trim() || !pipelineId || selectedFiles.size === 0) return;
@@ -327,6 +353,7 @@ function CommitPanel() {
                   isSelected={selectedFiles.has(file.path)}
                   onToggle={() => toggleFile(file.path)}
                   onDiscard={() => handleDiscard(file.path)}
+                  onViewDiff={() => handleViewDiff(file.path)}
                   disabled={isBusy}
                 />
               ))}
@@ -359,6 +386,16 @@ function CommitPanel() {
           )}
         </button>
       </div>
+
+      {/* Diff modal */}
+      {diffModal && (
+        <FileDiffModal
+          path={diffModal.path}
+          localContent={diffModal.localContent}
+          remoteContent={diffModal.remoteContent}
+          onClose={() => setDiffModal(null)}
+        />
+      )}
     </div>
   );
 }
@@ -370,10 +407,11 @@ interface ChangedFileRowProps {
   isSelected: boolean;
   onToggle: () => void;
   onDiscard: () => void;
+  onViewDiff: () => void;
   disabled: boolean;
 }
 
-function ChangedFileRow({ file, isSelected, onToggle, onDiscard, disabled }: ChangedFileRowProps) {
+function ChangedFileRow({ file, isSelected, onToggle, onDiscard, onViewDiff, disabled }: ChangedFileRowProps) {
   const statusConfig: Record<string, { label: string; cls: string; icon: string }> = {
     added: { label: "A", cls: "bg-tertiary/20 text-tertiary", icon: "add" },
     modified: { label: "M", cls: "bg-primary/20 text-primary", icon: "edit" },
@@ -403,6 +441,15 @@ function ChangedFileRow({ file, isSelected, onToggle, onDiscard, disabled }: Cha
       </span>
       <button
         type="button"
+        onClick={onViewDiff}
+        className="opacity-0 group-hover:opacity-100 p-1 text-on-surface-variant hover:text-primary rounded transition-all shrink-0"
+        title="View diff"
+        aria-label={`View diff for ${file.path}`}
+      >
+        <Icon name="difference" size={13} />
+      </button>
+      <button
+        type="button"
         onClick={onDiscard}
         disabled={disabled}
         className="opacity-0 group-hover:opacity-100 p-1 text-on-surface-variant hover:text-error rounded transition-all disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
@@ -412,6 +459,121 @@ function ChangedFileRow({ file, isSelected, onToggle, onDiscard, disabled }: Cha
         <Icon name="undo" size={13} />
       </button>
     </div>
+  );
+}
+
+// ── File Diff Modal ─────────────────────────────────────────────────────────
+
+interface FileDiffModalProps {
+  path: string;
+  localContent: string;
+  remoteContent: string;
+  onClose: () => void;
+}
+
+function FileDiffModal({ path, localContent, remoteContent, onClose }: FileDiffModalProps) {
+  // Close on Escape
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", handleKey);
+    return () => document.removeEventListener("keydown", handleKey);
+  }, [onClose]);
+
+  const MonacoEditor = React.useMemo(
+    () =>
+      require("next/dynamic").default(
+        () => import("@monaco-editor/react").then((m: any) => m.default),
+        { ssr: false, loading: () => <div className="flex h-full items-center justify-center text-xs text-on-surface-variant">Loading editor…</div> }
+      ),
+    []
+  );
+
+  return createPortal(
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-8 bg-black/60 backdrop-blur-sm" onClick={onClose}>
+      <div
+        className="relative w-full max-w-6xl h-[85vh] bg-surface rounded-2xl shadow-2xl border border-outline-variant/30 flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 py-3 border-b border-outline-variant/30 bg-surface-container-low shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Icon name="difference" size={18} className="text-primary shrink-0" />
+            <h3 className="text-sm font-semibold text-on-surface shrink-0">File Diff</h3>
+            <span className="text-xs font-mono text-on-surface-variant bg-surface-container-high px-2 py-0.5 rounded truncate">
+              {path}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container rounded-lg transition-colors shrink-0"
+            aria-label="Close diff"
+          >
+            <Icon name="close" size={18} />
+          </button>
+        </div>
+
+        {/* Side-by-side diff panels */}
+        <div className="flex-1 grid grid-cols-2 gap-px bg-outline-variant/20 overflow-hidden min-h-0">
+          {/* Remote (before) */}
+          <div className="flex flex-col bg-surface-container-lowest overflow-hidden">
+            <div className="flex items-center gap-1.5 px-3 py-2 border-b border-outline-variant/20 shrink-0">
+              <Icon name="cloud" size={14} className="text-secondary" />
+              <span className="text-[11px] font-label font-medium text-secondary">Remote (on branch)</span>
+            </div>
+            <div className="flex-1 min-h-0">
+              <MonacoEditor
+                height="100%"
+                language="yaml"
+                value={remoteContent || "// File does not exist on remote"}
+                theme="vs-dark"
+                options={{
+                  readOnly: true,
+                  minimap: { enabled: false },
+                  lineNumbers: "on",
+                  fontSize: 12,
+                  scrollBeyondLastLine: false,
+                  automaticLayout: true,
+                  renderLineHighlight: "none",
+                  domReadOnly: true,
+                  wordWrap: "on",
+                }}
+              />
+            </div>
+          </div>
+
+          {/* Local (after) */}
+          <div className="flex flex-col bg-surface-container-lowest overflow-hidden">
+            <div className="flex items-center gap-1.5 px-3 py-2 border-b border-outline-variant/20 shrink-0">
+              <Icon name="computer" size={14} className="text-primary" />
+              <span className="text-[11px] font-label font-medium text-primary">Local (your changes)</span>
+            </div>
+            <div className="flex-1 min-h-0">
+              <MonacoEditor
+                height="100%"
+                language="yaml"
+                value={localContent || "// File deleted locally"}
+                theme="vs-dark"
+                options={{
+                  readOnly: true,
+                  minimap: { enabled: false },
+                  lineNumbers: "on",
+                  fontSize: 12,
+                  scrollBeyondLastLine: false,
+                  automaticLayout: true,
+                  renderLineHighlight: "none",
+                  domReadOnly: true,
+                  wordWrap: "on",
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>,
+    document.body
   );
 }
 
