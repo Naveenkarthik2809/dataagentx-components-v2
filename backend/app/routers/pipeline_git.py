@@ -96,7 +96,7 @@ async def get_pipeline_git_config(
             "provider": project.git_provider,
             "repoOwner": repo_owner,
             "repoName": repo_name,
-            "currentBranch": getattr(project, "current_branch", "main") or "main",
+            "currentBranch": "main",
             "defaultBranch": "main",
         })
     except Exception as e:

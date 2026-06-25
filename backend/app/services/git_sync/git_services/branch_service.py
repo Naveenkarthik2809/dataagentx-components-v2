@@ -92,7 +92,6 @@ class BranchService(GitServiceBase):
         self.db.flush()
 
         if pipeline_project:
-            pipeline_project.current_branch = target_branch
             self.db.flush()
 
         self.db.commit()
@@ -145,7 +144,6 @@ class BranchService(GitServiceBase):
                 .first()
             )
             if project:
-                project.current_branch = new_branch_name
                 self.db.commit()
 
         return BranchInfo(
@@ -236,7 +234,7 @@ class BranchService(GitServiceBase):
                     )
                     .first()
                 )
-                branch = getattr(project, "current_branch", None) or "main"
+                branch = "main"
             else:
                 branch = "main"
 

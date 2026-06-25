@@ -483,9 +483,7 @@ class ConflictService(GitServiceBase):
                 )
                 .first()
             )
-            if project and getattr(project, "current_branch", None):
-                current_branch = project.current_branch
-            else:
+            if not project:
                 branches = await client.list_branches()
                 for b in branches:
                     if b.name in ("main", "master"):

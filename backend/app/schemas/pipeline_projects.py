@@ -50,7 +50,6 @@ class PipelineProjectResponse(SchemaBase):
     tags: list[str]
     settings: dict[str, Any]
     execution_status: dict[str, Any] = {}
-    current_branch: str = "main"
     repository_url: Optional[str] = None
     git_provider: Optional[str] = None
     created_at: datetime

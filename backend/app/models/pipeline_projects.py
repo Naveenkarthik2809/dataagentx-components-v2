@@ -47,7 +47,6 @@ class PipelineProject(Base, BaseModel):
 
     repository_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     git_provider: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    current_branch: Mapped[str] = mapped_column(Text, nullable=False, default="main", server_default=text("'main'"))
 
     __table_args__ = (
         Index(
