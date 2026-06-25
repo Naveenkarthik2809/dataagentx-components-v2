@@ -459,6 +459,13 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
             syncStatus: "idle",
             changedFiles: [],
           });
+
+          // Mark canvas as synced (not draft) after successful push
+          try {
+            const { useWorkspaceStore } = await import("@/lib/pipeline-workspace/workspace-store");
+            useWorkspaceStore.setState({ isDraft: false });
+          } catch {}
+
           toast.success("Committed and pushed successfully");
         } else {
           set({ syncStatus: "error", error: res.message || "Push failed" });
@@ -476,6 +483,17 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
       if (get().operationInProgress) return;
       set({ operationInProgress: "pull", syncStatus: "syncing", error: null });
       try {
+        // Save current canvas state to backend BEFORE pull so conflict detection
+        // compares the actual current state (not stale drafts from last pull)
+        try {
+          const { usePipelineBuilderStore } = await import("@/stores/pipeline-builder-store");
+          await usePipelineBuilderStore.getState().saveAllProgress();
+          const { usePipelineComponentsStore } = await import("@/stores/pipeline-components-store");
+          await usePipelineComponentsStore.getState().syncToBackend(pipelineId);
+        } catch {
+          // Non-critical — proceed with pull using whatever is in backend
+        }
+
         const res = await apiClient.post<any>(
           `/pipeline-git/${encodeURIComponent(pipelineId)}/pull`,
           { branch }
@@ -653,6 +671,12 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
 
             // Refresh branches to update ahead/behind counts
             get().fetchBranches(pipelineId);
+
+            // Mark canvas as synced after successful pull
+            try {
+              useWorkspaceStore.setState({ isDraft: false });
+            } catch {}
+
             toast.success("Pulled remote changes successfully");
           }
         } else {

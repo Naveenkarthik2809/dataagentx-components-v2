@@ -211,7 +211,16 @@ class CommitService(GitServiceBase):
             if branch in branch_drafts:
                 del branch_drafts[branch]
                 p.branch_drafts = branch_drafts
+            # Mark pipeline as active after successful push (no longer "draft")
+            if p.status == "draft":
+                p.status = "active"
         self.db.flush()
+
+        # Mark the pipeline project as active too
+        if pipeline_project.status == "draft":
+            pipeline_project.status = "active"
+            self.db.flush()
+
         self.db.commit()
 
         return ExportResult(

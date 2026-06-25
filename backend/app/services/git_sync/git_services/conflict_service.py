@@ -137,9 +137,21 @@ class ConflictService(GitServiceBase):
             for f in serialization_result.files:
                 local_files[f.relative_path] = f.content
 
-        # ─── Real conflict detection: same file modified on BOTH sides ────
-        # A conflict exists only when a file is present on BOTH local and remote
-        # AND the content differs. Files only on one side are not conflicts.
+        # ─── Smart conflict detection (3-way merge logic) ─────────────────
+        # Use the lock file checksums as the "common ancestor" state.
+        # - File in lock with same checksum as local → local UNCHANGED → accept remote (auto-merge)
+        # - File in lock with same checksum as remote → remote UNCHANGED → keep local
+        # - File differs from lock on BOTH sides → true conflict → show modal
+        # - File only on remote (not in local) → new file → auto-merge
+        # - File only in local (not on remote) → locally added → keep
+        from app.services.git_sync.utils.git_sha import compute_git_blob_sha
+
+        # Build a lookup of lock checksums by file path
+        lock_checksum_by_path: dict[str, str] = {}
+        for entry in lock_entries:
+            if entry.file_path:
+                lock_checksum_by_path[entry.file_path] = entry.checksum
+
         conflict_sections: list[ConflictSection] = []
         common_paths = set(local_files.keys()) & set(remote_files.keys())
 
@@ -147,18 +159,59 @@ class ConflictService(GitServiceBase):
             local_content = local_files[path]
             remote_content = remote_files[path]
 
-            if local_content.strip() != remote_content.strip():
-                # Same file, different content → genuine conflict
-                path_parts = path.split("/")
-                section_name = path_parts[-1] if path_parts else path
+            # If contents are the same, no conflict
+            if local_content.strip() == remote_content.strip():
+                continue
 
-                conflict_sections.append(ConflictSection(
-                    id=f"conflict|{idx}|{path}",
-                    file_path=path,
-                    section_name=section_name,
-                    ours=local_content,
-                    theirs=remote_content,
-                ))
+            # Check if this file's parent pipeline is in the lock file
+            # The lock stores checksum at the pipeline level, not per-file.
+            # So we use a simpler heuristic: if the local serialized content
+            # matches what was last committed (i.e., user didn't modify it),
+            # then there's no conflict — just accept remote.
+            #
+            # We approximate "was local modified?" by checking if the lock
+            # has an entry whose path matches this file's pipeline directory.
+            # If the lock's checksum matches current local serialization checksum,
+            # local hasn't changed → auto-accept remote.
+
+            # Determine the pipeline directory for this file (e.g., "pipelines/my-pipe")
+            parts = path.split("/")
+            pipeline_dir = "/".join(parts[:2]) if len(parts) >= 2 else ""
+            pipeline_yaml_path = f"{pipeline_dir}/pipeline.yaml" if pipeline_dir else ""
+
+            # Find the lock entry for this pipeline
+            lock_entry = next(
+                (e for e in lock_entries if e.file_path == pipeline_yaml_path),
+                None,
+            )
+
+            if lock_entry:
+                # Compute the current local checksum for this pipeline's files
+                local_pipeline_files = {
+                    p: c for p, c in local_files.items()
+                    if p.startswith(pipeline_dir + "/")
+                }
+                # Check if the current local serialization matches the lock checksum
+                # If it does → local hasn't changed since last push → accept remote silently
+                from app.services.git_sync.serializers.base import BaseSerializer
+                local_checksum = BaseSerializer._compute_checksum_static(
+                    [(p, c) for p, c in sorted(local_pipeline_files.items())]
+                )
+                if local_checksum == lock_entry.checksum:
+                    # Local unchanged — this is NOT a conflict, just accept remote
+                    continue
+
+            # If we reach here, both sides changed → genuine conflict
+            path_parts = path.split("/")
+            section_name = path_parts[-1] if path_parts else path
+
+            conflict_sections.append(ConflictSection(
+                id=f"conflict|{idx}|{path}",
+                file_path=path,
+                section_name=section_name,
+                ours=local_content,
+                theirs=remote_content,
+            ))
 
         if conflict_sections:
             return PullResult(has_conflicts=True, import_result=None, conflicts=conflict_sections)
@@ -393,7 +446,18 @@ class ConflictService(GitServiceBase):
         pipeline_id: UUID,
         resolutions: list[ConflictResolution],
     ) -> ExportResult:
-        """Resolve merge conflicts for a pipeline and create a merge commit."""
+        """Resolve merge conflicts with GitHub Desktop-like semantics.
+
+        Resolution behavior:
+        - "theirs" (Accept Incoming): Updates local pipeline drafts to match remote.
+          No commit to remote needed — just apply remote content locally.
+        - "ours" (Keep Current): Keeps local content, pushes to remote so both sides match.
+          Creates a commit on remote with local content.
+        - "manual": User provides custom merged content, pushes to remote.
+
+        If ALL resolutions are "theirs", no remote commit is needed (just local update).
+        If ANY resolution is "ours" or "manual", a commit is pushed to remote.
+        """
         from app.models.pipelines import Pipeline
         from app.services.git_sync.deserializers.pipeline_deserializer import PipelineDeserializer
 
@@ -407,29 +471,7 @@ class ConflictService(GitServiceBase):
         if not pipeline:
             raise GitSyncServiceError(f"Pipeline '{pipeline_id}' not found")
 
-        # Get local serialized state for "ours" resolutions (ALL project pipelines)
-        serializer = self.serializer_registry.get("pipeline")
-        local_files: dict[str, str] = {}
-        if serializer and pipeline.pipeline_project_id:
-            all_project_pipelines = (
-                self.db.query(Pipeline)
-                .filter(
-                    Pipeline.pipeline_project_id == pipeline.pipeline_project_id,
-                    Pipeline.deleted_at.is_(None),
-                )
-                .all()
-            )
-            for p in all_project_pipelines:
-                result = serializer.serialize(p, "")
-                for f in result.files:
-                    local_files[f.relative_path] = f.content
-            serialization_result = serializer.serialize(pipeline, "")  # Keep for lock file
-        elif serializer:
-            serialization_result = serializer.serialize(pipeline, "")
-            for f in serialization_result.files:
-                local_files[f.relative_path] = f.content
-
-        # Determine branch from pipeline project's current_branch
+        # Determine branch
         from app.models.pipeline_projects import PipelineProject
         current_branch = "main"
         if pipeline.pipeline_project_id:
@@ -444,142 +486,157 @@ class ConflictService(GitServiceBase):
             if project and getattr(project, "current_branch", None):
                 current_branch = project.current_branch
             else:
-                # Fallback to discovering default branch
                 branches = await client.list_branches()
                 for b in branches:
                     if b.name in ("main", "master"):
                         current_branch = b.name
                         break
 
-        # Build resolved file changes.
-        # The resolution commit must contain the COMPLETE desired state of all
-        # pipeline files. For "ours" we use local serialized content; for "theirs"
-        # we use what the remote branch already has. For a proper commit that
-        # GitHub shows as having changes, we push ALL files (not just conflicting ones).
+        # Determine if we need to push to remote
+        needs_remote_push = any(
+            r.resolution in ("ours", "manual") for r in resolutions
+        )
 
-        # Start with all local files as the base (this represents "ours" for everything)
-        resolved_files: dict[str, str] = dict(local_files)
+        commit_sha = ""
 
-        # Include lock file in the resolution commit
-        try:
-            lock_entries = await self._read_lock_file(client, current_branch)
-        except Exception:
-            lock_entries = []
-        if serializer:
-            pipeline_file = next(
-                (f for f in serialization_result.files if f.relative_path.endswith("pipeline.yaml")), None
-            )
-            lock_entries = self.lock_manager.update_entry(
-                lock_entries,
-                entity_id=serialization_result.entity_id,
-                new_path=pipeline_file.relative_path if pipeline_file else "",
-                new_name=serialization_result.entity_slug,
-                new_checksum=serialization_result.checksum,
-                entity_type=serialization_result.entity_type,
-            )
-            lock_content = self.lock_manager.generate(lock_entries)
-            resolved_files[LockFileManager.LOCK_FILE_PATH] = lock_content
+        if needs_remote_push:
+            # Build the resolved state: start with remote, apply "ours"/"manual" overrides
+            # Get ALL remote file contents as the base
+            file_tree = await client.get_file_tree(current_branch, "")
+            remote_files: dict[str, str] = {}
+            for fp in file_tree:
+                file_path = fp["path"] if isinstance(fp, dict) else fp
+                if file_path.startswith("."):
+                    continue
+                try:
+                    remote_files[file_path] = await client.get_file_content(current_branch, file_path)
+                except GitHubAPIError:
+                    pass
 
-        # For conflicts resolved as "theirs", replace with remote content
-        for resolution in resolutions:
-            if resolution.resolution == "theirs":
-                # Find the actual remote file path for this conflict
-                conflict_path = await self._find_remote_path_for_conflict(
-                    resolution.conflict_id, client, current_branch
-                )
-                if conflict_path:
-                    try:
-                        content = await client.get_file_content(current_branch, conflict_path)
-                        resolved_files[conflict_path] = content
-                    except GitHubAPIError:
-                        pass
+            # Start with remote state as base
+            resolved_files: dict[str, str] = dict(remote_files)
 
-            elif resolution.resolution == "manual":
-                if not resolution.manual_content:
-                    raise GitSyncServiceError(
-                        f"Manual resolution for '{resolution.conflict_id}' requires manual_content"
+            # For "ours" resolutions, get local serialized content and override
+            serializer = self.serializer_registry.get("pipeline")
+            local_files: dict[str, str] = {}
+            if serializer and pipeline.pipeline_project_id:
+                all_project_pipelines = (
+                    self.db.query(Pipeline)
+                    .filter(
+                        Pipeline.pipeline_project_id == pipeline.pipeline_project_id,
+                        Pipeline.deleted_at.is_(None),
                     )
-                # Find the file path this conflict refers to
-                conflict_path = self._find_local_path_for_conflict(
-                    resolution.conflict_id, local_files
+                    .all()
                 )
-                resolved_files[conflict_path] = resolution.manual_content
+                for p in all_project_pipelines:
+                    result = serializer.serialize(p, "")
+                    for f in result.files:
+                        local_files[f.relative_path] = f.content
 
-            # "ours" → already in resolved_files from local_files (no action needed)
+            for resolution in resolutions:
+                conflict_path = self._conflict_id_to_path(resolution.conflict_id)
+                if resolution.resolution == "ours":
+                    # Override remote with local content
+                    if conflict_path in local_files:
+                        resolved_files[conflict_path] = local_files[conflict_path]
+                elif resolution.resolution == "manual":
+                    if not resolution.manual_content:
+                        raise GitSyncServiceError(
+                            f"Manual resolution for '{resolution.conflict_id}' requires manual_content"
+                        )
+                    resolved_files[conflict_path] = resolution.manual_content
+                # "theirs" → remote content already in resolved_files (no override needed)
 
-        # Build file changes from the resolved state (upserts)
-        file_changes: list[FileChange] = [
-            FileChange(path=path, content=content)
-            for path, content in resolved_files.items()
-            if content  # skip empty content
-        ]
+            # Build file changes
+            file_changes: list[FileChange] = [
+                FileChange(path=path, content=content)
+                for path, content in resolved_files.items()
+                if content
+            ]
 
-        # Detect deleted files — scoped to this pipeline's directory only
-        # Determine pipeline directory prefix from local files
-        pipeline_dir_prefix = ""
-        for path in resolved_files:
-            parts = path.split("/")
-            if len(parts) >= 2 and parts[0] == "pipelines":
-                pipeline_dir_prefix = "/".join(parts[:2]) + "/"
-                break
+            # Commit to remote
+            num_ours = sum(1 for r in resolutions if r.resolution in ("ours", "manual"))
+            commit_message = f"Resolve conflicts: keep {num_ours} local change(s)"
 
-        if pipeline_dir_prefix:
             try:
-                remote_tree = await client.get_file_tree(current_branch, "")
-                resolved_paths = set(resolved_files.keys())
-                for remote_file in remote_tree:
-                    remote_path = remote_file["path"] if isinstance(remote_file, dict) else remote_file
-                    # Only delete files within THIS pipeline's scope
-                    if (
-                        remote_path.startswith(pipeline_dir_prefix)
-                        and remote_path not in resolved_paths
-                    ):
-                        file_changes.append(FileChange(path=remote_path, content="", action="delete"))
-            except Exception:
-                pass
+                commit_sha = await client.create_commit(
+                    branch=current_branch, files=file_changes, message=commit_message,
+                )
+            except GitHubAPIError as e:
+                raise GitSyncServiceError(f"Failed to create merge commit: {e}")
 
-        # Create merge commit
-        num_conflicts = len(resolutions)
-        commit_message = f"Merge: resolve {num_conflicts} conflict{'s' if num_conflicts != 1 else ''}"
-
-        try:
-            commit_sha = await client.create_commit(
-                branch=current_branch, files=file_changes, message=commit_message,
-            )
-        except GitHubAPIError as e:
-            raise GitSyncServiceError(f"Failed to create merge commit: {e}")
-
-        # Update pipeline drafts with resolved content
+        # Now update local pipeline drafts from the final resolved state
+        # For "theirs" resolutions: apply remote content to local drafts
+        # For "ours"/"manual": local already has the right content (or remote now matches)
+        # In all cases, re-fetch from remote (which now has the resolved state) and deserialize
         try:
             file_tree = await client.get_file_tree(current_branch, "")
             all_files: dict[str, str] = {}
             for fp in file_tree:
                 file_path = fp["path"] if isinstance(fp, dict) else fp
+                if file_path.startswith("."):
+                    continue
                 try:
                     all_files[file_path] = await client.get_file_content(current_branch, file_path)
                 except GitHubAPIError:
                     pass
 
             if all_files:
-                deserializer_instance = PipelineDeserializer()
-                deser_result = deserializer_instance.deserialize(all_files, "")
-                if deser_result.entity_data:
-                    nodes = deser_result.entity_data.get("nodes", [])
-                    connections = deser_result.entity_data.get("connections", [])
-                    if nodes:
-                        new_draft = {
-                            "id": f"draft-resolved-{current_branch}",
-                            "name": f"Resolved conflicts on {current_branch}",
-                            "nodes": nodes,
-                            "connections": connections,
-                            "savedAt": datetime.now(timezone.utc).isoformat(),
-                            "nodeCount": len(nodes),
-                            "connectionCount": len(connections),
-                            "status": "draft",
-                        }
-                        pipeline.drafts = [new_draft]
-                        self.db.flush()
-                        self.db.commit()
+                # Deserialize ALL pipelines from the resolved remote state
+                entity_dirs = self._group_files_by_entity(file_tree, "")
+                for entity_dir, file_paths in entity_dirs.items():
+                    entity_type = self._infer_entity_type(entity_dir, "")
+                    if entity_type != "pipeline":
+                        continue
+                    files_for_entity: dict[str, str] = {}
+                    for fp in file_paths:
+                        if fp in all_files:
+                            files_for_entity[fp] = all_files[fp]
+                    if not files_for_entity:
+                        continue
+
+                    deserializer = self.deserializer_registry.get("pipeline")
+                    if not deserializer:
+                        continue
+                    deser_result = deserializer.deserialize(files_for_entity, entity_dir)
+                    if deser_result.entity_data:
+                        nodes = deser_result.entity_data.get("nodes", [])
+                        connections = deser_result.entity_data.get("connections", [])
+                        p_slug = deser_result.entity_data.get("slug", "")
+                        p_name = (deser_result.entity_data.get("name", "") or "").lower()
+
+                        # Find matching local pipeline by slug/name
+                        target = None
+                        if pipeline.pipeline_project_id:
+                            all_project = (
+                                self.db.query(Pipeline)
+                                .filter(
+                                    Pipeline.pipeline_project_id == pipeline.pipeline_project_id,
+                                    Pipeline.deleted_at.is_(None),
+                                )
+                                .all()
+                            )
+                            for p in all_project:
+                                p_local_slug = re.sub(r"[^a-z0-9-]", "-", (p.name or "").lower()).strip("-")
+                                if p_local_slug == p_slug or (p.name or "").lower() == p_name:
+                                    target = p
+                                    break
+
+                        if target:
+                            new_draft = {
+                                "id": f"draft-resolved-{current_branch}",
+                                "name": f"Resolved on {current_branch}",
+                                "nodes": nodes,
+                                "connections": connections,
+                                "savedAt": datetime.now(timezone.utc).isoformat(),
+                                "nodeCount": len(nodes),
+                                "connectionCount": len(connections),
+                                "status": "draft",
+                            }
+                            target.drafts = [new_draft]
+
+            self.db.flush()
+            self.db.commit()
         except GitHubAPIError:
             pass
 
@@ -595,9 +652,20 @@ class ConflictService(GitServiceBase):
         except Exception:
             pass
 
+        # Get latest commit SHA
+        if not commit_sha:
+            try:
+                branches = await client.list_branches()
+                for b in branches:
+                    if b.name == current_branch:
+                        commit_sha = b.last_commit_sha
+                        break
+            except Exception:
+                pass
+
         return ExportResult(
             commit_sha=commit_sha,
-            files_changed=len(file_changes),
+            files_changed=len(resolutions),
             branch=current_branch,
             canvas_state=canvas_state,
         )

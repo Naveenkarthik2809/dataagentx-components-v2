@@ -67,6 +67,15 @@ class BaseSerializer(ABC):
             hasher.update(f.content.encode("utf-8"))
         return f"sha256:{hasher.hexdigest()}"
 
+    @staticmethod
+    def _compute_checksum_static(file_tuples: list[tuple[str, str]]) -> str:
+        """Compute SHA-256 checksum from (path, content) tuples — no SerializedFile needed."""
+        hasher = hashlib.sha256()
+        for path, content in sorted(file_tuples, key=lambda x: x[0]):
+            hasher.update(path.encode("utf-8"))
+            hasher.update(content.encode("utf-8"))
+        return f"sha256:{hasher.hexdigest()}"
+
     def _slugify(self, name: str) -> str:
         """Convert entity name to lowercase alphanumeric-and-hyphen slug (1-128 chars)."""
         # Lowercase and replace non-alphanumeric with hyphens

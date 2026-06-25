@@ -1,21 +1,11 @@
 "use client";
 
 import { useState, useMemo, useCallback } from "react";
-import dynamic from "next/dynamic";
 import { usePipelineGitStore, ConflictResolution, ConflictSection } from "@/stores/pipeline-git-store";
 import { Icon } from "@/components/ui/icon";
 
-// Lazy-load Monaco to avoid SSR issues
-const MonacoEditor = dynamic(() => import("@monaco-editor/react").then((m) => m.default), {
-  ssr: false,
-  loading: () => (
-    <div className="flex h-full items-center justify-center bg-surface-container-lowest">
-      <span className="font-label text-[length:var(--text-label-md)] text-on-surface-variant animate-pulse">
-        Loading editor…
-      </span>
-    </div>
-  ),
-});
+// Lazy-load Monaco (kept for potential future use)
+// const MonacoEditor = dynamic(() => import("@monaco-editor/react").then((m) => m.default), { ssr: false });
 
 export interface ConflictResolverProps {
   pipelineId: string;
@@ -188,15 +178,9 @@ function ConflictCard({
   onUpdateManualContent,
 }: ConflictCardProps) {
   const currentResolution = resolution?.resolution;
-  const isManualEdit = currentResolution === "manual";
 
-  const handleToggle = (choice: "ours" | "theirs" | "manual") => {
-    if (choice === "manual") {
-      // Pre-populate manual content with ours content as starting point
-      onSetResolution(conflict.id, "manual", resolution?.manualContent || conflict.ours);
-    } else {
-      onSetResolution(conflict.id, choice);
-    }
+  const handleToggle = (choice: "ours" | "theirs") => {
+    onSetResolution(conflict.id, choice);
   };
 
   return (
@@ -217,7 +201,7 @@ function ConflictCard({
         )}
       </div>
 
-      {/* Side-by-side panels */}
+      {/* Side-by-side panels with diff highlighting */}
       <div className="grid grid-cols-2 gap-px bg-outline-variant/20">
         {/* Ours (local) */}
         <div className="bg-surface-container-lowest">
@@ -225,25 +209,8 @@ function ConflictCard({
             <Icon name="person" size={14} className="text-primary" />
             <span className="text-[11px] font-label font-medium text-primary">Current (local)</span>
           </div>
-          <div className="h-[180px]">
-            <MonacoEditor
-              height="100%"
-              language="yaml"
-              value={conflict.ours}
-              theme="vs-dark"
-              options={{
-                readOnly: true,
-                minimap: { enabled: false },
-                lineNumbers: "on",
-                fontFamily: "var(--font-mono)",
-                fontSize: 12,
-                scrollBeyondLastLine: false,
-                automaticLayout: true,
-                padding: { top: 8 },
-                renderLineHighlight: "none",
-                domReadOnly: true,
-              }}
-            />
+          <div className="h-[180px] overflow-auto">
+            <DiffLines content={conflict.ours} otherContent={conflict.theirs} side="local" />
           </div>
         </div>
 
@@ -253,25 +220,8 @@ function ConflictCard({
             <Icon name="cloud" size={14} className="text-secondary" />
             <span className="text-[11px] font-label font-medium text-secondary">Incoming (remote)</span>
           </div>
-          <div className="h-[180px]">
-            <MonacoEditor
-              height="100%"
-              language="yaml"
-              value={conflict.theirs}
-              theme="vs-dark"
-              options={{
-                readOnly: true,
-                minimap: { enabled: false },
-                lineNumbers: "on",
-                fontFamily: "var(--font-mono)",
-                fontSize: 12,
-                scrollBeyondLastLine: false,
-                automaticLayout: true,
-                padding: { top: 8 },
-                renderLineHighlight: "none",
-                domReadOnly: true,
-              }}
-            />
+          <div className="h-[180px] overflow-auto">
+            <DiffLines content={conflict.theirs} otherContent={conflict.ours} side="remote" />
           </div>
         </div>
       </div>
@@ -291,48 +241,44 @@ function ConflictCard({
           isActive={currentResolution === "theirs"}
           onClick={() => handleToggle("theirs")}
         />
-        <ResolutionToggle
-          label="Manual Edit"
-          icon="edit"
-          isActive={currentResolution === "manual"}
-          onClick={() => handleToggle("manual")}
-        />
       </div>
-
-      {/* Manual edit: expandable Monaco editor */}
-      {isManualEdit && (
-        <div className="px-4 pb-4">
-          <div className="rounded-lg border border-outline-variant/30 overflow-hidden">
-            <div className="flex items-center gap-1.5 px-3 py-2 bg-surface-container-low border-b border-outline-variant/20">
-              <Icon name="edit_note" size={14} className="text-on-surface-variant" />
-              <span className="text-[11px] font-label font-medium text-on-surface-variant">
-                Manual Resolution
-              </span>
-            </div>
-            <div className="h-[220px]">
-              <MonacoEditor
-                height="100%"
-                language="yaml"
-                value={resolution?.manualContent || ""}
-                onChange={(val) => onUpdateManualContent(conflict.id, val || "")}
-                theme="vs-dark"
-                options={{
-                  readOnly: false,
-                  minimap: { enabled: false },
-                  lineNumbers: "on",
-                  fontFamily: "var(--font-mono)",
-                  fontSize: 12,
-                  scrollBeyondLastLine: false,
-                  automaticLayout: true,
-                  padding: { top: 8 },
-                  renderLineHighlight: "gutter",
-                }}
-              />
-            </div>
-          </div>
-        </div>
-      )}
     </div>
+  );
+}
+
+// ── Diff Lines Component (green/red line highlighting) ────────────────────
+
+interface DiffLinesProps {
+  content: string;
+  otherContent: string;
+  side: "local" | "remote";
+}
+
+function DiffLines({ content, otherContent, side }: DiffLinesProps) {
+  const lines = content.split("\n");
+  const otherLines = new Set(otherContent.split("\n"));
+
+  return (
+    <pre className="text-[11px] font-mono leading-[1.6] px-1 py-2 m-0 min-h-full">
+      {lines.map((line, idx) => {
+        const isUnique = line.trim() !== "" && !otherLines.has(line);
+        const bgClass = isUnique
+          ? side === "local"
+            ? "bg-red-500/15 border-l-2 border-red-400"
+            : "bg-green-500/15 border-l-2 border-green-400"
+          : "";
+        return (
+          <div key={idx} className={`flex ${bgClass}`}>
+            <span className="w-8 shrink-0 text-right pr-2 text-on-surface-variant/40 select-none">
+              {idx + 1}
+            </span>
+            <span className={`flex-1 px-1 whitespace-pre ${isUnique ? (side === "local" ? "text-red-300" : "text-green-300") : "text-on-surface-variant"}`}>
+              {line || " "}
+            </span>
+          </div>
+        );
+      })}
+    </pre>
   );
 }
 
