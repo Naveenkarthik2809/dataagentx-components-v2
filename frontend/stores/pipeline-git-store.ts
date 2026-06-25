@@ -116,6 +116,7 @@ export interface ImportRepoRequest {
 
 export interface ImportFromRepoResult {
   pipelineId: string;
+  projectId: string;
   repoUrl: string;
   branch: string;
   importResult: {
@@ -128,6 +129,7 @@ export interface ImportFromRepoResult {
 
 export interface ImportFromZipResult {
   pipelineId: string;
+  projectId: string;
   repoUrl: string;
   branch: string;
   initialCommitSha: string;
@@ -528,8 +530,9 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
                   return { componentsMap: newMap };
                 });
 
-                // Apply canvas state directly — the pull response is the source of truth
-                useWorkspaceStore.setState({ nodes, connections });
+                // Apply nodes first, then connections in a microtask so ReactFlow
+                // registers nodes before edges reference them
+                useWorkspaceStore.setState({ nodes, connections: [] });
                 usePipelineBuilderStore.setState((s) => ({
                   pipelineCanvasMap: {
                     ...s.pipelineCanvasMap,
@@ -542,11 +545,63 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
                   ),
                 }));
 
+                // Apply connections after a microtask to let ReactFlow register nodes
+                await new Promise((r) => setTimeout(r, 50));
+                useWorkspaceStore.setState({ connections });
+
                 // Reload components from backend
                 await usePipelineComponentsStore.getState().loadFromBackend(pipelineId);
               } else {
                 // No canvas_state — full reload from backend
                 await usePipelineBuilderStore.getState().openPipeline(pipelineId);
+              }
+
+              // Refresh ALL sibling pipelines in the project so their canvases are up-to-date
+              try {
+                const builderState = usePipelineBuilderStore.getState();
+                const activePipeline = builderState.pipelines.find((p) => p.id === pipelineId);
+                if (activePipeline) {
+                  // Get all other pipeline tabs that are open (same project)
+                  const siblingTabs = builderState.tabs.filter(
+                    (t) => t.pipelineId !== pipelineId
+                  );
+                  if (siblingTabs.length > 0) {
+                    // Reload each sibling pipeline's data from the backend
+                    const { apiClient: api } = await import("@/lib/api/client");
+                    for (const tab of siblingTabs) {
+                      try {
+                        const pRes = await api.get<any>(`/pipelines/${tab.pipelineId}`);
+                        if (pRes.success && pRes.data) {
+                          const pData = pRes.data;
+                          let sibNodes: any[] = [];
+                          let sibConns: any[] = [];
+                          if (pData.drafts && pData.drafts.length > 0) {
+                            const latestDraft = pData.drafts[pData.drafts.length - 1];
+                            sibNodes = latestDraft.nodes ?? [];
+                            sibConns = latestDraft.connections ?? [];
+                          }
+                          // Update the canvas map for this sibling
+                          usePipelineBuilderStore.setState((s) => ({
+                            pipelineCanvasMap: {
+                              ...s.pipelineCanvasMap,
+                              [tab.pipelineId]: { nodes: sibNodes, connections: sibConns },
+                            },
+                          }));
+                          // Clear stale component cache for sibling
+                          usePipelineComponentsStore.setState((s) => {
+                            const newMap = { ...s.componentsMap };
+                            delete newMap[tab.pipelineId];
+                            return { componentsMap: newMap };
+                          });
+                        }
+                      } catch {
+                        // Non-critical — sibling will refresh on tab switch
+                      }
+                    }
+                  }
+                }
+              } catch {
+                // Non-critical
               }
             } catch {
               // Non-critical — user can manually refresh
@@ -729,6 +784,7 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
           const raw = res.data;
           const result: ImportFromRepoResult = {
             pipelineId: raw.pipeline_id ?? raw.pipelineId,
+            projectId: raw.project_id ?? raw.projectId,
             repoUrl: raw.repo_url ?? raw.repoUrl,
             branch: raw.branch,
             importResult: {
@@ -801,9 +857,25 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
         const envelope = await response.json();
         const isWrapped = "success" in envelope && "data" in envelope;
         const success = isWrapped ? envelope.success : response.ok;
-        const data = (isWrapped ? envelope.data : envelope) as ImportFromZipResult;
+        const raw = (isWrapped ? envelope.data : envelope) as any;
 
-        if (success && data) {
+        if (success && raw) {
+          // Normalize snake_case to camelCase
+          const data: ImportFromZipResult = {
+            pipelineId: raw.pipeline_id ?? raw.pipelineId,
+            projectId: raw.project_id ?? raw.projectId,
+            repoUrl: raw.repo_url ?? raw.repoUrl,
+            branch: raw.branch,
+            initialCommitSha: raw.initial_commit_sha ?? raw.initialCommitSha,
+            importResult: {
+              created: (raw.import_result ?? raw.importResult)?.created ?? 0,
+              updated: (raw.import_result ?? raw.importResult)?.updated ?? 0,
+              deleted: (raw.import_result ?? raw.importResult)?.deleted ?? 0,
+              errors: ((raw.import_result ?? raw.importResult)?.errors ?? []).map(
+                (e: any) => (typeof e === "string" ? e : e.message ?? `${e.file_path}: ${e.error_type}`)
+              ),
+            },
+          };
           set({
             config: {
               pipelineId: data.pipelineId,

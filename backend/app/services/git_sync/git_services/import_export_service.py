@@ -753,6 +753,7 @@ class ImportExportService(GitServiceBase):
 
         return ImportFromRepoResult(
             pipeline_id=first_pipeline_id,
+            project_id=pipeline_project.id,
             repo_url=repo_url,
             branch=default_branch,
             import_result=import_result,
@@ -1154,6 +1155,7 @@ class ImportExportService(GitServiceBase):
 
         return ImportFromZipResult(
             pipeline_id=first_pipeline_id,
+            project_id=pipeline_project.id,
             repo_url=repo_url,
             branch=default_branch,
             initial_commit_sha=commit_sha,

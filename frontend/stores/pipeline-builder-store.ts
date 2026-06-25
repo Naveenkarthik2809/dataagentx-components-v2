@@ -509,6 +509,10 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
       set({ loading: true, error: null });
 
       try {
+        // Refresh pipeline projects store to ensure we have the latest project name
+        const projectsStore = usePipelineProjectsStore.getState();
+        await projectsStore.fetchProjects();
+
         // Fetch pipelines scoped to this project (stored in projectPipelines[projectId])
         const pipelinesStore = usePipelinesStore.getState();
         const projectPipelines = await pipelinesStore.fetchByProject(projectId);
@@ -526,7 +530,6 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
           });
 
           // Reset workspace to empty state with project context
-          const projectsStore = usePipelineProjectsStore.getState();
           const project = projectsStore.data.find((p) => p.id === projectId);
           const projectName = project?.name ?? "Pipeline Project";
 
@@ -619,7 +622,6 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
 
         // Load the first pipeline's canvas into the workspace
         // Resolve project name from pipeline-projects store
-        const projectsStore = usePipelineProjectsStore.getState();
         const project = projectsStore.data.find((p) => p.id === projectId);
         const projectName = project?.name ?? "Pipeline Project";
 

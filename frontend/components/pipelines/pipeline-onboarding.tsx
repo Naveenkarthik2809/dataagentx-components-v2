@@ -395,9 +395,9 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
           setZipImporting(false);
           return;
         }
-        // Success — navigate to the builder
+        // Success — navigate to the builder with projectId
         router.replace(
-          `/pipelines/builder?mode=canvas&pipelineId=${result.pipelineId}`,
+          `/pipelines/builder?mode=canvas&projectId=${result.projectId}`,
           { scroll: false }
         );
       } else {
@@ -435,9 +435,9 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
           setImportedPipelineId(result.pipelineId);
           setImportingRepo(false);
         } else {
-          // Full success — navigate to builder
+          // Full success — navigate to builder with projectId to load all pipelines
           router.replace(
-            `/pipelines/builder?mode=canvas&pipelineId=${result.pipelineId}`,
+            `/pipelines/builder?mode=canvas&projectId=${result.projectId}`,
             { scroll: false }
           );
         }

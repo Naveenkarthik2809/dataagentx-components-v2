@@ -274,6 +274,7 @@ async def import_pipeline_from_repo(
         return success_response(
             data={
                 "pipeline_id": str(result.pipeline_id),
+                "project_id": str(result.project_id),
                 "repo_url": result.repo_url,
                 "branch": result.branch,
                 "import_result": {
@@ -322,6 +323,7 @@ async def import_pipeline_from_zip(
         return success_response(
             data={
                 "pipeline_id": str(result.pipeline_id),
+                "project_id": str(result.project_id),
                 "repo_url": result.repo_url,
                 "branch": result.branch,
                 "initial_commit_sha": result.initial_commit_sha,

@@ -277,6 +277,7 @@ class ImportFromRepoResult:
     """Result of importing a pipeline from an existing repository."""
 
     pipeline_id: UUID
+    project_id: UUID
     repo_url: str
     branch: str
     import_result: ImportResult
@@ -287,6 +288,7 @@ class ImportFromZipResult:
     """Result of importing a pipeline from a zip file."""
 
     pipeline_id: UUID
+    project_id: UUID
     repo_url: str
     branch: str
     initial_commit_sha: str
