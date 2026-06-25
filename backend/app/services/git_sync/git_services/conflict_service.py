@@ -2,6 +2,7 @@
 ConflictService — Handles pull (with conflict detection) and conflict resolution.
 """
 
+import re
 from datetime import datetime, timezone
 from typing import Optional
 from uuid import UUID
@@ -203,29 +204,95 @@ class ConflictService(GitServiceBase):
             actions=actions,
         )
 
-        # Update pipeline drafts
+        # Update pipeline drafts for ALL pipelines in the project
         pipeline_data: Optional[dict] = None
+        all_pipeline_data: list[dict] = []
         for result in all_results:
             if result.entity_type == "pipeline" and result.entity_data:
-                pipeline_data = result.entity_data
-                break
+                all_pipeline_data.append(result.entity_data)
 
-        if pipeline_data:
+        # Update drafts for each pipeline found in the remote
+        # Match by slug or name to the correct pipeline DB record
+        all_project_pipelines_for_update = (
+            self.db.query(Pipeline)
+            .filter(
+                Pipeline.pipeline_project_id == pipeline.pipeline_project_id,
+                Pipeline.deleted_at.is_(None),
+            )
+            .all()
+        ) if pipeline.pipeline_project_id else [pipeline]
+
+        pipeline_slug_map: dict[str, Pipeline] = {}
+        pipeline_id_map: dict[str, Pipeline] = {}
+        for p in all_project_pipelines_for_update:
+            # Build slug from name for matching
+            p_slug = re.sub(r"[^a-z0-9-]", "-", (p.name or "").lower()).strip("-")
+            pipeline_slug_map[p_slug] = p
+            pipeline_slug_map[p.name.lower()] = p
+            pipeline_id_map[str(p.id)] = p
+
+        matched_pipeline_ids: set = set()
+
+        for p_data in all_pipeline_data:
+            nodes = p_data.get("nodes", [])
+            connections = p_data.get("connections", [])
+            p_slug = p_data.get("slug", "")
+            p_name = (p_data.get("name", "") or "").lower()
+
+            # Find the matching pipeline record
+            target_pipeline = (
+                pipeline_slug_map.get(p_slug)
+                or pipeline_slug_map.get(p_name)
+            )
+
+            if target_pipeline:
+                new_draft = {
+                    "id": f"draft-pull-{branch}",
+                    "name": f"Pulled from {branch}",
+                    "nodes": nodes,
+                    "connections": connections,
+                    "savedAt": datetime.now(timezone.utc).isoformat(),
+                    "nodeCount": len(nodes),
+                    "connectionCount": len(connections),
+                    "status": "draft",
+                }
+                target_pipeline.drafts = [new_draft]
+                matched_pipeline_ids.add(str(target_pipeline.id))
+
+                # If this is the pipeline the user requested, save its data for canvas_state
+                if target_pipeline.id == pipeline_id:
+                    pipeline_data = p_data
+
+        # If the requested pipeline was not matched by slug, update it directly
+        # with the best available data (first unmatched result or first result overall)
+        if pipeline_data is None and all_pipeline_data:
+            # Use the first pipeline data that wasn't matched to another local pipeline
+            fallback_data = all_pipeline_data[0]
+            for pd in all_pipeline_data:
+                slug = pd.get("slug", "")
+                if slug not in [re.sub(r"[^a-z0-9-]", "-", (p.name or "").lower()).strip("-")
+                                for p in all_project_pipelines_for_update if str(p.id) != str(pipeline_id)]:
+                    fallback_data = pd
+                    break
+
+            pipeline_data = fallback_data
             nodes = pipeline_data.get("nodes", [])
             connections = pipeline_data.get("connections", [])
-            new_draft = {
-                "id": f"draft-pull-{branch}",
-                "name": f"Pulled from {branch}",
-                "nodes": nodes,
-                "connections": connections,
-                "savedAt": datetime.now(timezone.utc).isoformat(),
-                "nodeCount": len(nodes),
-                "connectionCount": len(connections),
-                "status": "draft",
-            }
-            pipeline.drafts = [new_draft]
-            self.db.flush()
-            self.db.commit()
+            if nodes or connections:
+                new_draft = {
+                    "id": f"draft-pull-{branch}",
+                    "name": f"Pulled from {branch}",
+                    "nodes": nodes,
+                    "connections": connections,
+                    "savedAt": datetime.now(timezone.utc).isoformat(),
+                    "nodeCount": len(nodes),
+                    "connectionCount": len(connections),
+                    "status": "draft",
+                }
+                pipeline.drafts = [new_draft]
+
+        self.db.flush()
+        self.db.commit()
 
         # Get latest commit SHA
         latest_commit_sha = ""

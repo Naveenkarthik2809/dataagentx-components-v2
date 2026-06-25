@@ -842,9 +842,14 @@ async def save_branch_draft(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
-    """Save the current canvas state as a draft for a specific branch."""
+    """Save the current canvas state as a per-user draft for a specific branch.
+
+    Draft structure: branch_drafts[branch][userId] = { nodes, connections, savedAt, version }
+    Each user's draft is isolated — saving never overwrites another user's work.
+    """
     try:
         from app.models.pipelines import Pipeline
+        from datetime import datetime, timezone
 
         pipeline = (
             db.query(Pipeline)
@@ -854,18 +859,54 @@ async def save_branch_draft(
         if not pipeline:
             return error_response(message="Pipeline not found", status_code=404)
 
-        # Update branch_drafts JSONB
+        user_id = ctx.user.user_id
+        now = datetime.now(timezone.utc).isoformat()
+
+        # Use connections if provided, fall back to edges for backward compatibility
+        connections = body.connections if body.connections else body.edges
+
+        # Read current branch_drafts, update per-user entry
         branch_drafts = dict(pipeline.branch_drafts or {})
-        branch_drafts[body.branch] = {
+        branch_data = branch_drafts.get(body.branch, {})
+        if not isinstance(branch_data, dict):
+            branch_data = {}
+
+        # Compute version (increment from previous)
+        existing_user_draft = branch_data.get(user_id, {})
+        prev_version = existing_user_draft.get("version", 0) if isinstance(existing_user_draft, dict) else 0
+
+        branch_data[user_id] = {
             "nodes": body.nodes,
-            "edges": body.edges,
-            "savedAt": __import__("datetime").datetime.utcnow().isoformat() + "Z",
+            "connections": connections,
+            "savedAt": now,
+            "version": prev_version + 1,
         }
+        branch_drafts[body.branch] = branch_data
         pipeline.branch_drafts = branch_drafts
+
+        # Also update the legacy `drafts` array for backward compatibility
+        # (other code paths still read from it)
+        draft_entry = {
+            "id": f"draft-{body.branch}-{user_id[:8]}",
+            "name": f"Auto-save ({body.branch})",
+            "nodes": body.nodes,
+            "connections": connections,
+            "savedAt": now,
+            "nodeCount": len(body.nodes),
+            "connectionCount": len(connections),
+            "status": "draft",
+        }
+        pipeline.drafts = [draft_entry]
+
         db.commit()
 
         return success_response(
-            data={"branch": body.branch, "savedAt": branch_drafts[body.branch]["savedAt"]},
+            data={
+                "branch": body.branch,
+                "userId": user_id,
+                "savedAt": now,
+                "version": prev_version + 1,
+            },
             message="Branch draft saved",
         )
     except Exception as e:
@@ -880,7 +921,11 @@ async def get_branch_draft(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
-    """Get the saved draft for a specific branch, if any."""
+    """Get the current user's saved draft for a specific branch.
+
+    Returns the user's own draft from branch_drafts[branch][userId].
+    Falls back to legacy drafts array if no per-user draft exists.
+    """
     try:
         from app.models.pipelines import Pipeline
 
@@ -892,9 +937,29 @@ async def get_branch_draft(
         if not pipeline:
             return error_response(message="Pipeline not found", status_code=404)
 
+        user_id = ctx.user.user_id
         branch_drafts = pipeline.branch_drafts or {}
-        draft = branch_drafts.get(branch)
 
-        return success_response(data=draft)
+        # Try per-user draft first
+        branch_data = branch_drafts.get(branch, {})
+        if isinstance(branch_data, dict) and user_id in branch_data:
+            return success_response(data=branch_data[user_id])
+
+        # Fallback: legacy branch_drafts format (no userId key)
+        if isinstance(branch_data, dict) and "nodes" in branch_data:
+            return success_response(data=branch_data)
+
+        # Fallback: use the latest entry from the legacy drafts array
+        if pipeline.drafts and len(pipeline.drafts) > 0:
+            latest = pipeline.drafts[-1] if isinstance(pipeline.drafts, list) else None
+            if latest and isinstance(latest, dict):
+                return success_response(data={
+                    "nodes": latest.get("nodes", []),
+                    "connections": latest.get("connections", []),
+                    "savedAt": latest.get("savedAt", latest.get("saved_at", "")),
+                    "version": 0,
+                })
+
+        return success_response(data=None)
     except Exception as e:
         return error_response(message=str(e), status_code=400)

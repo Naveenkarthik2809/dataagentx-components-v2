@@ -358,11 +358,27 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         // No project context — single pipeline mode
         set({ currentPipelineId: id });
 
-        // Restore canvas from the pipeline's drafts (use the latest draft)
+        // Restore canvas: try per-user branch draft first, fall back to legacy drafts
         let nodes: CanvasNode[] = [];
         let connections: CanvasConnection[] = [];
 
-        if (pipeline.drafts && pipeline.drafts.length > 0) {
+        try {
+          const { usePipelineGitStore } = await import("@/stores/pipeline-git-store");
+          const gitConfig = usePipelineGitStore.getState().config;
+          const branch = gitConfig?.pipelineId === id
+            ? (gitConfig.currentBranch || "main")
+            : "main";
+          const branchDraft = await usePipelineGitStore.getState().getBranchDraft(id, branch);
+          if (branchDraft && branchDraft.nodes && branchDraft.nodes.length > 0) {
+            nodes = branchDraft.nodes;
+            connections = branchDraft.edges ?? branchDraft.connections ?? [];
+          }
+        } catch {
+          // Branch draft fetch failed — fall through to legacy
+        }
+
+        // Fallback to legacy drafts array if no branch draft found
+        if (nodes.length === 0 && pipeline.drafts && pipeline.drafts.length > 0) {
           const latestDraft = pipeline.drafts[pipeline.drafts.length - 1];
           nodes = latestDraft.nodes ?? [];
           const rawConns = latestDraft.connections ?? [];
@@ -699,22 +715,41 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         const canvasState = updatedCanvasMap[canvasKey];
 
         if (tab.pipelineId) {
-          // ── Existing pipeline — save drafts ─────────────────────────────
+          // ── Existing pipeline — save per-user branch draft ──────────────
           if (!canvasState) continue;
 
-          const draft = {
-            id: `draft-${Date.now()}-${tab.pipelineId.slice(0, 8)}`,
-            name: "Auto-save",
-            nodes: canvasState.nodes,
-            connections: canvasState.connections,
-            savedAt: new Date().toISOString(),
-            nodeCount: canvasState.nodes.length,
-            connectionCount: canvasState.connections.length,
-            status: "draft" as const,
-          };
-
+          const pipelineId = tab.pipelineId;
           savePromises.push(
-            pipelinesStore.saveDrafts(tab.pipelineId, [draft]),
+            (async () => {
+              try {
+                const { usePipelineGitStore } = await import("@/stores/pipeline-git-store");
+                // Resolve current branch from git store (defaults to "main")
+                const gitConfig = usePipelineGitStore.getState().config;
+                const branch = gitConfig?.pipelineId === pipelineId
+                  ? (gitConfig.currentBranch || "main")
+                  : "main";
+
+                await usePipelineGitStore.getState().saveBranchDraft(
+                  pipelineId,
+                  branch,
+                  canvasState.nodes,
+                  canvasState.connections,
+                );
+              } catch {
+                // Fallback to legacy saveDrafts if branch-draft fails
+                const draft = {
+                  id: `draft-${Date.now()}-${pipelineId.slice(0, 8)}`,
+                  name: "Auto-save",
+                  nodes: canvasState.nodes,
+                  connections: canvasState.connections,
+                  savedAt: new Date().toISOString(),
+                  nodeCount: canvasState.nodes.length,
+                  connectionCount: canvasState.connections.length,
+                  status: "draft" as const,
+                };
+                await pipelinesStore.saveDrafts(pipelineId, [draft]);
+              }
+            })(),
           );
         } else {
           // ── New local-only tab — create pipeline on backend ──────────────

@@ -115,7 +115,13 @@ class CheckRepoNameRequest(BaseModel):
 
 
 class SaveBranchDraftRequest(BaseModel):
-    """Request to save the current canvas state as a draft for a specific branch."""
+    """Request to save the current canvas state as a draft for a specific branch.
+
+    Supports per-user isolation: each user's draft is stored independently
+    under branch_drafts[branch][userId], preventing overwrites between
+    collaborators working on the same branch.
+    """
     branch: str = Field(min_length=1, max_length=255)
     nodes: list = Field(default_factory=list)
-    edges: list = Field(default_factory=list)
+    connections: list = Field(default_factory=list)
+    edges: list = Field(default_factory=list)  # Legacy alias for connections

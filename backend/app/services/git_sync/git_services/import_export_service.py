@@ -255,9 +255,19 @@ class ImportExportService(GitServiceBase):
         repo_owner: str,
         repo_name: str,
     ) -> ImportFromRepoResult:
-        """Import a pipeline from an existing Git repository."""
+        """Import a pipeline from an existing Git repository.
+
+        Reads the .dataagentx/project.yaml manifest to preserve original
+        project_id and pipeline IDs, ensuring consistent identity across
+        systems. Falls back to generating new UUIDs if the manifest is
+        missing or malformed.
+        """
         from app.models.pipeline_projects import PipelineProject
         from app.models.pipelines import Pipeline
+        from app.services.git_sync.utils.project_manifest import (
+            PROJECT_MANIFEST_PATH,
+            parse_project_manifest,
+        )
 
         record = self._get_config_record_for_provider(workspace_id, provider)
         if not record:
@@ -288,6 +298,42 @@ class ImportExportService(GitServiceBase):
             file_tree = await client.get_file_tree(default_branch, "")
         except GitHubAPIError as e:
             raise GitSyncServiceError(f"Failed to read repository '{repo_owner}/{repo_name}': {e}")
+
+        # ── Read project manifest to preserve IDs ─────────────────────────
+        manifest: dict | None = None
+        try:
+            manifest_content = await client.get_file_content(default_branch, PROJECT_MANIFEST_PATH)
+            manifest = parse_project_manifest(manifest_content)
+        except (GitHubAPIError, Exception):
+            # Manifest may not exist in older repos — continue without it
+            pass
+
+        # Build a lookup: pipeline slug → manifest pipeline entry (with original ID)
+        manifest_pipeline_lookup: dict[str, dict] = {}
+        manifest_project_id: UUID | None = None
+        manifest_project_name: str | None = None
+
+        if manifest:
+            # Parse project_id from manifest
+            raw_project_id = manifest.get("project_id")
+            if raw_project_id:
+                try:
+                    manifest_project_id = UUID(str(raw_project_id))
+                except (ValueError, TypeError):
+                    pass
+            manifest_project_name = manifest.get("project_name")
+
+            # Build slug → pipeline entry lookup
+            for p_entry in manifest.get("pipelines", []):
+                if not isinstance(p_entry, dict):
+                    continue
+                slug = p_entry.get("slug", "")
+                if slug:
+                    manifest_pipeline_lookup[slug] = p_entry
+                # Also index by path for fallback matching
+                path = p_entry.get("path", "")
+                if path:
+                    manifest_pipeline_lookup[path] = p_entry
 
         # Read lock file
         lock_entries = await self._read_lock_file(client, default_branch)
@@ -329,14 +375,17 @@ class ImportExportService(GitServiceBase):
         # Resolve actions
         actions = self._resolve_import_actions(all_results, lock_entries)
 
-        # Find pipeline data
-        pipeline_data: Optional[dict] = None
+        # Collect ALL pipeline results from deserialization
+        pipeline_results: list[dict] = []
         for result in all_results:
             if result.entity_type == "pipeline" and result.entity_data:
-                pipeline_data = result.entity_data
-                break
+                pipeline_results.append(result.entity_data)
 
-        pipeline_name = pipeline_data.get("name", repo_name) if pipeline_data else repo_name
+        # Derive project name: manifest > first pipeline > repo name
+        pipeline_name = (
+            manifest_project_name
+            or (pipeline_results[0].get("name", repo_name) if pipeline_results else repo_name)
+        )
 
         # Build repo URL
         if provider == "github":
@@ -347,7 +396,9 @@ class ImportExportService(GitServiceBase):
         else:
             repo_url = f"https://{provider}.com/{repo_owner}/{repo_name}"
 
-        # Reuse existing PipelineProject if one already exists for this repo URL
+        # ── Resolve or create PipelineProject ─────────────────────────────
+        # Priority: 1) Existing project by repo URL, 2) Existing by manifest project_id,
+        #           3) Create new with manifest project_id, 4) Create new with generated ID
         existing_project = (
             self.db.query(PipelineProject)
             .filter(
@@ -358,53 +409,228 @@ class ImportExportService(GitServiceBase):
             .first()
         )
 
+        if not existing_project and manifest_project_id:
+            # Check if project exists by the manifest's project_id (imported on this system before)
+            existing_project = (
+                self.db.query(PipelineProject)
+                .filter(
+                    PipelineProject.id == manifest_project_id,
+                    PipelineProject.workspace_id == workspace_id,
+                    PipelineProject.deleted_at.is_(None),
+                )
+                .first()
+            )
+
+        if not existing_project and manifest_project_id:
+            # Check if a soft-deleted project exists with this ID (re-import scenario)
+            soft_deleted_project = (
+                self.db.query(PipelineProject)
+                .filter(
+                    PipelineProject.id == manifest_project_id,
+                    PipelineProject.workspace_id == workspace_id,
+                )
+                .first()
+            )
+            if soft_deleted_project and soft_deleted_project.deleted_at is not None:
+                # Reactivate the soft-deleted project in this workspace
+                soft_deleted_project.deleted_at = None
+                soft_deleted_project.name = pipeline_name
+                soft_deleted_project.repository_url = repo_url
+                soft_deleted_project.git_provider = provider
+                soft_deleted_project.status = "active"
+                soft_deleted_project.owner_id = user_id
+                soft_deleted_project.updated_by = user_id
+                self.db.flush()
+                existing_project = soft_deleted_project
+
         if existing_project:
             pipeline_project = existing_project
+            # Update repo URL if it changed (e.g., fork scenario)
+            if pipeline_project.repository_url != repo_url:
+                pipeline_project.repository_url = repo_url
+                pipeline_project.git_provider = provider
         else:
             slug = re.sub(r"[^a-z0-9-]", "-", pipeline_name.lower()).strip("-") or repo_name.lower()
-            pipeline_project = PipelineProject(
+            project_kwargs: dict = {
+                "workspace_id": workspace_id,
+                "name": pipeline_name,
+                "slug": slug,
+                "description": f"Imported from {provider}: {repo_owner}/{repo_name}",
+                "status": "active",
+                "owner_id": user_id,
+                "created_by": user_id,
+                "updated_by": user_id,
+                "repository_url": repo_url,
+                "git_provider": provider,
+            }
+            # Use the original project_id from manifest if available
+            if manifest_project_id:
+                # Verify no record exists with this PK at all (any workspace)
+                pk_conflict = (
+                    self.db.query(PipelineProject)
+                    .filter(PipelineProject.id == manifest_project_id)
+                    .first()
+                )
+                if pk_conflict:
+                    if pk_conflict.workspace_id == workspace_id:
+                        # Same workspace — reuse the existing project (idempotent re-import)
+                        pipeline_project = pk_conflict
+                        pipeline_project.deleted_at = None
+                        pipeline_project.repository_url = repo_url
+                        pipeline_project.git_provider = provider
+                        pipeline_project.status = "active"
+                        self.db.flush()
+                    else:
+                        # Different workspace owns this ID — generate a new one
+                        pipeline_project = PipelineProject(**project_kwargs)
+                        self.db.add(pipeline_project)
+                        self.db.flush()
+                else:
+                    project_kwargs["id"] = manifest_project_id
+                    pipeline_project = PipelineProject(**project_kwargs)
+                    self.db.add(pipeline_project)
+                    self.db.flush()
+            else:
+                pipeline_project = PipelineProject(**project_kwargs)
+                self.db.add(pipeline_project)
+                self.db.flush()
+
+        # ── Create Pipeline entities preserving original IDs ──────────────
+        first_pipeline_id = None
+
+        for p_data in pipeline_results:
+            nodes = p_data.get("nodes", [])
+            connections = p_data.get("connections", [])
+            p_name = p_data.get("name", repo_name)
+            p_slug = p_data.get("slug", "")
+
+            # Resolve the original pipeline ID from manifest
+            original_pipeline_id: UUID | None = None
+            manifest_entry = (
+                manifest_pipeline_lookup.get(p_slug)
+                or manifest_pipeline_lookup.get(f"pipelines/{p_slug}")
+            )
+            if manifest_entry:
+                raw_id = manifest_entry.get("id")
+                if raw_id:
+                    try:
+                        original_pipeline_id = UUID(str(raw_id))
+                    except (ValueError, TypeError):
+                        pass
+
+            # Check if pipeline already exists (re-import / update scenario)
+            existing_pipeline: Pipeline | None = None
+            if original_pipeline_id:
+                existing_pipeline = (
+                    self.db.query(Pipeline)
+                    .filter(
+                        Pipeline.id == original_pipeline_id,
+                        Pipeline.workspace_id == workspace_id,
+                        Pipeline.deleted_at.is_(None),
+                    )
+                    .first()
+                )
+                # Also check for soft-deleted pipeline with same ID
+                if not existing_pipeline:
+                    soft_deleted_pipeline = (
+                        self.db.query(Pipeline)
+                        .filter(Pipeline.id == original_pipeline_id)
+                        .first()
+                    )
+                    if soft_deleted_pipeline:
+                        # Reactivate
+                        soft_deleted_pipeline.deleted_at = None
+                        soft_deleted_pipeline.workspace_id = workspace_id
+                        soft_deleted_pipeline.updated_by = user_id
+                        self.db.flush()
+                        existing_pipeline = soft_deleted_pipeline
+
+            initial_draft = {
+                "id": f"draft-import-{default_branch}",
+                "name": f"Imported from {default_branch}",
+                "nodes": nodes,
+                "connections": connections,
+                "savedAt": datetime.now(timezone.utc).isoformat(),
+                "nodeCount": len(nodes),
+                "connectionCount": len(connections),
+                "status": "draft",
+            }
+
+            if existing_pipeline:
+                # Update existing pipeline's drafts with imported state
+                existing_pipeline.name = p_name
+                existing_pipeline.pipeline_project_id = pipeline_project.id
+                existing_pipeline.drafts = [initial_draft] if (nodes or connections) else []
+                existing_pipeline.updated_by = user_id
+                self.db.flush()
+                pipeline_id = existing_pipeline.id
+            else:
+                # Create new pipeline with the original ID from manifest
+                pipeline_kwargs: dict = {
+                    "workspace_id": workspace_id,
+                    "pipeline_project_id": pipeline_project.id,
+                    "name": p_name,
+                    "description": p_data.get("description"),
+                    "status": "draft",
+                    "environment": "DEV",
+                    "owner_id": user_id,
+                    "created_by": user_id,
+                    "updated_by": user_id,
+                    "drafts": [initial_draft] if (nodes or connections) else [],
+                }
+                if original_pipeline_id:
+                    # Verify no record (even in other workspaces) has this PK
+                    pk_conflict = (
+                        self.db.query(Pipeline)
+                        .filter(Pipeline.id == original_pipeline_id)
+                        .first()
+                    )
+                    if pk_conflict:
+                        if pk_conflict.workspace_id == workspace_id:
+                            # Same workspace — reuse (idempotent re-import)
+                            pk_conflict.deleted_at = None
+                            pk_conflict.pipeline_project_id = pipeline_project.id
+                            pk_conflict.name = p_name
+                            pk_conflict.drafts = [initial_draft] if (nodes or connections) else []
+                            pk_conflict.status = "draft"
+                            pk_conflict.environment = "DEV"
+                            pk_conflict.updated_by = user_id
+                            self.db.flush()
+                            pipeline = pk_conflict
+                        else:
+                            # Different workspace owns this ID — generate a new one
+                            pipeline = Pipeline(**pipeline_kwargs)
+                            self.db.add(pipeline)
+                    else:
+                        pipeline_kwargs["id"] = original_pipeline_id
+                        pipeline = Pipeline(**pipeline_kwargs)
+                        self.db.add(pipeline)
+                else:
+                    pipeline = Pipeline(**pipeline_kwargs)
+                    self.db.add(pipeline)
+                self.db.flush()
+                pipeline_id = pipeline.id
+
+            if first_pipeline_id is None:
+                first_pipeline_id = pipeline_id
+
+        # If no pipeline data was found, create a default empty pipeline
+        if first_pipeline_id is None:
+            pipeline = Pipeline(
                 workspace_id=workspace_id,
+                pipeline_project_id=pipeline_project.id,
                 name=pipeline_name,
-                slug=slug,
-                description=f"Imported from {provider}: {repo_owner}/{repo_name}",
-                status="active",
+                status="draft",
+                environment="DEV",
                 owner_id=user_id,
                 created_by=user_id,
                 updated_by=user_id,
-                repository_url=repo_url,
-                git_provider=provider,
+                drafts=[],
             )
-            self.db.add(pipeline_project)
+            self.db.add(pipeline)
             self.db.flush()
+            first_pipeline_id = pipeline.id
 
-        # Create Pipeline entity
-        nodes = pipeline_data.get("nodes", []) if pipeline_data else []
-        connections = pipeline_data.get("connections", []) if pipeline_data else []
-        initial_draft = {
-            "id": f"draft-import-{default_branch}",
-            "name": f"Imported from {default_branch}",
-            "nodes": nodes,
-            "connections": connections,
-            "savedAt": datetime.now(timezone.utc).isoformat(),
-            "nodeCount": len(nodes),
-            "connectionCount": len(connections),
-            "status": "draft",
-        }
-
-        pipeline = Pipeline(
-            workspace_id=workspace_id,
-            pipeline_project_id=pipeline_project.id,
-            name=pipeline_name,
-            description=pipeline_data.get("description") if pipeline_data else None,
-            status="draft",
-            environment="DEV",
-            owner_id=user_id,
-            created_by=user_id,
-            updated_by=user_id,
-            drafts=[initial_draft] if (nodes or connections) else [],
-        )
-        self.db.add(pipeline)
-        self.db.flush()
         self.db.commit()
 
         import_result = ImportResult(
@@ -419,7 +645,7 @@ class ImportExportService(GitServiceBase):
         )
 
         return ImportFromRepoResult(
-            pipeline_id=pipeline.id,
+            pipeline_id=first_pipeline_id,
             repo_url=repo_url,
             branch=default_branch,
             import_result=import_result,
@@ -433,9 +659,17 @@ class ImportExportService(GitServiceBase):
         zip_contents: bytes,
         pipeline_name: str,
     ) -> ImportFromZipResult:
-        """Import pipeline from uploaded zip, create repo, and push initial commit."""
+        """Import pipeline from uploaded zip, create repo, and push initial commit.
+
+        Reads .dataagentx/project.yaml from the zip (if present) to preserve
+        original pipeline IDs for consistent identity across systems.
+        """
         from app.models.pipeline_projects import PipelineProject
         from app.models.pipelines import Pipeline
+        from app.services.git_sync.utils.project_manifest import (
+            PROJECT_MANIFEST_PATH,
+            parse_project_manifest,
+        )
 
         self._validate_pipeline_name(pipeline_name)
 
@@ -534,37 +768,130 @@ class ImportExportService(GitServiceBase):
         except GitHubAPIError as e:
             raise GitSyncServiceError(f"Failed to push initial commit: {e}")
 
+        # ── Parse project manifest from zip for ID preservation ────────────
+        manifest: dict | None = None
+        manifest_pipeline_lookup: dict[str, dict] = {}
+
+        manifest_content = extracted_files.get(PROJECT_MANIFEST_PATH)
+        if manifest_content:
+            manifest = parse_project_manifest(manifest_content)
+
+        if manifest:
+            for p_entry in manifest.get("pipelines", []):
+                if not isinstance(p_entry, dict):
+                    continue
+                slug = p_entry.get("slug", "")
+                if slug:
+                    manifest_pipeline_lookup[slug] = p_entry
+                path = p_entry.get("path", "")
+                if path:
+                    manifest_pipeline_lookup[path] = p_entry
+
         # Create DB entities
         slug = re.sub(r"[^a-z0-9-]", "-", pipeline_name.lower()).strip("-")
 
-        pipeline_project = PipelineProject(
-            workspace_id=workspace_id,
-            name=pipeline_name,
-            slug=slug,
-            description="Imported from zip file",
-            status="active",
-            owner_id=user_id,
-            created_by=user_id,
-            updated_by=user_id,
-            repository_url=repo_url,
-            git_provider=provider,
-        )
+        project_kwargs: dict = {
+            "workspace_id": workspace_id,
+            "name": pipeline_name,
+            "slug": slug,
+            "description": "Imported from zip file",
+            "status": "active",
+            "owner_id": user_id,
+            "created_by": user_id,
+            "updated_by": user_id,
+            "repository_url": repo_url,
+            "git_provider": provider,
+        }
+        # Preserve project_id from manifest if available
+        if manifest:
+            raw_project_id = manifest.get("project_id")
+            if raw_project_id:
+                try:
+                    project_kwargs["id"] = UUID(str(raw_project_id))
+                except (ValueError, TypeError):
+                    pass
+
+        pipeline_project = PipelineProject(**project_kwargs)
         self.db.add(pipeline_project)
         self.db.flush()
 
-        pipeline = Pipeline(
-            workspace_id=workspace_id,
-            pipeline_project_id=pipeline_project.id,
-            name=pipeline_name,
-            status="draft",
-            environment="DEV",
-            owner_id=user_id,
-            created_by=user_id,
-            updated_by=user_id,
-            drafts=[],
-        )
-        self.db.add(pipeline)
-        self.db.flush()
+        # Create Pipeline entities for ALL pipelines found in the zip
+        pipeline_results: list[dict] = []
+        for result in all_results:
+            if result.entity_type == "pipeline" and result.entity_data:
+                pipeline_results.append(result.entity_data)
+
+        first_pipeline_id = None
+        for p_data in pipeline_results:
+            nodes = p_data.get("nodes", [])
+            connections = p_data.get("connections", [])
+            p_name = p_data.get("name", pipeline_name)
+            p_slug = p_data.get("slug", "")
+
+            # Resolve original pipeline ID from manifest
+            original_pipeline_id: UUID | None = None
+            manifest_entry = (
+                manifest_pipeline_lookup.get(p_slug)
+                or manifest_pipeline_lookup.get(f"pipelines/{p_slug}")
+            )
+            if manifest_entry:
+                raw_id = manifest_entry.get("id")
+                if raw_id:
+                    try:
+                        original_pipeline_id = UUID(str(raw_id))
+                    except (ValueError, TypeError):
+                        pass
+
+            initial_draft = {
+                "id": f"draft-import-{default_branch}",
+                "name": f"Imported from {default_branch}",
+                "nodes": nodes,
+                "connections": connections,
+                "savedAt": datetime.now(timezone.utc).isoformat(),
+                "nodeCount": len(nodes),
+                "connectionCount": len(connections),
+                "status": "draft",
+            }
+
+            pipeline_kwargs_p: dict = {
+                "workspace_id": workspace_id,
+                "pipeline_project_id": pipeline_project.id,
+                "name": p_name,
+                "description": p_data.get("description"),
+                "status": "draft",
+                "environment": "DEV",
+                "owner_id": user_id,
+                "created_by": user_id,
+                "updated_by": user_id,
+                "drafts": [initial_draft] if (nodes or connections) else [],
+            }
+            if original_pipeline_id:
+                pipeline_kwargs_p["id"] = original_pipeline_id
+
+            pipeline = Pipeline(**pipeline_kwargs_p)
+            self.db.add(pipeline)
+            self.db.flush()
+
+            if first_pipeline_id is None:
+                first_pipeline_id = pipeline.id
+
+        # If no pipeline data was found, create a default empty pipeline
+        if first_pipeline_id is None:
+            pipeline = Pipeline(
+                workspace_id=workspace_id,
+                pipeline_project_id=pipeline_project.id,
+                name=pipeline_name,
+                status="draft",
+                environment="DEV",
+                owner_id=user_id,
+                created_by=user_id,
+                updated_by=user_id,
+                drafts=[],
+            )
+            self.db.add(pipeline)
+            self.db.flush()
+            first_pipeline_id = pipeline.id
+
         self.db.commit()
 
         import_result = ImportResult(
@@ -589,7 +916,7 @@ class ImportExportService(GitServiceBase):
         )
 
         return ImportFromZipResult(
-            pipeline_id=pipeline.id,
+            pipeline_id=first_pipeline_id,
             repo_url=repo_url,
             branch=default_branch,
             initial_commit_sha=commit_sha,

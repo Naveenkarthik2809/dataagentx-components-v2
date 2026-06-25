@@ -204,6 +204,16 @@ class CommitService(GitServiceBase):
                 )
             raise GitSyncServiceError(f"Failed to push: {e}")
 
+        # ─── Clean up branch_drafts for all pipelines after successful push ──
+        # The pushed state is now in Git — user drafts for this branch are stale
+        for p in all_pipelines:
+            branch_drafts = dict(p.branch_drafts or {})
+            if branch in branch_drafts:
+                del branch_drafts[branch]
+                p.branch_drafts = branch_drafts
+        self.db.flush()
+        self.db.commit()
+
         return ExportResult(
             commit_sha=commit_sha,
             files_changed=len(file_changes),

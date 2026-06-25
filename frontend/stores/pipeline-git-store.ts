@@ -509,37 +509,47 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
               conflicts: [],
             });
 
-            // Apply canvas state directly if provided by backend
-            const canvasState = raw.canvas_state ?? raw.canvasState ?? null;
+            // Apply pulled state to the canvas
             try {
               const { usePipelineBuilderStore } = await import("@/stores/pipeline-builder-store");
               const { useWorkspaceStore } = await import("@/lib/pipeline-workspace/workspace-store");
-              const { usePipelineComponentsStore, skipNextComponentLoad } = await import("@/stores/pipeline-components-store");
+              const { usePipelineComponentsStore } = await import("@/stores/pipeline-components-store");
+
+              const canvasState = raw.canvas_state ?? raw.canvasState ?? null;
 
               if (canvasState && canvasState.nodes && canvasState.nodes.length > 0) {
                 const nodes = canvasState.nodes;
                 const connections = canvasState.connections ?? [];
 
+                // Clear stale component cache
                 usePipelineComponentsStore.setState((s) => {
                   const newMap = { ...s.componentsMap };
                   delete newMap[pipelineId];
                   return { componentsMap: newMap };
                 });
-                skipNextComponentLoad(pipelineId);
 
+                // Apply canvas state directly — the pull response is the source of truth
                 useWorkspaceStore.setState({ nodes, connections });
                 usePipelineBuilderStore.setState((s) => ({
                   pipelineCanvasMap: {
                     ...s.pipelineCanvasMap,
                     [pipelineId]: { nodes, connections },
                   },
+                  pipelines: s.pipelines.map((p) =>
+                    p.id === pipelineId
+                      ? { ...p, nodeCount: nodes.length, connectionCount: connections.length, lastUpdated: "Just now" }
+                      : p
+                  ),
                 }));
+
+                // Reload components from backend
+                await usePipelineComponentsStore.getState().loadFromBackend(pipelineId);
               } else {
-                // Fallback: reload from backend
+                // No canvas_state — full reload from backend
                 await usePipelineBuilderStore.getState().openPipeline(pipelineId);
               }
             } catch {
-              // Non-critical
+              // Non-critical — user can manually refresh
             }
 
             // Refresh branches to update ahead/behind counts
