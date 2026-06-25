@@ -46,6 +46,7 @@ async def list_pipeline_projects(
         status=status,
         sort=sort,
         order=order,
+        user_id=UUID(ctx.user.user_id),
     )
     data = [PipelineProjectResponse.model_validate(item).model_dump(mode="json") for item in items]
     return success_response(data=data, meta=meta.to_dict())
@@ -57,7 +58,7 @@ async def get_pipeline_project(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
-    item = service.get(db, UUID(id), ctx.workspace_id)
+    item = service.get_with_permission(db, UUID(id), ctx.workspace_id, UUID(ctx.user.user_id))
     return success_response(data=PipelineProjectResponse.model_validate(item).model_dump(mode="json"))
 
 
@@ -71,6 +72,19 @@ async def create_pipeline_project(
     # Inject owner_id from authenticated user context
     data["owner_id"] = ctx.user.user_id
     item = service.create(db, ctx.workspace_id, ctx.user.user_id, data)
+
+    # Grant owner permission on the new pipeline project
+    from app.services.resource_permission_service import ResourcePermissionService
+    perm_service = ResourcePermissionService(db)
+    perm_service.grant_owner(
+        workspace_id=ctx.workspace_id,
+        user_id=UUID(ctx.user.user_id),
+        resource_type="pipeline_project",
+        resource_id=item.id,
+        granted_by=UUID(ctx.user.user_id),
+    )
+    db.commit()
+
     return success_response(
         data=PipelineProjectResponse.model_validate(item).model_dump(mode="json"),
         status_code=201,

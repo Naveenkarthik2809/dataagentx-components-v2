@@ -621,6 +621,7 @@ function GitBranchMenu() {
 
   const [isOpen, setIsOpen] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState<{ targetBranch: string } | null>(null);
+  const [branchSearch, setBranchSearch] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
 
   const currentBranch = config?.currentBranch || branch || "main";
@@ -660,8 +661,10 @@ function GitBranchMenu() {
   }, [isOpen]);
 
   const handleOpen = async () => {
-    setIsOpen(!isOpen);
-    if (!isOpen && pipelineId) {
+    const opening = !isOpen;
+    setIsOpen(opening);
+    if (opening && pipelineId) {
+      setBranchSearch("");
       await fetchBranches(pipelineId);
     }
   };
@@ -838,38 +841,57 @@ function GitBranchMenu() {
             <GitMenuOption icon="add_circle" label="Create branch" description={`New branch from ${currentBranch}`} onClick={handleOpenCreateBranch} />
           </div>
 
-          {/* Branch list with loading state */}
-          <div className="py-1 max-h-[200px] overflow-y-auto">
+          {/* Branch list with search and scroll */}
+          <div className="py-1">
             <div className="px-3 py-1.5 text-[10px] font-medium text-on-surface-variant uppercase tracking-wider">
               Switch branch
             </div>
-            {branches.length === 0 && (
-              <div className="flex items-center justify-center py-3 text-xs text-on-surface-variant gap-2">
-                <Icon name="sync" size={12} className="animate-spin" />
-                <span>Loading branches...</span>
-              </div>
-            )}
-            {branches.map((b) => (
-              <button
-                key={b.name}
-                type="button"
-                onClick={() => handleSwitchBranch(b.name)}
-                className={`w-full flex items-center gap-2 px-3 py-2 text-xs text-left transition-colors ${
-                  b.name === currentBranch
-                    ? "bg-primary/5 text-primary font-medium"
-                    : "text-on-surface hover:bg-surface-container-low"
-                }`}
-              >
-                <Icon name={b.name === currentBranch ? "check" : "fork_right"} size={13} className={b.name === currentBranch ? "text-primary" : "text-on-surface-variant"} />
-                <span className="truncate flex-1">{b.name}</span>
-                {(b.ahead > 0 || b.behind > 0) && (
-                  <span className="text-[10px] font-mono text-on-surface-variant">
-                    {b.ahead > 0 && <span className="text-tertiary">↑{b.ahead}</span>}
-                    {b.behind > 0 && <span className="text-error ml-1">↓{b.behind}</span>}
-                  </span>
-                )}
-              </button>
-            ))}
+            {/* Search input */}
+            <div className="px-3 pb-1.5">
+              <input
+                type="text"
+                placeholder="Search branches..."
+                value={branchSearch}
+                onChange={(e) => setBranchSearch(e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs rounded-md border border-outline-variant/30 bg-surface-container-low text-on-surface placeholder:text-on-surface-variant/50 focus:outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/20"
+                autoFocus
+              />
+            </div>
+            {/* Scrollable branch list */}
+            <div className="max-h-[160px] overflow-y-auto">
+              {branches.length === 0 && (
+                <div className="flex items-center justify-center py-3 text-xs text-on-surface-variant gap-2">
+                  <Icon name="sync" size={12} className="animate-spin" />
+                  <span>Loading branches...</span>
+                </div>
+              )}
+              {branches
+                .filter((b) => b.name.toLowerCase().includes(branchSearch.toLowerCase()))
+                .map((b) => (
+                <button
+                  key={b.name}
+                  type="button"
+                  onClick={() => handleSwitchBranch(b.name)}
+                  className={`w-full flex items-center gap-2 px-3 py-2 text-xs text-left transition-colors ${
+                    b.name === currentBranch
+                      ? "bg-primary/5 text-primary font-medium"
+                      : "text-on-surface hover:bg-surface-container-low"
+                  }`}
+                >
+                  <Icon name={b.name === currentBranch ? "check" : "fork_right"} size={13} className={b.name === currentBranch ? "text-primary" : "text-on-surface-variant"} />
+                  <span className="truncate flex-1">{b.name}</span>
+                  {(b.ahead > 0 || b.behind > 0) && (
+                    <span className="text-[10px] font-mono text-on-surface-variant">
+                      {b.ahead > 0 && <span className="text-tertiary">↑{b.ahead}</span>}
+                      {b.behind > 0 && <span className="text-error ml-1">↓{b.behind}</span>}
+                    </span>
+                  )}
+                </button>
+              ))}
+              {branches.length > 0 && branches.filter((b) => b.name.toLowerCase().includes(branchSearch.toLowerCase())).length === 0 && (
+                <div className="px-3 py-2 text-xs text-on-surface-variant">No matching branches</div>
+              )}
+            </div>
           </div>
         </div>
       )}

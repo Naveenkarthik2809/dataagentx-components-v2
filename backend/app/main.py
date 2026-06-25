@@ -66,6 +66,7 @@ from app.routers import (
     projects,
     prompts,
     reports,
+    resource_permissions,
     s3_browser,
     schema_discovery,
     schema_lineage,
@@ -126,6 +127,7 @@ ROUTER_REGISTRY = [
     {"router": schema_lineage.router, "prefix": "/api/v1/schema-lineage", "tags": ["Schema Lineage"]},
     {"router": git_sync.router, "prefix": "/api/v1/git-sync", "tags": ["Git Sync"]},
     {"router": pipeline_git.router, "prefix": "/api/v1/pipeline-git", "tags": ["Pipeline Git"]},
+    {"router": resource_permissions.router, "prefix": "/api/v1/resource-permissions", "tags": ["Resource Permissions"]},
 ]
 
 
