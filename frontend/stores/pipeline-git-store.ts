@@ -603,6 +603,49 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
               } catch {
                 // Non-critical
               }
+
+              // Reload the full project to pick up any NEW pipelines added by remote
+              try {
+                const builderState2 = usePipelineBuilderStore.getState();
+                // Find the project ID from the current pipeline
+                const currentPipeline = builderState2.pipelines.find((p) => p.id === pipelineId);
+                const pProjectId = currentPipeline?.pipelineProjectId;
+                if (pProjectId) {
+                  const { usePipelinesStore } = await import("@/stores/pipelines-store");
+                  const pipelinesStoreState = usePipelinesStore.getState();
+                  const freshPipelines = await pipelinesStoreState.fetchByProject(pProjectId);
+                  // Check if there are new pipelines not yet in the tabs
+                  const existingTabIds = new Set(builderState2.tabs.map((t) => t.pipelineId));
+                  const newPipelines = freshPipelines.filter((p) => !existingTabIds.has(p.id));
+                  if (newPipelines.length > 0) {
+                    // Add new pipeline tabs
+                    const newTabs = newPipelines.map((p) => ({
+                      id: `tab-${p.id}`,
+                      pipelineId: p.id,
+                      label: p.name,
+                      isActive: false,
+                    }));
+                    usePipelineBuilderStore.setState((s) => ({
+                      tabs: [...s.tabs, ...newTabs],
+                      pipelines: [
+                        ...s.pipelines,
+                        ...newPipelines.map((p) => ({
+                          id: p.id,
+                          name: p.name,
+                          status: p.status || "draft",
+                          environment: p.environment || "DEV",
+                          nodeCount: p.drafts?.[0]?.nodes?.length ?? 0,
+                          connectionCount: p.drafts?.[0]?.connections?.length ?? 0,
+                          lastUpdated: "Just now",
+                          pipelineProjectId: pProjectId,
+                        })),
+                      ],
+                    }));
+                  }
+                }
+              } catch {
+                // Non-critical — user can refresh manually
+              }
             } catch {
               // Non-critical — user can manually refresh
             }

@@ -507,7 +507,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   // ── Initial State ───────────────────────────────────────────────────────
   projectName: "",
   projectId: null,
-  pipelineName: "Customer ETL Pipeline",
+  pipelineName: "ELT Pipeline",
   templateMode: "sql",
   environment: "development",
   branch: "main",

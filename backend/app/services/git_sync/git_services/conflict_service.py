@@ -262,6 +262,33 @@ class ConflictService(GitServiceBase):
                 # If this is the pipeline the user requested, save its data for canvas_state
                 if target_pipeline.id == pipeline_id:
                     pipeline_data = p_data
+            else:
+                # Pipeline exists in remote but not locally — create it
+                p_name_resolved = p_data.get("name", "") or p_slug or "Unnamed Pipeline"
+                new_draft = {
+                    "id": f"draft-pull-{branch}",
+                    "name": f"Pulled from {branch}",
+                    "nodes": nodes,
+                    "connections": connections,
+                    "savedAt": datetime.now(timezone.utc).isoformat(),
+                    "nodeCount": len(nodes),
+                    "connectionCount": len(connections),
+                    "status": "draft",
+                }
+                new_pipeline = Pipeline(
+                    workspace_id=pipeline.workspace_id,
+                    pipeline_project_id=pipeline.pipeline_project_id,
+                    name=p_name_resolved,
+                    status="draft",
+                    environment="DEV",
+                    owner_id=pipeline.owner_id,
+                    created_by=pipeline.owner_id,
+                    updated_by=pipeline.owner_id,
+                    drafts=[new_draft],
+                )
+                self.db.add(new_pipeline)
+                self.db.flush()
+                matched_pipeline_ids.add(str(new_pipeline.id))
 
         # If the requested pipeline was not matched by slug, update it directly
         # with the best available data (first unmatched result or first result overall)
@@ -292,6 +319,35 @@ class ConflictService(GitServiceBase):
                 pipeline.drafts = [new_draft]
 
         self.db.flush()
+
+        # Grant permissions on any newly created pipelines
+        from app.services.resource_permission_service import ResourcePermissionService
+        perm_service = ResourcePermissionService(self.db)
+        # Get existing pipeline permissions for this user
+        existing_perm_ids = set()
+        from app.models.resource_permissions import ResourcePermission
+        existing_perms = (
+            self.db.query(ResourcePermission.resource_id)
+            .filter(
+                ResourcePermission.user_id == pipeline.owner_id,
+                ResourcePermission.resource_type == "pipeline",
+                ResourcePermission.deleted_at.is_(None),
+            )
+            .all()
+        )
+        existing_perm_ids = {str(r[0]) for r in existing_perms}
+        # Grant editor on any new pipelines that were created during this pull
+        for pid_str in matched_pipeline_ids:
+            if pid_str not in existing_perm_ids and pid_str != str(pipeline_id):
+                from uuid import UUID as _UUID
+                perm_service.grant_editor(
+                    workspace_id=pipeline.workspace_id,
+                    user_id=pipeline.owner_id,
+                    resource_type="pipeline",
+                    resource_id=_UUID(pid_str),
+                    granted_by=pipeline.owner_id,
+                )
+
         self.db.commit()
 
         # Get latest commit SHA

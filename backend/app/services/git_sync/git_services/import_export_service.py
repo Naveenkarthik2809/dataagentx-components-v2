@@ -169,30 +169,35 @@ class ImportExportService(GitServiceBase):
             .first()
         )
 
+        initial_draft = {
+            "id": "draft-initial",
+            "name": "Initial Draft",
+            "nodes": [
+                {
+                    "id": "node-start",
+                    "type": "start",
+                    "label": "Start",
+                    "position": {"x": 100, "y": 200},
+                    "width": 180,
+                    "height": 48,
+                    "selected": False,
+                    "config": {"nodeMode": "output-only"},
+                }
+            ],
+            "connections": [],
+            "savedAt": datetime.now(timezone.utc).isoformat(),
+            "nodeCount": 1,
+            "connectionCount": 0,
+            "status": "draft",
+        }
+
         if existing_pipeline:
             pipeline = existing_pipeline
+            # Ensure it has an initial draft with Start node if drafts are empty
+            if not pipeline.drafts or len(pipeline.drafts) == 0:
+                pipeline.drafts = [initial_draft]
+                self.db.flush()
         else:
-            initial_draft = {
-                "id": "draft-initial",
-                "name": "Initial Draft",
-                "nodes": [
-                    {
-                        "id": "node-start",
-                        "type": "start",
-                        "label": "Start",
-                        "position": {"x": 100, "y": 200},
-                        "width": 180,
-                        "height": 48,
-                        "selected": False,
-                        "config": {"nodeMode": "output-only"},
-                    }
-                ],
-                "connections": [],
-                "savedAt": datetime.now(timezone.utc).isoformat(),
-                "nodeCount": 1,
-                "connectionCount": 0,
-                "status": "draft",
-            }
 
             pipeline = Pipeline(
                 workspace_id=workspace_id,
