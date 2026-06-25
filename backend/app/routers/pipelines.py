@@ -199,6 +199,20 @@ async def create_pipeline(
     data["owner_id"] = ctx.user.user_id
     user_id = UUID(ctx.user.user_id)
 
+    # Inherit system_runtime_id from the pipeline project if not explicitly set
+    if data.get("pipeline_project_id") and not data.get("system_runtime_id"):
+        from app.models.pipeline_projects import PipelineProject
+        project = (
+            db.query(PipelineProject)
+            .filter(
+                PipelineProject.id == data["pipeline_project_id"],
+                PipelineProject.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if project and project.default_runtime_id:
+            data["system_runtime_id"] = str(project.default_runtime_id)
+
     # Prevent duplicate: check if a pipeline with same name exists in the same project
     if data.get("pipeline_project_id"):
         existing = (

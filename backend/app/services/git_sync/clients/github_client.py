@@ -318,14 +318,19 @@ class GitHubClient(BaseGitClient):
                 )
             new_commit_sha = new_commit_resp.json()["sha"]
 
-            # 6. Update the branch reference
+            # 6. Update the branch reference (optimistic lock — rejects if ref moved since we read it)
             ref_update_resp = await client.patch(
                 f"{self._base_url}/git/refs/heads/{branch}",
                 headers=self._headers,
-                json={"sha": new_commit_sha},
+                json={"sha": new_commit_sha, "force": False},
                 timeout=30,
             )
             self._check_rate_limit(ref_update_resp)
+            if ref_update_resp.status_code == 422:
+                raise GitHubAPIError(
+                    "Push rejected — remote branch has been updated. Pull and retry.",
+                    422,
+                )
             if ref_update_resp.status_code != 200:
                 raise GitHubAPIError(
                     "Failed to update branch ref", ref_update_resp.status_code

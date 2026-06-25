@@ -359,15 +359,40 @@ class CommitService(GitServiceBase):
             local_sha = local_shas.get(path)
             remote_sha = scoped_remote_shas.get(path)
 
+            # Skip internal tracking files from user-facing status
+            if path == LockFileManager.LOCK_FILE_PATH:
+                continue
+
             if local_sha and not remote_sha:
                 additions = local_files[path].count("\n") + 1
                 changes.append({"path": path, "status": "added", "additions": additions, "deletions": 0})
             elif local_sha and remote_sha:
                 if local_sha != remote_sha:
+                    # Compute actual line-level diff statistics
                     local_lines = local_files[path].splitlines()
+                    # Fetch remote content to compute real diff
+                    try:
+                        remote_content = await client.get_file_content(current_branch, path)
+                        remote_lines = remote_content.splitlines()
+                        # Count lines only in local (additions) and only in remote (deletions)
+                        local_set = set(local_lines)
+                        remote_set = set(remote_lines)
+                        additions = len([l for l in local_lines if l not in remote_set])
+                        deletions = len([l for l in remote_lines if l not in local_set])
+                        # If sets-based diff gives 0/0 but files differ, use line count diff
+                        if additions == 0 and deletions == 0:
+                            additions = max(len(local_lines) - len(remote_lines), 0)
+                            deletions = max(len(remote_lines) - len(local_lines), 0)
+                            if additions == 0 and deletions == 0:
+                                additions = 1
+                                deletions = 1
+                    except Exception:
+                        # Fallback if remote fetch fails
+                        additions = len(local_lines)
+                        deletions = len(local_lines)
                     changes.append({
                         "path": path, "status": "modified",
-                        "additions": len(local_lines), "deletions": len(local_lines),
+                        "additions": additions, "deletions": deletions,
                     })
             elif not local_sha and remote_sha:
                 changes.append({"path": path, "status": "deleted", "additions": 0, "deletions": 1})

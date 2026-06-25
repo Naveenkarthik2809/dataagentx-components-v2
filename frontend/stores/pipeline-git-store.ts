@@ -530,7 +530,7 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
                   return { componentsMap: newMap };
                 });
 
-                // Apply nodes first, then connections in a microtask so ReactFlow
+                // Apply nodes first, then connections after the next paint so ReactFlow
                 // registers nodes before edges reference them
                 useWorkspaceStore.setState({ nodes, connections: [] });
                 usePipelineBuilderStore.setState((s) => ({
@@ -545,8 +545,9 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
                   ),
                 }));
 
-                // Apply connections after a microtask to let ReactFlow register nodes
-                await new Promise((r) => setTimeout(r, 50));
+                // Apply connections after two animation frames to ensure React has
+                // committed nodes to the DOM (more reliable than fixed timeout)
+                await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
                 useWorkspaceStore.setState({ connections });
 
                 // Reload components from backend

@@ -90,16 +90,31 @@ class ConflictService(GitServiceBase):
         # Read lock file
         lock_entries = await self._read_lock_file(client, branch)
 
-        # Fetch all remote file contents
+        # Fetch all remote file contents (concurrent for performance)
+        import asyncio
+
         remote_files: dict[str, str] = {}
-        for fp in file_tree:
-            file_path = fp["path"] if isinstance(fp, dict) else fp
-            if file_path.startswith("."):
-                continue  # Skip hidden files (.dataagentx/lock.yaml etc.)
+        file_paths_to_fetch = [
+            fp["path"] if isinstance(fp, dict) else fp
+            for fp in file_tree
+            if not (fp["path"] if isinstance(fp, dict) else fp).startswith(".")
+        ]
+
+        async def _fetch_one(path: str) -> tuple[str, str | None]:
             try:
-                remote_files[file_path] = await client.get_file_content(branch, file_path)
+                content = await client.get_file_content(branch, path)
+                return (path, content)
             except GitHubAPIError:
-                pass
+                return (path, None)
+
+        # Fetch in batches of 10 to avoid overwhelming the API
+        batch_size = 10
+        for i in range(0, len(file_paths_to_fetch), batch_size):
+            batch = file_paths_to_fetch[i:i + batch_size]
+            results = await asyncio.gather(*[_fetch_one(p) for p in batch])
+            for path, content in results:
+                if content is not None:
+                    remote_files[path] = content
 
         # Serialize ALL pipelines in the project for local state comparison
         serializer = self.serializer_registry.get("pipeline")
@@ -469,7 +484,7 @@ class ConflictService(GitServiceBase):
         for resolution in resolutions:
             if resolution.resolution == "theirs":
                 # Find the actual remote file path for this conflict
-                conflict_path = self._find_remote_path_for_conflict(
+                conflict_path = await self._find_remote_path_for_conflict(
                     resolution.conflict_id, client, current_branch
                 )
                 if conflict_path:
