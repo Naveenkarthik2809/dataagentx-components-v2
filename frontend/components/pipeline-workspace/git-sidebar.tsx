@@ -190,7 +190,7 @@ function CommitPanel() {
         const { apiClient } = await import("@/lib/api/client");
         const currentBranch = config?.currentBranch || "main";
         const res = await apiClient.get<{ local: string; remote: string }>(
-          `/pipeline-git/${encodeURIComponent(pipelineId)}/file-diff`,
+          `/git-sync/${encodeURIComponent(pipelineId)}/file-diff`,
           { path, branch: currentBranch }
         );
         if (res.success && res.data) {

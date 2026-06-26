@@ -4,156 +4,58 @@
  * Provides actions for branch management, commit/push/pull, diff viewing,
  * conflict resolution, and pipeline creation/import flows.
  *
- * All operations call the /pipeline-git/* backend endpoints which resolve
+ * All operations call the /git-sync/* backend endpoints which resolve
  * the pipeline's configured Git credentials.
  *
  * Enforces mutual exclusion: only one Git operation can run at a time.
  *
  * Data flow:
- *   UI → this store → apiClient → /pipeline-git/* → GitSyncService → Git Provider
+ *   UI → this store → apiClient → /git-sync/* → GitSyncService → Git Provider
  */
 
 import { create } from "zustand";
 import { apiClient } from "@/lib/api/client";
 import { toast } from "sonner";
+import type {
+  PipelineGitConfig,
+  BranchInfo,
+  DiffFile,
+  DiffResult,
+  ConflictSection,
+  ConflictResolution,
+  ChangedFile,
+  GitOperation,
+  SyncStatus,
+  GitSidebarPanel,
+  CreateRepoRequest,
+  CreateRepoResponse,
+  ImportRepoRequest,
+  ImportFromRepoResult,
+  ImportFromZipResult,
+  PushResponse,
+  CommitHistoryItem,
+} from "@/lib/pipeline-workspace/git-sync-types";
 
-// ── Types ───────────────────────────────────────────────────────────────────
-
-export interface PipelineGitConfig {
-  pipelineId: string;
-  provider: string;
-  repoOwner: string;
-  repoName: string;
-  currentBranch: string;
-  defaultBranch: string;
-}
-
-export interface BranchInfo {
-  name: string;
-  lastCommitSha: string;
-  ahead: number;
-  behind: number;
-}
-
-export interface DiffFile {
-  path: string;
-  status: "added" | "modified" | "deleted";
-  additions: number;
-  deletions: number;
-  patch: string;
-}
-
-export interface DiffResult {
-  files: DiffFile[];
-  baseRef: string;
-  headRef: string;
-}
-
-export interface ConflictSection {
-  id: string;
-  filePath: string;
-  sectionName: string;
-  ours: string;
-  theirs: string;
-}
-
-export interface ConflictResolution {
-  conflictId: string;
-  resolution: "ours" | "theirs" | "manual";
-  manualContent?: string;
-}
-
-export interface ChangedFile {
-  path: string;
-  status: "added" | "modified" | "deleted";
-  additions: number;
-  deletions: number;
-}
-
-export type GitOperation =
-  | "commit"
-  | "push"
-  | "pull"
-  | "create-branch"
-  | "switch-branch"
-  | "diff"
-  | "create-repo"
-  | "import-repo"
-  | "import-zip"
-  | "check-name"
-  | "resolve-conflicts"
-  | "load-config"
-  | "fetch-branches"
-  | "fetch-status"
-  | "discard";
-
-export type SyncStatus = "idle" | "syncing" | "error";
-
-export type GitSidebarPanel = "commit" | "compare" | "create-branch" | "conflicts" | "history" | null;
-
-// ── Request/Response Types ──────────────────────────────────────────────────
-
-export interface CreateRepoRequest {
-  name: string;
-  provider: string;
-  templateId?: string;
-  runtimeId?: string;
-  projectId?: string;
-}
-
-export interface CreateRepoResponse {
-  pipelineId: string;
-  repoUrl: string;
-  defaultBranch: string;
-  initialCommitSha: string;
-}
-
-export interface ImportRepoRequest {
-  provider: string;
-  repoOwner: string;
-  repoName: string;
-}
-
-export interface ImportFromRepoResult {
-  pipelineId: string;
-  projectId: string;
-  repoUrl: string;
-  branch: string;
-  importResult: {
-    created: number;
-    updated: number;
-    deleted: number;
-    errors: string[];
-  };
-}
-
-export interface ImportFromZipResult {
-  pipelineId: string;
-  projectId: string;
-  repoUrl: string;
-  branch: string;
-  initialCommitSha: string;
-  importResult: {
-    created: number;
-    updated: number;
-    deleted: number;
-    errors: string[];
-  };
-}
-
-export interface PushResponse {
-  commitSha: string;
-  filesChanged: number;
-  branch: string;
-}
-
-export interface PullResponse {
-  hasConflicts: boolean;
-  created: number;
-  updated: number;
-  deleted: number;
-  conflicts: ConflictSection[];
-}
+// Re-export types for consumers that import from the store
+export type {
+  PipelineGitConfig,
+  BranchInfo,
+  DiffFile,
+  DiffResult,
+  ConflictSection,
+  ConflictResolution,
+  ChangedFile,
+  GitOperation,
+  SyncStatus,
+  GitSidebarPanel,
+  CreateRepoRequest,
+  CreateRepoResponse,
+  ImportRepoRequest,
+  ImportFromRepoResult,
+  ImportFromZipResult,
+  PushResponse,
+  CommitHistoryItem,
+};
 
 // ── State & Actions ─────────────────────────────────────────────────────────
 
@@ -175,14 +77,6 @@ export interface PipelineGitState {
   /** Changed files detected between local and remote */
   changedFiles: ChangedFile[];
   changedFilesLoading: boolean;
-}
-
-export interface CommitHistoryItem {
-  sha: string;
-  message: string;
-  author: string;
-  date: string;
-  filesChanged: number;
 }
 
 export interface PipelineGitActions {
@@ -264,7 +158,7 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
       set({ operationInProgress: "load-config", error: null });
       try {
         const res = await apiClient.get<PipelineGitConfig>(
-          `/pipeline-git/${encodeURIComponent(pipelineId)}/config`
+          `/git-sync/${encodeURIComponent(pipelineId)}/config`
         );
         if (res.success && res.data) {
           set({ config: res.data, syncStatus: "idle" });
@@ -283,7 +177,7 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
       // Don't block on operationInProgress — branch fetching is lightweight and non-blocking
       try {
         const res = await apiClient.get<any[]>(
-          `/pipeline-git/${encodeURIComponent(pipelineId)}/branches`
+          `/git-sync/${encodeURIComponent(pipelineId)}/branches`
         );
         if (res.success && res.data) {
           const rawBranches = Array.isArray(res.data) ? res.data : [];
@@ -307,7 +201,7 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
         const params: Record<string, unknown> = { per_page: 30 };
         if (branch) params.branch = branch;
         const res = await apiClient.get<any[]>(
-          `/pipeline-git/${encodeURIComponent(pipelineId)}/commits`,
+          `/git-sync/${encodeURIComponent(pipelineId)}/commits`,
           params
         );
         if (res.success && res.data) {
@@ -335,7 +229,7 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
       set({ operationInProgress: "create-branch", syncStatus: "syncing", error: null });
       try {
         const res = await apiClient.post<any>(
-          `/pipeline-git/${encodeURIComponent(pipelineId)}/branches`,
+          `/git-sync/${encodeURIComponent(pipelineId)}/branches`,
           { sourceBranch, newBranchName: name }
         );
         if (res.success && res.data) {
@@ -371,7 +265,7 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
       set({ operationInProgress: "switch-branch", syncStatus: "syncing", error: null });
       try {
         const res = await apiClient.post<{ canvasState?: { nodes: any[]; connections: any[] } | null }>(
-          `/pipeline-git/${encodeURIComponent(pipelineId)}/branches/switch`,
+          `/git-sync/${encodeURIComponent(pipelineId)}/branches/switch`,
           { targetBranch }
         );
         if (res.success) {
@@ -449,7 +343,7 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
         }
 
         const res = await apiClient.post<PushResponse>(
-          `/pipeline-git/${encodeURIComponent(pipelineId)}/push`,
+          `/git-sync/${encodeURIComponent(pipelineId)}/push`,
           { branch, commitMessage: message }
         );
         if (res.success && res.data) {
@@ -495,7 +389,7 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
         }
 
         const res = await apiClient.post<any>(
-          `/pipeline-git/${encodeURIComponent(pipelineId)}/pull`,
+          `/git-sync/${encodeURIComponent(pipelineId)}/pull`,
           { branch }
         );
         if (res.success && res.data) {
@@ -696,7 +590,7 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
       set({ operationInProgress: "diff", error: null });
       try {
         const res = await apiClient.get<DiffResult>(
-          `/pipeline-git/${encodeURIComponent(pipelineId)}/diff`,
+          `/git-sync/${encodeURIComponent(pipelineId)}/diff`,
           { base: baseRef, head: headRef }
         );
         if (res.success && res.data) {
@@ -722,7 +616,7 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
       set({ operationInProgress: "resolve-conflicts", syncStatus: "syncing", error: null });
       try {
         const res = await apiClient.post<any>(
-          `/pipeline-git/${encodeURIComponent(pipelineId)}/conflicts/resolve`,
+          `/git-sync/${encodeURIComponent(pipelineId)}/conflicts/resolve`,
           { resolutions }
         );
         if (res.success && res.data) {
@@ -808,7 +702,7 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
       set({ operationInProgress: "create-repo", syncStatus: "syncing", error: null });
       try {
         const res = await apiClient.post<CreateRepoResponse>(
-          "/pipeline-git/repos",
+          "/git-sync/repos",
           req
         );
         if (res.success && res.data) {
@@ -844,7 +738,7 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
       set({ operationInProgress: "import-repo", syncStatus: "syncing", error: null });
       try {
         const res = await apiClient.post<any>(
-          "/pipeline-git/import-repo",
+          "/git-sync/import-repo",
           req
         );
         if (res.success && res.data) {
@@ -912,7 +806,7 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
           process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
 
         const response = await fetch(
-          `${baseUrl}/api/v1/pipeline-git/import-zip`,
+          `${baseUrl}/api/v1/git-sync/import-zip`,
           {
             method: "POST",
             headers: {
@@ -976,7 +870,7 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
       // Name checking is lightweight and should NOT block on or set operationInProgress
       try {
         const res = await apiClient.get<{ exists: boolean }>(
-          `/pipeline-git/repos/check-name`,
+          `/git-sync/repos/check-name`,
           { provider, name }
         );
         if (res.success && res.data) {
@@ -992,7 +886,7 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
     saveBranchDraft: async (pipelineId: string, branch: string, nodes: any[], edges: any[]) => {
       try {
         await apiClient.post(
-          `/pipeline-git/${encodeURIComponent(pipelineId)}/drafts/save`,
+          `/git-sync/${encodeURIComponent(pipelineId)}/drafts/save`,
           { branch, nodes, edges }
         );
       } catch (e) {
@@ -1004,7 +898,7 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
     getBranchDraft: async (pipelineId: string, branch: string) => {
       try {
         const res = await apiClient.get<{ nodes: any[]; edges: any[]; savedAt: string } | null>(
-          `/pipeline-git/${encodeURIComponent(pipelineId)}/drafts/${encodeURIComponent(branch)}`
+          `/git-sync/${encodeURIComponent(pipelineId)}/drafts/${encodeURIComponent(branch)}`
         );
         if (res.success && res.data) {
           return res.data;
@@ -1036,7 +930,7 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
         }
 
         const res = await apiClient.get<{ changes: ChangedFile[] }>(
-          `/pipeline-git/${encodeURIComponent(pipelineId)}/status`,
+          `/git-sync/${encodeURIComponent(pipelineId)}/status`,
           params
         );
         if (res.success && res.data) {
@@ -1064,7 +958,7 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
       try {
         const currentBranch = get().config?.currentBranch;
         const res = await apiClient.post<{ files_reverted: number }>(
-          `/pipeline-git/${encodeURIComponent(pipelineId)}/discard`,
+          `/git-sync/${encodeURIComponent(pipelineId)}/discard`,
           { filePaths, branch: currentBranch }
         );
         if (res.success) {

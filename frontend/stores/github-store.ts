@@ -147,7 +147,7 @@ export const useGitHubStore = create<GitHubState & GitHubActions>((set) => ({
     set({ loading: true, error: null, repos: [] });
     try {
       const res = await apiClient.get<{ repositories: any[] }>(
-        `/pipeline-git/providers/${encodeURIComponent(provider)}/repos`
+        `/git-sync/providers/${encodeURIComponent(provider)}/repos`
       );
       if (res.success && res.data) {
         const rawArray = Array.isArray(res.data)

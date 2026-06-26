@@ -7,26 +7,12 @@ All pipelines use the standard folder-based format (pipeline.yaml + nodes/).
 from app.services.git_sync.serializers.base import BaseSerializer
 from app.services.git_sync.serializers.registry import SerializerRegistry
 from app.services.git_sync.serializers.pipeline_serializer import PipelineSerializer
-from app.services.git_sync.serializers.agent_serializer import AgentSerializer
-from app.services.git_sync.serializers.semantic_model_serializer import SemanticModelSerializer
-from app.services.git_sync.serializers.generic_serializer import (
-    ConnectionSerializer,
-    ContractSerializer,
-    DomainModelSerializer,
-    PolicySerializer,
-)
 
 
 def build_default_registry() -> SerializerRegistry:
-    """Create a SerializerRegistry with all entity type serializers registered."""
+    """Create a SerializerRegistry with the pipeline serializer registered."""
     registry = SerializerRegistry()
     registry.register("pipeline", PipelineSerializer())
-    registry.register("agent", AgentSerializer())
-    registry.register("semantic_model", SemanticModelSerializer())
-    registry.register("domain_model", DomainModelSerializer())
-    registry.register("connection", ConnectionSerializer())
-    registry.register("policy", PolicySerializer())
-    registry.register("contract", ContractSerializer())
     return registry
 
 
@@ -34,11 +20,5 @@ __all__ = [
     "BaseSerializer",
     "SerializerRegistry",
     "PipelineSerializer",
-    "AgentSerializer",
-    "SemanticModelSerializer",
-    "DomainModelSerializer",
-    "ConnectionSerializer",
-    "PolicySerializer",
-    "ContractSerializer",
     "build_default_registry",
 ]

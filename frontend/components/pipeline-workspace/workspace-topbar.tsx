@@ -776,7 +776,7 @@ function GitBranchMenu() {
       const { apiClient } = await import("@/lib/api/client");
       const defaultBranch = config?.defaultBranch || "main";
       const res = await apiClient.get<{ has_pr: boolean; url: string; action: string; provider: string }>(
-        `/pipeline-git/${encodeURIComponent(pipelineId)}/pull-request-url`,
+        `/git-sync/${encodeURIComponent(pipelineId)}/pull-request-url`,
         { branch: currentBranch, target_branch: defaultBranch }
       );
       if (res.success && res.data?.url) {
