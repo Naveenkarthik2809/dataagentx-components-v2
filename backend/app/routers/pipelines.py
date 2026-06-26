@@ -206,6 +206,7 @@ async def create_pipeline(
             db.query(PipelineProject)
             .filter(
                 PipelineProject.id == data["pipeline_project_id"],
+                PipelineProject.workspace_id == ctx.workspace_id,
                 PipelineProject.deleted_at.is_(None),
             )
             .first()

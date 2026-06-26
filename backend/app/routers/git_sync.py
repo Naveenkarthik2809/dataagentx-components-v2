@@ -220,6 +220,27 @@ async def create_pipeline_repo(
 ):
     """Create a new Git repository and pipeline entity."""
     try:
+        # Membership validation for non-owner users
+        from app.models.workspaces import Workspace
+        from app.services.workspace_members import WorkspaceMembersService
+
+        workspace = (
+            db.query(Workspace)
+            .filter(Workspace.id == ctx.workspace_id, Workspace.deleted_at.is_(None))
+            .first()
+        )
+        if not workspace:
+            return error_response(message="Workspace not found", status_code=404)
+
+        user_id = UUID(ctx.user.user_id)
+        if workspace.owner_id != user_id:
+            members_service = WorkspaceMembersService(db)
+            if not members_service.is_member(ctx.workspace_id, user_id):
+                return error_response(
+                    message="You don't have access, ask the owner to give access",
+                    status_code=403,
+                )
+
         service = ImportExportService(db)
         result = await service.create_pipeline_repo(
             workspace_id=ctx.workspace_id,
@@ -251,6 +272,74 @@ async def import_pipeline_from_repo(
 ):
     """Import a pipeline from an existing Git repository."""
     try:
+        # Membership validation for non-owner users
+        from app.models.workspaces import Workspace
+        from app.services.workspace_members import WorkspaceMembersService
+
+        workspace = (
+            db.query(Workspace)
+            .filter(Workspace.id == ctx.workspace_id, Workspace.deleted_at.is_(None))
+            .first()
+        )
+        if not workspace:
+            return error_response(
+                message="Workspace not found",
+                status_code=404,
+            )
+
+        user_id = UUID(ctx.user.user_id)
+        if workspace.owner_id != user_id:
+            members_service = WorkspaceMembersService(db)
+            if not members_service.is_member(ctx.workspace_id, user_id):
+                return error_response(
+                    message="You don't have access, ask the owner to give access",
+                    status_code=403,
+                )
+
+        # Cross-workspace repo check: if this repo is already imported in another
+        # workspace, the user must be a member of that workspace to re-import it.
+        from app.models.pipeline_projects import PipelineProject
+
+        if body.provider == "github":
+            expected_url = f"https://github.com/{body.repo_owner}/{body.repo_name}"
+        elif body.provider == "gitlab":
+            expected_url = f"https://gitlab.com/{body.repo_owner}/{body.repo_name}"
+        else:
+            expected_url = f"https://{body.provider}.com/{body.repo_owner}/{body.repo_name}"
+
+        normalized_expected = expected_url.rstrip("/").removesuffix(".git")
+
+        # Find if this repo exists in any OTHER workspace
+        all_projects_with_url = (
+            db.query(PipelineProject)
+            .filter(
+                PipelineProject.repository_url.isnot(None),
+                PipelineProject.workspace_id != ctx.workspace_id,
+                PipelineProject.deleted_at.is_(None),
+            )
+            .all()
+        )
+        for existing_project in all_projects_with_url:
+            if existing_project.repository_url:
+                existing_normalized = existing_project.repository_url.rstrip("/").removesuffix(".git")
+                if existing_normalized == normalized_expected:
+                    # Repo exists in another workspace — check if user is a member there
+                    other_workspace_id = existing_project.workspace_id
+                    members_svc = WorkspaceMembersService(db)
+                    other_ws = (
+                        db.query(Workspace)
+                        .filter(Workspace.id == other_workspace_id, Workspace.deleted_at.is_(None))
+                        .first()
+                    )
+                    is_other_owner = other_ws and other_ws.owner_id == user_id
+                    is_other_member = members_svc.is_member(other_workspace_id, user_id)
+                    if not is_other_owner and not is_other_member:
+                        return error_response(
+                            message="You don't have access, ask the owner to give access",
+                            status_code=403,
+                        )
+                    break
+
         service = ImportExportService(db)
         result = await service.import_pipeline_from_repo(
             workspace_id=ctx.workspace_id,
@@ -297,6 +386,27 @@ async def import_pipeline_from_zip(
 ):
     """Import a pipeline from an uploaded zip file."""
     try:
+        # Membership validation for non-owner users
+        from app.models.workspaces import Workspace
+        from app.services.workspace_members import WorkspaceMembersService
+
+        workspace = (
+            db.query(Workspace)
+            .filter(Workspace.id == ctx.workspace_id, Workspace.deleted_at.is_(None))
+            .first()
+        )
+        if not workspace:
+            return error_response(message="Workspace not found", status_code=404)
+
+        user_id = UUID(ctx.user.user_id)
+        if workspace.owner_id != user_id:
+            members_service = WorkspaceMembersService(db)
+            if not members_service.is_member(ctx.workspace_id, user_id):
+                return error_response(
+                    message="You don't have access, ask the owner to give access",
+                    status_code=403,
+                )
+
         # Read the uploaded file contents
         zip_contents = await file.read()
 

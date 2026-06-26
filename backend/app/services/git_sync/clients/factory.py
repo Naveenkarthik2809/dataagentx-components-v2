@@ -99,3 +99,4 @@ def build_git_client(
 # ─── Trigger client registration (must be AFTER decorator definition) ─────────
 from app.services.git_sync.clients import github_client  # noqa: F401, E402
 from app.services.git_sync.clients import gitlab_client  # noqa: F401, E402
+from app.services.git_sync.clients import azure_devops_client  # noqa: F401, E402

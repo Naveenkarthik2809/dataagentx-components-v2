@@ -9,6 +9,7 @@ import { usePipelinesStore } from "@/stores/pipelines-store";
 import { usePipelineProjectsStore } from "@/stores/pipeline-projects-store";
 import { usePipelineExecutionStore } from "@/stores/pipeline-execution-store";
 import { useSchemaDiscoveryStore } from "@/stores/schema-discovery-store";
+import { useWorkspaceMembersStore } from "@/stores/workspace-members-store";
 
 interface WorkspaceSwitcherProps {
   className?: string;
@@ -42,6 +43,7 @@ export function WorkspaceSwitcher({ className = "" }: WorkspaceSwitcherProps) {
     usePipelineProjectsStore.getState().reset();
     usePipelineExecutionStore.getState().reset();
     useSchemaDiscoveryStore.getState().reset();
+    useWorkspaceMembersStore.getState().reset();
 
     // Hard-navigate to the dashboard. window.location forces a full browser
     // reload so every store, hook, and server fetch re-initialises from scratch

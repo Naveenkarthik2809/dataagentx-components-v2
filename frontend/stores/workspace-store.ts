@@ -37,6 +37,7 @@ export interface Workspace {
   timezone: string;
   sourceStorage: "github" | "gitlab" | null;
   resources: WorkspaceResources;
+  ownerId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -105,6 +106,7 @@ function mapApiWorkspace(raw: Record<string, unknown>): Workspace {
     timezone: String(raw.timezone ?? ""),
     sourceStorage: null,
     resources: EMPTY_RESOURCES,
+    ownerId: (raw.owner_id ?? raw.ownerId) ? String(raw.owner_id ?? raw.ownerId) : null,
     createdAt: String(raw.created_at ?? raw.createdAt ?? ""),
     updatedAt: String(raw.updated_at ?? raw.updatedAt ?? ""),
   };

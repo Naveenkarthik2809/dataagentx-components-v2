@@ -464,22 +464,24 @@ class ImportExportService(GitServiceBase):
         # across workspaces because the project.yaml is the source of truth.
         existing_project = None
 
-        # First: try manifest project_id (strongest match — globally unique, ANY workspace)
+        # First: try manifest project_id (strongest match — scoped to current workspace)
         if manifest_project_id:
             existing_project = (
                 self.db.query(PipelineProject)
                 .filter(
                     PipelineProject.id == manifest_project_id,
+                    PipelineProject.workspace_id == workspace_id,
                     PipelineProject.deleted_at.is_(None),
                 )
                 .first()
             )
-            # Also check soft-deleted with same ID
+            # Also check soft-deleted with same ID in same workspace
             if not existing_project:
                 soft_deleted_project = (
                     self.db.query(PipelineProject)
                     .filter(
                         PipelineProject.id == manifest_project_id,
+                        PipelineProject.workspace_id == workspace_id,
                     )
                     .first()
                 )
@@ -499,6 +501,7 @@ class ImportExportService(GitServiceBase):
             all_projects = (
                 self.db.query(PipelineProject)
                 .filter(
+                    PipelineProject.workspace_id == workspace_id,
                     PipelineProject.deleted_at.is_(None),
                 )
                 .all()
@@ -915,23 +918,25 @@ class ImportExportService(GitServiceBase):
 
         existing_project_zip = None
 
-        # Strategy 1: Match by manifest project_id
+        # Strategy 1: Match by manifest project_id (scoped to workspace)
         if manifest_project_id_zip:
             existing_project_zip = (
                 self.db.query(PipelineProject)
                 .filter(
                     PipelineProject.id == manifest_project_id_zip,
+                    PipelineProject.workspace_id == workspace_id,
                     PipelineProject.deleted_at.is_(None),
                 )
                 .first()
             )
 
-        # Strategy 2: Match by repo URL (normalized)
+        # Strategy 2: Match by repo URL (normalized, scoped to workspace)
         if not existing_project_zip and repo_url:
             normalized_url = repo_url.rstrip("/").removesuffix(".git")
             candidates = (
                 self.db.query(PipelineProject)
                 .filter(
+                    PipelineProject.workspace_id == workspace_id,
                     PipelineProject.deleted_at.is_(None),
                 )
                 .all()
@@ -943,12 +948,13 @@ class ImportExportService(GitServiceBase):
                         existing_project_zip = p
                         break
 
-        # Strategy 3: Match by slug
+        # Strategy 3: Match by slug (scoped to workspace)
         if not existing_project_zip:
             existing_project_zip = (
                 self.db.query(PipelineProject)
                 .filter(
                     PipelineProject.slug == slug,
+                    PipelineProject.workspace_id == workspace_id,
                     PipelineProject.deleted_at.is_(None),
                 )
                 .first()

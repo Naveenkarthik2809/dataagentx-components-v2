@@ -22,6 +22,7 @@ class ConnectorType(str, Enum):
     SALESFORCE = "salesforce"
     GITHUB = "github"
     SMTP = "smtp"
+    DATABRICKS = "databricks"
 
 
 CONNECTOR_REGISTRY: Dict[str, Type[BaseConnector]] = {}
