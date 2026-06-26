@@ -202,8 +202,8 @@ function ConflictCard({
       {/* Side-by-side panels with diff highlighting */}
       <div className="grid grid-cols-2 gap-px bg-outline-variant/20">
         {/* Ours (local) */}
-        <div className="bg-surface-container-lowest">
-          <div className="flex items-center gap-1.5 px-3 py-2 border-b border-outline-variant/20">
+        <div className="bg-[#1e1e2e]">
+          <div className="flex items-center gap-1.5 px-3 py-2 border-b border-white/10">
             <Icon name="person" size={14} className="text-primary" />
             <span className="text-[11px] font-label font-medium text-primary">Current (local)</span>
           </div>
@@ -213,8 +213,8 @@ function ConflictCard({
         </div>
 
         {/* Theirs (remote) */}
-        <div className="bg-surface-container-lowest">
-          <div className="flex items-center gap-1.5 px-3 py-2 border-b border-outline-variant/20">
+        <div className="bg-[#1e1e2e]">
+          <div className="flex items-center gap-1.5 px-3 py-2 border-b border-white/10">
             <Icon name="cloud" size={14} className="text-secondary" />
             <span className="text-[11px] font-label font-medium text-secondary">Incoming (remote)</span>
           </div>

@@ -493,22 +493,22 @@ function FileDiffModal({ path, localContent, remoteContent, onClose }: FileDiffM
   return createPortal(
     <div className="fixed inset-0 z-[9999] flex items-center justify-center p-8 bg-black/60 backdrop-blur-sm" onClick={onClose}>
       <div
-        className="relative w-full max-w-6xl h-[85vh] bg-surface rounded-2xl shadow-2xl border border-outline-variant/30 flex flex-col overflow-hidden"
+        className="relative w-full max-w-6xl h-[85vh] bg-[#1e1e2e] rounded-2xl shadow-2xl border border-white/10 flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3 border-b border-outline-variant/30 bg-surface-container-low shrink-0">
+        <div className="flex items-center justify-between px-5 py-3 border-b border-white/10 bg-[#252535] shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Icon name="difference" size={18} className="text-primary shrink-0" />
-            <h3 className="text-sm font-semibold text-on-surface shrink-0">File Diff</h3>
-            <span className="text-xs font-mono text-on-surface-variant bg-surface-container-high px-2 py-0.5 rounded truncate">
+            <h3 className="text-sm font-semibold text-gray-100 shrink-0">File Diff</h3>
+            <span className="text-xs font-mono text-gray-400 bg-white/10 px-2 py-0.5 rounded truncate">
               {path}
             </span>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container rounded-lg transition-colors shrink-0"
+            className="p-1.5 text-gray-400 hover:text-gray-100 hover:bg-white/10 rounded-lg transition-colors shrink-0"
             aria-label="Close diff"
           >
             <Icon name="close" size={18} />
@@ -516,12 +516,12 @@ function FileDiffModal({ path, localContent, remoteContent, onClose }: FileDiffM
         </div>
 
         {/* Side-by-side labels */}
-        <div className="grid grid-cols-2 gap-px bg-outline-variant/20 shrink-0">
-          <div className="flex items-center gap-1.5 px-3 py-2 bg-surface-container-lowest border-b border-outline-variant/20">
+        <div className="grid grid-cols-2 gap-px bg-[#1e1e2e] shrink-0">
+          <div className="flex items-center gap-1.5 px-3 py-2 bg-[#1e1e2e] border-b border-white/10">
             <Icon name="cloud" size={14} className="text-secondary" />
             <span className="text-[11px] font-label font-medium text-secondary">Remote (on branch)</span>
           </div>
-          <div className="flex items-center gap-1.5 px-3 py-2 bg-surface-container-lowest border-b border-outline-variant/20">
+          <div className="flex items-center gap-1.5 px-3 py-2 bg-[#1e1e2e] border-b border-white/10">
             <Icon name="computer" size={14} className="text-primary" />
             <span className="text-[11px] font-label font-medium text-primary">Local (your changes)</span>
           </div>
