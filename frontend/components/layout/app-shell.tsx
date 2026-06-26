@@ -13,6 +13,7 @@ import { getStorageItem, setStorageItem } from "@/lib/storage";
 import { useSidebarCollapseStore } from "@/stores/sidebar-collapse-store";
 import { usePipelineCanvasModeStore } from "@/stores/pipeline-canvas-mode-store";
 import { usePathname } from "next/navigation";
+import { useWorkspaceSync } from "@/hooks/use-workspace-sync";
 import { z } from "zod";
 
 const COPILOT_STORAGE_KEY = "dataagentx-copilot-collapsed";
@@ -55,6 +56,9 @@ export const useSideNavState = () => useContext(SideNavContext);
  * - AI Copilot Drawer: fixed right (collapses to 3rem)
  */
 export function AppShell({ children }: { children: React.ReactNode }) {
+  // Keep workspace list fresh on tab focus / periodic poll
+  useWorkspaceSync();
+
   const [copilotCollapsed, setCopilotCollapsed] = useState(() =>
     getStorageItem(COPILOT_STORAGE_KEY, z.boolean(), true),
   );
