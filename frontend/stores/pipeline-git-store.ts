@@ -559,6 +559,21 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
               } catch {
                 // Non-critical — user can refresh manually
               }
+
+              // Refresh project name in workspace store (may have been renamed)
+              try {
+                const currentPipeline3 = usePipelineBuilderStore.getState().pipelines.find((p) => p.id === pipelineId);
+                const pId = currentPipeline3?.pipelineProjectId;
+                if (pId) {
+                  const { apiClient: api2 } = await import("@/lib/api/client");
+                  const projRes = await api2.get<any>(`/pipeline-projects/${pId}`);
+                  if (projRes.success && projRes.data?.name) {
+                    useWorkspaceStore.setState({ projectName: projRes.data.name });
+                  }
+                }
+              } catch {
+                // Non-critical
+              }
             } catch {
               // Non-critical — user can manually refresh
             }

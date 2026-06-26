@@ -608,21 +608,24 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   setProjectName: (name) => {
     if (!name.trim()) return;
     set({ projectName: name });
-    // Sync project name to the backend via pipeline-projects store (debounced)
+    // Sync project name to the backend via pipeline-projects API
     const { projectId } = get();
     if (projectId) {
-      try {
-        const projectsModule = require("@/stores/pipeline-projects-store");
-        const projectsStore = projectsModule.usePipelineProjectsStore.getState();
-        projectsStore.updateProject(projectId, { name });
-      } catch { /* pipeline-projects-store not available yet */ }
+      (async () => {
+        try {
+          const { apiClient } = await import("@/lib/api/client");
+          await apiClient.put(`/pipeline-projects/${projectId}`, { name });
+        } catch (e) {
+          console.error("Failed to rename project:", e);
+        }
+      })();
     }
   },
 
   setPipelineName: (name) => {
     if (!name.trim()) return;
     set({ pipelineName: name, isDraft: true });
-    // Sync name ONLY to the current pipeline in the builder store (not project)
+    // Sync name to the current pipeline in the builder store
     const builderState = usePipelineBuilderStore.getState();
     const currentId = builderState.currentPipelineId;
     if (currentId) {
@@ -635,12 +638,15 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
           t.pipelineId === currentId ? { ...t, label: name, isDirty: true } : t
         ),
       }));
-      // Debounced API call to rename pipeline on backend
-      // (uses pipelines-store directly to avoid circular workspace setState)
-      try {
-        const pipelinesModule = require("@/stores/pipelines-store");
-        pipelinesModule.usePipelinesStore.getState().update(currentId, { name });
-      } catch { /* pipelines-store not available yet */ }
+      // Call API directly to rename pipeline on backend
+      (async () => {
+        try {
+          const { apiClient } = await import("@/lib/api/client");
+          await apiClient.put(`/pipelines/${currentId}`, { name });
+        } catch (e) {
+          console.error("Failed to rename pipeline:", e);
+        }
+      })();
     }
   },
   setTemplateMode: (mode) => set({ templateMode: mode }),

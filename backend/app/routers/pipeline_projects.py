@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.core.pagination import PaginationParams, get_pagination
-from app.core.response import success_response
+from app.core.response import error_response, success_response
 from app.core.workspace import WorkspaceContext, get_workspace_context
 from app.schemas.pipeline_projects import (
     PipelineProjectCreate,
@@ -98,9 +98,47 @@ async def update_pipeline_project(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
+    from app.models.pipeline_projects import PipelineProject
+    from app.models.resource_permissions import ResourcePermission
+    from datetime import datetime, timezone
+
+    user_id = UUID(ctx.user.user_id)
+    project_id = UUID(id)
+
+    # Permission check — user must have access to this project
+    has_access = (
+        db.query(ResourcePermission)
+        .filter(
+            ResourcePermission.user_id == user_id,
+            ResourcePermission.resource_type == "pipeline_project",
+            ResourcePermission.resource_id == project_id,
+            ResourcePermission.deleted_at.is_(None),
+        )
+        .first()
+    )
+    if not has_access:
+        return error_response(message="Resource not found", status_code=404)
+
+    # Fetch project without workspace filter (permission IS the access control)
+    record = (
+        db.query(PipelineProject)
+        .filter(PipelineProject.id == project_id, PipelineProject.deleted_at.is_(None))
+        .first()
+    )
+    if not record:
+        return error_response(message="Resource not found", status_code=404)
+
+    # Apply updates
     data = body.model_dump(exclude_unset=True)
-    item = service.update(db, UUID(id), ctx.workspace_id, ctx.user.user_id, data)
-    return success_response(data=PipelineProjectResponse.model_validate(item).model_dump(mode="json"))
+    for key, value in data.items():
+        if hasattr(record, key):
+            setattr(record, key, value)
+    record.updated_by = user_id
+    record.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(record)
+
+    return success_response(data=PipelineProjectResponse.model_validate(record).model_dump(mode="json"))
 
 
 @router.delete("/{id}", status_code=204)

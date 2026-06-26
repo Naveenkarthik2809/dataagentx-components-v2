@@ -163,6 +163,21 @@ class ConflictService(GitServiceBase):
             if local_content.strip() == remote_content.strip():
                 continue
 
+            # Strip metadata-only fields that shouldn't trigger conflicts
+            # (status changes are not meaningful conflicts — they're side effects of push/pull)
+            import re as _re
+            def _strip_metadata(content: str) -> str:
+                """Remove lines that represent non-structural metadata."""
+                lines = content.splitlines()
+                return "\n".join(
+                    line for line in lines
+                    if not _re.match(r"^\s*status:\s*(draft|active|paused|failed)\s*$", line)
+                )
+
+            if _strip_metadata(local_content) == _strip_metadata(remote_content):
+                # Only metadata differs (e.g., status) — not a real conflict, accept remote
+                continue
+
             # Check if this file's parent pipeline is in the lock file
             # The lock stores checksum at the pipeline level, not per-file.
             # So we use a simpler heuristic: if the local serialized content
