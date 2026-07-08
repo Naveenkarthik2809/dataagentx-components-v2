@@ -5,6 +5,7 @@ import { Icon } from "@/components/ui/icon";
 import { useWorkspaceStore } from "@/lib/pipeline-workspace/workspace-store";
 import { useSchemaDiscoveryStore } from "@/stores/schema-discovery-store";
 import { usePipelineBuilderStore } from "@/stores/pipeline-builder-store";
+import { usePipelineComponentsStore } from "@/stores/pipeline-components-store";
 import { WorkspaceModal, ModalCancelButton, ModalPrimaryButton } from "@/components/pipeline-workspace/workspace-modal";
 import type { NodeConfig, MappingEntry } from "@/lib/pipeline-workspace/types";
 

@@ -372,7 +372,7 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
           const branchDraft = await usePipelineGitStore.getState().getBranchDraft(id, branch);
           if (branchDraft && branchDraft.nodes && branchDraft.nodes.length > 0) {
             nodes = branchDraft.nodes;
-            connections = branchDraft.edges ?? branchDraft.connections ?? [];
+            connections = branchDraft.edges ?? [];
           }
         } catch {
           // Branch draft fetch failed — fall through to legacy

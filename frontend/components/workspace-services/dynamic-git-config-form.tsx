@@ -130,9 +130,9 @@ export function DynamicGitConfigForm({
       }
 
       const payload = {
-        service_type: provider,
+        service_type: provider as "github" | "gitlab" | "snowflake",
         name: connectionName || `${providerDef?.display_name ?? provider} Connection`,
-        auth_method: selectedAuthMethod,
+        auth_method: selectedAuthMethod as "oauth" | "manual" | "pat",
         credentials,
         config,
       };

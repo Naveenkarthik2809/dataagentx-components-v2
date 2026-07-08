@@ -494,16 +494,17 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
                             sibConns = latestDraft.connections ?? [];
                           }
                           // Update the canvas map for this sibling
+                          const sibCanvasKey = tab.pipelineId || tab.id;
                           usePipelineBuilderStore.setState((s) => ({
                             pipelineCanvasMap: {
                               ...s.pipelineCanvasMap,
-                              [tab.pipelineId]: { nodes: sibNodes, connections: sibConns },
+                              [sibCanvasKey]: { nodes: sibNodes, connections: sibConns },
                             },
                           }));
                           // Clear stale component cache for sibling
                           usePipelineComponentsStore.setState((s) => {
                             const newMap = { ...s.componentsMap };
-                            delete newMap[tab.pipelineId];
+                            delete newMap[sibCanvasKey];
                             return { componentsMap: newMap };
                           });
                         }
@@ -537,6 +538,8 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
                       pipelineId: p.id,
                       label: p.name,
                       isActive: false,
+                      pipelineType: p.pipelineType ?? "orchestration",
+                      isDirty: false,
                     }));
                     usePipelineBuilderStore.setState((s) => ({
                       tabs: [...s.tabs, ...newTabs],
@@ -547,6 +550,8 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
                           name: p.name,
                           status: p.status || "draft",
                           environment: p.environment || "DEV",
+                          pipelineType: p.pipelineType ?? "orchestration",
+                          systemRuntimeId: p.systemRuntimeId,
                           nodeCount: p.drafts?.[0]?.nodes?.length ?? 0,
                           connectionCount: p.drafts?.[0]?.connections?.length ?? 0,
                           lastUpdated: "Just now",
@@ -568,6 +573,7 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
                   const { apiClient: api2 } = await import("@/lib/api/client");
                   const projRes = await api2.get<any>(`/pipeline-projects/${pId}`);
                   if (projRes.success && projRes.data?.name) {
+                    const { useWorkspaceStore } = await import("@/lib/pipeline-workspace/workspace-store");
                     useWorkspaceStore.setState({ projectName: projRes.data.name });
                   }
                 }
@@ -583,6 +589,7 @@ export const usePipelineGitStore = create<PipelineGitState & PipelineGitActions>
 
             // Mark canvas as synced after successful pull
             try {
+              const { useWorkspaceStore } = await import("@/lib/pipeline-workspace/workspace-store");
               useWorkspaceStore.setState({ isDraft: false });
             } catch {}
 
