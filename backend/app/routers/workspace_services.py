@@ -95,7 +95,9 @@ async def create_workspace_service(
 ):
     """Create a new workspace service config."""
     # Validate that the service_type is a registered connector
-    _get_connector(body.service_type)
+    # GitHub and GitLab are managed via git_sync/clients, not the connector registry
+    if body.service_type not in ("github", "gitlab"):
+        _get_connector(body.service_type)
     data = body.model_dump(exclude_unset=True)
     item = service.create(db, ctx.workspace_id, ctx.user.user_id, data)
     return success_response(

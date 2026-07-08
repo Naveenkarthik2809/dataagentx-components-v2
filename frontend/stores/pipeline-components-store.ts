@@ -88,6 +88,14 @@ const initialState: PipelineComponentsState = {
   error: null,
 };
 
+// Flag to skip loadFromBackend after a Git branch switch (prevents DB overriding Git state)
+let _skipNextLoadForPipeline: string | null = null;
+
+/** Call this to prevent the next loadFromBackend call for a specific pipeline */
+export function skipNextComponentLoad(pipelineId: string) {
+  _skipNextLoadForPipeline = pipelineId;
+}
+
 // ─── Store ───────────────────────────────────────────────────────────────────
 
 export const usePipelineComponentsStore = create<PipelineComponentsStore>((set, get) => ({
@@ -247,6 +255,11 @@ export const usePipelineComponentsStore = create<PipelineComponentsStore>((set, 
   },
 
   loadFromBackend: async (pipelineId) => {
+    // Skip if this load was triggered right after a Git branch switch
+    if (_skipNextLoadForPipeline === pipelineId) {
+      _skipNextLoadForPipeline = null;
+      return;
+    }
     set({ loading: true, error: null });
     try {
       const res = await apiClient.get<unknown[]>(

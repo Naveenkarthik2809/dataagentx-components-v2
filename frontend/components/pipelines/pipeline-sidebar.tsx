@@ -48,7 +48,7 @@ export function PipelineSidebar() {
           title="Back to main menu"
           aria-label="Back to main menu"
         >
-          <Icon name={collapsed ? "menu" : "menu_open"} size={18} />
+          <Icon name="menu_open" size={18} />
           {!collapsed && <span>Back</span>}
         </button>
       </div>

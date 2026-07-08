@@ -12,6 +12,8 @@ import { useSystemRuntimesStore } from "@/stores/system-runtimes-store";
 import { RUNTIME_CONFIGS } from "@/lib/pipeline-workspace/types";
 import { PipelineTabDropdown, ViewSwitcher } from "./pipeline-tab-bar";
 import { usePipelineValidationStore } from "@/stores/pipeline-validation-store";
+import { usePipelineGitStore } from "@/stores/pipeline-git-store";
+import { toast as sonnerToast } from "sonner";
 
 export function WorkspaceTopBar() {
   const router = useRouter();
@@ -382,6 +384,9 @@ export function WorkspaceTopBar() {
 
       {/* Right floating element: actions */}
       <div className="pointer-events-auto flex items-center gap-1 px-2 py-2 h-10 bg-surface-container-lowest/95 backdrop-blur-sm border border-outline/40 rounded-xl shadow-sm">
+        {/* Git Branch Dropdown with operations menu */}
+        <GitBranchMenu />
+
         {/* Schemas */}
         <button
           type="button"
@@ -404,12 +409,6 @@ export function WorkspaceTopBar() {
           <Icon name={runtimeIcon} size={13} />
           <span className="hidden md:inline">{runtimeLabel}</span>
           <Icon name="lock" size={10} className="opacity-40" />
-        </div>
-
-        {/* Branch */}
-        <div className="hidden md:flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-on-surface-variant/50 cursor-not-allowed">
-          <Icon name="fork_right" size={13} />
-          {branch}
         </div>
 
         {/* Divider */}
@@ -592,5 +591,432 @@ export function WorkspaceTopBar() {
         document.body,
       )}
     </div>
+  );
+}
+
+
+// ── Git Branch Menu ──────────────────────────────────────────────────────────
+
+/**
+ * Interactive branch dropdown in the top bar with git operations menu.
+ * Shows current branch name; clicking opens a dropdown with:
+ * - Git operations: Commit, Push, Pull, Compare
+ * - Branch creation
+ * - Branch list for switching
+ *
+ * When switching branches with uncommitted changes, shows a confirmation
+ * dialog with options: Discard, Save as Draft, or Commit First.
+ */
+function GitBranchMenu() {
+  const config = usePipelineGitStore((s) => s.config);
+  const branches = usePipelineGitStore((s) => s.branches);
+  const syncStatus = usePipelineGitStore((s) => s.syncStatus);
+  const operationInProgress = usePipelineGitStore((s) => s.operationInProgress);
+  const fetchBranches = usePipelineGitStore((s) => s.fetchBranches);
+  const switchBranch = usePipelineGitStore((s) => s.switchBranch);
+  const saveBranchDraft = usePipelineGitStore((s) => s.saveBranchDraft);
+  const pull = usePipelineGitStore((s) => s.pull);
+  const openSidebar = usePipelineGitStore((s) => s.openSidebar);
+  const branch = useWorkspaceStore((s) => s.branch);
+
+  const [isOpen, setIsOpen] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState<{ targetBranch: string } | null>(null);
+  const [branchSearch, setBranchSearch] = useState("");
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const currentBranch = config?.currentBranch || branch || "main";
+  const pipelineId = config?.pipelineId || "";
+
+  // Compute the behind count for the current branch
+  // If the remote branch HEAD differs from our last known commit, there are unpulled changes
+  const lastCommitSha = usePipelineGitStore((s) => s.lastCommitSha);
+  const currentBranchInfo = branches.find((b) => b.name === currentBranch);
+  // Only show unpulled indicator when we have a known local commit SHA to compare against
+  const hasUnpulledChanges = !!(
+    currentBranchInfo?.lastCommitSha &&
+    lastCommitSha &&
+    currentBranchInfo.lastCommitSha !== lastCommitSha
+  );
+  const behindCount = currentBranchInfo?.behind ?? 0;
+  // Show behind count (relative to main) if available, or unpulled indicator if SHA differs
+  const pullBadge = hasUnpulledChanges ? (behindCount > 0 ? behindCount : 1) : 0;
+
+  // Fetch branches on mount and when pipeline/branch changes to keep ahead/behind counts fresh
+  useEffect(() => {
+    if (pipelineId) {
+      fetchBranches(pipelineId);
+    }
+  }, [pipelineId, currentBranch, fetchBranches]);
+
+  // Close on outside click
+  useEffect(() => {
+    if (!isOpen) return;
+    const handler = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [isOpen]);
+
+  const handleOpen = async () => {
+    const opening = !isOpen;
+    setIsOpen(opening);
+    if (opening && pipelineId) {
+      setBranchSearch("");
+      await fetchBranches(pipelineId);
+    }
+  };
+
+  /** Check if there are uncommitted changes (dirty state) */
+  const checkDirtyState = async (): Promise<boolean> => {
+    try {
+      const { usePipelineComponentsStore } = await import("@/stores/pipeline-components-store");
+      const componentsStore = usePipelineComponentsStore.getState();
+      return componentsStore.dirtyPipelines.has(pipelineId);
+    } catch {
+      return false;
+    }
+  };
+
+  /** Get current canvas state (nodes + connections/edges) */
+  const getCurrentCanvasState = (): { nodes: any[]; edges: any[] } => {
+    const ws = useWorkspaceStore.getState();
+    return {
+      nodes: ws.nodes ?? [],
+      edges: ws.connections ?? [],
+    };
+  };
+
+  const handleSwitchBranch = async (branchName: string) => {
+    if (!pipelineId || branchName === currentBranch) return;
+    setIsOpen(false);
+
+    // Check for uncommitted changes
+    const isDirty = await checkDirtyState();
+    if (isDirty) {
+      // Show confirmation dialog
+      setConfirmDialog({ targetBranch: branchName });
+      return;
+    }
+
+    // No uncommitted changes — switch directly
+    await switchBranch(pipelineId, branchName);
+  };
+
+  /** Handle "Discard changes" — switch without saving */
+  const handleDiscard = async () => {
+    if (!confirmDialog) return;
+    const target = confirmDialog.targetBranch;
+    setConfirmDialog(null);
+    await switchBranch(pipelineId, target);
+  };
+
+  /** Handle "Save as draft" — save canvas state for current branch, then switch */
+  const handleSaveAsDraft = async () => {
+    if (!confirmDialog) return;
+    const target = confirmDialog.targetBranch;
+    setConfirmDialog(null);
+
+    // Save current canvas state as draft for the CURRENT branch
+    const canvasState = getCurrentCanvasState();
+    await saveBranchDraft(pipelineId, currentBranch, canvasState.nodes, canvasState.edges);
+    sonnerToast.success(`Draft saved for branch "${currentBranch}"`);
+
+    // Now switch to the target branch
+    await switchBranch(pipelineId, target);
+  };
+
+  /** Handle "Commit first" — open commit sidebar */
+  const handleCommitFirst = () => {
+    setConfirmDialog(null);
+    openSidebar("commit");
+  };
+
+  const handlePull = async () => {
+    if (!pipelineId) return;
+    setIsOpen(false);
+    await pull(pipelineId, currentBranch);
+    const state = usePipelineGitStore.getState();
+    if (state.conflictResolverOpen) {
+      // Conflicts detected — they show in the modal overlay automatically
+      // No need to open the sidebar
+    } else if (state.syncStatus !== "error") {
+      // Close any stale sidebar panel (e.g., previous conflict panel)
+      usePipelineGitStore.getState().closeSidebar();
+      sonnerToast.success("Pull complete — canvas updated");
+    }
+  };
+
+  const handleOpenCommit = () => {
+    setIsOpen(false);
+    openSidebar("commit");
+  };
+
+  const handleOpenCompare = () => {
+    setIsOpen(false);
+    openSidebar("compare");
+  };
+
+  const handleOpenCreateBranch = () => {
+    setIsOpen(false);
+    openSidebar("create-branch");
+  };
+
+  const handleOpenHistory = () => {
+    setIsOpen(false);
+    openSidebar("history");
+  };
+
+  const handlePullRequest = async () => {
+    if (!pipelineId || !currentBranch) return;
+    setIsOpen(false);
+    try {
+      const { apiClient } = await import("@/lib/api/client");
+      const defaultBranch = config?.defaultBranch || "main";
+      const res = await apiClient.get<{ has_pr: boolean; url: string; action: string; provider: string }>(
+        `/git-sync/${encodeURIComponent(pipelineId)}/pull-request-url`,
+        { branch: currentBranch, target_branch: defaultBranch }
+      );
+      if (res.success && res.data?.url) {
+        window.open(res.data.url, "_blank", "noopener,noreferrer");
+      } else {
+        sonnerToast.error(res.message || "Failed to get PR URL");
+      }
+    } catch {
+      sonnerToast.error("Failed to get pull request URL");
+    }
+  };
+
+  // If no git config, show static branch indicator (old behavior)
+  if (!config) {
+    return (
+      <div className="hidden md:flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-on-surface-variant/50 cursor-not-allowed">
+        <Icon name="fork_right" size={13} />
+        {branch}
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative" ref={containerRef}>
+      {/* Branch pill button */}
+      <button
+        type="button"
+        onClick={handleOpen}
+        className={`hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+          isOpen
+            ? "bg-primary/10 text-primary border border-primary/20"
+            : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low"
+        }`}
+        aria-expanded={isOpen}
+        aria-haspopup="menu"
+      >
+        <Icon name="fork_right" size={13} />
+        <span>{currentBranch}</span>
+        {syncStatus === "syncing" && (
+          <Icon name="sync" size={11} className="animate-spin text-primary" />
+        )}
+        {syncStatus === "error" && (
+          <Icon name="error" size={11} className="text-error" />
+        )}
+        <Icon name={isOpen ? "expand_less" : "expand_more"} size={13} />
+      </button>
+
+      {/* Dropdown menu */}
+      {isOpen && (
+        <div className="absolute top-full right-0 mt-1 z-50 w-[280px] rounded-xl border border-outline-variant/30 bg-surface-container-lowest shadow-xl overflow-hidden">
+          {/* Git operations */}
+          <div className="py-1 border-b border-outline-variant/20">
+            <GitMenuOption icon="commit" label="Commit changes" description="Create a snapshot of your changes." onClick={handleOpenCommit} />
+            <GitMenuOption icon="cloud_download" label="Pull remote changes" description="Update your local branch with changes from the remote." onClick={handlePull} badge={pullBadge} />
+            <GitMenuOption icon="compare_arrows" label="Compare changes" description="Compare local changes against another branch." onClick={handleOpenCompare} />
+            <GitMenuOption icon="history" label="View commit history" description="View the commit history of your branch." onClick={handleOpenHistory} />
+            <GitMenuOption icon="merge" label="Pull request" description={`Create or view PR for ${currentBranch}.`} onClick={handlePullRequest} />
+          </div>
+
+          {/* Branch operations */}
+          <div className="py-1 border-b border-outline-variant/20">
+            <GitMenuOption icon="add_circle" label="Create branch" description={`New branch from ${currentBranch}`} onClick={handleOpenCreateBranch} />
+          </div>
+
+          {/* Branch list with search and scroll */}
+          <div className="py-1">
+            <div className="px-3 py-1.5 text-[10px] font-medium text-on-surface-variant uppercase tracking-wider">
+              Switch branch
+            </div>
+            {/* Search input */}
+            <div className="px-3 pb-1.5">
+              <input
+                type="text"
+                placeholder="Search branches..."
+                value={branchSearch}
+                onChange={(e) => setBranchSearch(e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs rounded-md border border-outline-variant/30 bg-surface-container-low text-on-surface placeholder:text-on-surface-variant/50 focus:outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/20"
+                autoFocus
+              />
+            </div>
+            {/* Scrollable branch list */}
+            <div className="max-h-[160px] overflow-y-auto">
+              {branches.length === 0 && (
+                <div className="flex items-center justify-center py-3 text-xs text-on-surface-variant gap-2">
+                  <Icon name="sync" size={12} className="animate-spin" />
+                  <span>Loading branches...</span>
+                </div>
+              )}
+              {branches
+                .filter((b) => b.name.toLowerCase().includes(branchSearch.toLowerCase()))
+                .map((b) => (
+                <button
+                  key={b.name}
+                  type="button"
+                  onClick={() => handleSwitchBranch(b.name)}
+                  className={`w-full flex items-center gap-2 px-3 py-2 text-xs text-left transition-colors ${
+                    b.name === currentBranch
+                      ? "bg-primary/5 text-primary font-medium"
+                      : "text-on-surface hover:bg-surface-container-low"
+                  }`}
+                >
+                  <Icon name={b.name === currentBranch ? "check" : "fork_right"} size={13} className={b.name === currentBranch ? "text-primary" : "text-on-surface-variant"} />
+                  <span className="truncate flex-1">{b.name}</span>
+                  {(b.ahead > 0 || b.behind > 0) && (
+                    <span className="text-[10px] font-mono text-on-surface-variant">
+                      {b.ahead > 0 && <span className="text-tertiary">↑{b.ahead}</span>}
+                      {b.behind > 0 && <span className="text-error ml-1">↓{b.behind}</span>}
+                    </span>
+                  )}
+                </button>
+              ))}
+              {branches.length > 0 && branches.filter((b) => b.name.toLowerCase().includes(branchSearch.toLowerCase())).length === 0 && (
+                <div className="px-3 py-2 text-xs text-on-surface-variant">No matching branches</div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Branch switch confirmation dialog */}
+      {confirmDialog && (
+        <BranchSwitchConfirmDialog
+          currentBranch={currentBranch}
+          targetBranch={confirmDialog.targetBranch}
+          onDiscard={handleDiscard}
+          onSaveAsDraft={handleSaveAsDraft}
+          onCommitFirst={handleCommitFirst}
+          onCancel={() => setConfirmDialog(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Confirmation dialog shown when switching branches with uncommitted changes.
+ * Rendered as a portal to avoid z-index issues with the dropdown.
+ */
+function BranchSwitchConfirmDialog({
+  currentBranch,
+  targetBranch,
+  onDiscard,
+  onSaveAsDraft,
+  onCommitFirst,
+  onCancel,
+}: {
+  currentBranch: string;
+  targetBranch: string;
+  onDiscard: () => void;
+  onSaveAsDraft: () => void;
+  onCommitFirst: () => void;
+  onCancel: () => void;
+}) {
+  return createPortal(
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center">
+      {/* Backdrop */}
+      <div className="absolute inset-0 bg-black/40" onClick={onCancel} />
+      {/* Dialog */}
+      <div className="relative bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant/30 w-[380px] p-5 animate-in fade-in zoom-in-95 duration-150">
+        <div className="flex items-start gap-3 mb-4">
+          <div className="p-2 rounded-lg bg-warning/10">
+            <Icon name="warning" size={20} className="text-warning" />
+          </div>
+          <div>
+            <h3 className="text-sm font-semibold text-on-surface">Uncommitted changes</h3>
+            <p className="text-xs text-on-surface-variant mt-1">
+              You have unsaved changes on <span className="font-medium">{currentBranch}</span>. What would you like to do before switching to <span className="font-medium">{targetBranch}</span>?
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={onCommitFirst}
+            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg bg-primary text-on-primary text-xs font-medium hover:bg-primary/90 transition-colors"
+          >
+            <Icon name="commit" size={14} />
+            Commit first
+          </button>
+          <button
+            type="button"
+            onClick={onSaveAsDraft}
+            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg border border-outline-variant/40 text-on-surface text-xs font-medium hover:bg-surface-container-low transition-colors"
+          >
+            <Icon name="save" size={14} />
+            Save as draft
+          </button>
+          <button
+            type="button"
+            onClick={onDiscard}
+            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg border border-outline-variant/40 text-on-surface-variant text-xs font-medium hover:bg-error/5 hover:text-error hover:border-error/20 transition-colors"
+          >
+            <Icon name="delete" size={14} />
+            Discard changes
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={onCancel}
+          className="absolute top-3 right-3 p-1 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors"
+          aria-label="Cancel"
+        >
+          <Icon name="close" size={16} />
+        </button>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+/** Single git menu option row */
+function GitMenuOption({ icon, label, description, onClick, disabled, badge }: {
+  icon: string;
+  label: string;
+  description: string;
+  onClick: () => void;
+  disabled?: boolean;
+  badge?: number;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="w-full flex items-start gap-3 px-3 py-2.5 text-left hover:bg-surface-container-low transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+    >
+      <Icon name={icon} size={16} className="text-on-surface-variant mt-0.5 shrink-0" />
+      <div className="min-w-0 flex-1">
+        <div className="text-xs font-medium text-on-surface flex items-center gap-2">
+          {label}
+          {badge != null && badge > 0 && (
+            <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold rounded-full bg-primary text-on-primary">
+              {badge}
+            </span>
+          )}
+        </div>
+        <div className="text-[10px] text-on-surface-variant leading-tight">{description}</div>
+      </div>
+    </button>
   );
 }

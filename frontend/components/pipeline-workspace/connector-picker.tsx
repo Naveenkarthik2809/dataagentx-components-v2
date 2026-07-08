@@ -236,6 +236,7 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
 
   const handleSelectExistingConnection = (ds: (typeof dataSourcesStore.data)[number]) => {
     setExistingConnectionId(ds.id);
+    setExistingConnectionsExpanded(true);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const dsAny = ds as any;
     if (dsAny.auth_config && typeof dsAny.auth_config === "object") {
@@ -615,60 +616,64 @@ export function ConnectorPicker({ mode }: ConnectorPickerProps) {
           </div>
         )}
 
-        {/* Divider */}
-        {(matchingDataSources.length > 0 || dataSourcesStore.loading) && (
-          <div className="flex items-center gap-3">
-            <div className="flex-1 h-px bg-outline-variant" />
-            <span className="font-medium text-sm text-on-surface-variant">
-              or configure new
-            </span>
-            <div className="flex-1 h-px bg-outline-variant" />
-          </div>
-        )}
+        {/* Divider and auth form – hidden when an existing connection is selected */}
+        {!existingConnectionId && (
+          <>
+            {(matchingDataSources.length > 0 || dataSourcesStore.loading) && (
+              <div className="flex items-center gap-3">
+                <div className="flex-1 h-px bg-outline-variant" />
+                <span className="font-medium text-sm text-on-surface-variant">
+                  or configure new
+                </span>
+                <div className="flex-1 h-px bg-outline-variant" />
+              </div>
+            )}
 
-        {/* Auth method selector */}
-        {hasAuthMethods && authMethods.length > 1 && (
-          <div>
-            <label className="block font-medium text-sm text-on-surface-variant mb-1">
-              Auth Method
-            </label>
-            <select
-              value={selectedAuthMethod ?? authMethods[0]?.name ?? ""}
-              onChange={(e) => {
-                setSelectedAuthMethod(e.target.value);
-                setAuthConfig({});
-              }}
-              className="w-full bg-surface-container-low border-b-2 border-outline px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none"
-            >
-              {authMethods.map((m) => (
-                <option key={m.name} value={m.name}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+            {/* Auth method selector */}
+            {hasAuthMethods && authMethods.length > 1 && (
+              <div>
+                <label className="block font-medium text-sm text-on-surface-variant mb-1">
+                  Auth Method
+                </label>
+                <select
+                  value={selectedAuthMethod ?? authMethods[0]?.name ?? ""}
+                  onChange={(e) => {
+                    setSelectedAuthMethod(e.target.value);
+                    setAuthConfig({});
+                  }}
+                  className="w-full bg-surface-container-low border-b-2 border-outline px-3 py-2 font-body text-[length:var(--text-body-md)] text-on-surface focus:border-primary focus:outline-none"
+                >
+                  {authMethods.map((m) => (
+                    <option key={m.name} value={m.name}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
-        {/* Dynamic form */}
-        {hasAuthMethods && activeAuthMethod ? (
-          <DynamicFormRenderer
-            ref={formRef}
-            fields={activeAuthMethod.fields as Parameters<typeof DynamicFormRenderer>[0]["fields"]}
-            onSubmit={(values) => setAuthConfig(values)}
-            defaultValues={authConfig}
-          />
-        ) : (
-          <div className="flex items-center justify-center p-6">
-            <div className="text-center space-y-2">
-              <Icon name="info" size={20} className="text-on-surface-variant mx-auto" />
-              <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant">
-                Configuration not available for this connector.
-              </p>
-              <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant">
-                You can proceed with default settings or select an existing connection above.
-              </p>
-            </div>
-          </div>
+            {/* Dynamic form */}
+            {hasAuthMethods && activeAuthMethod ? (
+              <DynamicFormRenderer
+                ref={formRef}
+                fields={activeAuthMethod.fields as Parameters<typeof DynamicFormRenderer>[0]["fields"]}
+                onSubmit={(values) => setAuthConfig(values)}
+                defaultValues={authConfig}
+              />
+            ) : (
+              <div className="flex items-center justify-center p-6">
+                <div className="text-center space-y-2">
+                  <Icon name="info" size={20} className="text-on-surface-variant mx-auto" />
+                  <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant">
+                    Configuration not available for this connector.
+                  </p>
+                  <p className="font-body text-[length:var(--text-body-sm)] text-on-surface-variant">
+                    You can proceed with default settings or select an existing connection above.
+                  </p>
+                </div>
+              </div>
+            )}
+          </>
         )}
       </div>
     );

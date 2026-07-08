@@ -26,6 +26,7 @@ import { usePipelinesStore } from "@/stores/pipelines-store";
 import { usePipelineComponentsStore } from "@/stores/pipeline-components-store";
 import { usePipelineProjectsStore } from "@/stores/pipeline-projects-store";
 import { useSystemRuntimesStore } from "@/stores/system-runtimes-store";
+import { apiClient } from "@/lib/api/client";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -358,11 +359,27 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         // No project context — single pipeline mode
         set({ currentPipelineId: id });
 
-        // Restore canvas from the pipeline's drafts (use the latest draft)
+        // Restore canvas: try per-user branch draft first, fall back to legacy drafts
         let nodes: CanvasNode[] = [];
         let connections: CanvasConnection[] = [];
 
-        if (pipeline.drafts && pipeline.drafts.length > 0) {
+        try {
+          const { usePipelineGitStore } = await import("@/stores/pipeline-git-store");
+          const gitConfig = usePipelineGitStore.getState().config;
+          const branch = gitConfig?.pipelineId === id
+            ? (gitConfig.currentBranch || "main")
+            : "main";
+          const branchDraft = await usePipelineGitStore.getState().getBranchDraft(id, branch);
+          if (branchDraft && branchDraft.nodes && branchDraft.nodes.length > 0) {
+            nodes = branchDraft.nodes;
+            connections = branchDraft.edges ?? branchDraft.connections ?? [];
+          }
+        } catch {
+          // Branch draft fetch failed — fall through to legacy
+        }
+
+        // Fallback to legacy drafts array if no branch draft found
+        if (nodes.length === 0 && pipeline.drafts && pipeline.drafts.length > 0) {
           const latestDraft = pipeline.drafts[pipeline.drafts.length - 1];
           nodes = latestDraft.nodes ?? [];
           const rawConns = latestDraft.connections ?? [];
@@ -493,6 +510,25 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
       set({ loading: true, error: null });
 
       try {
+        // Fetch the project directly by ID to get its name and config (always fresh)
+        let projectName = "Pipeline Project";
+        let projectDefaultRuntimeId: string | undefined = undefined;
+        try {
+          const projectRes = await apiClient.get<any>(`/pipeline-projects/${projectId}`);
+          if (projectRes.success && projectRes.data) {
+            projectName = projectRes.data.name || projectName;
+            projectDefaultRuntimeId = projectRes.data.default_runtime_id ?? projectRes.data.defaultRuntimeId ?? undefined;
+          }
+        } catch {
+          // Fallback — try from store cache
+          const projectsStore = usePipelineProjectsStore.getState();
+          const cachedProject = projectsStore.data.find((p) => p.id === projectId);
+          if (cachedProject) {
+            projectName = cachedProject.name;
+            projectDefaultRuntimeId = (cachedProject as any).default_runtime_id ?? undefined;
+          }
+        }
+
         // Fetch pipelines scoped to this project (stored in projectPipelines[projectId])
         const pipelinesStore = usePipelinesStore.getState();
         const projectPipelines = await pipelinesStore.fetchByProject(projectId);
@@ -510,10 +546,6 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
           });
 
           // Reset workspace to empty state with project context
-          const projectsStore = usePipelineProjectsStore.getState();
-          const project = projectsStore.data.find((p) => p.id === projectId);
-          const projectName = project?.name ?? "Pipeline Project";
-
           useWorkspaceStore.setState({
             nodes: [],
             connections: [],
@@ -602,11 +634,6 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         });
 
         // Load the first pipeline's canvas into the workspace
-        // Resolve project name from pipeline-projects store
-        const projectsStore = usePipelineProjectsStore.getState();
-        const project = projectsStore.data.find((p) => p.id === projectId);
-        const projectName = project?.name ?? "Pipeline Project";
-
         useWorkspaceStore.setState({
           nodes: firstNodes,
           connections: firstConnections,
@@ -615,7 +642,7 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
           projectId,
           runtimeEnvironment: resolveRuntimeEnvironment(
             firstPipeline.systemRuntimeId,
-            project?.default_runtime_id,
+            projectDefaultRuntimeId,
             firstPipeline.runtime,
           ),
         });
@@ -699,22 +726,41 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
         const canvasState = updatedCanvasMap[canvasKey];
 
         if (tab.pipelineId) {
-          // ── Existing pipeline — save drafts ─────────────────────────────
+          // ── Existing pipeline — save per-user branch draft ──────────────
           if (!canvasState) continue;
 
-          const draft = {
-            id: `draft-${Date.now()}-${tab.pipelineId.slice(0, 8)}`,
-            name: "Auto-save",
-            nodes: canvasState.nodes,
-            connections: canvasState.connections,
-            savedAt: new Date().toISOString(),
-            nodeCount: canvasState.nodes.length,
-            connectionCount: canvasState.connections.length,
-            status: "draft" as const,
-          };
-
+          const pipelineId = tab.pipelineId;
           savePromises.push(
-            pipelinesStore.saveDrafts(tab.pipelineId, [draft]),
+            (async () => {
+              try {
+                const { usePipelineGitStore } = await import("@/stores/pipeline-git-store");
+                // Resolve current branch from git store (defaults to "main")
+                const gitConfig = usePipelineGitStore.getState().config;
+                const branch = gitConfig?.pipelineId === pipelineId
+                  ? (gitConfig.currentBranch || "main")
+                  : "main";
+
+                await usePipelineGitStore.getState().saveBranchDraft(
+                  pipelineId,
+                  branch,
+                  canvasState.nodes,
+                  canvasState.connections,
+                );
+              } catch {
+                // Fallback to legacy saveDrafts if branch-draft fails
+                const draft = {
+                  id: `draft-${Date.now()}-${pipelineId.slice(0, 8)}`,
+                  name: "Auto-save",
+                  nodes: canvasState.nodes,
+                  connections: canvasState.connections,
+                  savedAt: new Date().toISOString(),
+                  nodeCount: canvasState.nodes.length,
+                  connectionCount: canvasState.connections.length,
+                  status: "draft" as const,
+                };
+                await pipelinesStore.saveDrafts(pipelineId, [draft]);
+              }
+            })(),
           );
         } else {
           // ── New local-only tab — create pipeline on backend ──────────────
@@ -1174,7 +1220,39 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
 
       // Load target tab's canvas state + resolve correct runtime for the new pipeline
       const canvasKey = targetTab.pipelineId || targetTab.id;
-      const canvasState = get().pipelineCanvasMap[canvasKey];
+      let canvasState = get().pipelineCanvasMap[canvasKey];
+
+      // If no canvas data cached (e.g., pipeline was just created via pull), fetch from backend
+      if ((!canvasState || (!canvasState.nodes?.length && !canvasState.connections?.length)) && targetTab.pipelineId) {
+        (async () => {
+          try {
+            const { apiClient: api } = await import("@/lib/api/client");
+            const pRes = await api.get<any>(`/pipelines/${targetTab.pipelineId}`);
+            if (pRes.success && pRes.data && pRes.data.drafts?.length > 0) {
+              const latestDraft = pRes.data.drafts[pRes.data.drafts.length - 1];
+              const freshNodes = latestDraft.nodes ?? [];
+              const freshConns = ((latestDraft.connections ?? []) as any[]).map((c: any) => ({
+                id: String(c.id ?? ""),
+                sourceNodeId: String(c.source_node ?? c.sourceNodeId ?? c.source_node_id ?? ""),
+                targetNodeId: String(c.target_node ?? c.targetNodeId ?? c.target_node_id ?? ""),
+                sourceHandle: String(c.source_handle ?? c.sourceHandle ?? "right"),
+                targetHandle: String(c.target_handle ?? c.targetHandle ?? "left"),
+              }));
+              // Update canvas map and workspace
+              set((s) => ({
+                pipelineCanvasMap: {
+                  ...s.pipelineCanvasMap,
+                  [canvasKey]: { nodes: freshNodes, connections: freshConns },
+                },
+              }));
+              useWorkspaceStore.setState({ nodes: freshNodes, connections: freshConns });
+            }
+          } catch {
+            // Non-critical
+          }
+        })();
+      }
+
       const targetPipeline = get().pipelines.find((p) => p.id === targetTab.pipelineId);
       const targetProject = targetPipeline?.pipelineProjectId
         ? usePipelineProjectsStore.getState().data.find((p) => p.id === targetPipeline.pipelineProjectId)

@@ -6,7 +6,9 @@ Overrides the update() method to deep-merge the `settings` JSONB column
 rather than replacing it, and validates pipeline variable names/count
 stored in `settings.parameters`.
 
-Overrides the list() method to support search, status filtering, and sorting.
+Overrides the list() method to support search, status filtering, sorting,
+and resource-level permission filtering (only returns projects the user
+has access to).
 """
 
 import re
@@ -19,6 +21,8 @@ from sqlalchemy.orm import Session
 
 from app.core.pagination import PaginationParams, PaginationMeta, paginate_query
 from app.models.pipeline_projects import PipelineProject
+from app.models.resource_permissions import ResourcePermission
+from app.models.workspaces import Workspace
 from app.services.base import GenericCRUDService
 
 # Valid variable name pattern: alphanumeric + underscore
@@ -28,7 +32,6 @@ MAX_VARIABLES = 100
 # Allowed sort fields mapped to model columns
 SORT_FIELDS = {
     "name": PipelineProject.name,
-    "environment": PipelineProject.environment,
     "created_at": PipelineProject.created_at,
     "updated_at": PipelineProject.updated_at,
 }
@@ -55,7 +58,7 @@ def validate_parameters(parameters: dict[str, Any]) -> None:
 
 
 class PipelineProjectService(GenericCRUDService):
-    """Pipeline project service with settings merge support."""
+    """Pipeline project service with settings merge and permission filtering."""
 
     def __init__(self):
         super().__init__(PipelineProject)
@@ -70,11 +73,47 @@ class PipelineProjectService(GenericCRUDService):
         status: Optional[str] = None,
         sort: Optional[str] = None,
         order: Optional[str] = "asc",
+        user_id: Optional[uuid_mod.UUID] = None,
     ) -> tuple[list[Any], PaginationMeta]:
-        """List pipeline projects with search, status filter, and sorting."""
-        query = db.query(self.model).filter(
-            self.model.workspace_id == workspace_id,
-        )
+        """List pipeline projects filtered by user permission.
+
+        When user_id is provided:
+        - If the user is the workspace owner (workspace.owner_id == user_id),
+          returns ALL projects in the workspace regardless of permission records.
+        - If the user is not the owner, returns ONLY projects the user has an
+          active resource_permission record for within the workspace.
+
+        If user_id is None, falls back to workspace-scoped listing (backward-compat).
+        """
+        if user_id:
+            # Check if user is the workspace owner
+            workspace = db.query(Workspace).filter(Workspace.id == workspace_id).first()
+            if workspace and workspace.owner_id == user_id:
+                # Owner: see ALL projects in workspace
+                query = db.query(self.model).filter(
+                    self.model.workspace_id == workspace_id,
+                )
+            else:
+                # Non-owner member: only see projects with resource_permission
+                permitted_project_ids = (
+                    db.query(ResourcePermission.resource_id)
+                    .filter(
+                        ResourcePermission.user_id == user_id,
+                        ResourcePermission.workspace_id == workspace_id,
+                        ResourcePermission.resource_type == "pipeline_project",
+                        ResourcePermission.deleted_at.is_(None),
+                    )
+                    .subquery()
+                )
+                query = db.query(self.model).filter(
+                    self.model.id.in_(permitted_project_ids),
+                )
+        else:
+            # Fallback: workspace-scoped listing
+            query = db.query(self.model).filter(
+                self.model.workspace_id == workspace_id,
+            )
+
         if not include_deleted:
             query = query.filter(self.model.deleted_at.is_(None))
 
@@ -101,6 +140,47 @@ class PipelineProjectService(GenericCRUDService):
 
         # Don't pass id_column so paginate_query won't override our sort order
         return paginate_query(query, pagination, id_column=None)
+
+    def get_with_permission(
+        self,
+        db: Session,
+        id: uuid_mod.UUID,
+        workspace_id: uuid_mod.UUID,
+        user_id: uuid_mod.UUID,
+    ) -> Any:
+        """Get a single pipeline project, only if the user has permission.
+
+        Permission IS the access control. We check if the user has a
+        resource_permission record for this project. Returns 404 if not found
+        or no access (prevents information leakage).
+        """
+        # Check permission first
+        has_access = (
+            db.query(ResourcePermission)
+            .filter(
+                ResourcePermission.user_id == user_id,
+                ResourcePermission.resource_type == "pipeline_project",
+                ResourcePermission.resource_id == id,
+                ResourcePermission.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if not has_access:
+            raise HTTPException(status_code=404, detail="Resource not found")
+
+        # Fetch the record
+        record = (
+            db.query(self.model)
+            .filter(
+                self.model.id == id,
+                self.model.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if not record:
+            raise HTTPException(status_code=404, detail="Resource not found")
+
+        return record
 
     def update(self, db, id, workspace_id, user_id, data: dict) -> Any:
         """Override update to deep-merge settings and validate parameters."""

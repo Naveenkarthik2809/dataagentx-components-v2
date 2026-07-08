@@ -24,7 +24,8 @@ class PipelineProject(Base, BaseModel):
     """Pipeline-specific project container for grouping pipelines.
 
     Decouples pipeline organization from the generic Project model
-    used by agents and reports.
+    used by agents and reports. Environment is managed via Git branches
+    (e.g. main=prod, dev=dev) — not stored as a column.
     """
 
     __tablename__ = "pipeline_projects"
@@ -32,7 +33,7 @@ class PipelineProject(Base, BaseModel):
     name: Mapped[str] = mapped_column(Text, nullable=False)
     slug: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    environment: Mapped[str] = mapped_column(Text, nullable=False)
+    environment: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(Text, nullable=False, default="draft")
     owner_id: Mapped[uuid_mod.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=False
@@ -44,16 +45,15 @@ class PipelineProject(Base, BaseModel):
     settings: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     execution_status: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
 
+    repository_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    git_provider: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
     __table_args__ = (
         Index(
             "uq_pipeline_projects_slug",
             "workspace_id", "slug",
             unique=True,
             postgresql_where=text("deleted_at IS NULL"),
-        ),
-        CheckConstraint(
-            "environment IN ('DEV', 'STAGING', 'PROD')",
-            name="ck_pipeline_projects_env",
         ),
         CheckConstraint(
             "status IN ('active', 'draft', 'archived')",

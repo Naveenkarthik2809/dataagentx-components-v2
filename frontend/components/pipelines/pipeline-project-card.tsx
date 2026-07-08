@@ -102,10 +102,12 @@ export function PipelineProjectCard({ project, onOpen, onDelete }: PipelineProje
 
       {/* Footer: env + tags + updated + delete */}
       <div className="flex items-center gap-1.5 mt-auto pt-2 border-t border-outline-variant">
-        {/* Environment badge */}
-        <span className={`text-[10px] font-semibold tracking-wide uppercase rounded-md px-1.5 py-0.5 ${envBadge}`}>
-          {project.environment}
-        </span>
+        {/* Environment badge — only show if environment is set */}
+        {project.environment && (
+          <span className={`text-[10px] font-semibold tracking-wide uppercase rounded-md px-1.5 py-0.5 ${envBadge}`}>
+            {project.environment}
+          </span>
+        )}
 
         {/* Tags */}
         {project.tags.length > 0 && (

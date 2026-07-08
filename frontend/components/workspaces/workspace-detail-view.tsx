@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceSetupStore, type Workspace, type WorkspaceResource } from "@/stores/workspace-store";
 import { IntegrationsSection } from "@/components/workspace-services/integrations-section";
+import { MembersSection } from "@/components/workspace-members/members-section";
 import { stripWorkspaceSuffix, displayWorkspaceName } from "@/lib/utils/workspace-name";
 
 interface WorkspaceDetailViewProps {
@@ -441,15 +442,21 @@ export function WorkspaceDetailView({ workspace, onBack }: WorkspaceDetailViewPr
               </p>
             )}
             <div className="flex items-center gap-3 flex-wrap font-label text-[length:var(--text-label-sm)] text-on-surface-variant">
-              <span className="px-2 py-0.5 bg-surface-container-high">{workspace.region}</span>
-              <span className="px-2 py-0.5 bg-surface-container-high">{workspace.timezone}</span>
+              {workspace.region && workspace.region !== "—" && (
+                <span className="px-2 py-0.5 bg-surface-container-high">{workspace.region}</span>
+              )}
+              {workspace.timezone && workspace.timezone !== "—" && (
+                <span className="px-2 py-0.5 bg-surface-container-high">{workspace.timezone}</span>
+              )}
               {workspace.sourceStorage && (
                 <span className="flex items-center gap-1 px-2 py-0.5 bg-primary/10 text-primary">
                   <Icon name="check_circle" size={12} filled />
                   {workspace.sourceStorage === "github" ? "GitHub" : "GitLab"}
                 </span>
               )}
-              <span className="px-2 py-0.5 bg-surface-container-high">{totalResources} resources</span>
+              {totalResources > 0 && (
+                <span className="px-2 py-0.5 bg-surface-container-high">{totalResources} resources</span>
+              )}
             </div>
           </>
         )}
@@ -457,6 +464,10 @@ export function WorkspaceDetailView({ workspace, onBack }: WorkspaceDetailViewPr
 
       {/* Resource sections — stacked list */}
       <div className="flex flex-col gap-4">
+
+         {/* Members Section */}
+        <MembersSection />
+        
         {/* Integrations Section — first */}
         <IntegrationsSection />
 

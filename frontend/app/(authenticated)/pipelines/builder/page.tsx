@@ -35,6 +35,11 @@ import { DryRunResultsModal } from "@/components/pipeline-workspace/dry-run/dry-
 import { NodeHoverPopover } from "@/components/pipeline-workspace/node-hover-popover";
 import { Icon } from "@/components/ui/icon";
 import { CloudCredentialWizard } from "@/components/pipelines/cloud-credential-wizard";
+import { GitToolbar } from "@/components/pipeline-workspace/git-toolbar";
+import { DiffPanel } from "@/components/pipeline-workspace/diff-panel";
+import { ConflictResolver } from "@/components/pipeline-workspace/conflict-resolver";
+import { GitSidebar } from "@/components/pipeline-workspace/git-sidebar";
+import { usePipelineGitStore } from "@/stores/pipeline-git-store";
 import { useFileSyncStore } from "@/stores/file-sync-store";
 import { usePipelineComponentsStore } from "@/stores/pipeline-components-store";
 import { initForwardSync } from "@/lib/pipeline-workspace/forward-sync";
@@ -56,7 +61,7 @@ export default function PipelineBuilderPage() {
   const openPipeline = usePipelineBuilderStore((s) => s.openPipeline);
   const setCollapsed = useSidebarCollapseStore((s) => s.setCollapsed);
 
-  const idParam = searchParams.get("id");
+  const idParam = searchParams.get("id") || searchParams.get("pipelineId");
   const projectIdParam = searchParams.get("projectId");
   const mode = searchParams.get("mode");
   const openProject = usePipelineBuilderStore((s) => s.openProject);
@@ -87,6 +92,10 @@ export default function PipelineBuilderPage() {
       ? mode
       : currentPipelineId ? "canvas" : "onboarding";
 
+  // Show loading state only when the store is actively fetching pipeline data
+  // (e.g., right after an import navigates here with ?pipelineId=)
+  const pipelineLoading = usePipelineBuilderStore((s) => s.loading);
+
   // Auto-collapse the pipeline sidebar when entering the builder
   useEffect(() => {
     setCollapsed("pipelines", true);
@@ -94,6 +103,15 @@ export default function PipelineBuilderPage() {
 
   if (effectiveMode === "onboarding") {
     return <PipelineOnboarding />;
+  }
+
+  if (pipelineLoading) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full gap-4">
+        <Icon name="progress_activity" size={32} className="text-primary animate-spin" />
+        <p className="font-body text-sm text-on-surface-variant">Loading pipeline…</p>
+      </div>
+    );
   }
 
   return <PipelineWorkspacePage />;
@@ -111,6 +129,11 @@ function PipelineWorkspacePage() {
   const projectId = useWorkspaceStore((s) => s.projectId);
   const [saveIndicator, setSaveIndicator] = useState(false);
   const [cloudWizardOpen, setCloudWizardOpen] = useState(false);
+
+  // Git panel state: diff panel (side panel) and conflict resolver (full overlay)
+  const diffPanelOpen = usePipelineGitStore((s) => s.diffPanelOpen);
+  const conflictResolverOpen = usePipelineGitStore((s) => s.conflictResolverOpen);
+  const gitSidebarPanel = usePipelineGitStore((s) => s.sidebarPanel);
 
   // Ensure agent chat sidebar is open by default when entering the workspace
   useEffect(() => {
@@ -155,6 +178,21 @@ function PipelineWorkspacePage() {
     }
   }, [effectiveRuntimeId, fetchSchemaTree]);
 
+  // ── Git integration: Load git config when pipeline opens ────────────────
+  const loadGitConfig = usePipelineGitStore((s) => s.loadGitConfig);
+  const openPipelineForReload = usePipelineBuilderStore((s) => s.openPipeline);
+
+  useEffect(() => {
+    if (currentPipelineId) {
+      loadGitConfig(currentPipelineId);
+    }
+    // Reset git store when pipeline changes or unmounts
+    return () => {
+      usePipelineGitStore.getState().reset();
+    };
+  }, [currentPipelineId, loadGitConfig]);
+
+  // ── Git integration: Reload pipeline after branch switch or pull (no conflicts) ──
   // Initialize file sync store when project/pipeline context changes.
   // Re-initializes the virtual file tree whenever the project switches.
   useEffect(() => {
@@ -563,6 +601,21 @@ function PipelineWorkspacePage() {
 
         {/* Node Hover Popover */}
         <NodeHoverPopover />
+
+        {/* Git Sidebar — floating right panel for commit, compare, create-branch, conflicts */}
+        {gitSidebarPanel && <GitSidebar panel={gitSidebarPanel} />}
+
+        {/* Diff Panel — side panel sliding from right, driven by usePipelineGitStore.diffPanelOpen */}
+        {diffPanelOpen && <DiffPanel />}
+
+        {/* Conflict Resolver — modal overlay when conflicts are detected */}
+        {conflictResolverOpen && currentPipelineId && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/50 backdrop-blur-sm animate-in fade-in duration-150">
+            <div className="relative w-full max-w-5xl h-[85vh] bg-surface rounded-2xl shadow-2xl border border-outline-variant/30 flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
+              <ConflictResolver pipelineId={currentPipelineId} />
+            </div>
+          </div>
+        )}
       </div>
     </ReactFlowProvider>
   );

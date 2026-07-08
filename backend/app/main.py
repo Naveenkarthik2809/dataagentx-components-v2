@@ -49,6 +49,7 @@ from app.routers import (
     contracts,
     data_sources,
     domain_models,
+    git_sync,
     github,
     health,
     internal_logs,
@@ -64,6 +65,7 @@ from app.routers import (
     projects,
     prompts,
     reports,
+    resource_permissions,
     s3_browser,
     schema_discovery,
     schema_lineage,
@@ -73,6 +75,7 @@ from app.routers import (
     system_runtimes,
     transfer_runs,
     users,
+    workspace_members,
     workspace_services,
     workspaces,
 )
@@ -86,6 +89,7 @@ ROUTER_REGISTRY = [
     {"router": workspaces.router, "prefix": "/api/v1/workspaces", "tags": ["Workspaces"]},
     {"router": users.router, "prefix": "/api/v1/users", "tags": ["Users"]},
     {"router": workspace_services.router, "prefix": "/api/v1/workspace-services", "tags": ["Workspace Services"]},
+    {"router": workspace_members.router, "prefix": "/api/v1/workspace-members", "tags": ["Workspace Members"]},
     {"router": github.router, "prefix": "/api/v1/github", "tags": ["GitHub"]},
     {"router": snowflake.router, "prefix": "/api/v1/snowflake", "tags": ["Snowflake"]},
     {"router": schema_discovery.router, "prefix": "/api/v1/schema-discovery", "tags": ["Schema Discovery"]},
@@ -122,6 +126,8 @@ ROUTER_REGISTRY = [
     {"router": audit_logs.router, "prefix": "/api/v1/audit-logs", "tags": ["Audit Logs"]},
     {"router": billing.router, "prefix": "/api/v1/billing", "tags": ["Billing"]},
     {"router": schema_lineage.router, "prefix": "/api/v1/schema-lineage", "tags": ["Schema Lineage"]},
+    {"router": git_sync.router, "prefix": "/api/v1/git-sync", "tags": ["Git Sync"]},
+    {"router": resource_permissions.router, "prefix": "/api/v1/resource-permissions", "tags": ["Resource Permissions"]},
 ]
 
 

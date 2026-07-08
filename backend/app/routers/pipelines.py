@@ -65,10 +65,43 @@ async def list_pipelines(
     sort: str | None = Query(None, description="Sort field (name, status, environment, created_at, updated_at)"),
     order: str | None = Query(None, description="Sort order: asc or desc (default: desc)"),
 ):
-    query = db.query(Pipeline).filter(Pipeline.workspace_id == ctx.workspace_id)
+    from app.models.resource_permissions import ResourcePermission
+
+    user_id = UUID(ctx.user.user_id)
+
+    query = db.query(Pipeline)
 
     if not include_deleted:
         query = query.filter(Pipeline.deleted_at.is_(None))
+
+    # Permission-based filter: only show pipelines the user has access to.
+    # Access is granted via:
+    #   1. Direct 'pipeline' permission on the pipeline itself, OR
+    #   2. A 'pipeline_project' permission on the parent project
+    permitted_pipeline_ids = (
+        db.query(ResourcePermission.resource_id)
+        .filter(
+            ResourcePermission.user_id == user_id,
+            ResourcePermission.resource_type == "pipeline",
+            ResourcePermission.deleted_at.is_(None),
+        )
+        .subquery()
+    )
+    permitted_project_ids = (
+        db.query(ResourcePermission.resource_id)
+        .filter(
+            ResourcePermission.user_id == user_id,
+            ResourcePermission.resource_type == "pipeline_project",
+            ResourcePermission.deleted_at.is_(None),
+        )
+        .subquery()
+    )
+    query = query.filter(
+        or_(
+            Pipeline.id.in_(permitted_pipeline_ids),
+            Pipeline.pipeline_project_id.in_(permitted_project_ids),
+        )
+    )
 
     # Filter by pipeline project
     if pipeline_project_id:
@@ -108,7 +141,48 @@ async def get_pipeline(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
-    item = service.get(db, UUID(id), ctx.workspace_id)
+    from app.models.resource_permissions import ResourcePermission
+
+    pipeline_id = UUID(id)
+    user_id = UUID(ctx.user.user_id)
+
+    # Fetch pipeline without workspace filter — permission IS the access control
+    item = (
+        db.query(Pipeline)
+        .filter(Pipeline.id == pipeline_id, Pipeline.deleted_at.is_(None))
+        .first()
+    )
+    if not item:
+        raise HTTPException(status_code=404, detail="Resource not found")
+
+    # Permission check: user needs either direct pipeline permission
+    # or permission on the parent pipeline_project
+    has_direct = (
+        db.query(ResourcePermission)
+        .filter(
+            ResourcePermission.user_id == user_id,
+            ResourcePermission.resource_type == "pipeline",
+            ResourcePermission.resource_id == pipeline_id,
+            ResourcePermission.deleted_at.is_(None),
+        )
+        .first()
+    )
+    if not has_direct and item.pipeline_project_id:
+        has_project = (
+            db.query(ResourcePermission)
+            .filter(
+                ResourcePermission.user_id == user_id,
+                ResourcePermission.resource_type == "pipeline_project",
+                ResourcePermission.resource_id == item.pipeline_project_id,
+                ResourcePermission.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if not has_project:
+            raise HTTPException(status_code=404, detail="Resource not found")
+    elif not has_direct and not item.pipeline_project_id:
+        raise HTTPException(status_code=404, detail="Resource not found")
+
     return success_response(data=PipelineResponse.model_validate(item).model_dump(mode="json"))
 
 
@@ -118,11 +192,72 @@ async def create_pipeline(
     ctx: WorkspaceContext = Depends(get_workspace_context),
     db: Session = Depends(get_db),
 ):
+    from app.models.resource_permissions import ResourcePermission
+
     data = body.model_dump(exclude_unset=True)
     # owner_id is injected from the authenticated user context
-    # (ctx.user.user_id is already resolved to the internal DB user ID by get_workspace_context)
     data["owner_id"] = ctx.user.user_id
+    user_id = UUID(ctx.user.user_id)
+
+    # Inherit system_runtime_id from the pipeline project if not explicitly set
+    if data.get("pipeline_project_id") and not data.get("system_runtime_id"):
+        from app.models.pipeline_projects import PipelineProject
+        project = (
+            db.query(PipelineProject)
+            .filter(
+                PipelineProject.id == data["pipeline_project_id"],
+                PipelineProject.workspace_id == ctx.workspace_id,
+                PipelineProject.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if project and project.default_runtime_id:
+            data["system_runtime_id"] = str(project.default_runtime_id)
+
+    # Prevent duplicate: check if a pipeline with same name exists in the same project
+    if data.get("pipeline_project_id"):
+        existing = (
+            db.query(Pipeline)
+            .filter(
+                Pipeline.pipeline_project_id == data["pipeline_project_id"],
+                Pipeline.workspace_id == ctx.workspace_id,
+                Pipeline.name == data["name"],
+                Pipeline.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if existing:
+            # Return the existing pipeline instead of creating a duplicate
+            # Grant permission if user doesn't already have it
+            from app.services.resource_permission_service import ResourcePermissionService
+            perm_service = ResourcePermissionService(db)
+            perm_service.grant_editor(
+                workspace_id=ctx.workspace_id,
+                user_id=user_id,
+                resource_type="pipeline",
+                resource_id=existing.id,
+                granted_by=user_id,
+            )
+            db.commit()
+            return success_response(
+                data=PipelineResponse.model_validate(existing).model_dump(mode="json"),
+                status_code=201,
+            )
+
     item = service.create(db, ctx.workspace_id, ctx.user.user_id, data)
+
+    # Grant editor permission on the new pipeline
+    from app.services.resource_permission_service import ResourcePermissionService
+    perm_service = ResourcePermissionService(db)
+    perm_service.grant_editor(
+        workspace_id=ctx.workspace_id,
+        user_id=user_id,
+        resource_type="pipeline",
+        resource_id=item.id,
+        granted_by=user_id,
+    )
+    db.commit()
+
     return success_response(
         data=PipelineResponse.model_validate(item).model_dump(mode="json"),
         status_code=201,

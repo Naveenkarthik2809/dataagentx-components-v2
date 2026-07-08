@@ -106,6 +106,14 @@ export function SourceConfigWizard({
   );
   const [expandedSchemas, setExpandedSchemas] = useState<Set<string>>(new Set());
   const [showExistingConnections, setShowExistingConnections] = useState(true);
+  const [selectedConnectionId, setSelectedConnectionId] = useState<string | null>(
+    (currentConfig.connectionId as string) || null
+  );
+  // Track whether the user is using an existing connection vs configuring a new one.
+  // When true, the "configure new" form fields should NOT display the authConfig values.
+  const [usingExistingConnection, setUsingExistingConnection] = useState<boolean>(
+    !!(currentConfig.connectionId)
+  );
   const [schemaData, setSchemaData] = useState<SchemaEntry[]>([]);
   const [columnPickerOpen, setColumnPickerOpen] = useState(false);
   const [pickerSelectedCols, setPickerSelectedCols] = useState<string[]>([]);
@@ -208,9 +216,14 @@ export function SourceConfigWizard({
     (ds: (typeof dataSources)[number]) => {
       const dsAny = ds as unknown as Record<string, unknown>;
       const existingAuth = (dsAny.auth_config as Record<string, unknown>) ?? {};
+      // Store auth separately for schema discovery, but keep form-visible authConfig empty
+      // so "configure new" fields do not get auto-filled when navigating back to step 1.
       setAuthConfig(existingAuth);
+      setSelectedConnectionId(ds.id);
+      setUsingExistingConnection(true);
+      setShowExistingConnections(true);
       onFieldChange("connectionId", ds.id);
-      onFieldChange("authConfig", existingAuth);
+      onFieldChange("authConfig", undefined);
       setStage(2);
     },
     [onFieldChange],
@@ -219,6 +232,9 @@ export function SourceConfigWizard({
   const handleAuthFormChange = useCallback(
     (values: Record<string, unknown>) => {
       setAuthConfig(values);
+      // User is manually configuring — no longer using an existing connection
+      setUsingExistingConnection(false);
+      setSelectedConnectionId(null);
     },
     [],
   );
@@ -283,7 +299,13 @@ export function SourceConfigWizard({
       }
     }
 
-    onFieldChange("authConfig", authConfig);
+    // Only store authConfig inline if there's NO connection ID reference.
+    // When a connection is selected, credentials live in the data_sources table,
+    // resolved at runtime via connectionId — not stored in node config.
+    if (!currentConfig.connectionId) {
+      onFieldChange("authConfig", authConfig);
+    }
+
     onFieldChange("selectedTables", selectedTables);
     onFieldChange("configComplete", true);
     onFieldChange("wizardCompleted", true);
@@ -317,10 +339,10 @@ export function SourceConfigWizard({
 
   // ── Can Advance Logic ───────────────────────────────────────────────────
   const canAdvance = useMemo(() => {
-    if (stage === 1) return Object.keys(authConfig).length > 0;
+    if (stage === 1) return Object.keys(authConfig).length > 0 || usingExistingConnection;
     if (stage === 2) return selectedTables.length > 0;
     return true;
-  }, [stage, authConfig, selectedTables]);
+  }, [stage, authConfig, selectedTables, usingExistingConnection]);
 
   // ── Render ──────────────────────────────────────────────────────────────
   const [hoveredStage, setHoveredStage] = useState<number | null>(null);
@@ -454,13 +476,17 @@ export function SourceConfigWizard({
                 <p className="px-3 py-2 text-xs text-on-surface-variant">No existing connections found.</p>
               ) : (
                 <div className="max-h-32 overflow-y-auto">
-                  {matchingDataSources.map((ds) => (
-                    <button key={ds.id} type="button" onClick={() => handleSelectExistingConnection(ds)} className="flex items-center gap-2 w-full px-3 py-2 hover:bg-surface-container-high transition-colors text-left">
-                      <Icon name="link" size={14} className="text-primary shrink-0" />
-                      <span className="text-sm text-on-surface truncate flex-1">{ds.name}</span>
-                      <span className={`w-2 h-2 rounded-full shrink-0 ${ds.status === "healthy" ? "bg-green-500" : ds.status === "syncing" ? "bg-blue-500" : ds.status === "failed" ? "bg-red-500" : "bg-gray-400"}`} />
-                    </button>
-                  ))}
+                  {matchingDataSources.map((ds) => {
+                    const isSelected = selectedConnectionId === ds.id;
+                    return (
+                      <button key={ds.id} type="button" onClick={() => handleSelectExistingConnection(ds)} className={`flex items-center gap-2 w-full px-3 py-2 transition-colors text-left ${isSelected ? "bg-primary/10 border-l-2 border-l-primary" : "hover:bg-surface-container-high border-l-2 border-l-transparent"}`}>
+                        <Icon name="link" size={14} className={isSelected ? "text-primary shrink-0" : "text-on-surface-variant shrink-0"} />
+                        <span className={`text-sm truncate flex-1 ${isSelected ? "text-primary font-medium" : "text-on-surface"}`}>{ds.name}</span>
+                        {isSelected && <Icon name="check_circle" size={14} className="text-primary shrink-0" />}
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${ds.status === "healthy" ? "bg-green-500" : ds.status === "syncing" ? "bg-blue-500" : ds.status === "failed" ? "bg-red-500" : "bg-gray-400"}`} />
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -484,7 +510,7 @@ export function SourceConfigWizard({
         )}
 
         {activeMethod && (
-          <DynamicFormRenderer key={`${connectorId}-${selectedMethodId}`} ref={formRef} fields={activeMethod.fields} onSubmit={handleAuthFormChange} defaultValues={authConfig} />
+          <DynamicFormRenderer key={`${connectorId}-${selectedMethodId}${usingExistingConnection ? "-existing" : ""}`} ref={formRef} fields={activeMethod.fields} onSubmit={handleAuthFormChange} defaultValues={usingExistingConnection ? undefined : authConfig} />
         )}
 
         <div className="pt-2">
