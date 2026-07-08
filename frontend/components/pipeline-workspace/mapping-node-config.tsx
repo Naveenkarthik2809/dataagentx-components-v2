@@ -47,7 +47,32 @@ export function MappingNodeConfig({ nodeId, config }: MappingNodeConfigProps) {
 
   // Walk up the chain to find the best upstream node that has columns/table info.
   // Priority: s3-load / source nodes > other nodes with columns > DDL nodes
+  // Checks both canvas node config AND component store config for table data.
   const upstreamNode = useMemo(() => {
+    const currentPipelineId = usePipelineBuilderStore.getState().currentPipelineId;
+    const componentsMap = currentPipelineId
+      ? usePipelineComponentsStore.getState().componentsMap[currentPipelineId] ?? {}
+      : {};
+
+    // Helper: check if a node has table info (from canvas config OR component config)
+    const nodeHasTable = (node: typeof nodes[0]): boolean => {
+      const canvasCfg = node.config as Record<string, unknown>;
+      const compCfg = (componentsMap[node.id]?.config ?? {}) as Record<string, unknown>;
+      const merged = { ...canvasCfg, ...compCfg };
+      return !!((merged.table as string) || (merged.tableName as string) || (merged.selectedTables as string[])?.length);
+    };
+
+    const nodeHasColumns = (node: typeof nodes[0]): boolean => {
+      const canvasCfg = node.config as Record<string, unknown>;
+      const compCfg = (componentsMap[node.id]?.config ?? {}) as Record<string, unknown>;
+      const merged = { ...canvasCfg, ...compCfg };
+      return !!(
+        merged.createTableColumns || merged.tableColumns ||
+        (Array.isArray(merged.columns) && (merged.columns as unknown[]).length > 0) ||
+        (typeof merged.columns === "string" && (merged.columns as string).trim())
+      );
+    };
+
     // First, check ALL direct inbound connections to this node
     const inboundConnections = connections.filter((c) => c.targetNodeId === nodeId);
     
@@ -59,18 +84,16 @@ export function MappingNodeConfig({ nodeId, config }: MappingNodeConfigProps) {
     for (const conn of inboundConnections) {
       const node = nodes.find((n) => n.id === conn.sourceNodeId);
       if (!node) continue;
-      const cfg = node.config as Record<string, unknown>;
-      const hasTable = !!((cfg.table as string) || (cfg.tableName as string));
-      const hasColumns = !!(
-        cfg.createTableColumns || cfg.tableColumns ||
-        (Array.isArray(cfg.columns) && (cfg.columns as unknown[]).length > 0) ||
-        (typeof cfg.columns === "string" && (cfg.columns as string).trim())
-      );
+      const hasTable = nodeHasTable(node);
+      const hasColumns = nodeHasColumns(node);
 
       if (node.type === "s3-load") {
-        // S3 Load nodes are always valid upstream sources for mapping
         s3LoadNode = node;
       } else if ((node.type === "source" || node.type === "source-table" || node.type === "table-input" || node.type === "multi-table-input") && (hasTable || hasColumns)) {
+        sourceNode = node;
+      } else if ((node.type === "source" || node.type === "source-table" || node.type === "table-input" || node.type === "multi-table-input") && !sourceNode) {
+        // Source node without table — still consider it (wizard may not have been completed yet)
+        // but at lower priority than one with table data
         sourceNode = node;
       } else if ((hasTable || hasColumns) && !otherNodeWithColumns) {
         otherNodeWithColumns = node;
@@ -92,14 +115,7 @@ export function MappingNodeConfig({ nodeId, config }: MappingNodeConfigProps) {
       if (!inbound) return null;
       const node = nodes.find((n) => n.id === inbound.sourceNodeId);
       if (!node) return null;
-      const cfg = node.config as Record<string, unknown>;
-      const hasTable = !!((cfg.table as string) || (cfg.tableName as string));
-      const hasColumns = !!(
-        cfg.createTableColumns || cfg.tableColumns ||
-        (Array.isArray(cfg.columns) && (cfg.columns as unknown[]).length > 0) ||
-        (typeof cfg.columns === "string" && (cfg.columns as string).trim())
-      );
-      if (hasTable || hasColumns) return node;
+      if (nodeHasTable(node) || nodeHasColumns(node)) return node;
       currentId = node.id;
     }
     return null;
@@ -161,10 +177,25 @@ export function MappingNodeConfig({ nodeId, config }: MappingNodeConfigProps) {
       }];
     }
 
-    const schemaName = (cfg.schema as string) ?? "";
+    const schemaName = (cfg.schema as string) || (cfg.schema_name as string) || (cfg.schemaName as string) || "";
 
-    // Resolve table name — DDL uses cfg.tableName, others use cfg.table
-    const tableName = (cfg.table as string) || (cfg.tableName as string) || "";
+    // Resolve table name — check all naming conventions (camelCase + snake_case)
+    const tableName = (cfg.table as string) || (cfg.tableName as string) || (cfg.table_name as string) || "";
+
+    // Also check selectedTables for table name if direct fields are empty
+    const selectedTables = (cfg.selectedTables as string[]) ?? [];
+    let resolvedTable = tableName;
+    let resolvedSchema = schemaName;
+    if (!resolvedTable && selectedTables.length > 0) {
+      // selectedTables format: ["schema.table_name"] or ["table_id"]
+      const parts = selectedTables[0].split(".");
+      if (parts.length === 2) {
+        resolvedSchema = resolvedSchema || parts[0];
+        resolvedTable = parts[1];
+      } else {
+        resolvedTable = selectedTables[0];
+      }
+    }
 
     // Resolve columns — check all possible storage locations:
     // DDL: cfg.createTableColumns | table-input auto-fetched: cfg.tableColumns
@@ -180,12 +211,12 @@ export function MappingNodeConfig({ nodeId, config }: MappingNodeConfigProps) {
       ? (rawCols as Array<{ name: string; type: string }>)
       : [];
 
-    if (!schemaName || !tableName) return [];
+    if (!resolvedSchema || !resolvedTable) return [];
 
     return [{
-      schemaName,
+      schemaName: resolvedSchema,
       tables: [{
-        tableName,
+        tableName: resolvedTable,
         columns: columns.map((c) => ({ name: c.name, data_type: c.type ?? "VARCHAR" })),
       }],
     }];
