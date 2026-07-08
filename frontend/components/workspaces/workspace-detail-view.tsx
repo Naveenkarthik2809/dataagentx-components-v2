@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Icon } from "@/components/ui/icon";
 import { useWorkspaceSetupStore, type Workspace, type WorkspaceResource } from "@/stores/workspace-store";
 import { IntegrationsSection } from "@/components/workspace-services/integrations-section";
+import { MembersSection } from "@/components/workspace-members/members-section";
 import { stripWorkspaceSuffix, displayWorkspaceName } from "@/lib/utils/workspace-name";
 
 interface WorkspaceDetailViewProps {
@@ -463,6 +464,10 @@ export function WorkspaceDetailView({ workspace, onBack }: WorkspaceDetailViewPr
 
       {/* Resource sections — stacked list */}
       <div className="flex flex-col gap-4">
+
+         {/* Members Section */}
+        <MembersSection />
+        
         {/* Integrations Section — first */}
         <IntegrationsSection />
 

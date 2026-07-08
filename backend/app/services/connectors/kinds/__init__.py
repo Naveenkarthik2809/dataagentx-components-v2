@@ -12,3 +12,4 @@ from .quickbooks_connector import QuickBooksConnector  # noqa: F401
 from .salesforce_connector import SalesforceConnector  # noqa: F401
 from .github_connector import GitHubConnector  # noqa: F401
 from .smtp_connector import SmtpConnector  # noqa: F401
+from .databricks_connector import DatabricksConnector  # noqa: F401

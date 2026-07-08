@@ -106,7 +106,6 @@ class SmartPipelineDeserializer(BaseDeserializer):
                 "name": name, "slug": "", "pipeline_project_id": "",
                 "pipeline_type": metadata.get("pipeline_type", "orchestration"),
                 "environment": metadata.get("environment", "DEV"),
-                "status": metadata.get("status", "draft"),
                 "description": metadata.get("description"),
                 "schedule": metadata.get("schedule"),
                 "nodes": nodes, "connections": connections,

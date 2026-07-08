@@ -164,7 +164,6 @@ class PipelineSerializer(BaseSerializer):
             "pipeline_project_id": pipeline_project_id,
             "pipeline_type": data.get("pipeline_type", "orchestration"),
             "environment": data.get("environment", "DEV"),
-            "status": data.get("status", "draft"),
             "workflow": workflow,
             "node_refs": node_refs,
         }
@@ -201,7 +200,6 @@ class PipelineSerializer(BaseSerializer):
         return {
             "name": entity.name,
             "description": getattr(entity, "description", None),
-            "status": getattr(entity, "status", "draft"),
             "environment": getattr(entity, "environment", "DEV"),
             "pipeline_type": getattr(entity, "pipeline_type", "orchestration"),
             "schedule": getattr(entity, "schedule", None),

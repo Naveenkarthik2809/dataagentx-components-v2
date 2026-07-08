@@ -75,6 +75,7 @@ from app.routers import (
     system_runtimes,
     transfer_runs,
     users,
+    workspace_members,
     workspace_services,
     workspaces,
 )
@@ -88,6 +89,7 @@ ROUTER_REGISTRY = [
     {"router": workspaces.router, "prefix": "/api/v1/workspaces", "tags": ["Workspaces"]},
     {"router": users.router, "prefix": "/api/v1/users", "tags": ["Users"]},
     {"router": workspace_services.router, "prefix": "/api/v1/workspace-services", "tags": ["Workspace Services"]},
+    {"router": workspace_members.router, "prefix": "/api/v1/workspace-members", "tags": ["Workspace Members"]},
     {"router": github.router, "prefix": "/api/v1/github", "tags": ["GitHub"]},
     {"router": snowflake.router, "prefix": "/api/v1/snowflake", "tags": ["Snowflake"]},
     {"router": schema_discovery.router, "prefix": "/api/v1/schema-discovery", "tags": ["Schema Discovery"]},

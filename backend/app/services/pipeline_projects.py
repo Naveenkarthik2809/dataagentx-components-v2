@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from app.core.pagination import PaginationParams, PaginationMeta, paginate_query
 from app.models.pipeline_projects import PipelineProject
 from app.models.resource_permissions import ResourcePermission
+from app.models.workspaces import Workspace
 from app.services.base import GenericCRUDService
 
 # Valid variable name pattern: alphanumeric + underscore
@@ -76,26 +77,37 @@ class PipelineProjectService(GenericCRUDService):
     ) -> tuple[list[Any], PaginationMeta]:
         """List pipeline projects filtered by user permission.
 
-        When user_id is provided, returns ONLY projects the user has an active
-        resource_permission record for. Permission IS the access control —
-        workspace_id on the permission record ensures workspace isolation.
+        When user_id is provided:
+        - If the user is the workspace owner (workspace.owner_id == user_id),
+          returns ALL projects in the workspace regardless of permission records.
+        - If the user is not the owner, returns ONLY projects the user has an
+          active resource_permission record for within the workspace.
 
         If user_id is None, falls back to workspace-scoped listing (backward-compat).
         """
         if user_id:
-            # Permission-based retrieval: only return projects the user has access to
-            permitted_project_ids = (
-                db.query(ResourcePermission.resource_id)
-                .filter(
-                    ResourcePermission.user_id == user_id,
-                    ResourcePermission.resource_type == "pipeline_project",
-                    ResourcePermission.deleted_at.is_(None),
+            # Check if user is the workspace owner
+            workspace = db.query(Workspace).filter(Workspace.id == workspace_id).first()
+            if workspace and workspace.owner_id == user_id:
+                # Owner: see ALL projects in workspace
+                query = db.query(self.model).filter(
+                    self.model.workspace_id == workspace_id,
                 )
-                .subquery()
-            )
-            query = db.query(self.model).filter(
-                self.model.id.in_(permitted_project_ids),
-            )
+            else:
+                # Non-owner member: only see projects with resource_permission
+                permitted_project_ids = (
+                    db.query(ResourcePermission.resource_id)
+                    .filter(
+                        ResourcePermission.user_id == user_id,
+                        ResourcePermission.workspace_id == workspace_id,
+                        ResourcePermission.resource_type == "pipeline_project",
+                        ResourcePermission.deleted_at.is_(None),
+                    )
+                    .subquery()
+                )
+                query = db.query(self.model).filter(
+                    self.model.id.in_(permitted_project_ids),
+                )
         else:
             # Fallback: workspace-scoped listing
             query = db.query(self.model).filter(
