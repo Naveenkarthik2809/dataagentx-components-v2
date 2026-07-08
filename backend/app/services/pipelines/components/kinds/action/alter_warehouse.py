@@ -42,6 +42,8 @@ class AlterWarehouseComponent(BasePipelineComponent):
                 {"name": "warehouseName", "type": "text", "label": "Warehouse Name", "description": "Name of the warehouse to alter", "validation": {"required": True}, "order": 1},
                 {"name": "operation", "type": "select", "label": "Operation", "description": "Operation to perform on the warehouse", "options": [{"label": "Resize", "value": "resize"}, {"label": "Suspend", "value": "suspend"}, {"label": "Resume", "value": "resume"}, {"label": "Set Properties", "value": "set-properties"}], "validation": {"required": True}, "order": 2},
                 {"name": "warehouseSize", "type": "select", "label": "Warehouse Size", "description": "New size for the warehouse", "options": [{"label": "X-Small", "value": "xsmall"}, {"label": "Small", "value": "small"}, {"label": "Medium", "value": "medium"}, {"label": "Large", "value": "large"}, {"label": "X-Large", "value": "xlarge"}], "visibleWhen": {"field": "operation", "operator": "eq", "value": "resize"}, "order": 3},
+                {"name": "autoSuspend", "type": "number", "label": "Auto Suspend (seconds)", "description": "Seconds of inactivity before auto-suspend (0 to disable)", "visibleWhen": {"field": "operation", "operator": "eq", "value": "set-properties"}, "order": 4},
+                {"name": "autoResume", "type": "select", "label": "Auto Resume", "description": "Automatically resume when a query is submitted", "options": [{"label": "True", "value": "true"}, {"label": "False", "value": "false"}], "visibleWhen": {"field": "operation", "operator": "eq", "value": "set-properties"}, "order": 5},
             ]
         }
 
@@ -51,6 +53,8 @@ class AlterWarehouseComponent(BasePipelineComponent):
             "warehouseName": "",
             "operation": "resize",
             "warehouseSize": "",
+            "autoSuspend": 600,
+            "autoResume": "true",
         }
 
     def get_capabilities(self) -> ComponentCapabilities:
@@ -62,15 +66,26 @@ class AlterWarehouseComponent(BasePipelineComponent):
             supported_pipeline_types=["orchestration"],
         )
 
+    # ─── Templates ────────────────────────────────────────────────────────
+
+    _OPERATION_TEMPLATES: dict[str, str] = {
+        "resize": "ALTER WAREHOUSE {{warehouseName}} SET WAREHOUSE_SIZE = '{{warehouseSize}}';",
+        "suspend": "ALTER WAREHOUSE {{warehouseName}} SUSPEND;",
+        "resume": "ALTER WAREHOUSE {{warehouseName}} RESUME;",
+        "set-properties": "ALTER WAREHOUSE {{warehouseName}} SET AUTO_SUSPEND = {{autoSuspend}} AUTO_RESUME = {{autoResume}};",
+    }
+
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "ALTER WAREHOUSE {{warehouseName}} SET WAREHOUSE_SIZE = '{{warehouseSize}}';",
+            "sql": self._OPERATION_TEMPLATES["resize"],
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
         return {
             "warehouseName": config.get("warehouseName", ""),
-            "warehouseSize": config.get("warehouseSize", ""),
+            "warehouseSize": (config.get("warehouseSize", "") or "").upper(),
+            "autoSuspend": str(config.get("autoSuspend", 600)),
+            "autoResume": str(config.get("autoResume", "true")).upper(),
         }
 
     def config_to_code(self, config: dict[str, Any], language: str) -> str:
@@ -79,18 +94,40 @@ class AlterWarehouseComponent(BasePipelineComponent):
                 f"Language '{language}' not supported by {self.get_component_type()}. "
                 f"Supported: {self.get_supported_languages()}"
             )
-        templates = self.get_templates()
+        operation = config.get("operation", "resize")
+        template = self._OPERATION_TEMPLATES.get(operation)
+        if not template:
+            raise ValueError(f"No template for operation '{operation}'")
         placeholders = self.build_placeholders(config, language)
-        return self.interpolate_template(templates[language], placeholders)
+        return self.interpolate_template(template, placeholders)
 
     def code_to_config(self, code: str, language: str) -> dict[str, Any]:
         import re
 
         config: dict[str, Any] = {"action": "alter-warehouse"}
-        match = re.search(r"ALTER WAREHOUSE (\S+)", code)
-        if match:
-            config["warehouseName"] = match.group(1)
-        size_match = re.search(r"WAREHOUSE_SIZE\s*=\s*'([^']*)'", code)
-        if size_match:
-            config["warehouseSize"] = size_match.group(1)
+
+        # Extract warehouse name
+        wh_match = re.search(r"ALTER WAREHOUSE\s+(\S+)", code, re.IGNORECASE)
+        if wh_match:
+            config["warehouseName"] = wh_match.group(1)
+
+        # Determine operation from SQL pattern
+        if re.search(r"\bSUSPEND\s*;", code, re.IGNORECASE):
+            config["operation"] = "suspend"
+        elif re.search(r"\bRESUME\s*;", code, re.IGNORECASE):
+            config["operation"] = "resume"
+        elif re.search(r"WAREHOUSE_SIZE\s*=", code, re.IGNORECASE):
+            config["operation"] = "resize"
+            size_match = re.search(r"WAREHOUSE_SIZE\s*=\s*'([^']*)'", code, re.IGNORECASE)
+            if size_match:
+                config["warehouseSize"] = size_match.group(1).lower()
+        elif re.search(r"AUTO_SUSPEND|AUTO_RESUME", code, re.IGNORECASE):
+            config["operation"] = "set-properties"
+            suspend_match = re.search(r"AUTO_SUSPEND\s*=\s*(\d+)", code, re.IGNORECASE)
+            if suspend_match:
+                config["autoSuspend"] = int(suspend_match.group(1))
+            resume_match = re.search(r"AUTO_RESUME\s*=\s*(\w+)", code, re.IGNORECASE)
+            if resume_match:
+                config["autoResume"] = resume_match.group(1).lower()
+
         return config

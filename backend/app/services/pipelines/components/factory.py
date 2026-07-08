@@ -18,6 +18,8 @@ COMPONENT_ALIASES: Dict[str, str] = {
     "sql-script": "ddl:sql-script",
     "sql-statement": "custom:sql-statement",
     "rules": "rules:business-rule",
+    # Action nodes: frontend sends custom:* but backend registers as action:*
+    "custom:alter-warehouse": "action:alter-warehouse",
 }
 
 
