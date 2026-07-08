@@ -570,16 +570,6 @@ export function WorkspaceTopBar() {
           <Icon name="verified" size={13} />
           <span className="hidden sm:inline">Validate</span>
         </button>
-
-        {/* Publish */}
-        <button
-          type="button"
-          onClick={() => setPublishSidebarOpen(true)}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 border border-outline/50 text-on-surface font-medium text-xs rounded-lg hover:bg-surface-container-low transition-colors"
-        >
-          <Icon name="cloud_upload" size={13} />
-          <span className="hidden sm:inline">Publish</span>
-        </button>
       </div>
 
       {/* Toast */}

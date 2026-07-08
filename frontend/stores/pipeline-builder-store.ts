@@ -591,6 +591,11 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
             connections = rawConns.filter((c, i, arr) => arr.findIndex((x) => x.id === c.id) === i);
           }
 
+          // If no nodes from Git or DB, create default Start node for orchestration pipelines
+          if (nodes.length === 0 && (pipeline.pipelineType ?? "orchestration") === "orchestration") {
+            nodes = [createStartNode()];
+          }
+
           // Create tab — first one is active
           newTabs.push({
             id: `tab-${pipeline.id}`,
