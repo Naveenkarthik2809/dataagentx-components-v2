@@ -728,9 +728,19 @@ function GitBranchMenu() {
   /** Check if there are uncommitted changes (dirty state) */
   const checkDirtyState = async (): Promise<boolean> => {
     try {
-      const { usePipelineComponentsStore } = await import("@/stores/pipeline-components-store");
-      const componentsStore = usePipelineComponentsStore.getState();
-      return componentsStore.dirtyPipelines.has(pipelineId);
+      const pid = pipelineId;
+      if (!pid) return false;
+
+      const wsState = useWorkspaceStore.getState();
+
+      // No meaningful nodes → nothing to commit
+      if (wsState.nodes.length <= 1) return false;
+
+      // Canvas was not modified since last load/push
+      if (!wsState.isDraft) return false;
+
+      // isDraft is true AND there are nodes → user made real changes
+      return true;
     } catch {
       return false;
     }
@@ -958,7 +968,6 @@ function GitBranchMenu() {
           currentBranch={currentBranch}
           targetBranch={confirmDialog.targetBranch}
           onDiscard={handleDiscard}
-          onSaveAsDraft={handleSaveAsDraft}
           onCommitFirst={handleCommitFirst}
           onCancel={() => setConfirmDialog(null)}
         />
@@ -975,14 +984,12 @@ function BranchSwitchConfirmDialog({
   currentBranch,
   targetBranch,
   onDiscard,
-  onSaveAsDraft,
   onCommitFirst,
   onCancel,
 }: {
   currentBranch: string;
   targetBranch: string;
   onDiscard: () => void;
-  onSaveAsDraft: () => void;
   onCommitFirst: () => void;
   onCancel: () => void;
 }) {
@@ -1012,14 +1019,6 @@ function BranchSwitchConfirmDialog({
           >
             <Icon name="commit" size={14} />
             Commit first
-          </button>
-          <button
-            type="button"
-            onClick={onSaveAsDraft}
-            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg border border-outline-variant/40 text-on-surface text-xs font-medium hover:bg-surface-container-low transition-colors"
-          >
-            <Icon name="save" size={14} />
-            Save as draft
           </button>
           <button
             type="button"
