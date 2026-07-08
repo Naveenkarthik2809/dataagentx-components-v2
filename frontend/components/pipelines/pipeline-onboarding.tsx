@@ -504,6 +504,7 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
           description: template
             ? `Pipeline project for ${template.name.toLowerCase()}`
             : "Pipeline project",
+          environment: "DEV",
           status: "draft",
           default_runtime_id: selectedRuntimeId,
           tags: template ? [template.type.toLowerCase()] : [],
@@ -898,7 +899,7 @@ export function PipelineOnboarding({ selectedProject: propProject }: PipelineOnb
             <button
               type="button"
               onClick={handleCreate}
-              disabled={!selectedRuntimeId || creating || creatingPipeline || operationInProgress === "create-repo" || (selectedProvider && (nameValidation !== "valid" || !pipelineName.trim()))}
+              disabled={!selectedRuntimeId || creating || creatingPipeline || operationInProgress === "create-repo" || !!(selectedProvider && (nameValidation !== "valid" || !pipelineName.trim()))}
               className="bg-primary text-on-primary font-label font-medium text-[length:var(--text-label-sm)] rounded-full px-8 py-3 shadow-sm hover:shadow-md transition-shadow disabled:opacity-50 disabled:pointer-events-none flex items-center gap-2"
             >
               {creating || creatingPipeline || operationInProgress === "create-repo" ? (

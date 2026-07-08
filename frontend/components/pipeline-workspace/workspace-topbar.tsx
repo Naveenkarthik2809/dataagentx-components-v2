@@ -15,6 +15,92 @@ import { usePipelineValidationStore } from "@/stores/pipeline-validation-store";
 import { usePipelineGitStore } from "@/stores/pipeline-git-store";
 import { toast as sonnerToast } from "sonner";
 
+// ── Run Split Button ─────────────────────────────────────────────────────────
+
+function RunSplitButton({
+  onRun,
+  onDryRun,
+  disabled,
+  loading,
+  selectedCount,
+}: {
+  onRun: () => void;
+  onDryRun: () => void;
+  disabled: boolean;
+  loading: boolean;
+  selectedCount: number;
+}) {
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  // Close dropdown on outside click
+  useEffect(() => {
+    if (!dropdownOpen) return;
+    const handleClick = (e: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, [dropdownOpen]);
+
+  return (
+    <div className="relative inline-flex" ref={dropdownRef}>
+      {/* Primary action: Run */}
+      <button
+        type="button"
+        onClick={onRun}
+        disabled={disabled}
+        className="inline-flex items-center gap-1.5 pl-3 pr-2.5 py-1.5 bg-primary text-on-primary font-medium text-xs rounded-l-lg transition-all hover:bg-primary/90 disabled:opacity-60 disabled:cursor-not-allowed"
+      >
+        {loading ? (
+          <svg className="animate-spin shrink-0" width="12" height="12" viewBox="0 0 24 24" fill="none">
+            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+          </svg>
+        ) : (
+          <Icon name="play_arrow" size={14} />
+        )}
+        <span>Run{selectedCount > 0 ? ` (${selectedCount})` : ""}</span>
+      </button>
+
+      {/* Divider + Dropdown chevron */}
+      <button
+        type="button"
+        onClick={() => setDropdownOpen(!dropdownOpen)}
+        disabled={disabled}
+        className="inline-flex items-center justify-center w-7 py-1.5 bg-primary text-on-primary rounded-r-lg border-l border-white/20 transition-all hover:bg-primary/90 disabled:opacity-60 disabled:cursor-not-allowed"
+        aria-label="Run options"
+      >
+        <Icon name={dropdownOpen ? "expand_less" : "expand_more"} size={16} />
+      </button>
+
+      {/* Dropdown */}
+      {dropdownOpen && (
+        <div className="absolute top-[calc(100%+4px)] right-0 z-50 w-[160px] py-1 bg-surface-container-lowest rounded-xl border border-outline-variant/40 shadow-xl animate-in fade-in slide-in-from-top-1 duration-150">
+          <button
+            type="button"
+            onClick={() => { setDropdownOpen(false); onRun(); }}
+            className="flex items-center gap-2.5 w-full px-3.5 py-2 text-xs text-on-surface hover:bg-primary/8 transition-colors"
+          >
+            <Icon name="play_arrow" size={15} className="text-primary" />
+            <span className="font-medium">Full Run</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => { setDropdownOpen(false); onDryRun(); }}
+            className="flex items-center gap-2.5 w-full px-3.5 py-2 text-xs text-on-surface hover:bg-primary/8 transition-colors"
+          >
+            <Icon name="science" size={15} className="text-primary" />
+            <span className="font-medium">Dry Run</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function WorkspaceTopBar() {
   const router = useRouter();
 
@@ -31,7 +117,6 @@ export function WorkspaceTopBar() {
   const setSidebarTab = useWorkspaceStore((s) => s.setSidebarTab);
   const sidebarOpen = useWorkspaceStore((s) => s.sidebarOpen);
   const sidebarTab = useWorkspaceStore((s) => s.sidebarTab);
-  const setPublishSidebarOpen = useWorkspaceStore((s) => s.setPublishSidebarOpen);
 
   // Resolve locked runtime from system-runtimes-store using pipeline.systemRuntimeId
   const currentPipelineId = usePipelineBuilderStore((s) => s.currentPipelineId);
@@ -414,19 +499,6 @@ export function WorkspaceTopBar() {
         {/* Divider */}
         <div className="w-px h-5 bg-outline/30 mx-0.5" />
 
-        {/* Dry Run — opens config sidebar */}
-        <button
-          type="button"
-          onClick={() => {
-            const { openDryRunSidebar } = usePipelineValidationStore.getState();
-            openDryRunSidebar();
-          }}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 bg-primary/10 text-primary font-medium text-xs rounded-lg border border-primary/20 transition-colors hover:bg-primary/20"
-        >
-          <Icon name="science" size={13} />
-          <span className="hidden sm:inline">Dry Run</span>
-        </button>
-
         {/* Run / Running / Paused indicator */}
         {isRunning ? (
           <div className="flex items-center gap-1">
@@ -540,22 +612,16 @@ export function WorkspaceTopBar() {
             </button>
           </div>
         ) : (
-          <button
-            type="button"
-            onClick={() => handleStartExecution("run")}
+          <RunSplitButton
+            onRun={() => handleStartExecution("run")}
+            onDryRun={() => {
+              const { openDryRunSidebar } = usePipelineValidationStore.getState();
+              openDryRunSidebar();
+            }}
             disabled={isStartingRun}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-primary text-on-primary font-medium text-xs rounded-lg transition-colors hover:opacity-90 disabled:opacity-70 disabled:cursor-not-allowed"
-          >
-            {isStartingRun ? (
-              <svg className="animate-spin" width="13" height="13" viewBox="0 0 24 24" fill="none">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
-              </svg>
-            ) : (
-              <Icon name="play_arrow" size={13} />
-            )}
-            Run{selectedCount > 0 ? ` (${selectedCount})` : ""}
-          </button>
+            loading={isStartingRun}
+            selectedCount={selectedCount}
+          />
         )}
 
         {/* Validate — opens config sidebar */}
@@ -569,16 +635,6 @@ export function WorkspaceTopBar() {
         >
           <Icon name="verified" size={13} />
           <span className="hidden sm:inline">Validate</span>
-        </button>
-
-        {/* Publish */}
-        <button
-          type="button"
-          onClick={() => setPublishSidebarOpen(true)}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 border border-outline/50 text-on-surface font-medium text-xs rounded-lg hover:bg-surface-container-low transition-colors"
-        >
-          <Icon name="cloud_upload" size={13} />
-          <span className="hidden sm:inline">Publish</span>
         </button>
       </div>
 
@@ -672,9 +728,19 @@ function GitBranchMenu() {
   /** Check if there are uncommitted changes (dirty state) */
   const checkDirtyState = async (): Promise<boolean> => {
     try {
-      const { usePipelineComponentsStore } = await import("@/stores/pipeline-components-store");
-      const componentsStore = usePipelineComponentsStore.getState();
-      return componentsStore.dirtyPipelines.has(pipelineId);
+      const pid = pipelineId;
+      if (!pid) return false;
+
+      const wsState = useWorkspaceStore.getState();
+
+      // No meaningful nodes → nothing to commit
+      if (wsState.nodes.length <= 1) return false;
+
+      // Canvas was not modified since last load/push
+      if (!wsState.isDraft) return false;
+
+      // isDraft is true AND there are nodes → user made real changes
+      return true;
     } catch {
       return false;
     }
@@ -902,7 +968,6 @@ function GitBranchMenu() {
           currentBranch={currentBranch}
           targetBranch={confirmDialog.targetBranch}
           onDiscard={handleDiscard}
-          onSaveAsDraft={handleSaveAsDraft}
           onCommitFirst={handleCommitFirst}
           onCancel={() => setConfirmDialog(null)}
         />
@@ -919,14 +984,12 @@ function BranchSwitchConfirmDialog({
   currentBranch,
   targetBranch,
   onDiscard,
-  onSaveAsDraft,
   onCommitFirst,
   onCancel,
 }: {
   currentBranch: string;
   targetBranch: string;
   onDiscard: () => void;
-  onSaveAsDraft: () => void;
   onCommitFirst: () => void;
   onCancel: () => void;
 }) {
@@ -956,14 +1019,6 @@ function BranchSwitchConfirmDialog({
           >
             <Icon name="commit" size={14} />
             Commit first
-          </button>
-          <button
-            type="button"
-            onClick={onSaveAsDraft}
-            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg border border-outline-variant/40 text-on-surface text-xs font-medium hover:bg-surface-container-low transition-colors"
-          >
-            <Icon name="save" size={14} />
-            Save as draft
           </button>
           <button
             type="button"

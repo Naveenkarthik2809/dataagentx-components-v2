@@ -372,7 +372,7 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
           const branchDraft = await usePipelineGitStore.getState().getBranchDraft(id, branch);
           if (branchDraft && branchDraft.nodes && branchDraft.nodes.length > 0) {
             nodes = branchDraft.nodes;
-            connections = branchDraft.edges ?? branchDraft.connections ?? [];
+            connections = branchDraft.edges ?? [];
           }
         } catch {
           // Branch draft fetch failed — fall through to legacy
@@ -589,6 +589,11 @@ export const usePipelineBuilderStore = create<PipelineBuilderState & PipelineBui
             nodes = latestDraft.nodes ?? [];
             const rawConns = latestDraft.connections ?? [];
             connections = rawConns.filter((c, i, arr) => arr.findIndex((x) => x.id === c.id) === i);
+          }
+
+          // If no nodes from Git or DB, create default Start node for orchestration pipelines
+          if (nodes.length === 0 && (pipeline.pipelineType ?? "orchestration") === "orchestration") {
+            nodes = [createStartNode()];
           }
 
           // Create tab — first one is active
