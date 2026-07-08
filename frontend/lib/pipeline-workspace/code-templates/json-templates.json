@@ -75,7 +75,7 @@
   "action_azure_queue": "{\n  \"action\": {\n    \"type\": \"azure_queue\",\n    \"queue\": \"{{azure_queue}}\"\n  }\n}",
   "action_pubsub": "{\n  \"action\": {\n    \"type\": \"cloud_pubsub\",\n    \"topic\": \"{{pubsub_topic}}\"\n  }\n}",
   "action_cloudwatch": "{\n  \"action\": {\n    \"type\": \"cloudwatch\",\n    \"namespace\": \"{{cw_namespace}}\"\n  }\n}",
-  "action_alter_warehouse": "{\n  \"action\": {\n    \"type\": \"alter_warehouse\",\n    \"warehouse\": \"{{warehouse_name}}\",\n    \"size\": \"{{warehouse_size}}\"\n  }\n}",
+  "action_alter_warehouse": "{\n  \"action\": {\n    \"type\": \"alter_warehouse\",\n    \"warehouse\": \"{{warehouse_name}}\",\n    \"operation\": \"{{warehouse_operation}}\",\n    \"size\": \"{{warehouse_size}}\",\n    \"auto_suspend\": {{warehouse_auto_suspend}},\n    \"auto_resume\": \"{{warehouse_auto_resume}}\"\n  }\n}",
   "action_create_file_format": "{\n  \"action\": {\n    \"type\": \"create_file_format\",\n    \"format_type\": \"{{file_format}}\"\n  }\n}",
   "action_print_variables": "{\n  \"action\": {\n    \"type\": \"print_variables\"\n  }\n}",
   "action_update_scalar": "{\n  \"action\": {\n    \"type\": \"update_scalar\",\n    \"variable\": \"{{scalar_name}}\",\n    \"value\": \"{{scalar_value}}\"\n  }\n}",

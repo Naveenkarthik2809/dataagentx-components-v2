@@ -2535,6 +2535,8 @@ const alterWarehouseSchema: NodeConfigSchema = {
     { name: "warehouseName", type: "text", label: "Warehouse Name", description: "Name of the warehouse to alter", validation: { required: true }, order: 1 },
     { name: "operation", type: "select", label: "Operation", description: "Operation to perform on the warehouse", options: [{ label: "Resize", value: "resize" }, { label: "Suspend", value: "suspend" }, { label: "Resume", value: "resume" }, { label: "Set Properties", value: "set-properties" }], validation: { required: true }, order: 2 },
     { name: "warehouseSize", type: "select", label: "Warehouse Size", description: "New size for the warehouse", options: [{ label: "X-Small", value: "xsmall" }, { label: "Small", value: "small" }, { label: "Medium", value: "medium" }, { label: "Large", value: "large" }, { label: "X-Large", value: "xlarge" }], visibleWhen: { field: "operation", operator: "eq", value: "resize" }, order: 3 },
+    { name: "autoSuspend", type: "number", label: "Auto Suspend (seconds)", description: "Seconds of inactivity before auto-suspend (0 to disable)", visibleWhen: { field: "operation", operator: "eq", value: "set-properties" }, order: 4 },
+    { name: "autoResume", type: "select", label: "Auto Resume", description: "Automatically resume when a query is submitted", options: [{ label: "True", value: "true" }, { label: "False", value: "false" }], visibleWhen: { field: "operation", operator: "eq", value: "set-properties" }, order: 5 },
   ],
 };
 

@@ -75,7 +75,7 @@
   "action_azure_queue": "-- Snowflake SQL (SnowSQL)\n-- Azure Queue: {{label}}\n-- Queue: {{azure_queue}}",
   "action_pubsub": "-- Snowflake SQL (SnowSQL)\n-- Pub/Sub: {{label}}\n-- Topic: {{pubsub_topic}}",
   "action_cloudwatch": "-- Snowflake SQL (SnowSQL)\n-- CloudWatch: {{label}}\n-- Namespace: {{cw_namespace}}",
-  "action_alter_warehouse": "-- Snowflake SQL (SnowSQL)\nALTER WAREHOUSE {{warehouse_name}} SET WAREHOUSE_SIZE = '{{warehouse_size}}';",
+  "action_alter_warehouse": "-- Snowflake SQL (SnowSQL)\n{{warehouse_operation_sql}}",
   "action_create_file_format": "-- Snowflake SQL (SnowSQL)\nCREATE OR REPLACE FILE FORMAT {{schema_sql}}.{{label_snake_sql}}_format\n  TYPE = '{{file_format_sql}}'\n  SKIP_HEADER = 1;",
   "action_print_variables": "-- Snowflake SQL (SnowSQL)\nSELECT '{{label}}' AS step_name, CURRENT_TIMESTAMP() AS executed_at;",
   "action_update_scalar": "-- Snowflake SQL (SnowSQL)\nSET {{scalar_name}} = {{scalar_value}};",

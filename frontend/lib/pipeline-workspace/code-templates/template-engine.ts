@@ -798,8 +798,27 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.pubsub_message = "Pipeline event";
   placeholders.cw_namespace = "DataAgentX/Pipelines";
   placeholders.cw_metric = "PipelineExecution";
-  placeholders.warehouse_name = "COMPUTE_WH";
-  placeholders.warehouse_size = "MEDIUM";
+  // Alter Warehouse — operation-aware placeholders
+  const whName = (tc.warehouseName as string) || "COMPUTE_WH";
+  const whOperation = (tc.operation as string) || "resize";
+  const whSize = ((tc.warehouseSize as string) || "MEDIUM").toUpperCase();
+  const whAutoSuspend = String((tc.autoSuspend as number) ?? 600);
+  const whAutoResume = ((tc.autoResume as string) || "true").toUpperCase();
+  placeholders.warehouse_name = whName;
+  placeholders.warehouse_size = whSize;
+  placeholders.warehouse_operation = whOperation;
+  placeholders.warehouse_auto_suspend = whAutoSuspend;
+  placeholders.warehouse_auto_resume = whAutoResume;
+  // Build the operation-specific SET clause for SQL templates
+  if (whOperation === "suspend") {
+    placeholders.warehouse_operation_sql = `ALTER WAREHOUSE ${whName} SUSPEND;`;
+  } else if (whOperation === "resume") {
+    placeholders.warehouse_operation_sql = `ALTER WAREHOUSE ${whName} RESUME;`;
+  } else if (whOperation === "set-properties") {
+    placeholders.warehouse_operation_sql = `ALTER WAREHOUSE ${whName} SET AUTO_SUSPEND = ${whAutoSuspend} AUTO_RESUME = ${whAutoResume};`;
+  } else {
+    placeholders.warehouse_operation_sql = `ALTER WAREHOUSE ${whName} SET WAREHOUSE_SIZE = '${whSize}';`;
+  }
   placeholders.scalar_name = "row_count";
   placeholders.scalar_value = "0";
   placeholders.scalar_value_py = "0";
