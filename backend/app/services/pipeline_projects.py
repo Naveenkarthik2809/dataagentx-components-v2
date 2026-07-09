@@ -150,29 +150,37 @@ class PipelineProjectService(GenericCRUDService):
     ) -> Any:
         """Get a single pipeline project, only if the user has permission.
 
-        Permission IS the access control. We check if the user has a
-        resource_permission record for this project. Returns 404 if not found
-        or no access (prevents information leakage).
-        """
-        # Check permission first
-        has_access = (
-            db.query(ResourcePermission)
-            .filter(
-                ResourcePermission.user_id == user_id,
-                ResourcePermission.resource_type == "pipeline_project",
-                ResourcePermission.resource_id == id,
-                ResourcePermission.deleted_at.is_(None),
-            )
-            .first()
-        )
-        if not has_access:
-            raise HTTPException(status_code=404, detail="Resource not found")
+        Access is granted if:
+        1. The user is the workspace owner (sees everything), OR
+        2. The user has a resource_permission record for this project.
 
-        # Fetch the record
+        Returns 404 if not found or no access (prevents information leakage).
+        """
+        # Workspace owner bypass — same logic as list()
+        workspace = db.query(Workspace).filter(Workspace.id == workspace_id).first()
+        is_owner = workspace and workspace.owner_id == user_id
+
+        if not is_owner:
+            # Non-owner: check permission record
+            has_access = (
+                db.query(ResourcePermission)
+                .filter(
+                    ResourcePermission.user_id == user_id,
+                    ResourcePermission.resource_type == "pipeline_project",
+                    ResourcePermission.resource_id == id,
+                    ResourcePermission.deleted_at.is_(None),
+                )
+                .first()
+            )
+            if not has_access:
+                raise HTTPException(status_code=404, detail="Resource not found")
+
+        # Fetch the record scoped to workspace
         record = (
             db.query(self.model)
             .filter(
                 self.model.id == id,
+                self.model.workspace_id == workspace_id,
                 self.model.deleted_at.is_(None),
             )
             .first()

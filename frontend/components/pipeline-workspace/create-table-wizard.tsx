@@ -54,6 +54,9 @@ export function CreateTableWizard({
   const deselectAll = useWorkspaceStore((s) => s.deselectAll);
   const setComponent = usePipelineComponentsStore((s) => s.setComponent);
   const [isSaving, setIsSaving] = useState(false);
+  const [isCreatingOnRuntime, setIsCreatingOnRuntime] = useState(false);
+  const [runtimeSuccess, setRuntimeSuccess] = useState<string | null>(null);
+  const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const setColumnMapperOpen = useWorkspaceStore((s) => s.setColumnMapperOpen);
   const connections = useWorkspaceStore((s) => s.connections);
   const nodes = useWorkspaceStore((s) => s.nodes);
@@ -534,6 +537,60 @@ export function CreateTableWizard({
 
     deselectAll();
   }, [onFieldChange, currentStage, deselectAll, currentConfig, nodeId, currentPipelineId, setComponent]);
+
+  // ── Create Table on Runtime ─────────────────────────────────────────────────
+
+  const tableSavedToSchema = !!(currentConfig.tableSavedToSchema);
+
+  const canCreateOnRuntime = !!(
+    discoveryContext.runtimeId &&
+    database &&
+    schema &&
+    tableName &&
+    columns.length > 0
+  );
+
+  const handleCreateOnRuntime = useCallback(async () => {
+    if (!canCreateOnRuntime) return;
+    setIsCreatingOnRuntime(true);
+    setRuntimeSuccess(null);
+    setRuntimeError(null);
+
+    const createTable = useSchemaDiscoveryStore.getState().createTable;
+    const result = await createTable(
+      {
+        database,
+        schema,
+        tableName,
+        columns: columns.map((col) => ({
+          name: col.name,
+          data_type: col.type,
+          nullable: col.nullable !== false,
+          default: col.defaultValue ?? null,
+          ...(col.masking_policy ? { masking_policy: col.masking_policy } : {}),
+        })),
+        tableType: tableType || "permanent",
+        ifNotExists,
+        ...(primaryKeys ? { primaryKeys } : {}),
+        ...(clusteringKeys ? { clusteringKeys } : {}),
+        ...(dataRetention ? { dataRetention: Number(dataRetention) } : {}),
+        ...(tableComment ? { comment: tableComment } : {}),
+      },
+      discoveryContext,
+    );
+
+    setIsCreatingOnRuntime(false);
+
+    if (result.success) {
+      onFieldChange("tableSavedToSchema", true);
+      setRuntimeSuccess(result.sql || "Table created successfully");
+      // Refresh schema tree to reflect new table
+      fetchSchemaTree(discoveryContext);
+    } else {
+      onFieldChange("ddlRuntimeError", result.error || "Failed to create table");
+      setRuntimeError(result.error || "Failed to create table on runtime");
+    }
+  }, [canCreateOnRuntime, database, schema, tableName, columns, tableType, ifNotExists, primaryKeys, clusteringKeys, dataRetention, tableComment, discoveryContext, onFieldChange, fetchSchemaTree]);
 
   // ── Stage 1 Render ──────────────────────────────────────────────────────────
 
@@ -1063,25 +1120,71 @@ export function CreateTableWizard({
       </div>
 
       {/* Footer */}
-      <div className="flex items-center justify-end px-4 py-3 border-t border-gray-200">
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={isSaving}
-          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-70 disabled:cursor-not-allowed"
-        >
-          {isSaving ? (
-            <>
-              <svg className="animate-spin h-3.5 w-3.5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-              </svg>
-              Saving…
-            </>
-          ) : (
-            "Save"
+      <div className="flex flex-col gap-2 px-4 py-3 border-t border-gray-200">
+        {/* Runtime status messages */}
+        {runtimeSuccess && (
+          <div className="flex items-center gap-2 p-2 rounded bg-green-50 border border-green-200 text-sm text-green-700">
+            <Icon name="check_circle" size={16} />
+            <span className="truncate">Table created on runtime</span>
+          </div>
+        )}
+        {runtimeError && (
+          <div className="flex items-center gap-2 p-2 rounded bg-red-50 border border-red-200 text-sm text-red-700">
+            <Icon name="error" size={16} />
+            <span className="truncate">{runtimeError}</span>
+          </div>
+        )}
+        <div className="flex items-center justify-end gap-2">
+          {/* Create Table on Runtime button */}
+          {canCreateOnRuntime && !tableSavedToSchema && (
+            <button
+              type="button"
+              onClick={handleCreateOnRuntime}
+              disabled={isCreatingOnRuntime}
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-teal-600 rounded hover:bg-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2 disabled:opacity-70 disabled:cursor-not-allowed"
+            >
+              {isCreatingOnRuntime ? (
+                <>
+                  <svg className="animate-spin h-3.5 w-3.5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                  </svg>
+                  Creating…
+                </>
+              ) : (
+                <>
+                  <Icon name="play_arrow" size={16} />
+                  Create Table on Runtime
+                </>
+              )}
+            </button>
           )}
-        </button>
+          {tableSavedToSchema && (
+            <span className="inline-flex items-center gap-1 px-3 py-2 text-sm text-green-700">
+              <Icon name="check_circle" size={16} />
+              Created
+            </span>
+          )}
+          {/* Save button */}
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={isSaving}
+            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-70 disabled:cursor-not-allowed"
+          >
+            {isSaving ? (
+              <>
+                <svg className="animate-spin h-3.5 w-3.5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                </svg>
+                Saving…
+              </>
+            ) : (
+              "Save"
+            )}
+          </button>
+        </div>
       </div>
     </div>
   );

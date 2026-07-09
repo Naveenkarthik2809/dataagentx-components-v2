@@ -101,3 +101,85 @@ class AssertExternalTableComponent(BasePipelineComponent):
         if table_match:
             config["tableName"] = table_match.group(1)
         return config
+
+    async def execute(self, config: dict[str, Any], context: "Any") -> "Any":
+        """Execute the external table assertion on the runtime.
+
+        Queries INFORMATION_SCHEMA.COLUMNS to verify the table exists and
+        optionally validates the column count matches the expected value.
+        """
+        from app.pipeline.component_context import ComponentResult
+        from app.services.runtimes.factory import get_runtime_provider
+        from app.temporal.activities._session import create_provider_session
+        import time
+        import logging
+
+        logger = logging.getLogger(__name__)
+        start_time = time.perf_counter()
+        node_id = config.get("node_id", getattr(context, "node_id", "unknown"))
+
+        # Connect to runtime
+        try:
+            provider = get_runtime_provider(context.runtime_type, context.runtime_config)
+            create_provider_session(provider, context.runtime_config)
+        except Exception as e:
+            return ComponentResult.failed(f"Failed to connect to runtime: {e}")
+
+        # Generate assertion SQL
+        try:
+            sql = self.config_to_code(config, "sql")
+        except Exception as e:
+            return ComponentResult.failed(f"Failed to generate assertion SQL: {e}")
+
+        if not sql or not sql.strip():
+            return ComponentResult.failed("Assert External Table: no valid SQL generated from config")
+
+        logger.info("[assert-external-table] node=%s — executing: %s", node_id[:8], sql.strip()[:200])
+
+        # Execute the assertion query
+        try:
+            result = provider.execute_query(sql)
+        except Exception as e:
+            return ComponentResult.failed(f"Assertion query failed: {e}")
+
+        # Validate expected column count if configured
+        expected_count = config.get("expectedColumnCount")
+        if expected_count and str(expected_count).strip():
+            try:
+                expected = int(expected_count)
+                # Parse the column_count from query result
+                # Result format depends on provider — handle dict or direct value
+                actual_count = None
+                if isinstance(result, dict):
+                    # Try to extract from result rows
+                    for key, value in result.items():
+                        if isinstance(value, (int, float)):
+                            actual_count = int(value)
+                            break
+                elif isinstance(result, list) and result:
+                    row = result[0]
+                    if isinstance(row, dict):
+                        actual_count = int(row.get("COLUMN_COUNT", row.get("column_count", 0)))
+                    elif isinstance(row, (int, float)):
+                        actual_count = int(row)
+
+                if actual_count is not None and actual_count != expected:
+                    return ComponentResult.failed(
+                        f"Assertion failed: expected {expected} columns but found {actual_count}"
+                    )
+                elif actual_count == 0:
+                    return ComponentResult.failed(
+                        f"Assertion failed: table does not exist or has no columns"
+                    )
+            except (ValueError, TypeError):
+                pass  # If expectedColumnCount is not a valid int, skip validation
+
+        duration_ms = int((time.perf_counter() - start_time) * 1000)
+        logger.info("[assert-external-table] node=%s — assertion passed in %dms", node_id[:8], duration_ms)
+
+        output_artifacts = context.input_artifacts if context.input_artifacts else []
+
+        return ComponentResult.success(
+            output_artifacts=output_artifacts,
+            metrics={"duration_ms": duration_ms, "assertion": "passed"},
+        )

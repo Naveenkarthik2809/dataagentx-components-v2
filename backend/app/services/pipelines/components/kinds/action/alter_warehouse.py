@@ -131,3 +131,54 @@ class AlterWarehouseComponent(BasePipelineComponent):
                 config["autoResume"] = resume_match.group(1).lower()
 
         return config
+
+    async def execute(self, config: dict[str, Any], context: "Any") -> "Any":
+        """Execute ALTER WAREHOUSE on the runtime.
+
+        Generates the appropriate ALTER WAREHOUSE SQL from config and
+        executes it against the resolved Snowflake runtime.
+        """
+        from app.pipeline.component_context import ComponentResult
+        from app.services.runtimes.factory import get_runtime_provider
+        from app.temporal.activities._session import create_provider_session
+        import time
+        import logging
+
+        logger = logging.getLogger(__name__)
+        start_time = time.perf_counter()
+        node_id = config.get("node_id", getattr(context, "node_id", "unknown"))
+
+        # Connect to runtime
+        try:
+            provider = get_runtime_provider(context.runtime_type, context.runtime_config)
+            create_provider_session(provider, context.runtime_config)
+        except Exception as e:
+            return ComponentResult.failed(f"Failed to connect to runtime: {e}")
+
+        # Generate SQL from config
+        try:
+            sql = self.config_to_code(config, "sql")
+        except Exception as e:
+            return ComponentResult.failed(f"Failed to generate ALTER WAREHOUSE SQL: {e}")
+
+        if not sql or not sql.strip():
+            return ComponentResult.failed("Alter Warehouse: no valid SQL generated from config")
+
+        logger.info("[alter-warehouse] node=%s — executing: %s", node_id[:8], sql.strip())
+
+        # Execute on runtime
+        try:
+            provider.execute_query(sql)
+        except Exception as e:
+            return ComponentResult.failed(f"ALTER WAREHOUSE failed: {e}")
+
+        duration_ms = int((time.perf_counter() - start_time) * 1000)
+        logger.info("[alter-warehouse] node=%s — completed in %dms", node_id[:8], duration_ms)
+
+        # Pass through upstream artifacts (ALTER WAREHOUSE doesn't transform data)
+        output_artifacts = context.input_artifacts if context.input_artifacts else []
+
+        return ComponentResult.success(
+            output_artifacts=output_artifacts,
+            metrics={"duration_ms": duration_ms, "sql": sql.strip()},
+        )

@@ -64,6 +64,7 @@ from app.routers import (
     policies,
     projects,
     prompts,
+    recent_activity,
     reports,
     resource_permissions,
     s3_browser,
@@ -128,6 +129,7 @@ ROUTER_REGISTRY = [
     {"router": schema_lineage.router, "prefix": "/api/v1/schema-lineage", "tags": ["Schema Lineage"]},
     {"router": git_sync.router, "prefix": "/api/v1/git-sync", "tags": ["Git Sync"]},
     {"router": resource_permissions.router, "prefix": "/api/v1/resource-permissions", "tags": ["Resource Permissions"]},
+    {"router": recent_activity.router, "prefix": "/api/v1/recent-activity", "tags": ["Recent Activity"]},
 ]
 
 

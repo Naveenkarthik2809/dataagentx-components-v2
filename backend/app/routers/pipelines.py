@@ -66,6 +66,7 @@ async def list_pipelines(
     order: str | None = Query(None, description="Sort order: asc or desc (default: desc)"),
 ):
     from app.models.resource_permissions import ResourcePermission
+    from app.models.workspaces import Workspace
 
     user_id = UUID(ctx.user.user_id)
 
@@ -75,33 +76,41 @@ async def list_pipelines(
         query = query.filter(Pipeline.deleted_at.is_(None))
 
     # Permission-based filter: only show pipelines the user has access to.
-    # Access is granted via:
-    #   1. Direct 'pipeline' permission on the pipeline itself, OR
-    #   2. A 'pipeline_project' permission on the parent project
-    permitted_pipeline_ids = (
-        db.query(ResourcePermission.resource_id)
-        .filter(
-            ResourcePermission.user_id == user_id,
-            ResourcePermission.resource_type == "pipeline",
-            ResourcePermission.deleted_at.is_(None),
+    # Workspace owner bypass: owner sees ALL pipelines in the workspace.
+    workspace = db.query(Workspace).filter(Workspace.id == ctx.workspace_id).first()
+    is_owner = workspace and workspace.owner_id == user_id
+
+    if is_owner:
+        # Owner sees all pipelines in the workspace
+        query = query.filter(Pipeline.workspace_id == ctx.workspace_id)
+    else:
+        # Non-owner: access is granted via:
+        #   1. Direct 'pipeline' permission on the pipeline itself, OR
+        #   2. A 'pipeline_project' permission on the parent project
+        permitted_pipeline_ids = (
+            db.query(ResourcePermission.resource_id)
+            .filter(
+                ResourcePermission.user_id == user_id,
+                ResourcePermission.resource_type == "pipeline",
+                ResourcePermission.deleted_at.is_(None),
+            )
+            .subquery()
         )
-        .subquery()
-    )
-    permitted_project_ids = (
-        db.query(ResourcePermission.resource_id)
-        .filter(
-            ResourcePermission.user_id == user_id,
-            ResourcePermission.resource_type == "pipeline_project",
-            ResourcePermission.deleted_at.is_(None),
+        permitted_project_ids = (
+            db.query(ResourcePermission.resource_id)
+            .filter(
+                ResourcePermission.user_id == user_id,
+                ResourcePermission.resource_type == "pipeline_project",
+                ResourcePermission.deleted_at.is_(None),
+            )
+            .subquery()
         )
-        .subquery()
-    )
-    query = query.filter(
-        or_(
-            Pipeline.id.in_(permitted_pipeline_ids),
-            Pipeline.pipeline_project_id.in_(permitted_project_ids),
+        query = query.filter(
+            or_(
+                Pipeline.id.in_(permitted_pipeline_ids),
+                Pipeline.pipeline_project_id.in_(permitted_project_ids),
+            )
         )
-    )
 
     # Filter by pipeline project
     if pipeline_project_id:
