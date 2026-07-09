@@ -1,0 +1,27 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Icon } from "@/components/ui/icon";
+import { NewModelForm } from "@/components/ai-models/new-model-form";
+
+export default function NewModelPage() {
+  const router = useRouter();
+
+  return (
+    <div className="p-[var(--content-padding)]">
+      <Link
+        href="/ai-models/registry"
+        className="inline-flex items-center gap-2 mb-4 font-label text-sm text-on-surface-variant hover:text-primary transition-colors"
+      >
+        <Icon name="arrow_back" size={18} />
+        Back to Registry
+      </Link>
+
+      <NewModelForm
+        onSuccess={() => router.push("/ai-models/registry")}
+        onCancel={() => router.push("/ai-models/registry")}
+      />
+    </div>
+  );
+}

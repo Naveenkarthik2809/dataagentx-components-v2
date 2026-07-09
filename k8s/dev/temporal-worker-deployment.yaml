@@ -1,0 +1,48 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: temporal-worker-deployment
+  namespace: dataagentx-dev
+  labels:
+    app.kubernetes.io/name: temporal-worker
+    app.kubernetes.io/part-of: dataagentx
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: temporal-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: temporal-worker
+        app.kubernetes.io/part-of: dataagentx
+    spec:
+      imagePullSecrets:
+        - name: dataagentx-do-registry-secret
+      containers:
+        - name: temporal-worker
+          image: registry.digitalocean.com/msquare-container-registry/dataagentx-backend:dev
+          imagePullPolicy: Always
+          command: ["python", "-m", "app.temporal.worker"]
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - secretRef:
+                name: dataagentx-secret
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+          livenessProbe:
+            exec:
+              command: ["python", "-c", "import os; os._exit(0)"]
+            initialDelaySeconds: 30
+            periodSeconds: 60
+          readinessProbe:
+            exec:
+              command: ["python", "-c", "import os; os._exit(0)"]
+            initialDelaySeconds: 10
+            periodSeconds: 30

@@ -1,0 +1,222 @@
+"use client";
+
+import { useEffect, useState, useCallback } from "react";
+import { useParams, useRouter } from "next/navigation";
+import Link from "next/link";
+import { Icon } from "@/components/ui/icon";
+import { useDomainModelerStore } from "@/stores/domain-modeler-store";
+import { useModelCreationStore } from "@/stores/model-creation-store";
+import { VersionHistoryPanel } from "@/components/models/version-history-panel";
+
+export default function DomainModelDetailPage() {
+  const params = useParams();
+  const router = useRouter();
+  const id = params.id as string;
+
+  const data = useDomainModelerStore((s) => s.data);
+  const selectedItem = useDomainModelerStore((s) => s.selectedItem);
+  const setSelected = useDomainModelerStore((s) => s.setSelected);
+  const remove = useDomainModelerStore((s) => s.remove);
+  const loadForEdit = useModelCreationStore((s) => s.loadForEdit);
+  const fetch = useDomainModelerStore((s) => s.fetch);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  useEffect(() => {
+    const model = data.find((m) => m.id === id) ?? null;
+    setSelected(model);
+  }, [id, data, setSelected]);
+
+  const handleRestoreComplete = useCallback(() => {
+    fetch();
+  }, [fetch]);
+
+  const handleEdit = () => {
+    if (!selectedItem) return;
+    loadForEdit(selectedItem);
+    router.push(`/models/domain-models/entities?mode=edit&id=${selectedItem.id}`);
+  };
+
+  const handleDelete = async () => {
+    await remove(id);
+    router.push("/models/domain-models");
+  };
+
+  if (!selectedItem) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full gap-4 p-[var(--content-padding)]">
+        <p className="text-on-surface-variant font-normal text-lg">Model not found</p>
+        <Link href="/models/domain-models" className="font-label text-sm text-primary hover:underline">
+          ← Back to Domain Models
+        </Link>
+      </div>
+    );
+  }
+
+  const model = selectedItem;
+  const baseHref = `/models/domain-models/${model.id}`;
+
+  const tabs = [
+    { label: "Overview", href: baseHref, active: true },
+    { label: "Entities & Models", href: `${baseHref}/entities`, active: false },
+    { label: "Events", href: `${baseHref}/events`, active: false },
+    { label: "Actions", href: `${baseHref}/actions`, active: false },
+  ];
+
+  return (
+    <div className="p-[var(--content-padding)]">
+      {/* Page Header */}
+      <div className="mb-10 max-w-5xl">
+        <div className="flex items-center gap-3 mb-4">
+          {model.tags[0] && (
+            <span className="bg-surface-container-high text-on-surface px-3 py-1 font-label text-sm border border-outline-variant">
+              {model.tags[0]}
+            </span>
+          )}
+          <span className="flex items-center gap-1.5 font-label text-sm text-on-surface-variant">
+            <span className="w-2 h-2 bg-primary inline-block" />
+            Active Model
+          </span>
+        </div>
+        <h1 className="font-headline text-[length:var(--text-display-lg)] font-semibold text-on-surface leading-none mb-6">
+          {model.name}
+        </h1>
+        <p className="font-body text-lg text-on-surface-variant max-w-3xl leading-relaxed border-l-4 border-outline-variant/30 pl-6">
+          {model.description}
+        </p>
+        <div className="mt-6 flex items-center gap-3">
+          <button type="button" onClick={handleEdit}
+            className="flex items-center gap-2 bg-primary text-on-primary px-6 py-3 font-label font-medium text-sm rounded-full shadow-card">
+            <Icon name="edit" size={18} />
+            Edit
+          </button>
+          {confirmDelete ? (
+            <div className="flex items-center gap-2">
+              <span className="font-label text-sm text-error">
+                Delete?
+              </span>
+              <button type="button" onClick={handleDelete}
+                className="flex items-center gap-2 bg-error text-on-primary px-5 py-3 font-label font-medium text-sm rounded-full shadow-card">
+                Confirm
+              </button>
+              <button type="button" onClick={() => setConfirmDelete(false)}
+                className="flex items-center gap-2 border border-outline-variant/30 px-5 py-3 font-label font-medium text-sm text-on-surface-variant hover:bg-surface-container-low rounded-full">
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button type="button" onClick={() => setConfirmDelete(true)}
+              className="flex items-center gap-2 border border-error/40 text-error px-6 py-3 font-label font-medium text-sm hover:bg-error/5 transition-colors rounded-full">
+              <Icon name="delete" size={18} />
+              Delete
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Tab Bar */}
+      <div className="flex border-b-2 border-outline-variant mb-10 overflow-x-auto">
+        {tabs.map((tab) => (
+          <Link
+            key={tab.href}
+            href={tab.href}
+            className={`px-8 py-4 font-label text-sm -mb-[2px] transition-colors whitespace-nowrap ${
+              tab.active
+                ? "text-primary border-b-4 border-primary bg-surface-container-lowest"
+                : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low"
+            }`}
+          >
+            {tab.label}
+          </Link>
+        ))}
+      </div>
+
+      {/* Bento Grid: Metrics + Version History */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-8 items-start">
+        {/* Metric Cards */}
+        <div className="xl:col-span-8 grid grid-cols-1 md:grid-cols-2 gap-6">
+          {/* Total Entities */}
+          <div className="bg-surface-container-lowest p-8 border border-outline-variant rounded-lg hover:shadow-lg transition-shadow cursor-pointer group">
+            <div className="flex justify-between items-start mb-10">
+              <h3 className="font-label text-sm text-on-surface-variant group-hover:text-primary transition-colors">
+                Total Entities
+              </h3>
+              <Icon name="database" size={22} className="text-on-surface-variant/30" />
+            </div>
+            <div className="flex items-end gap-3">
+              <span className="font-headline text-6xl font-semibold text-on-surface">
+                {model.entities.length.toLocaleString()}
+              </span>
+              <span className="font-label text-sm text-primary font-bold mb-2">
+                +{model.entities.length} mapped
+              </span>
+            </div>
+          </div>
+
+          {/* Active Events */}
+          <div className="bg-surface-container-lowest p-8 border border-outline-variant rounded-lg hover:shadow-lg transition-shadow cursor-pointer group relative overflow-hidden">
+            <div className="absolute -right-12 -top-12 w-48 h-48 bg-surface-container-low opacity-50 rotate-45" />
+            <div className="relative z-10">
+              <div className="flex justify-between items-start mb-10">
+                <h3 className="font-label text-sm text-on-surface-variant group-hover:text-primary transition-colors">
+                  Active Events
+                </h3>
+                <Icon name="bolt" size={22} className="text-on-surface-variant/30" />
+              </div>
+              <div className="flex items-end gap-3">
+                <span className="font-headline text-6xl font-semibold text-on-surface">
+                  {model.events.length}
+                </span>
+                <span className="font-label text-sm text-on-surface-variant mb-2">
+                  Streaming
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Semantic Models */}
+          <div className="bg-surface-container-lowest p-8 border border-outline-variant rounded-lg hover:shadow-lg transition-shadow cursor-pointer group">
+            <div className="flex justify-between items-start mb-10">
+              <h3 className="font-label text-sm text-on-surface-variant group-hover:text-primary transition-colors">
+                Semantic Models
+              </h3>
+              <Icon name="account_tree" size={22} className="text-on-surface-variant/30" />
+            </div>
+            <div className="flex items-end gap-3">
+              <span className="font-headline text-6xl font-semibold text-on-surface">
+                {model.semanticModels.length}
+              </span>
+              <span className="font-label text-sm text-primary font-bold mb-2">
+                100% Mapped
+              </span>
+            </div>
+          </div>
+
+          {/* Conformance Rules */}
+          <div className="bg-surface-container-lowest p-8 border border-outline-variant rounded-lg hover:shadow-lg transition-shadow cursor-pointer group">
+            <div className="flex justify-between items-start mb-10">
+              <h3 className="font-label text-sm text-on-surface-variant group-hover:text-primary transition-colors">
+                Conformance Rules
+              </h3>
+              <Icon name="rule" size={22} className="text-on-surface-variant/30" />
+            </div>
+            <div className="flex items-end gap-3">
+              <span className="font-headline text-6xl font-semibold text-on-surface">
+                {model.rules.length}
+              </span>
+              <span className="font-label text-sm text-error font-bold mb-2">
+                {model.rules.length > 0 ? "3 Failing" : "0 Failing"}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Version History Panel */}
+        <VersionHistoryPanel
+          modelId={model.id}
+          modelType="domain"
+          onRestoreComplete={handleRestoreComplete}
+        />
+      </div>
+    </div>
+  );
+}

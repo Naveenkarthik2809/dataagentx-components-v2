@@ -1,0 +1,70 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: temporal-deployment
+  namespace: dataagentx
+  labels:
+    app.kubernetes.io/name: temporal
+    app.kubernetes.io/part-of: dataagentx
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: temporal
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: temporal
+        app.kubernetes.io/part-of: dataagentx
+    spec:
+      containers:
+        - name: temporal
+          image: temporalio/auto-setup:1.29.1
+          ports:
+            - containerPort: 7233
+              name: grpc
+          env:
+            - name: DB
+              value: postgres12
+            - name: DB_PORT
+              value: "25060"
+            - name: DBNAME
+              value: temporal-prod
+            - name: VISIBILITY_DBNAME
+              value: temporal-prod-visibility
+            - name: POSTGRES_SEEDS
+              value: db-postgresql-nyc1-46095-do-user-22115155-0.i.db.ondigitalocean.com
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: dataagentx-secret
+                  key: TEMPORAL_POSTGRES_USER
+            - name: POSTGRES_PWD
+              valueFrom:
+                secretKeyRef:
+                  name: dataagentx-secret
+                  key: TEMPORAL_POSTGRES_PASSWORD
+            - name: SQL_TLS_ENABLED
+              value: "true"
+            - name: SQL_TLS
+              value: "true"
+            - name: SQL_TLS_DISABLE_HOST_VERIFICATION
+              value: "true"
+            - name: POSTGRES_TLS_ENABLED
+              value: "true"
+            - name: POSTGRES_TLS_DISABLE_HOST_VERIFICATION
+              value: "true"
+            - name: SKIP_DB_CREATE
+              value: "true"
+            - name: DYNAMIC_CONFIG_FILE_PATH
+              value: /etc/temporal/config/dynamicconfig/development-sql.yaml
+            - name: ENABLE_ES
+              value: "false"
+          volumeMounts:
+            - name: temporal-dynamic-config
+              mountPath: /etc/temporal/config/dynamicconfig
+              readOnly: true
+      volumes:
+        - name: temporal-dynamic-config
+          configMap:
+            name: temporal-dynamic-config

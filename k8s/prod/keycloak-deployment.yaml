@@ -1,0 +1,110 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak-deployment
+  namespace: dataagentx
+  labels:
+    app.kubernetes.io/name: keycloak
+    app.kubernetes.io/part-of: dataagentx
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: keycloak
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: keycloak
+    spec:
+      imagePullSecrets:
+        - name: dataagentx-do-registry-secret
+      initContainers:
+        - name: realm-templater
+          image: registry.digitalocean.com/dataagentx/keycloak:24.0-dataagentx
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              TEMPLATE="/realm-template/dataagentx-realm.json.tpl"
+              OUTPUT="/realm-import/dataagentx-realm.json"
+              cp "$TEMPLATE" "$OUTPUT"
+              sed -i "s|\${KC_REALM_NAME}|${KC_REALM_NAME}|g" "$OUTPUT"
+              sed -i "s|\${KC_FRONTEND_CLIENT_ID}|${KC_FRONTEND_CLIENT_ID}|g" "$OUTPUT"
+              sed -i "s|\${KC_FRONTEND_URL}|${KC_FRONTEND_URL}|g" "$OUTPUT"
+              sed -i "s|\${KC_BACKEND_CLIENT_ID}|${KC_BACKEND_CLIENT_ID}|g" "$OUTPUT"
+              sed -i "s|\${KC_BACKEND_CLIENT_SECRET}|${KC_BACKEND_CLIENT_SECRET}|g" "$OUTPUT"
+              sed -i "s|\${KC_BACKEND_URL}|${KC_BACKEND_URL}|g" "$OUTPUT"
+              sed -i "s|\${KC_BACKEND_INTERNAL_URL}|${KC_BACKEND_INTERNAL_URL}|g" "$OUTPUT"
+              sed -i "s|\${KC_ADMIN_USER}|${KC_ADMIN_USER}|g" "$OUTPUT"
+              sed -i "s|\${KC_ADMIN_EMAIL}|${KC_ADMIN_EMAIL}|g" "$OUTPUT"
+              sed -i "s|\${KC_ADMIN_USER_PASSWORD}|${KC_ADMIN_USER_PASSWORD}|g" "$OUTPUT"
+              echo "[init] Realm JSON templated successfully"
+          envFrom:
+            - secretRef:
+                name: dataagentx-secret
+          volumeMounts:
+            - name: realm-template
+              mountPath: /realm-template
+            - name: realm-import
+              mountPath: /realm-import
+      containers:
+        - name: keycloak
+          image: registry.digitalocean.com/dataagentx/keycloak:24.0-dataagentx
+          args:
+            - start
+            - --import-realm
+            - --hostname-strict=false
+            - --proxy-headers=xforwarded
+            - --http-enabled=true
+            - --health-enabled=true
+            - --metrics-enabled=true
+            - --http-max-queued-requests=100
+          ports:
+            - containerPort: 8080
+              name: http
+          envFrom:
+            - secretRef:
+                name: dataagentx-secret
+          env:
+            - name: KC_HOSTNAME
+              valueFrom:
+                secretKeyRef:
+                  name: dataagentx-secret
+                  key: KC_HOSTNAME
+          volumeMounts:
+            - name: realm-import
+              mountPath: /opt/keycloak/data/import
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health/started
+              port: 8080
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 10
+          startupProbe:
+            httpGet:
+              path: /health/started
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 5
+            failureThreshold: 30
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 1536Mi
+      volumes:
+        - name: realm-template
+          configMap:
+            name: keycloak-realm-template
+        - name: realm-import
+          emptyDir: {}
