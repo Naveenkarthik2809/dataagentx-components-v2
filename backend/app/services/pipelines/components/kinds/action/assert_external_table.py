@@ -66,7 +66,7 @@ class AssertExternalTableComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "CREATE EXTERNAL TABLE IF NOT EXISTS {{database}}.{{schema}}.{{tableName}} WITH EXPECTED_COLUMNS = {{expectedColumnCount}};",
+            "sql": "SELECT COUNT(*) AS column_count FROM {{database}}.INFORMATION_SCHEMA.COLUMNS WHERE TABLE_CATALOG = UPPER('{{database}}') AND TABLE_SCHEMA = UPPER('{{schema}}') AND TABLE_NAME = UPPER('{{tableName}}');",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
@@ -91,12 +91,13 @@ class AssertExternalTableComponent(BasePipelineComponent):
         import re
 
         config: dict[str, Any] = {"action": "assert-external-table"}
-        match = re.search(r"IF NOT EXISTS (\S+)\.(\S+)\.(\S+)", code)
-        if match:
-            config["database"] = match.group(1)
-            config["schema"] = match.group(2)
-            config["tableName"] = match.group(3)
-        col_match = re.search(r"EXPECTED_COLUMNS\s*=\s*(\d+)", code)
-        if col_match:
-            config["expectedColumnCount"] = col_match.group(1)
+        db_match = re.search(r"TABLE_CATALOG\s*=\s*UPPER\('([^']+)'\)", code)
+        if db_match:
+            config["database"] = db_match.group(1)
+        schema_match = re.search(r"TABLE_SCHEMA\s*=\s*UPPER\('([^']+)'\)", code)
+        if schema_match:
+            config["schema"] = schema_match.group(1)
+        table_match = re.search(r"TABLE_NAME\s*=\s*UPPER\('([^']+)'\)", code)
+        if table_match:
+            config["tableName"] = table_match.group(1)
         return config

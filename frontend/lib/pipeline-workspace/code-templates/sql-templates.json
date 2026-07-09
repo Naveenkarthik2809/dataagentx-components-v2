@@ -104,6 +104,7 @@
   "action_pubsub": "-- Cloud Pub/Sub: {{label}}\n-- Topic: {{pubsub_topic}}\n-- Message published via external function",
   "action_cloudwatch": "-- CloudWatch Publish: {{label}}\n-- Namespace: {{cw_namespace}}\n-- Metric published via external function",
   "action_alter_warehouse": "-- Alter Warehouse: {{label}}\n{{warehouse_operation_sql}}",
+  "action_assert_external_table": "-- Assert External Table: {{label}}\nSELECT COUNT(*) AS column_count FROM {{database}}.INFORMATION_SCHEMA.COLUMNS WHERE TABLE_CATALOG = UPPER('{{database}}') AND TABLE_SCHEMA = UPPER('{{schema}}') AND TABLE_NAME = UPPER('{{tableName}}');",
   "action_create_file_format": "-- Create File Format: {{label}}\nCREATE OR REPLACE FILE FORMAT {{schema_sql}}.{{label_snake_sql}}_format\n  TYPE = '{{file_format_sql}}'\n  SKIP_HEADER = 1;",
   "action_print_variables": "-- Print Variables: {{label}}\nSELECT\n  '{{label}}' AS step_name,\n  CURRENT_TIMESTAMP AS executed_at;",
   "action_update_scalar": "-- Update Scalar: {{label}}\nSET {{scalar_name}} = {{scalar_value}};",

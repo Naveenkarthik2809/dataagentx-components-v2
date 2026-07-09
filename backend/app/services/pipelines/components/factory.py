@@ -20,6 +20,7 @@ COMPONENT_ALIASES: Dict[str, str] = {
     "rules": "rules:business-rule",
     # Action nodes: frontend sends custom:* but backend registers as action:*
     "custom:alter-warehouse": "action:alter-warehouse",
+    "custom:assert-external-table": "action:assert-external-table",
 }
 
 

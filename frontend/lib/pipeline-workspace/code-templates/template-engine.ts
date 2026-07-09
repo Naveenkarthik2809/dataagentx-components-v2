@@ -175,6 +175,7 @@ function getTemplateKey(node: CanvasNode): string {
         "cloud-pubsub": "action_pubsub",
         "cloudwatch-publish": "action_cloudwatch",
         "alter-warehouse": "action_alter_warehouse",
+        "assert-external-table": "action_assert_external_table",
         "create-file-format": "action_create_file_format",
         "print-variables": "action_print_variables",
         "update-scalar": "action_update_scalar",
@@ -800,6 +801,12 @@ function buildPlaceholders(node: CanvasNode): Record<string, string> {
   placeholders.cw_metric = "PipelineExecution";
   // Alter Warehouse — operation-aware placeholders
   const whName = (tc.warehouseName as string) || "COMPUTE_WH";
+  // Assert External Table placeholders
+  const aetCfg = config as Record<string, unknown>;
+  placeholders.database = (aetCfg.database as string) || "MY_DATABASE";
+  placeholders.tableName = (aetCfg.tableName as string) || "MY_EXTERNAL_TABLE";
+  placeholders.expectedColumnCount = String((aetCfg.expectedColumnCount as string | number) || "");
+
   const whOperation = (tc.operation as string) || "resize";
   const whSize = ((tc.warehouseSize as string) || "MEDIUM").toUpperCase();
   const whAutoSuspend = String((tc.autoSuspend as number) ?? 600);

@@ -76,6 +76,7 @@
   "action_pubsub": "-- Snowflake SQL (SnowSQL)\n-- Pub/Sub: {{label}}\n-- Topic: {{pubsub_topic}}",
   "action_cloudwatch": "-- Snowflake SQL (SnowSQL)\n-- CloudWatch: {{label}}\n-- Namespace: {{cw_namespace}}",
   "action_alter_warehouse": "-- Snowflake SQL (SnowSQL)\n{{warehouse_operation_sql}}",
+  "action_assert_external_table": "-- Snowflake SQL (SnowSQL)\n-- Assert External Table: {{label}}\nSELECT COUNT(*) AS column_count FROM {{database}}.INFORMATION_SCHEMA.COLUMNS WHERE TABLE_CATALOG = UPPER('{{database}}') AND TABLE_SCHEMA = UPPER('{{schema}}') AND TABLE_NAME = UPPER('{{tableName}}');",
   "action_create_file_format": "-- Snowflake SQL (SnowSQL)\nCREATE OR REPLACE FILE FORMAT {{schema_sql}}.{{label_snake_sql}}_format\n  TYPE = '{{file_format_sql}}'\n  SKIP_HEADER = 1;",
   "action_print_variables": "-- Snowflake SQL (SnowSQL)\nSELECT '{{label}}' AS step_name, CURRENT_TIMESTAMP() AS executed_at;",
   "action_update_scalar": "-- Snowflake SQL (SnowSQL)\nSET {{scalar_name}} = {{scalar_value}};",

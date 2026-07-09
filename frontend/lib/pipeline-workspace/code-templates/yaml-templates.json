@@ -76,6 +76,7 @@
   "action_pubsub": "version: 2\n\nactions:\n  - type: cloud_pubsub\n    topic: \"{{pubsub_topic}}\"",
   "action_cloudwatch": "version: 2\n\nactions:\n  - type: cloudwatch\n    namespace: \"{{cw_namespace}}\"",
   "action_alter_warehouse": "version: 2\n\nactions:\n  - type: alter_warehouse\n    warehouse: {{warehouse_name}}\n    operation: {{warehouse_operation}}\n    size: {{warehouse_size}}\n    auto_suspend: {{warehouse_auto_suspend}}\n    auto_resume: {{warehouse_auto_resume}}",
+  "action_assert_external_table": "version: 2\n\nactions:\n  - type: assert_external_table\n    database: {{database}}\n    schema: {{schema}}\n    table: {{tableName}}\n    expected_column_count: {{expectedColumnCount}}",
   "action_create_file_format": "version: 2\n\nactions:\n  - type: create_file_format\n    format_type: {{file_format}}",
   "action_print_variables": "version: 2\n\nactions:\n  - type: print_variables",
   "action_update_scalar": "version: 2\n\nactions:\n  - type: update_scalar\n    variable: {{scalar_name}}\n    value: {{scalar_value}}",
