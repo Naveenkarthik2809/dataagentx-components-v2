@@ -539,6 +539,7 @@ export function DynamicConfigSidebar() {
   // Primary source: real schema discovery data (from SchemaDiscoveryStore)
   // Fallback: mock data (for when schema tree hasn't loaded yet)
   const schemaTree = useSchemaDiscoveryStore((s) => s.schemaTree);
+  const runtimeWarehouses = useSchemaDiscoveryStore((s) => s.warehouses);
 
   const runtimeDatabaseOptions = useMemo(() => {
     // Use real schema discovery data if available
@@ -562,6 +563,14 @@ export function DynamicConfigSidebar() {
     // Fallback to mock data
     return getRuntimeSchemas(runtimeEnvironment);
   }, [schemaTree, currentConfig?.database, runtimeEnvironment]);
+
+  // Warehouse options from runtime discovery
+  const runtimeWarehouseOptions = useMemo(() => {
+    if (runtimeWarehouses.length > 0) {
+      return runtimeWarehouses.map((wh) => ({ label: wh, value: wh }));
+    }
+    return [];
+  }, [runtimeWarehouses]);
 
   // Get runtime-aware table options based on selected database and schema
   const runtimeTableOptions = useMemo(() => {
@@ -587,6 +596,9 @@ export function DynamicConfigSidebar() {
     }
     if (field.name === "schema" && field.type === "select" && hasNoOptions && runtimeSchemaOptions.length > 0) {
       return { ...field, options: runtimeSchemaOptions };
+    }
+    if (field.name === "warehouseName" && field.type === "select" && hasNoOptions && runtimeWarehouseOptions.length > 0) {
+      return { ...field, options: runtimeWarehouseOptions };
     }
     if (field.name === "table" && field.type === "select" && hasNoOptions && runtimeTableOptions.length > 0) {
       return { ...field, options: runtimeTableOptions };

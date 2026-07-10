@@ -66,7 +66,7 @@ class AssertExternalTableComponent(BasePipelineComponent):
 
     def get_templates(self) -> dict[str, str]:
         return {
-            "sql": "SELECT COUNT(*) AS column_count FROM {{database}}.INFORMATION_SCHEMA.COLUMNS WHERE TABLE_CATALOG = UPPER('{{database}}') AND TABLE_SCHEMA = UPPER('{{schema}}') AND TABLE_NAME = UPPER('{{tableName}}');",
+            "sql": "SELECT COUNT(*) AS column_count FROM {{database}}.INFORMATION_SCHEMA.COLUMNS WHERE TABLE_CATALOG = UPPER('{{database}}') AND TABLE_SCHEMA = UPPER('{{schema}}') AND TABLE_NAME = '{{tableName}}';",
         }
 
     def build_placeholders(self, config: dict[str, Any], language: str) -> dict[str, str]:
@@ -97,7 +97,8 @@ class AssertExternalTableComponent(BasePipelineComponent):
         schema_match = re.search(r"TABLE_SCHEMA\s*=\s*UPPER\('([^']+)'\)", code)
         if schema_match:
             config["schema"] = schema_match.group(1)
-        table_match = re.search(r"TABLE_NAME\s*=\s*UPPER\('([^']+)'\)", code)
+        # Match both UPPER('name') and 'name' for backward compatibility
+        table_match = re.search(r"TABLE_NAME\s*=\s*(?:UPPER\()?'([^']+)'", code)
         if table_match:
             config["tableName"] = table_match.group(1)
         return config
@@ -117,6 +118,27 @@ class AssertExternalTableComponent(BasePipelineComponent):
         logger = logging.getLogger(__name__)
         start_time = time.perf_counter()
         node_id = config.get("node_id", getattr(context, "node_id", "unknown"))
+
+        # Validate required fields before execution
+        database = config.get("database", "").strip()
+        schema = config.get("schema", "").strip()
+        table_name = config.get("tableName", "").strip()
+        expected_count = config.get("expectedColumnCount")
+
+        missing = []
+        if not database:
+            missing.append("Database")
+        if not schema:
+            missing.append("Schema")
+        if not table_name:
+            missing.append("Table Name")
+        if not expected_count or not str(expected_count).strip():
+            missing.append("Expected Column Count")
+
+        if missing:
+            return ComponentResult.failed(
+                f"Assert External Table: required fields are missing: {', '.join(missing)}"
+            )
 
         # Connect to runtime
         try:
@@ -138,7 +160,7 @@ class AssertExternalTableComponent(BasePipelineComponent):
 
         # Execute the assertion query
         try:
-            result = provider.execute_query(sql)
+            result = provider.execute_query_to_rows(sql)
         except Exception as e:
             return ComponentResult.failed(f"Assertion query failed: {e}")
 
@@ -147,29 +169,22 @@ class AssertExternalTableComponent(BasePipelineComponent):
         if expected_count and str(expected_count).strip():
             try:
                 expected = int(expected_count)
-                # Parse the column_count from query result
-                # Result format depends on provider — handle dict or direct value
+                # Parse the column_count from query result (list of dicts from execute_query_to_rows)
                 actual_count = None
-                if isinstance(result, dict):
-                    # Try to extract from result rows
-                    for key, value in result.items():
-                        if isinstance(value, (int, float)):
-                            actual_count = int(value)
-                            break
-                elif isinstance(result, list) and result:
+                if isinstance(result, list) and result:
                     row = result[0]
                     if isinstance(row, dict):
                         actual_count = int(row.get("COLUMN_COUNT", row.get("column_count", 0)))
                     elif isinstance(row, (int, float)):
                         actual_count = int(row)
 
-                if actual_count is not None and actual_count != expected:
-                    return ComponentResult.failed(
-                        f"Assertion failed: expected {expected} columns but found {actual_count}"
-                    )
-                elif actual_count == 0:
+                if actual_count == 0 or actual_count is None:
                     return ComponentResult.failed(
                         f"Assertion failed: table does not exist or has no columns"
+                    )
+                elif actual_count != expected:
+                    return ComponentResult.failed(
+                        f"Assertion failed: expected {expected} columns but found {actual_count}"
                     )
             except (ValueError, TypeError):
                 pass  # If expectedColumnCount is not a valid int, skip validation

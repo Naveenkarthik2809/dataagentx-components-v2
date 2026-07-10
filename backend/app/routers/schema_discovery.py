@@ -338,6 +338,7 @@ class PreviewRequest(SchemaDiscoveryRequest):
 class SchemaTreeResponse(BaseModel):
     """Full schema tree response."""
     databases: list[dict[str, Any]] = Field(default_factory=list)
+    warehouses: list[str] = Field(default_factory=list)
     runtime_type: str
     resolution_mode: str
     message: str = ""
@@ -424,8 +425,17 @@ async def discover_schema_tree(
                 logger.warning("Failed to discover schemas for %s: %s", db_name, e)
                 tree.append({"name": db_name, "schemas": []})
 
+        # Discover warehouses (lightweight — SHOW WAREHOUSES is fast)
+        warehouses_list = []
+        try:
+            wh_rows = provider._session.sql("SHOW WAREHOUSES").collect()
+            warehouses_list = [row["name"] for row in wh_rows]
+        except Exception as e:
+            logger.warning("Failed to discover warehouses: %s", e)
+
         return SchemaTreeResponse(
             databases=tree,
+            warehouses=warehouses_list,
             runtime_type=runtime_type,
             resolution_mode=resolution_mode,
         )

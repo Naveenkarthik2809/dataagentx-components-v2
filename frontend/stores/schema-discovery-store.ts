@@ -61,6 +61,8 @@ export interface SchemaDiscoveryContext {
 export interface SchemaDiscoveryState {
   /** The full schema tree (databases → schemas → tables) */
   schemaTree: SchemaDatabaseNode[];
+  /** Available warehouses from the runtime */
+  warehouses: string[];
   /** Column cache keyed by "database.schema.table" */
   columns: Record<string, SchemaColumn[]>;
   /** Preview data for the last previewed table */
@@ -162,6 +164,7 @@ export interface SchemaDiscoveryActions {
 
 const initialState: SchemaDiscoveryState = {
   schemaTree: [],
+  warehouses: [],
   columns: {},
   previewData: null,
   resolvedRuntimeType: null,
@@ -193,7 +196,7 @@ function buildRequestBody(
 
 // ── Storage Key ─────────────────────────────────────────────────────────────
 
-const STORAGE_KEY = "dataagentx-schema-discovery-v1";
+const STORAGE_KEY = "dataagentx-schema-discovery-v2";
 
 // ── Store ───────────────────────────────────────────────────────────────────
 
@@ -220,6 +223,7 @@ export const useSchemaDiscoveryStore = create<
       const body = buildRequestBody(context);
       const res = await apiClient.post<{
         databases: SchemaDatabaseNode[];
+        warehouses?: string[];
         runtime_type: string;
         resolution_mode: string;
         message?: string;
@@ -228,6 +232,7 @@ export const useSchemaDiscoveryStore = create<
       if (res.success && res.data) {
         set({
           schemaTree: res.data.databases ?? [],
+          warehouses: res.data.warehouses ?? [],
           resolvedRuntimeType: res.data.runtime_type,
           resolutionMode: res.data.resolution_mode,
           loading: false,
@@ -253,6 +258,7 @@ export const useSchemaDiscoveryStore = create<
       const body = buildRequestBody(context);
       const res = await apiClient.post<{
         databases: SchemaDatabaseNode[];
+        warehouses?: string[];
         runtime_type: string;
         resolution_mode: string;
         message?: string;
@@ -261,6 +267,7 @@ export const useSchemaDiscoveryStore = create<
       if (res.success && res.data) {
         set({
           schemaTree: res.data.databases ?? [],
+          warehouses: res.data.warehouses ?? [],
           resolvedRuntimeType: res.data.runtime_type,
           resolutionMode: res.data.resolution_mode,
           backgroundLoading: false,
@@ -501,6 +508,7 @@ export const useSchemaDiscoveryStore = create<
       name: STORAGE_KEY,
       partialize: (state) => ({
         schemaTree: state.schemaTree,
+        warehouses: state.warehouses,
         columns: state.columns,
         resolvedRuntimeType: state.resolvedRuntimeType,
         resolutionMode: state.resolutionMode,

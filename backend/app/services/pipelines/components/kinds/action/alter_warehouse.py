@@ -39,7 +39,7 @@ class AlterWarehouseComponent(BasePipelineComponent):
     def get_config_schema(self) -> dict[str, Any]:
         return {
             "fields": [
-                {"name": "warehouseName", "type": "text", "label": "Warehouse Name", "description": "Name of the warehouse to alter", "validation": {"required": True}, "order": 1},
+                {"name": "warehouseName", "type": "select", "label": "Warehouse Name", "description": "Name of the warehouse to alter", "options": [], "validation": {"required": True}, "order": 1},
                 {"name": "operation", "type": "select", "label": "Operation", "description": "Operation to perform on the warehouse", "options": [{"label": "Resize", "value": "resize"}, {"label": "Suspend", "value": "suspend"}, {"label": "Resume", "value": "resume"}, {"label": "Set Properties", "value": "set-properties"}], "validation": {"required": True}, "order": 2},
                 {"name": "warehouseSize", "type": "select", "label": "Warehouse Size", "description": "New size for the warehouse", "options": [{"label": "X-Small", "value": "xsmall"}, {"label": "Small", "value": "small"}, {"label": "Medium", "value": "medium"}, {"label": "Large", "value": "large"}, {"label": "X-Large", "value": "xlarge"}], "visibleWhen": {"field": "operation", "operator": "eq", "value": "resize"}, "order": 3},
                 {"name": "autoSuspend", "type": "number", "label": "Auto Suspend (seconds)", "description": "Seconds of inactivity before auto-suspend (0 to disable)", "visibleWhen": {"field": "operation", "operator": "eq", "value": "set-properties"}, "order": 4},
@@ -147,6 +147,25 @@ class AlterWarehouseComponent(BasePipelineComponent):
         logger = logging.getLogger(__name__)
         start_time = time.perf_counter()
         node_id = config.get("node_id", getattr(context, "node_id", "unknown"))
+
+        # Validate required fields before execution
+        warehouse_name = config.get("warehouseName", "").strip()
+        operation = config.get("operation", "").strip()
+
+        missing = []
+        if not warehouse_name:
+            missing.append("Warehouse Name")
+        if not operation:
+            missing.append("Operation")
+
+        # Operation-specific validation
+        if operation == "resize" and not config.get("warehouseSize", "").strip():
+            missing.append("Warehouse Size")
+
+        if missing:
+            return ComponentResult.failed(
+                f"Alter Warehouse: required fields are missing: {', '.join(missing)}"
+            )
 
         # Connect to runtime
         try:
