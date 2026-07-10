@@ -12,6 +12,7 @@ import {
   getRuntimeSchemas,
   getRuntimeTables,
 } from "@/lib/pipeline-workspace/mock/node-configs-mock";
+import { useSchemaDiscoveryStore } from "@/stores/schema-discovery-store";
 import { CreateTableWizard } from "@/components/pipeline-workspace/create-table-wizard";
 import { MappingNodeConfig } from "@/components/pipeline-workspace/mapping-node-config";
 import { RunTransformationConfig } from "@/components/pipeline-workspace/run-transformation-config";
@@ -535,14 +536,32 @@ export function DynamicConfigSidebar() {
     || selectedNode?.type === "table-input" || selectedNode?.type === "multi-table-input";
 
   // Get runtime-aware options for DDL fields
-  const runtimeDatabaseOptions = useMemo(
-    () => getRuntimeDatabases(runtimeEnvironment),
-    [runtimeEnvironment],
-  );
-  const runtimeSchemaOptions = useMemo(
-    () => getRuntimeSchemas(runtimeEnvironment),
-    [runtimeEnvironment],
-  );
+  // Primary source: real schema discovery data (from SchemaDiscoveryStore)
+  // Fallback: mock data (for when schema tree hasn't loaded yet)
+  const schemaTree = useSchemaDiscoveryStore((s) => s.schemaTree);
+
+  const runtimeDatabaseOptions = useMemo(() => {
+    // Use real schema discovery data if available
+    if (schemaTree.length > 0) {
+      return schemaTree.map((db) => ({ label: db.name, value: db.name }));
+    }
+    // Fallback to mock data
+    return getRuntimeDatabases(runtimeEnvironment);
+  }, [schemaTree, runtimeEnvironment]);
+
+  const runtimeSchemaOptions = useMemo(() => {
+    // If schema tree is loaded and a database is selected, use real schemas
+    if (schemaTree.length > 0 && currentConfig?.database) {
+      const dbNode = schemaTree.find(
+        (db) => db.name.toUpperCase() === String(currentConfig.database).toUpperCase()
+      );
+      if (dbNode && dbNode.schemas && dbNode.schemas.length > 0) {
+        return dbNode.schemas.map((s) => ({ label: s.name, value: s.name }));
+      }
+    }
+    // Fallback to mock data
+    return getRuntimeSchemas(runtimeEnvironment);
+  }, [schemaTree, currentConfig?.database, runtimeEnvironment]);
 
   // Get runtime-aware table options based on selected database and schema
   const runtimeTableOptions = useMemo(() => {
@@ -555,24 +574,28 @@ export function DynamicConfigSidebar() {
 
   /**
    * Override field options dynamically for DDL/Transaction nodes.
+   * Injects runtime-aware database/schema/table options when a select field
+   * has no options defined (options: []). This allows ANY component to declare
+   * empty-option select fields named database/schema/table and automatically
+   * receive runtime-resolved options without coupling to node type.
    */
   const getFieldWithRuntimeOptions = (field: ConfigField): ConfigField => {
-    if (!isDdlOrTransaction) return field;
+    const hasNoOptions = !field.options || (Array.isArray(field.options) && field.options.length === 0);
 
-    if (field.name === "database" && field.type === "select") {
-      return { ...field, options: runtimeDatabaseOptions, disabled: true };
+    if (field.name === "database" && field.type === "select" && hasNoOptions && runtimeDatabaseOptions.length > 0) {
+      return { ...field, options: runtimeDatabaseOptions };
     }
-    if (field.name === "schema" && field.type === "select") {
+    if (field.name === "schema" && field.type === "select" && hasNoOptions && runtimeSchemaOptions.length > 0) {
       return { ...field, options: runtimeSchemaOptions };
     }
-    if (field.name === "table" && field.type === "select" && runtimeTableOptions.length > 0) {
+    if (field.name === "table" && field.type === "select" && hasNoOptions && runtimeTableOptions.length > 0) {
       return { ...field, options: runtimeTableOptions };
     }
-    const subtype = currentConfig.subtype as string | undefined;
     if (
       field.name === "tableName" &&
-      subtype &&
-      ["alter-table", "drop-table", "truncate-table"].includes(subtype) &&
+      isDdlOrTransaction &&
+      currentConfig.subtype &&
+      ["alter-table", "drop-table", "truncate-table"].includes(currentConfig.subtype as string) &&
       runtimeTableOptions.length > 0
     ) {
       return { ...field, type: "select", options: runtimeTableOptions };
@@ -636,6 +659,7 @@ export function DynamicConfigSidebar() {
   };
 
   // Auto-populate database field from runtime environment for DDL/Transaction nodes
+  // (Only auto-populates for DDL/Transaction types where database is always derived from the runtime)
   const autoPopulatedDatabase = useMemo(() => {
     if (!isDdlOrTransaction || runtimeDatabaseOptions.length === 0) return null;
     return runtimeDatabaseOptions[0]?.value ?? null;
