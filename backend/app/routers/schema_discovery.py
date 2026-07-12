@@ -569,6 +569,103 @@ async def preview_table_data(
 
 # ─── DDL Execution ────────────────────────────────────────────────────────────
 
+# ─── Lightweight Database & Schema Listing (for node config dropdowns) ────────
+
+
+@router.post("/databases")
+async def list_databases(
+    body: SchemaDiscoveryRequest,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """List all accessible databases from the runtime.
+
+    Used by pipeline node config dropdowns (SQL Statement, Run Stored Procedure, etc.)
+    to populate the database select field with real data from the connected runtime.
+    """
+    try:
+        provider, runtime_type, resolution_mode = _resolve_runtime_provider(
+            db, ctx.workspace_id, body.runtime_id
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to resolve runtime provider for databases: %s", e)
+        raise HTTPException(status_code=500, detail=f"Failed to connect to runtime: {str(e)}")
+
+    try:
+        result = provider.discover_schema(level="databases")
+        databases = result.get("items", [])
+        return {
+            "success": True,
+            "data": {
+                "databases": databases,
+                "runtime_type": runtime_type,
+                "resolution_mode": resolution_mode,
+            },
+        }
+    except Exception as e:
+        logger.error("Database listing failed: %s", e)
+        raise HTTPException(status_code=500, detail=f"Database listing failed: {str(e)}")
+    finally:
+        try:
+            if hasattr(provider, "close_session"):
+                provider.close_session()
+        except Exception:
+            pass
+
+
+class SchemasRequest(SchemaDiscoveryRequest):
+    """Request for listing schemas within a specific database."""
+    database: str = Field(..., description="Database name to list schemas for")
+
+
+@router.post("/schemas-for-database")
+async def list_schemas_for_database(
+    body: SchemasRequest,
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    db: Session = Depends(get_db),
+):
+    """List all schemas within a specific database.
+
+    Used by pipeline node config dropdowns to populate the schema select field
+    after a database has been selected.
+    """
+    try:
+        provider, runtime_type, resolution_mode = _resolve_runtime_provider(
+            db, ctx.workspace_id, body.runtime_id
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to resolve runtime provider for schemas: %s", e)
+        raise HTTPException(status_code=500, detail=f"Failed to connect to runtime: {str(e)}")
+
+    try:
+        result = provider.discover_schema(level="schemas", database=body.database)
+        schemas = result.get("items", [])
+        return {
+            "success": True,
+            "data": {
+                "database": body.database,
+                "schemas": schemas,
+                "runtime_type": runtime_type,
+                "resolution_mode": resolution_mode,
+            },
+        }
+    except Exception as e:
+        logger.error("Schema listing failed for %s: %s", body.database, e)
+        raise HTTPException(status_code=500, detail=f"Schema listing failed: {str(e)}")
+    finally:
+        try:
+            if hasattr(provider, "close_session"):
+                provider.close_session()
+        except Exception:
+            pass
+
+
+# ─── DDL Execution (continued) ────────────────────────────────────────────────
+
 
 class DDLColumnDef(BaseModel):
     """Column definition for DDL operations."""

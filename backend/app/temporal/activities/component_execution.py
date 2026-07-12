@@ -366,6 +366,9 @@ async def execute_component(params: dict[str, Any]) -> dict[str, Any]:
             level="error",
             error=result.error,
         )
+    elif result.status == "skipped":
+        reason = (result.metadata or {}).get("reason", "skipped")
+        _log.log("component_complete", f"{_node_name} — Skipped ({reason})", level="warning")
     else:
         # Push sub-pipeline logs (from Run Transformation / action nodes) in real-time
         sub_logs = (result.metadata or {}).get("sub_logs", [])

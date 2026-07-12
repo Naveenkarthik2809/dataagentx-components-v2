@@ -12,6 +12,7 @@ import {
   getRuntimeSchemas,
   getRuntimeTables,
 } from "@/lib/pipeline-workspace/mock/node-configs-mock";
+import { apiClient } from "@/lib/api/client";
 import { useSchemaDiscoveryStore } from "@/stores/schema-discovery-store";
 import { CreateTableWizard } from "@/components/pipeline-workspace/create-table-wizard";
 import { MappingNodeConfig } from "@/components/pipeline-workspace/mapping-node-config";
@@ -20,6 +21,7 @@ import { SourceConfigWizard } from "@/components/pipeline-workspace/source-confi
 import { S3LoadSidebar } from "@/components/pipeline-workspace/s3-load-sidebar";
 import { EmailReportConfig } from "@/components/pipeline-workspace/email-report-config";
 import { SendEmailConfig } from "@/components/pipeline-workspace/send-email-config";
+import { WebhookPostConfig } from "@/components/pipeline-workspace/webhook-post-config";
 import { NodeVariablePanel } from "@/components/pipeline-workspace/node-variable-panel";
 import type { FilterConditionRow } from "@/components/pipeline-workspace/filter-conditions-modal";
 import type { RulesTableRow } from "@/components/pipeline-workspace/rules-table-modal";
@@ -535,11 +537,59 @@ export function DynamicConfigSidebar() {
   const isDdlOrTransaction = selectedNode?.type === "ddl" || selectedNode?.type === "transaction"
     || selectedNode?.type === "table-input" || selectedNode?.type === "multi-table-input";
 
+  // Custom nodes that also need db/schema dropdowns (e.g. SQL Statement, Run Stored Procedure)
+  const isCustomNodeWithDbSchema = !isDdlOrTransaction && selectedNode?.type === "custom" && (() => {
+    const cfg = selectedNode?.config as Record<string, unknown>;
+    const action = (cfg?.action as string) ?? "";
+    const DB_SCHEMA_ACTIONS = new Set(["sql-statement", "run-stored-procedure", "run-sql-script", "execute-query"]);
+    return DB_SCHEMA_ACTIONS.has(action);
+  })();
+
   // Get runtime-aware options for DDL fields
   // Primary source: real schema discovery data (from SchemaDiscoveryStore)
   // Fallback: mock data (for when schema tree hasn't loaded yet)
   const schemaTree = useSchemaDiscoveryStore((s) => s.schemaTree);
   const runtimeWarehouses = useSchemaDiscoveryStore((s) => s.warehouses);
+
+  // Live-fetched databases and schemas for custom nodes with db/schema fields
+  const [liveDatabases, setLiveDatabases] = useState<{ label: string; value: string }[]>([]);
+  const [liveSchemas, setLiveSchemas] = useState<{ label: string; value: string }[]>([]);
+  const [liveDbLoading, setLiveDbLoading] = useState(false);
+  const [liveSchLoading, setLiveSchLoading] = useState(false);
+
+  // Fetch databases from API for custom nodes
+  useEffect(() => {
+    if (!isCustomNodeWithDbSchema) return;
+    setLiveDbLoading(true);
+    apiClient.post<{ databases: string[] }>("/schema-discovery/databases", { runtime_id: null })
+      .then((res) => {
+        if (res.success && res.data?.databases) {
+          setLiveDatabases(res.data.databases.map((db) => ({ label: db, value: db })));
+        }
+      })
+      .catch(() => {})
+      .finally(() => setLiveDbLoading(false));
+  }, [isCustomNodeWithDbSchema]);
+
+  // Fetch schemas when database changes for custom nodes
+  useEffect(() => {
+    if (!isCustomNodeWithDbSchema || !currentConfig?.database) {
+      setLiveSchemas([]);
+      return;
+    }
+    setLiveSchLoading(true);
+    apiClient.post<{ schemas: string[] }>("/schema-discovery/schemas-for-database", {
+      runtime_id: null,
+      database: currentConfig.database as string,
+    })
+      .then((res) => {
+        if (res.success && res.data?.schemas) {
+          setLiveSchemas(res.data.schemas.map((s) => ({ label: s, value: s })));
+        }
+      })
+      .catch(() => {})
+      .finally(() => setLiveSchLoading(false));
+  }, [isCustomNodeWithDbSchema, currentConfig?.database]);
 
   const runtimeDatabaseOptions = useMemo(() => {
     // Use real schema discovery data if available
@@ -590,6 +640,18 @@ export function DynamicConfigSidebar() {
    */
   const getFieldWithRuntimeOptions = (field: ConfigField): ConfigField => {
     const hasNoOptions = !field.options || (Array.isArray(field.options) && field.options.length === 0);
+
+    // Custom nodes with db/schema: use live-fetched data
+    if (isCustomNodeWithDbSchema) {
+      if (field.name === "database" && field.type === "select" && hasNoOptions) {
+        if (liveDbLoading) return { ...field, options: [{ label: "Loading...", value: "" }], disabled: true };
+        if (liveDatabases.length > 0) return { ...field, options: liveDatabases };
+      }
+      if (field.name === "schema" && field.type === "select" && hasNoOptions) {
+        if (liveSchLoading) return { ...field, options: [{ label: "Loading...", value: "" }], disabled: true };
+        if (liveSchemas.length > 0) return { ...field, options: liveSchemas };
+      }
+    }
 
     if (field.name === "database" && field.type === "select" && hasNoOptions && runtimeDatabaseOptions.length > 0) {
       return { ...field, options: runtimeDatabaseOptions };
@@ -672,10 +734,11 @@ export function DynamicConfigSidebar() {
 
   // Auto-populate database field from runtime environment for DDL/Transaction nodes
   // (Only auto-populates for DDL/Transaction types where database is always derived from the runtime)
+  // Excludes custom nodes — they should let users pick from live-fetched options
   const autoPopulatedDatabase = useMemo(() => {
-    if (!isDdlOrTransaction || runtimeDatabaseOptions.length === 0) return null;
+    if (!isDdlOrTransaction || isCustomNodeWithDbSchema || runtimeDatabaseOptions.length === 0) return null;
     return runtimeDatabaseOptions[0]?.value ?? null;
-  }, [isDdlOrTransaction, runtimeDatabaseOptions]);
+  }, [isDdlOrTransaction, isCustomNodeWithDbSchema, runtimeDatabaseOptions]);
 
   useEffect(() => {
     if (
@@ -1019,6 +1082,47 @@ export function DynamicConfigSidebar() {
             )}
             {isSaving ? "Saving..." : "Save"}
           </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Webhook Post nodes
+  if (
+    (selectedNode.type === "action" || selectedNode.type === "custom") &&
+    ((selectedNode.config as Record<string, unknown>)?.action === "webhook-post" ||
+     (selectedNode.config as Record<string, unknown>)?.subtype === "webhook-post" ||
+     selectedNode.label === "Webhook Post")
+  ) {
+    const whSaved = !!(currentConfig.nodeConfigured);
+    return (
+      <div className="flex h-full flex-col bg-transparent">
+        <div className="flex items-center justify-between border-b border-outline/20 px-4 py-3 shrink-0">
+          <div>
+            <h3 className="text-sm font-medium text-on-surface">Webhook Post</h3>
+            <p className="text-xs text-on-surface-variant uppercase tracking-wider">WEBHOOK POST</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${whSaved ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>
+              <span className={`h-1.5 w-1.5 rounded-full ${whSaved ? "bg-green-500" : "bg-amber-500"}`} />
+              {whSaved ? "Saved" : "Unsaved"}
+            </span>
+            <button
+              type="button"
+              onClick={() => useWorkspaceStore.getState().deselectAll()}
+              className="p-1 text-on-surface-variant hover:text-on-surface transition-colors"
+              aria-label="Close"
+            >
+              <Icon name="close" size={18} />
+            </button>
+          </div>
+        </div>
+        <div className="flex-1 overflow-y-auto">
+          <WebhookPostConfig
+            nodeId={selectedNodeId}
+            currentConfig={currentConfig}
+            onFieldChange={handleFieldChange}
+          />
         </div>
       </div>
     );

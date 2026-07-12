@@ -18,6 +18,7 @@ class PipelineProjectCreate(SchemaBase):
     name: str
     slug: str
     description: Optional[str] = None
+    environment: Optional[str] = "DEV"
     status: str = "draft"
     default_runtime_id: Optional[uuid.UUID] = None
     tags: list[str] = []
@@ -30,6 +31,7 @@ class PipelineProjectUpdate(SchemaBase):
     name: Optional[str] = None
     slug: Optional[str] = None
     description: Optional[str] = None
+    environment: Optional[str] = None
     status: Optional[str] = None
     default_runtime_id: Optional[uuid.UUID] = None
     tags: Optional[list[str]] = None
@@ -44,6 +46,7 @@ class PipelineProjectResponse(SchemaBase):
     name: str
     slug: str
     description: Optional[str] = None
+    environment: Optional[str] = None
     status: str
     owner_id: uuid.UUID
     default_runtime_id: Optional[uuid.UUID] = None

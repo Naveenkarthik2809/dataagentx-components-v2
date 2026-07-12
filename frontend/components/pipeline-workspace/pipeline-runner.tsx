@@ -31,8 +31,10 @@ function formatElapsed(seconds: number): string {
 const tagColors: Record<string, string> = {
   INFO: "text-accent",
   SUCC: "text-tertiary",
-  WARN: "text-on-surface-variant",
+  WARN: "text-amber-600 dark:text-amber-400",
+  WARNING: "text-amber-600 dark:text-amber-400",
   ERR: "text-error",
+  ERROR: "text-error",
   DBT: "text-secondary",
   SKIP: "text-on-surface-variant",
 };
@@ -500,26 +502,37 @@ export function PipelineRunner() {
             <div className="flex-1 overflow-y-auto">
               {activeTab === "logs" && (
                 <div className="font-mono text-xs leading-relaxed">
-                  {filteredLogs.map((line, i) => (
-                    <div
-                      key={i}
-                      className={`flex gap-3 px-4 py-0.5 hover:bg-surface-container-low/50 transition-colors ${
-                        line.tag === "DBT" ? "border-l-2 border-purple-500 bg-surface/30" : ""
-                      } ${line.tag === "ERR" || line.tag === "ERROR" ? "bg-error/5" : ""}`}
-                    >
-                      <span className="text-on-surface-variant shrink-0 select-none w-24">{line.timestamp}</span>
-                      <span className={`shrink-0 w-12 font-bold ${tagColors[line.tag] ?? "text-on-surface-variant"}`}>
-                        [{line.tag}]
-                      </span>
-                      <span className="shrink-0 w-36 truncate text-cyan-600 dark:text-cyan-400 font-medium">
-                        {line.node_name ?? ""}
-                      </span>
-                      <span className={line.tag === "ERR" || line.tag === "ERROR" ? "text-error font-medium" : "text-on-surface"}>{line.message}</span>
-                    </div>
-                  ))}
+                  {filteredLogs.map((line, i) => {
+                    // Format timestamp to HH:MM:SS
+                    let formattedTime = line.timestamp;
+                    try {
+                      const d = new Date(line.timestamp);
+                      if (!isNaN(d.getTime())) {
+                        formattedTime = `${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}:${d.getSeconds().toString().padStart(2, "0")}`;
+                      }
+                    } catch { /* keep raw */ }
+
+                    return (
+                      <div
+                        key={i}
+                        className={`flex gap-3 px-4 py-0.5 hover:bg-surface-container-low/50 transition-colors ${
+                          line.tag === "DBT" ? "border-l-2 border-purple-500 bg-surface/30" : ""
+                        } ${line.tag === "ERR" || line.tag === "ERROR" ? "bg-error/5" : ""}`}
+                      >
+                        <span className="text-on-surface-variant shrink-0 select-none w-16 whitespace-nowrap">{formattedTime}</span>
+                        <span className={`shrink-0 w-20 whitespace-nowrap font-bold ${tagColors[line.tag] ?? "text-on-surface-variant"}`}>
+                          [{line.tag}]
+                        </span>
+                        <span className="shrink-0 w-32 whitespace-nowrap truncate text-cyan-600 dark:text-cyan-400 font-medium">
+                          {line.node_name ?? ""}
+                        </span>
+                        <span className={line.tag === "ERR" || line.tag === "ERROR" ? "text-error font-medium" : "text-on-surface"}>{line.message}</span>
+                      </div>
+                    );
+                  })}
                   {isRunning && (
                     <div className="flex gap-3 px-4 py-0.5">
-                      <span className="text-on-surface-variant shrink-0 w-24" />
+                      <span className="text-on-surface-variant shrink-0 w-16" />
                       <span className="text-primary animate-pulse">▌</span>
                     </div>
                   )}
